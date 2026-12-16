@@ -174,6 +174,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshStatus() {
         val access = hasStorageAccess()
+        if (access && !gameDir.isDirectory) gameDir.mkdirs()
         val valid = access && File(gameDir, "SpinWin.exe").isFile &&
             File(gameDir, "Graphics").isDirectory && File(gameDir, "Audio").isDirectory
         playButton.isEnabled = valid
