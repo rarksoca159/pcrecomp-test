@@ -16,7 +16,6 @@ and SDL2.
 - The native entry point maps the imported folder as the guest C: drive,
   initializes the Win32 HLE host, opens the game display, loads `SpinWin.exe`
   through the permissive PE/import loader, and runs the reconstructed game code.
-- Android file tracing and diagnostic log-file creation are disabled.
 
 ## Known issues / TODO
 
