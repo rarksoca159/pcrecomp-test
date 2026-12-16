@@ -81,8 +81,13 @@ static void f_Close(void) {
     RETV(0);
 }
 static void f_GetVersion(void) {
-    /* The executable compares this as a float and requires FMOD >= 3.71. */
-    RET(0x406D70A4u, 0);
+    /* FSOUND_GetVersion returns a float in x87 ST(0), not an integer in EAX.
+       Returning only the bit pattern in EAX makes the game's FMOD_VERSION
+       check read a stale x87 value and report "Wrong DLL Version". */
+    const float version = 3.71f;
+    fp_push((double)version);
+    fprintf(stderr, "[fmod] FSOUND_GetVersion -> %.2f\\n", (double)version);
+    RETV(0);
 }
 static void f_SetMemorySystem(void) { RET(1, 5); }
 static void f_Init(void) {
