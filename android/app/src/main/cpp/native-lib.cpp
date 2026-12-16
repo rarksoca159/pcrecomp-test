@@ -131,6 +131,8 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
         write_hex(fd, g_esp);
         write_text(fd, "\nLast Win32 import: ");
         write_text(fd, g_cur_import ? g_cur_import : "(none)");
+        write_text(fd, "\nLast DirectDraw operation: ");
+        write_text(fd, hle_ddraw_last_operation());
 #if defined(__aarch64__)
         if (context) {
             const ucontext_t* machine = static_cast<const ucontext_t*>(context);
