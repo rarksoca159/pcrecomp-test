@@ -1,21 +1,34 @@
 # Spin & Win Android port
 
 The Android port launches Spin & Win through the reconstructed Win32 runtime
-and SDL2.
+and SDL2. Game files remain in shared device storage; the launcher does not
+copy them into the app's private directory.
 
-## Current status
+## Game files
 
-- The Android launcher imports the extracted game folder through Android's
-  folder picker and copies it into app-private storage.
-- The launcher checks for `SpinWin.exe`, `Graphics`, and `Audio` before
-  enabling **PLAY SPIN & WIN**.
-- The launcher provides game-folder selection, save import/export, and the
-  **PLAY SPIN & WIN** action. It has no separate graphics test screen.
+Place the extracted game folder at:
+
+```text
+/storage/emulated/0/Download/Spin & Win
+```
+
+The folder must contain `SpinWin.exe`, `Graphics/`, and `Audio/`.
+On Android 11 and newer, grant **Allow access to manage all files** when
+prompted. The launcher can also select another folder on shared device storage.
+The selected folder is passed directly to SDL/native runtime as its working
+directory, so the game reads its assets and writes `settings.bin` there.
+
+The launcher provides save import/export and the **PLAY SPIN & WIN** action.
+It has no separate graphics test screen.
+
+## Runtime
+
 - SDL 2.30.11 is built from the official source and linked into the native JNI
   library. SDL's Android Java glue is included from the same pinned release.
-- The native entry point maps the imported folder as the guest C: drive,
-  initializes the Win32 HLE host, opens the game display, loads `SpinWin.exe`
-  through the permissive PE/import loader, and runs the reconstructed game code.
+- The native entry point changes its working directory to the selected game
+  folder, maps it as the guest C: drive, initializes the Win32 HLE host, opens
+  the game display, loads `SpinWin.exe` through the permissive PE/import
+  loader, and runs the reconstructed game code.
 
 ## Known issues / TODO
 
