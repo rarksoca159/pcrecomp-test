@@ -1,8 +1,7 @@
 # Spin & Win Android port
 
-The Android port can now launch and play Spin & Win using the reconstructed
-Win32 runtime and SDL2. This is a working, playable port, although some features
-still need fixes and device testing.
+The Android port launches Spin & Win through the reconstructed Win32 runtime
+and SDL2.
 
 ## Current status
 
@@ -10,41 +9,23 @@ still need fixes and device testing.
   folder picker and copies it into app-private storage.
 - The launcher checks for `SpinWin.exe`, `Graphics`, and `Audio` before
   enabling **PLAY SPIN & WIN**.
-- **PLAY SPIN & WIN** starts the SDL Android activity with the imported game
-  folder.
+- The launcher provides game-folder selection, save import/export, and the
+  **PLAY SPIN & WIN** action. It has no separate graphics test screen.
 - SDL 2.30.11 is built from the official source and linked into the native JNI
   library. SDL's Android Java glue is included from the same pinned release.
 - The native entry point maps the imported folder as the guest C: drive,
   initializes the Win32 HLE host, opens the game display, loads `SpinWin.exe`
   through the permissive PE/import loader, and runs the reconstructed game code.
-- **TEST SDL2 GRAPHICS + TOUCH** remains available as a separate graphics and
-  touch diagnostic. Its animated wheel-like graphic is only a test; it is not
-  the game itself.
-- The game is playable on Android, but keyboard entry, dialog interaction, and
-  sound still have known problems.
+- Android file tracing and diagnostic log-file creation are disabled.
 
 ## Known issues / TODO
 
-1. **Android keyboard does not appear reliably** — when the game asks the
-   player to enter a name for a new high score, the on-screen keyboard does not
-   appear or accept input as expected.
-2. **Game dialogs respond unreliably** — dialogs such as the Exit confirmation
-   do not always respond correctly to one click; sometimes two quick clicks
-   are needed.
-3. **Game sounds do not work correctly** — game audio is not currently
-   functioning as expected in the Android port.
-
-The hold-to-type and double-tap Enter touch shortcuts were experiments while
-investigating the keyboard problem; they are not separate bugs.
-
-The full-screen white borders were fixed and are not an open issue.
-
-## Next steps
-
-1. Fix Android keyboard display and text entry, including the high-score name
-   prompt.
-2. Fix single-click handling for game dialogs.
-3. Implement and verify the audio path used by Spin & Win.
+1. **Android keyboard and text entry** — verify the high-score name-entry
+   prompt on physical Android devices.
+2. **Game dialog input** — verify that dialogs respond correctly to a single
+   tap.
+3. **Game audio** — verify music and sound effects with the FMOD compatibility
+   layer.
 4. Retest gameplay, pause/resume, screen sizing, save behavior, and stability
    on physical Android devices.
 5. Produce and test a release APK after the remaining issues are resolved.
