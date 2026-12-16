@@ -5,7 +5,7 @@
 #include <string>
 #include <unistd.h>
 #include <fcntl.h>
-#include <ucontext.h>
+#include <sys/ucontext.h>
 #include <sys/types.h>
 #include <limits.h>
 
