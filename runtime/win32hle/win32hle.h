@@ -76,6 +76,7 @@ static inline uint32_t hle_a32(int i) {
  * Pages: a reservation at va (0: anywhere), zero-filled, 0 on failure. */
 void     hle_mem_init(void);                            /* map the guest block; idempotent */
 uint32_t hle_vm_reserve(uint32_t va, uint32_t size);
+int      hle_vm_accessible(uint32_t va, uint32_t size);  /* entire range is in a live guest reservation */
 void     hle_vm_release(uint32_t va, uint32_t size);
 void     hle_vm_zero(uint32_t va, uint32_t size);       /* decommit: reads as zero again */
 /* The heap every Heap/Local/Global block comes from: a 16-byte header before
@@ -335,6 +336,7 @@ extern const win32hle_shim win32hle_dinput[];         /* DirectInput: the system
 /* The primary surface, for a presenter: 0 until there is one. seq changes
  * when its pixels or palette may have. */
 int  hle_dd_frame(const uint8_t **px, int *w, int *h, int *pitch, int *bpp, const uint32_t **palette, unsigned *seq);
+const char *hle_ddraw_last_operation(void);             /* last DirectDraw operation/stage, for native crash reports */
 void hle_dd_mode(int *w, int *h, int *bpp);
 extern void (*hle_dd_primary_hook)(void);            /* the primary's pixels or palette changed (a blit, an Unlock, a Flip) */
 int  hle_dd_flipping(void);                          /* 1 inside that hook for a Flip: a frame to show, each one */
