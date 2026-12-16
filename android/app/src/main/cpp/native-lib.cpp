@@ -47,9 +47,17 @@ void write_text(int fd, const char* text) {
 }
 
 void write_number(int fd, int value) {
-    char buffer[24];
-    int length = snprintf(buffer, sizeof(buffer), "%d", value);
-    if (length > 0) write(fd, buffer, static_cast<size_t>(length));
+    char buffer[11];
+    int position = static_cast<int>(sizeof(buffer));
+    unsigned int magnitude = value < 0
+        ? 0u - static_cast<unsigned int>(value)
+        : static_cast<unsigned int>(value);
+    do {
+        buffer[--position] = static_cast<char>('0' + (magnitude % 10u));
+        magnitude /= 10u;
+    } while (magnitude != 0u);
+    if (value < 0) buffer[--position] = '-';
+    write(fd, buffer + position, sizeof(buffer) - static_cast<size_t>(position));
 }
 
 void write_hex(int fd, uint64_t value) {
