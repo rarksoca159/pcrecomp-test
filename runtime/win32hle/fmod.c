@@ -86,7 +86,7 @@ static void f_GetVersion(void) {
        check read a stale x87 value and report "Wrong DLL Version". */
     const float version = 3.71f;
     fp_push((double)version);
-    fprintf(stderr, "[fmod] FSOUND_GetVersion -> %.2f\\n", (double)version);
+    fprintf(stderr, "[fmod] FSOUND_GetVersion -> %.2f\n", (double)version);
     RETV(0);
 }
 static void f_SetMemorySystem(void) { RET(1, 5); }
