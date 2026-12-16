@@ -1173,6 +1173,8 @@ static inline void CPUID_impl(uint32_t eax_val, uint32_t ebx_val, uint32_t ecx_v
  * unresolved dispatch is far more useful with its caller named. */
 extern uint32_t g_cur_func;
 extern uint32_t g_cur_caller_func;
+extern volatile uint32_t g_recomp_last_call_site;
+extern volatile uint32_t g_recomp_last_call_args[3];
 
 /* Enter a lifted body at an address inside it, not at its start. An alias
  * entry (a catalog entry inside another function's code) lifts as a stub that
