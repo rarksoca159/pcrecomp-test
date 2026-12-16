@@ -127,6 +127,8 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
         write_hex(fd, static_cast<uint64_t>(g_mem_base));
         write_text(fd, "\nGuest function entry: ");
         write_hex(fd, g_cur_func);
+        write_text(fd, "\nGuest caller function: ");
+        write_hex(fd, g_cur_caller_func);
         write_text(fd, "\nGuest EAX: ");
         write_hex(fd, g_eax);
         write_text(fd, "\nGuest ECX: ");
