@@ -19,6 +19,21 @@ char g_game_report_path[PATH_MAX] = {};
 char g_private_report_path[PATH_MAX] = {};
 volatile sig_atomic_t g_runtime_stage = 0;
 
+const char* signal_name(int signal_number) {
+    switch (signal_number) {
+        case SIGSEGV: return "SIGSEGV";
+        case SIGABRT: return "SIGABRT";
+        case SIGBUS: return "SIGBUS";
+        case SIGILL: return "SIGILL";
+        case SIGFPE: return "SIGFPE";
+        case SIGTRAP: return "SIGTRAP";
+#ifdef SIGSYS
+        case SIGSYS: return "SIGSYS";
+#endif
+        default: return "unknown fatal signal";
+    }
+}
+
 const char* stage_name(sig_atomic_t stage) {
     switch (stage) {
         case 1: return "validate game arguments";
@@ -97,8 +112,10 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
     const int fd = open_report_file();
     if (fd >= 0) {
         write_text(fd, "\n=== NATIVE CRASH ===\nSignal: ");
+        write_text(fd, signal_name(signal_number));
+        write_text(fd, " (");
         write_number(fd, signal_number);
-        write_text(fd, "\nLast runtime stage: ");
+        write_text(fd, ")\nLast runtime stage: ");
         write_text(fd, stage_name(g_runtime_stage));
         if (info) {
             write_text(fd, "\nSignal code: ");
@@ -130,7 +147,11 @@ void install_crash_handlers() {
     sigemptyset(&action.sa_mask);
     action.sa_sigaction = fatal_signal_handler;
     action.sa_flags = SA_SIGINFO | SA_RESETHAND;
-    const int signals[] = { SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE };
+    const int signals[] = { SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE, SIGTRAP
+#ifdef SIGSYS
+        , SIGSYS
+#endif
+    };
     for (int signal_number : signals) {
         sigaction(signal_number, &action, nullptr);
     }
