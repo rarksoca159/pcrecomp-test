@@ -51,13 +51,10 @@ target_include_directories(spinwin_android PRIVATE
 )
 target_link_libraries(spinwin_android PRIVATE SDL2-static)
 
-
-# Compile the reconstructed Spin & Win machine-code translation as an isolated
-# object target first. It is intentionally not linked into the APK yet: the
-# Win32 HLE host, PE loader, and FMOD imports still need to be wired up.
+# Compile and link the reconstructed Spin & Win machine-code translation.
 set(SPINWIN_RECON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/reconstructed)
-# Compile the verified split translation units. The monolithic source exceeds
-# practical source-reader/compiler limits and is not used by this Android build.
+# Compile the split translation units; the monolithic source exceeds practical
+# source-reader/compiler limits and is not used by this Android build.
 file(GLOB SPINWIN_RECOMP_SPLIT_SOURCES CONFIGURE_DEPENDS
     "${SPINWIN_RECON_DIR}/c/recomp_0000_split/recomp_0000_part*.c"
 )
@@ -80,10 +77,7 @@ target_compile_options(spinwin_reconstructed PRIVATE
     -include ${SPINWIN_RECON_DIR}/c/recomp_funcs.h
 )
 
-# Compile the portable Win32 compatibility host used by the reconstructed PE.
-# Keep this as an object target while Android-specific display/audio wiring is
-# being added; this validates the host sources with the NDK without linking an
-# incomplete runtime into the app yet.
+# Compile the portable Win32 HLE host used by the reconstructed PE.
 set(SPINWIN_HLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../runtime/win32hle)
 add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/host_lite.c
@@ -125,9 +119,7 @@ target_include_directories(spinwin_win32hle PRIVATE
 target_link_libraries(spinwin_win32hle PRIVATE SDL2-static SDL2_ttf)
 target_compile_features(spinwin_win32hle PRIVATE c_std_11)
 
-# Compile the Android tap-to-Win32 input adapter as a separate object. It is
-# not linked into the test screen yet; the game host will consume it once the
-# PE runtime and SDL-backed display are connected.
+# Compile the Android touch-to-Win32 input adapter used by the game host.
 add_library(spinwin_android_input OBJECT android_input_bridge.c)
 target_include_directories(spinwin_android_input PRIVATE
     ${SPINWIN_HLE_DIR}
@@ -136,19 +128,14 @@ target_include_directories(spinwin_android_input PRIVATE
 target_link_libraries(spinwin_android_input PRIVATE SDL2-static)
 target_compile_features(spinwin_android_input PRIVATE c_std_11)
 
-# The 32-bit Android ABI can use direct guest virtual addresses, while the
-# 64-bit ABI uses the HLE's 4-GB based guest-memory window. Keep the lifter
-# and HLE memory models in sync for each ABI.
+# Keep the guest-memory models consistent for 32-bit and 64-bit Android ABIs.
 if(ANDROID_ABI STREQUAL "armeabi-v7a")
     target_compile_definitions(spinwin_reconstructed PRIVATE RECOMP_FLAT_MEMORY)
     target_compile_definitions(spinwin_win32hle PRIVATE HLE_FLAT)
 endif()
 
-
-# Android compatibility validation follows the API-23 Winsock fallback.
 # Link the reconstructed engine and Win32 compatibility objects into the
-# Android native library. SDL_main remains on the safe graphics test until
-# runtime launch validation is complete.
+# native library used by the SDL game activity.
 target_link_libraries(spinwin_android PRIVATE
     spinwin_reconstructed
     spinwin_win32hle
