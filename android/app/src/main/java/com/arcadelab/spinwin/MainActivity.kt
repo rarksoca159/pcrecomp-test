@@ -110,30 +110,48 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildScreen() {
-        val layout = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 24, 28, 24)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(24, 28, 24, 28)
             setBackgroundColor(0xFF601010.toInt())
         }
-        layout.addView(TextView(this).apply {
+
+        content.addView(TextView(this).apply {
             text = "SPIN & WIN"
             textSize = 34f
             setTextColor(0xFFFFE0E0.toInt())
             gravity = Gravity.CENTER
-        })
-        layout.addView(TextView(this).apply {
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        content.addView(TextView(this).apply {
             text = "Arcade Lab • Android port"
             textSize = 16f
             setTextColor(0xFFFFC8C8.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 20)
-        })
-        layout.addView(Button(this).apply {
+            setPadding(0, 8, 0, 24)
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        fun addLauncherButton(button: Button) {
+            content.addView(button, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = 12
+            })
+        }
+
+        addLauncherButton(Button(this).apply {
             text = "ALLOW ALL FILES ACCESS"
             setOnClickListener { requestStorageAccess() }
         })
-        layout.addView(Button(this).apply {
+        addLauncherButton(Button(this).apply {
             text = "USE DEFAULT DOWNLOAD FOLDER"
             setOnClickListener {
                 selectedGameDir = null
@@ -141,13 +159,13 @@ class MainActivity : ComponentActivity() {
                 refreshStatus()
             }
         })
-        layout.addView(Button(this).apply {
+        addLauncherButton(Button(this).apply {
             text = "SELECT GAME FOLDER"
             setOnClickListener {
                 if (hasStorageAccess()) folderPicker.launch(null) else requestStorageAccess()
             }
         })
-        layout.addView(Button(this).apply {
+        addLauncherButton(Button(this).apply {
             text = "IMPORT SAVE FILE (settings.bin)"
             setOnClickListener {
                 if (hasStorageAccess()) importSavePicker.launch(arrayOf("*/*"))
@@ -162,13 +180,15 @@ class MainActivity : ComponentActivity() {
                 else Toast.makeText(this@MainActivity, "No settings.bin save file found.", Toast.LENGTH_LONG).show()
             }
         }
-        layout.addView(exportSaveButton)
+        addLauncherButton(exportSaveButton)
+
         crashReportButton = Button(this).apply {
             text = "VIEW CRASH REPORT"
             isEnabled = findCrashReport() != null
             setOnClickListener { showCrashReport() }
         }
-        layout.addView(crashReportButton)
+        addLauncherButton(crashReportButton)
+
         playButton = Button(this).apply {
             text = "PLAY SPIN & WIN"
             isEnabled = false
@@ -177,15 +197,28 @@ class MainActivity : ComponentActivity() {
                     .putExtra("game_dir", gameDir.absolutePath))
             }
         }
-        layout.addView(playButton)
+        addLauncherButton(playButton)
+
         status = TextView(this).apply {
             textSize = 14f
             setTextColor(0xFFFFE0E0.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, 18, 0, 0)
+            setPadding(0, 10, 0, 18)
         }
-        layout.addView(status)
-        setContentView(layout)
+        content.addView(status, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            addView(content, ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        setContentView(scroll)
     }
 
     private fun refreshStatus() {
