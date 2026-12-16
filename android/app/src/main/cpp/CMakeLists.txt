@@ -128,12 +128,7 @@ target_include_directories(spinwin_android_input PRIVATE
 target_link_libraries(spinwin_android_input PRIVATE SDL2-static)
 target_compile_features(spinwin_android_input PRIVATE c_std_11)
 
-# Keep the guest-memory models consistent for 32-bit and 64-bit Android ABIs.
-if(ANDROID_ABI STREQUAL "armeabi-v7a")
-    target_compile_definitions(spinwin_reconstructed PRIVATE RECOMP_FLAT_MEMORY)
-    target_compile_definitions(spinwin_win32hle PRIVATE HLE_FLAT)
-endif()
-
+# This Android build targets arm64-v8a only; the 64-bit guest-memory window is used.
 # Link the reconstructed engine and Win32 compatibility objects into the
 # native library used by the SDL game activity.
 target_link_libraries(spinwin_android PRIVATE
