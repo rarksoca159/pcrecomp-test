@@ -500,3 +500,28 @@ uint32_t hle_guest_str_or_atom(const char *s) {
 #endif
     return hle_va(s);
 }
+
+
+/* Is the complete guest range backed by a live reservation? Used by
+ * DirectDraw before it follows guest-owned surface and rectangle pointers.
+ * The flat 32-bit build cannot inspect the host's mapping table, so it only
+ * rejects null and wrapping ranges; ARM64 uses the tracked 4 GB mapping. */
+int hle_vm_accessible(uint32_t va, uint32_t size) {
+    if (!va || !size) return 0;
+    uint64_t lo = va, hi = lo + (uint64_t)size;
+    if (hi > 0x100000000ull) return 0;
+#ifdef HLE_FLAT
+    return 1;
+#else
+    int accessible = 0;
+    pthread_mutex_lock(&g_mem_lock);
+    for (int i = 0; i < g_nrng; i++) {
+        if (lo >= g_rng[i].lo && hi <= g_rng[i].hi) {
+            accessible = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_mem_lock);
+    return accessible;
+#endif
+}
