@@ -2,21 +2,14 @@
 
 ## Current state
 
-The Android port now launches and plays Spin & Win through the reconstructed
-Win32 HLE runtime and SDL2. The launcher imports the original game folder into
-app-private storage, checks that the expected game files exist, and enables
-**PLAY SPIN & WIN** when they are present.
+The Android launcher imports the original game folder into app-private storage,
+checks that the expected game files exist, and enables **PLAY SPIN & WIN** when
+they are present.
 
 The SDL Android activity passes the imported folder to the native entry point.
 The native host maps that folder as the guest C: drive, initializes the Win32
 HLE runtime, opens the SDL game display, loads `SpinWin.exe` with the
 permissive PE/import loader, and runs the reconstructed C output.
-
-The separate **TEST SDL2 GRAPHICS + TOUCH** activity is still a diagnostic
-screen only. It is not the game renderer or a gameplay mode.
-
-The port is playable, but keyboard entry, dialog interaction, and audio remain
-known issues. See [README.md](README.md).
 
 ## Implemented architecture
 
@@ -27,29 +20,27 @@ known issues. See [README.md](README.md).
 - Reconstructed SpinWin lifted C output and dispatch integration.
 - Win32 HLE host initialization, PE loading, permissive import binding, and
   execution of the guest game.
-- SDL display and Android touch/input path sufficient to play the game.
+- SDL display and Android touch/input path for gameplay.
 
 ## Remaining milestones
 
 1. **Keyboard and text input**
-   - Make Android's on-screen keyboard appear at the correct time.
+   - Verify Android's on-screen keyboard appears at the correct time.
    - Deliver committed text to the game's high-score name-entry control.
    - Verify editing keys and Enter behavior.
 
 2. **Window/dialog input**
-   - Make buttons and dialogs respond correctly to a single tap.
-   - Check event dispatch, mouse button transitions, and dialog lifetime.
+   - Verify buttons and dialogs respond correctly to a single tap.
 
 3. **Audio**
-   - Implement or complete the FMOD compatibility path used by Spin & Win,
-     using SDL2 audio where appropriate.
-   - Verify music and sound effects independently.
+   - Verify the FMOD compatibility path used by Spin & Win with SDL2 audio.
+   - Test music and sound effects on a physical Android device.
 
 4. **Stability and release**
    - Retest asset paths, save/config writes, pause/resume, and activity
      recreation.
    - Verify display sizing and touch behavior on physical Android devices.
-   - Produce and test a release APK after the known issues are fixed.
+   - Produce and test a release APK after the remaining issues are resolved.
 
 ## Technical notes
 
