@@ -1172,6 +1172,7 @@ static inline void CPUID_impl(uint32_t eax_val, uint32_t ebx_val, uint32_t ecx_v
 /* The VA of the function currently executing (see RECOMP_ENTER below); an
  * unresolved dispatch is far more useful with its caller named. */
 extern uint32_t g_cur_func;
+extern uint32_t g_cur_caller_func;
 
 /* Enter a lifted body at an address inside it, not at its start. An alias
  * entry (a catalog entry inside another function's code) lifts as a stub that
@@ -1385,9 +1386,9 @@ extern uint32_t g_cur_func;
 extern uint32_t g_enter_trace[RECOMP_ENTER_SIZE];
 extern uint32_t g_enter_idx;
 void recomp_trace_enter(uint32_t va);
-#define RECOMP_ENTER(va) do { g_cur_func = (va); RECOMP_FLAGS_IN(); recomp_trace_enter(va); } while (0)
+#define RECOMP_ENTER(va) do { g_cur_caller_func = g_cur_func; g_cur_func = (va); RECOMP_FLAGS_IN(); recomp_trace_enter(va); } while (0)
 #else
-#define RECOMP_ENTER(va) (g_cur_func = (va), RECOMP_FLAGS_IN())
+#define RECOMP_ENTER(va) (g_cur_caller_func = g_cur_func, g_cur_func = (va), RECOMP_FLAGS_IN())
 #endif
 
 /* Guest C++ exceptions (runtime/native32/eh32.c). A lifted function whose
