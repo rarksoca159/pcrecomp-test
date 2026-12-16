@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdarg.h>
 #include "win32hle.h"
 #include "ddraw_int.h"
 
@@ -83,7 +84,50 @@ static surf_t *g_primary;
 static uint32_t g_vt_dd, g_vt_dd2, g_vt_dd4, g_vt_surf, g_vt_pal, g_vt_clip;
 static uint32_t g_dd, g_dd2, g_dd4;                      /* the one DirectDraw object, all three faces */
 static volatile unsigned g_frame_seq;                    /* bumped when the primary may have changed */
+
+/* Follow a COM surface only after checking that both its object and host
+ * state are still in a mapped guest reservation. A stale DirectDraw pointer
+ * otherwise turns into a native SIGSEGV when hle_ptr reaches PROT_NONE. */
+static surf_t *surface_state(uint32_t obj) {
+    if (!obj || !hle_vm_accessible(obj, 12) || MEM32(obj) != g_vt_surf)
+        return NULL;
+    uint32_t state_va = MEM32(obj + 8);
+    if (!hle_vm_accessible(state_va, (uint32_t)sizeof(surf_t)))
+        return NULL;
+    return (surf_t *)hle_ptr(state_va);
+}
+
+/* The pixels may be owned by the game (DDSD_LPSURFACE) or by this HLE.
+ * Check the complete visible backing store before a software blit reads or
+ * writes it. */
+static int surface_pixels_accessible(const surf_t *s) {
+    if (!s || !s->px || s->w <= 0 || s->h <= 0 ||
+        s->w > 8192 || s->h > 8192 || s->pitch <= 0)
+        return 0;
+    int bytes_per_pixel;
+    switch (s->bpp) {
+        case 8: bytes_per_pixel = 1; break;
+        case 16: bytes_per_pixel = 2; break;
+        case 24: bytes_per_pixel = 3; break;
+        case 32: bytes_per_pixel = 4; break;
+        default: return 0;
+    }
+    uint64_t row = (uint64_t)s->w * (uint64_t)bytes_per_pixel;
+    uint64_t total = (uint64_t)s->pitch * (uint64_t)s->h;
+    if (row > (uint64_t)s->pitch || total == 0 || total > UINT32_MAX)
+        return 0;
+    uint32_t pixels_va = hle_va(s->px);
+    return hle_vm_accessible(pixels_va, (uint32_t)total);
+}
 static int g_flipping;                                   /* marking the primary for a Flip */
+static char g_last_ddraw_operation[512] = "none";
+const char *hle_ddraw_last_operation(void) { return g_last_ddraw_operation; }
+static void ddraw_operation(const char *format, ...) {
+    va_list ap;
+    va_start(ap, format);
+    vsnprintf(g_last_ddraw_operation, sizeof g_last_ddraw_operation, format, ap);
+    va_end(ap);
+}
 int hle_dd_flipping(void) { return g_flipping; }
 
 /* The host state behind an object is in guest memory too (hle_alloc), so
@@ -557,14 +601,53 @@ static void sf_Blt(void) {                               /* (this, dstRect, src,
 }
 static void sf_BltBatch(void) { RET(DDERR_UNSUPPORTED, 4); }
 static void sf_BltFast(void) {                           /* (this, x, y, src, srcRect, trans) */
+    uint32_t dst_obj = A32(0), x_arg = A32(1), y_arg = A32(2);
+    uint32_t src_obj = A32(3), rect = A32(4), flags = A32(5);
+    ddraw_operation("BltFast entry dst=0x%08X src=0x%08X x=0x%08X y=0x%08X rect=0x%08X flags=0x%08X",
+                    dst_obj, src_obj, x_arg, y_arg, rect, flags);
+
+    surf_t *d = surface_state(dst_obj);
+    surf_t *s = surface_state(src_obj);
+    if (!d || !s) {
+        ddraw_operation("BltFast rejected invalid surface object dst=0x%08X src=0x%08X",
+                        dst_obj, src_obj);
+        RET(DDERR_INVALIDPARAMS, 6);
+    }
+    if (!surface_pixels_accessible(d) || !surface_pixels_accessible(s)) {
+        ddraw_operation("BltFast rejected invalid pixels dst=0x%08X src=0x%08X dstPx=0x%08X srcPx=0x%08X dst=%dx%dx%d pitch=%d src=%dx%dx%d pitch=%d",
+                        dst_obj, src_obj, hle_va(d->px), hle_va(s->px),
+                        d->w, d->h, d->bpp, d->pitch, s->w, s->h, s->bpp, s->pitch);
+        RET(DDERR_INVALIDPARAMS, 6);
+    }
+    if (rect && !hle_vm_accessible(rect, 16)) {
+        ddraw_operation("BltFast rejected invalid source rectangle rect=0x%08X src=0x%08X",
+                        rect, src_obj);
+        RET(DDERR_INVALIDPARAMS, 6);
+    }
+
+    int sl, st, sr, sb, x = (int)x_arg, y = (int)y_arg;
+    get_rect(rect, s, &sl, &st, &sr, &sb);
+    if (sl < 0 || st < 0 || sr < sl || sb < st || sr > s->w || sb > s->h ||
+        x < -8192 || x > 8192 || y < -8192 || y > 8192) {
+        ddraw_operation("BltFast rejected rectangle dst=0x%08X src=0x%08X srcRect=[%d,%d,%d,%d] dst=(%d,%d) srcSize=%dx%d",
+                        dst_obj, src_obj, sl, st, sr, sb, x, y, s->w, s->h);
+        RET(DDERR_INVALIDPARAMS, 6);
+    }
+
+    ddraw_operation("BltFast before D3D flush dst=0x%08X src=0x%08X dstPx=0x%08X srcPx=0x%08X srcRect=[%d,%d,%d,%d] dst=(%d,%d)",
+                    dst_obj, src_obj, hle_va(d->px), hle_va(s->px),
+                    sl, st, sr, sb, x, y);
     ACCESS();
-    surf_t *d = S(A32(0)), *s = A32(3) ? S(A32(3)) : NULL;
-    if (!s) RET(DDERR_INVALIDPARAMS, 6);
-    int sl, st, sr, sb, x = (int)A32(1), y = (int)A32(2);
-    get_rect(A32(4), s, &sl, &st, &sr, &sb);
-    int keyed = (A32(5) & DDBLTFAST_SRCCOLORKEY) && s->ck_src;
+    ddraw_operation("BltFast after D3D flush dst=0x%08X src=0x%08X srcRect=[%d,%d,%d,%d] dst=(%d,%d)",
+                    dst_obj, src_obj, sl, st, sr, sb, x, y);
+
+    int keyed = (flags & DDBLTFAST_SRCCOLORKEY) && s->ck_src;
     uint32_t hi = s->ck_hi < s->ck_lo ? s->ck_lo : s->ck_hi;
+    ddraw_operation("BltFast before software copy dst=0x%08X src=0x%08X dstPx=0x%08X srcPx=0x%08X size=%dx%d bpp=%d/%d keyed=%d",
+                    dst_obj, src_obj, hle_va(d->px), hle_va(s->px),
+                    d->w, d->h, d->bpp, s->bpp, keyed);
     blit(d, x, y, x + (sr - sl), y + (sb - st), s, sl, st, sr, sb, keyed, s->ck_lo, hi);
+    ddraw_operation("BltFast completed dst=0x%08X src=0x%08X", dst_obj, src_obj);
     RET(DD_OK, 6);
 }
 static void sf_DeleteAttachedSurface(void) {
