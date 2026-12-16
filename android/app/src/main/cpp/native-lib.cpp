@@ -123,6 +123,14 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
             write_text(fd, "\nFault address: ");
             write_hex(fd, reinterpret_cast<uintptr_t>(info->si_addr));
         }
+        write_text(fd, "\nGuest memory base: ");
+        write_hex(fd, static_cast<uint64_t>(g_mem_base));
+        write_text(fd, "\nGuest EAX: ");
+        write_hex(fd, g_eax);
+        write_text(fd, "\nGuest ESP: ");
+        write_hex(fd, g_esp);
+        write_text(fd, "\nLast Win32 import: ");
+        write_text(fd, g_cur_import ? g_cur_import : "(none)");
 #if defined(__aarch64__)
         if (context) {
             const ucontext_t* machine = static_cast<const ucontext_t*>(context);
