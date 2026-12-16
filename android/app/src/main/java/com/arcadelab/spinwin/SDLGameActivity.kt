@@ -28,6 +28,7 @@ class SDLGameActivity : SDLActivity() {
     protected override fun getArguments(): Array<String> {
         val directory = intent.getStringExtra("game_dir")
             ?: File(Environment.getExternalStorageDirectory(), "Download/Spin & Win").absolutePath
-        return arrayOf(directory)
+        val privateCrashReport = File(filesDir, "crash_report.txt").absolutePath
+        return arrayOf(directory, privateCrashReport)
     }
 }
