@@ -35,6 +35,7 @@ class SpinWinApplication : Application() {
     private fun appendJavaCrashReport(thread: Thread, error: Throwable) {
         val preferences = getSharedPreferences("launcher", MODE_PRIVATE)
         val configuredFolder = preferences.getString("game_folder", null)
+            ?: getSharedPreferences("MainActivity", MODE_PRIVATE).getString("game_folder", null)
         val gameFolder = configuredFolder?.let(::File)
             ?: File(Environment.getExternalStorageDirectory(), "Download/Spin & Win")
 
