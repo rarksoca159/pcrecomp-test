@@ -53,6 +53,8 @@ uint32_t  g_fs_base, g_gs_base;
 ptrdiff_t g_mem_base = 0;   /* flat: 0; based: set by hle_mem_init (guest_mem.c) */
 uint32_t  g_cur_func;
 uint32_t  g_cur_caller_func;
+volatile uint32_t g_recomp_last_call_site;
+volatile uint32_t g_recomp_last_call_args[3];
 const char *g_cur_import;
 uint32_t  g_icall_trace[ICALL_TRACE_SIZE], g_icall_from[ICALL_TRACE_SIZE];
 uint32_t  g_icall_trace_idx, g_icall_count;
