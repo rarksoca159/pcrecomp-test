@@ -3368,6 +3368,10 @@ L_0040215C:
     edx = eax + 0x8EAF6C; /* 0x0040217C: lea edx, [eax + 0x8eaf6c] */
     PUSH32(esp, ecx); /* 0x00402182: push ecx */
     PUSH32(esp, edx); /* 0x00402183: push edx */
+    g_recomp_last_call_site = 0x00402184u;
+    g_recomp_last_call_args[0] = MEM32(esp);
+    g_recomp_last_call_args[1] = MEM32(esp + 4);
+    g_recomp_last_call_args[2] = MEM32(esp + 8);
     RECOMP_CALL(sub_00414320); /* 0x00402184: call 0x414320 */
     RECOMP_FLAGS_IN();
     eax = esi * 4; /* 0x00402189: lea eax, [esi*4] */
@@ -3381,6 +3385,10 @@ L_0040215C:
     eax = edi * 4 + 0x8EA60C; /* 0x0040219F: lea eax, [edi*4 + 0x8ea60c] */
     PUSH32(esp, edx); /* 0x004021A6: push edx */
     PUSH32(esp, eax); /* 0x004021A7: push eax */
+    g_recomp_last_call_site = 0x004021A8u;
+    g_recomp_last_call_args[0] = MEM32(esp);
+    g_recomp_last_call_args[1] = MEM32(esp + 4);
+    g_recomp_last_call_args[2] = MEM32(esp + 8);
     RECOMP_CALL(sub_00414320); /* 0x004021A8: call 0x414320 */
     RECOMP_FLAGS_IN();
     ecx = ebx + ebx * 4; /* 0x004021AD: lea ecx, [ebx + ebx*4] */
