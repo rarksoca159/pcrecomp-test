@@ -21,8 +21,6 @@ class MainActivity : ComponentActivity() {
     private val gameDir by lazy { File(filesDir, "spinwin") }
     private val saveFile by lazy { File(gameDir, "settings.bin") }
 
-    private external fun nativeEngineStatus(): String
-
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
             try {
@@ -32,7 +30,7 @@ class MainActivity : ComponentActivity() {
                 val valid = File(gameDir, "SpinWin.exe").exists() &&
                     File(gameDir, "Graphics").isDirectory && File(gameDir, "Audio").isDirectory
                 status.text = if (valid) {
-                    "${nativeEngineStatus()}\nGame files imported. Try the SDL2 graphics test below."
+                    "Game files imported. Tap PLAY SPIN & WIN."
                 } else {
                     "Some expected files are missing. Select the main 'Spin & Win' folder."
                 }
@@ -121,12 +119,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         layout.addView(exportSaveButton)
-        layout.addView(Button(this).apply {
-            text = "TEST SDL2 GRAPHICS + TOUCH"
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, SDLGameActivity::class.java))
-            }
-        })
         playButton = Button(this).apply {
             text = "PLAY SPIN & WIN"; isEnabled = false
             setOnClickListener {
@@ -143,14 +135,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshStatus() {
-        val runtime = nativeEngineStatus()
         val valid = File(gameDir, "SpinWin.exe").exists() &&
             File(gameDir, "Graphics").isDirectory && File(gameDir, "Audio").isDirectory
         playButton.isEnabled = valid
         refreshSaveButton()
         status.text = if (valid)
-            "$runtime\nGame files are ready. Tap PLAY SPIN & WIN."
-        else "$runtime\nChoose the extracted 'Spin & Win' game folder to import its files."
+            "Game files are ready. Tap PLAY SPIN & WIN."
+        else "Choose the extracted 'Spin & Win' game folder to import its files."
     }
 
     private fun copyTree(source: DocumentFile, destination: File) {
