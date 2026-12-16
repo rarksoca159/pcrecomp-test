@@ -85,7 +85,7 @@ static void f_GetVersion(void) {
        Returning only the bit pattern in EAX makes the game's FMOD_VERSION
        check read a stale x87 value and report "Wrong DLL Version". */
     const float version = 3.71f;
-    fp_push((double)version);
+    fp_push_impl(g_st, &g_fp_top, (double)version);
     fprintf(stderr, "[fmod] FSOUND_GetVersion -> %.2f\n", (double)version);
     RETV(0);
 }
