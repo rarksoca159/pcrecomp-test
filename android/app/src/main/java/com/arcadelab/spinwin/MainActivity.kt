@@ -1,6 +1,7 @@
 package com.arcadelab.spinwin
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -12,6 +13,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -23,6 +25,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var playButton: Button
     private lateinit var exportSaveButton: Button
+    private lateinit var crashReportButton: Button
 
     private val defaultGameDir by lazy {
         File(Environment.getExternalStorageDirectory(), "Download/Spin & Win")
@@ -44,7 +47,7 @@ class MainActivity : ComponentActivity() {
                 status.text = "Choose a folder on this device's shared internal storage."
             } else {
                 selectedGameDir = folder
-                getPreferences(MODE_PRIVATE).edit()
+                getSharedPreferences("launcher", MODE_PRIVATE).edit()
                     .putString("game_folder", folder.absolutePath).apply()
                 refreshStatus()
             }
@@ -86,7 +89,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        getPreferences(MODE_PRIVATE).getString("game_folder", null)?.let {
+        getSharedPreferences("launcher", MODE_PRIVATE).getString("game_folder", null)?.let {
             selectedGameDir = File(it)
         }
         System.loadLibrary("spinwin_android")
@@ -127,7 +130,7 @@ class MainActivity : ComponentActivity() {
             text = "USE DEFAULT DOWNLOAD FOLDER"
             setOnClickListener {
                 selectedGameDir = null
-                getPreferences(MODE_PRIVATE).edit().remove("game_folder").apply()
+                getSharedPreferences("launcher", MODE_PRIVATE).edit().remove("game_folder").apply()
                 refreshStatus()
             }
         })
@@ -153,6 +156,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         layout.addView(exportSaveButton)
+        crashReportButton = Button(this).apply {
+            text = "VIEW CRASH REPORT"
+            isEnabled = findCrashReport() != null
+            setOnClickListener { showCrashReport() }
+        }
+        layout.addView(crashReportButton)
         playButton = Button(this).apply {
             text = "PLAY SPIN & WIN"
             isEnabled = false
@@ -179,6 +188,7 @@ class MainActivity : ComponentActivity() {
             File(gameDir, "Graphics").isDirectory && File(gameDir, "Audio").isDirectory
         playButton.isEnabled = valid
         refreshSaveButton()
+        refreshCrashReportButton()
         status.text = when {
             !access -> "Allow all files access to use shared storage."
             valid -> "Game files ready in:\n${gameDir.absolutePath}"
@@ -188,6 +198,51 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshSaveButton() {
         if (::exportSaveButton.isInitialized) exportSaveButton.isEnabled = saveFile.isFile
+    }
+
+    private fun refreshCrashReportButton() {
+        if (::crashReportButton.isInitialized) {
+            crashReportButton.isEnabled = findCrashReport() != null
+        }
+    }
+
+    private fun findCrashReport(): File? =
+        listOf(File(gameDir, "crash_report.txt"), File(filesDir, "crash_report.txt"))
+            .filter { it.isFile }
+            .maxByOrNull { it.lastModified() }
+
+    private fun showCrashReport() {
+        val reportFile = findCrashReport()
+        if (reportFile == null) {
+            Toast.makeText(this, "No crash report has been recorded.", Toast.LENGTH_LONG).show()
+            refreshCrashReportButton()
+            return
+        }
+        val report = try {
+            reportFile.readText()
+        } catch (e: Exception) {
+            "Could not read crash report: ${e.message ?: "unknown error"}"
+        }
+        val reportView = TextView(this).apply {
+            text = report
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(28, 20, 28, 20)
+        }
+        val scroll = ScrollView(this).apply { addView(reportView) }
+        AlertDialog.Builder(this)
+            .setTitle("Spin & Win crash report")
+            .setView(scroll)
+            .setNeutralButton("SHARE") { _, _ ->
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Spin & Win crash report")
+                    putExtra(Intent.EXTRA_TEXT, report)
+                }
+                startActivity(Intent.createChooser(share, "Share crash report"))
+            }
+            .setPositiveButton("CLOSE", null)
+            .show()
     }
 
     private fun ensureGameDir() {
