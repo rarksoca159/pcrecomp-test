@@ -1,40 +1,190 @@
 #include <SDL.h>
 #include <cstdint>
+#include <cstdio>
+#include <csignal>
 #include <string>
 #include <unistd.h>
+#include <fcntl.h>
+#include <ucontext.h>
+#include <sys/types.h>
+#include <limits.h>
+
 extern "C" {
 #include "host.h"
 #include "win32hle.h"
 }
 
-/* SDLActivity supplies the imported game directory as argv[1]. */
+namespace {
+char g_game_report_path[PATH_MAX] = {};
+char g_private_report_path[PATH_MAX] = {};
+volatile sig_atomic_t g_runtime_stage = 0;
+
+const char* stage_name(sig_atomic_t stage) {
+    switch (stage) {
+        case 1: return "validate game arguments";
+        case 2: return "change to game directory";
+        case 3: return "initialize SDL";
+        case 4: return "initialize Win32 HLE";
+        case 5: return "open game display";
+        case 6: return "load reconstructed executable";
+        case 7: return "run reconstructed game";
+        default: return "before runtime initialization";
+    }
+}
+
+void write_text(int fd, const char* text) {
+    if (!text) return;
+    const char* end = text;
+    while (*end) ++end;
+    const char* current = text;
+    size_t remaining = static_cast<size_t>(end - text);
+    while (remaining > 0) {
+        const ssize_t count = write(fd, current, remaining);
+        if (count <= 0) return;
+        current += count;
+        remaining -= static_cast<size_t>(count);
+    }
+}
+
+void write_number(int fd, int value) {
+    char buffer[24];
+    int length = snprintf(buffer, sizeof(buffer), "%d", value);
+    if (length > 0) write(fd, buffer, static_cast<size_t>(length));
+}
+
+void write_hex(int fd, uint64_t value) {
+    static const char digits[] = "0123456789abcdef";
+    char buffer[16];
+    for (int i = 15; i >= 0; --i) {
+        buffer[i] = digits[value & 0xfu];
+        value >>= 4;
+    }
+    write(fd, "0x", 2);
+    write(fd, buffer, sizeof(buffer));
+}
+
+int open_report_file() {
+    int fd = -1;
+    if (g_game_report_path[0]) {
+        fd = open(g_game_report_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    }
+    if (fd < 0 && g_private_report_path[0]) {
+        fd = open(g_private_report_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    }
+    return fd;
+}
+
+void append_startup_failure(const char* stage, const char* message) {
+    const int fd = open_report_file();
+    if (fd < 0) return;
+    write_text(fd, "\n=== NATIVE STARTUP FAILURE ===\nStage: ");
+    write_text(fd, stage);
+    write_text(fd, "\nDetails: ");
+    write_text(fd, message);
+    write_text(fd, "\n");
+    close(fd);
+}
+
+void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
+    const int fd = open_report_file();
+    if (fd >= 0) {
+        write_text(fd, "\n=== NATIVE CRASH ===\nSignal: ");
+        write_number(fd, signal_number);
+        write_text(fd, "\nLast runtime stage: ");
+        write_text(fd, stage_name(g_runtime_stage));
+        if (info) {
+            write_text(fd, "\nSignal code: ");
+            write_number(fd, info->si_code);
+            write_text(fd, "\nFault address: ");
+            write_hex(fd, reinterpret_cast<uintptr_t>(info->si_addr));
+        }
+#if defined(__aarch64__)
+        if (context) {
+            const ucontext_t* machine = static_cast<const ucontext_t*>(context);
+            write_text(fd, "\nProgram counter (PC): ");
+            write_hex(fd, machine->uc_mcontext.pc);
+            write_text(fd, "\nLink register (LR): ");
+            write_hex(fd, machine->uc_mcontext.regs[30]);
+            write_text(fd, "\nStack pointer (SP): ");
+            write_hex(fd, machine->uc_mcontext.sp);
+        }
+#endif
+        write_text(fd, "\n");
+        fsync(fd);
+        close(fd);
+    }
+    kill(getpid(), signal_number);
+    _exit(128 + signal_number);
+}
+
+void install_crash_handlers() {
+    struct sigaction action = {};
+    sigemptyset(&action.sa_mask);
+    action.sa_sigaction = fatal_signal_handler;
+    action.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    const int signals[] = { SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE };
+    for (int signal_number : signals) {
+        sigaction(signal_number, &action, nullptr);
+    }
+}
+} // namespace
+
+/* SDLActivity supplies the game directory and a private fallback report path. */
 extern "C" int SDL_main(int argc, char** argv) {
     if (argc < 2 || !argv || !argv[1] || !argv[1][0]) {
         return 10;
     }
+
     const std::string gameDir(argv[1]);
+    snprintf(g_game_report_path, sizeof(g_game_report_path),
+             "%s/crash_report.txt", gameDir.c_str());
+    if (argc >= 3 && argv[2] && argv[2][0]) {
+        snprintf(g_private_report_path, sizeof(g_private_report_path), "%s", argv[2]);
+    }
+
+    install_crash_handlers();
+    g_runtime_stage = 1;
+
+    g_runtime_stage = 2;
     if (chdir(gameDir.c_str()) != 0) {
+        append_startup_failure(stage_name(g_runtime_stage), "Could not change to the game folder.");
         return 11;
     }
+
     const std::string exePath = gameDir + "/SpinWin.exe";
     hle_set_drive('C', gameDir.c_str());
+
+    g_runtime_stage = 3;
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
+        append_startup_failure(stage_name(g_runtime_stage), SDL_GetError());
         return 12;
     }
 #ifdef __ANDROID__
-    /* Start SDL text input so committed Android keyboard characters arrive as SDL_TEXTINPUT. */
     SDL_StartTextInput();
 #endif
+
+    g_runtime_stage = 4;
     recomp_host_init();
+
+    g_runtime_stage = 5;
     if (hle_screen_open("Spin & Win", 1, 0) != 0) {
+        append_startup_failure(stage_name(g_runtime_stage), "The game display could not be opened.");
         SDL_Quit();
         return 13;
     }
+
+    g_runtime_stage = 6;
     if (recomp_host_boot_permissive(exePath.c_str()) != 0) {
+        append_startup_failure(stage_name(g_runtime_stage), "The reconstructed executable could not be started.");
         SDL_Quit();
         return 14;
     }
+
+    g_runtime_stage = 7;
     const uint32_t result = recomp_host_run();
+    if (result != 0) {
+        append_startup_failure(stage_name(g_runtime_stage), "The game runtime returned a non-zero exit code.");
+    }
     SDL_Quit();
     return static_cast<int>(result);
 }
