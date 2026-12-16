@@ -21,6 +21,17 @@ directory, so the game reads its assets and writes `settings.bin` there.
 The launcher provides save import/export and the **PLAY SPIN & WIN** action.
 It has no separate graphics test screen.
 
+## Crash diagnosis
+
+Fatal native signals (SIGSEGV, SIGABRT, SIGBUS, SIGILL, and SIGFPE), Java/Kotlin
+uncaught exceptions, and native startup failures are appended to
+`crash_report.txt` in the game folder. The report includes the last native
+runtime stage and, on ARM64, the fault address, PC, LR, and SP. If shared
+storage cannot be written, the app keeps a fallback report in its private
+files directory. Use **VIEW CRASH REPORT** in the launcher to read or share
+the report. This is crash-only reporting; it does not enable continuous
+startup or file tracing.
+
 ## Runtime
 
 - SDL 2.30.11 is built from the official source and linked into the native JNI
