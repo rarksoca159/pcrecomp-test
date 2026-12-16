@@ -125,14 +125,46 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
         }
         write_text(fd, "\nGuest memory base: ");
         write_hex(fd, static_cast<uint64_t>(g_mem_base));
+        write_text(fd, "\nGuest function entry: ");
+        write_hex(fd, g_cur_func);
         write_text(fd, "\nGuest EAX: ");
         write_hex(fd, g_eax);
+        write_text(fd, "\nGuest ECX: ");
+        write_hex(fd, g_ecx);
+        write_text(fd, "\nGuest EDX: ");
+        write_hex(fd, g_edx);
+        write_text(fd, "\nGuest EBX: ");
+        write_hex(fd, g_ebx);
         write_text(fd, "\nGuest ESP: ");
         write_hex(fd, g_esp);
+        write_text(fd, "\nGuest EBP: ");
+        write_hex(fd, g_ebp);
+        write_text(fd, "\nGuest ESI: ");
+        write_hex(fd, g_esi);
+        write_text(fd, "\nGuest EDI: ");
+        write_hex(fd, g_edi);
+        if (info && g_mem_base) {
+            const uintptr_t fault = reinterpret_cast<uintptr_t>(info->si_addr);
+            const uintptr_t base = static_cast<uintptr_t>(g_mem_base);
+            if (fault >= base && fault - base < 0x100000000ull) {
+                write_text(fd, "\nGuest fault VA: ");
+                write_hex(fd, static_cast<uint32_t>(fault - base));
+            }
+        }
         write_text(fd, "\nLast Win32 import: ");
         write_text(fd, g_cur_import ? g_cur_import : "(none)");
         write_text(fd, "\nLast DirectDraw operation: ");
         write_text(fd, hle_ddraw_last_operation());
+        write_text(fd, "\nIndirect call history (caller -> target, oldest first):");
+        const uint32_t calls = g_icall_count < 16u ? g_icall_count : 16u;
+        const uint32_t end = g_icall_trace_idx;
+        for (uint32_t i = 0; i < calls; ++i) {
+            const uint32_t slot = (end - calls + i) & (ICALL_TRACE_SIZE - 1u);
+            write_text(fd, "\n  ");
+            write_hex(fd, g_icall_from[slot]);
+            write_text(fd, " -> ");
+            write_hex(fd, g_icall_trace[slot]);
+        }
 #if defined(__aarch64__)
         if (context) {
             const ucontext_t* machine = static_cast<const ucontext_t*>(context);
