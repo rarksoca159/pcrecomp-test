@@ -1,13 +1,8 @@
 name: Build Spin & Win Android APK
-# Rebuild Android APK after native finger down/up touch handling
+
 on:
   workflow_dispatch:
-  push:
-    branches: [ "main" ]
-    paths:
-      - "android/**"
-      - "runtime/win32hle/**"
-      - ".github/workflows/android-apk.yml"
+
 jobs:
   build:
     runs-on: ubuntu-latest
