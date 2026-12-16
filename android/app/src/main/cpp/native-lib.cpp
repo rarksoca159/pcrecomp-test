@@ -129,6 +129,14 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
         write_hex(fd, g_cur_func);
         write_text(fd, "\nGuest caller function: ");
         write_hex(fd, g_cur_caller_func);
+        write_text(fd, "\nLast guest copy call site: ");
+        write_hex(fd, g_recomp_last_call_site);
+        write_text(fd, "\nLast guest copy destination: ");
+        write_hex(fd, g_recomp_last_call_args[0]);
+        write_text(fd, "\nLast guest copy source: ");
+        write_hex(fd, g_recomp_last_call_args[1]);
+        write_text(fd, "\nLast guest copy length: ");
+        write_hex(fd, g_recomp_last_call_args[2]);
         write_text(fd, "\nGuest EAX: ");
         write_hex(fd, g_eax);
         write_text(fd, "\nGuest ECX: ");
