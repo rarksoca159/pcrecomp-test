@@ -89,9 +89,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        getSharedPreferences("launcher", MODE_PRIVATE).getString("game_folder", null)?.let {
-            selectedGameDir = File(it)
-        }
+        val launcherPreferences = getSharedPreferences("launcher", MODE_PRIVATE)
+        val savedFolder = launcherPreferences.getString("game_folder", null)
+            ?: getPreferences(MODE_PRIVATE).getString("game_folder", null)?.also {
+                launcherPreferences.edit().putString("game_folder", it).apply()
+            }
+        savedFolder?.let { selectedGameDir = File(it) }
         System.loadLibrary("spinwin_android")
         buildScreen()
         refreshStatus()
