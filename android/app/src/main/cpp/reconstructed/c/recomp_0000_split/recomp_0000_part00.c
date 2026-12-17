@@ -3311,6 +3311,10 @@ L_00402110:
     _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
     _flag_k = FK_CMP;
     PUSH32(esp, edi); /* 0x0040211B: push edi */
+    /* This callback only supports selectors 0..4. Values above 4 are stale
+       object/state pointers, not row indices; return no match instead of
+       calculating an address outside the fixed table. */
+    if (CMP_A(_flag_a, _flag_b)) goto L_00402143;
     if (CMP_NE(_flag_a, _flag_b)) goto L_004021F0; /* 0x0040211C: jne 0x4021f0 */
 
 L_00402122:
