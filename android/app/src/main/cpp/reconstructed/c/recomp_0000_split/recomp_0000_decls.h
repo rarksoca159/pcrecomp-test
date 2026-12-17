@@ -484,6 +484,7 @@ void sub_004142B1(void);
 void sub_004142B2(void);
 void sub_004142EC(void);
 void sub_00414320(void);
+void sub_004145BC(void);
 void sub_00414655(void);
 void sub_004146C2(void);
 void sub_004146D4(void);
