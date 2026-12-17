@@ -486,7 +486,8 @@ void sub_0041429A(void);  /* 0x0041429A */
 void sub_004142B1(void);  /* 0x004142B1 */
 void sub_004142B2(void);  /* 0x004142B2 */
 void sub_004142EC(void);  /* 0x004142EC */
-void sub_00414320(void);  /* 0x00414320 */
+void sub_00414320(void);
+void sub_004145BC(void);  /* 0x00414320 */
 void sub_00414655(void);  /* 0x00414655 */
 void sub_004146C2(void);  /* 0x004146C2 */
 void sub_004146D4(void);  /* 0x004146D4 */
