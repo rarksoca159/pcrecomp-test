@@ -2457,6 +2457,88 @@ L_0041463C:
 
 }
 
+
+void sub_004145BC(void) {
+    int _fpu_cmp = 0;
+    uint32_t _cf = 0;  /* carry flag */
+    int _df = 1;  /* direction flag (1=forward, -1=backward) */
+    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
+    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
+    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
+    RECOMP_ENTER(0x004145BCu);
+
+L_004145BC:
+    eax = MEM32(esi + ecx * 4 + 0x18); /* 0x004145BC: mov eax, dword ptr [esi + ecx*4 + 0x18] */
+    MEM32(edi + ecx * 4 + 0x18) = eax; /* 0x004145C0: mov dword ptr [edi + ecx*4 + 0x18], eax */
+    eax = MEM32(esi + ecx * 4 + 0x14); /* 0x004145C4: mov eax, dword ptr [esi + ecx*4 + 0x14] */
+    MEM32(edi + ecx * 4 + 0x14) = eax; /* 0x004145C8: mov dword ptr [edi + ecx*4 + 0x14], eax */
+    eax = MEM32(esi + ecx * 4 + 0x10); /* 0x004145CC: mov eax, dword ptr [esi + ecx*4 + 0x10] */
+    MEM32(edi + ecx * 4 + 0x10) = eax; /* 0x004145D0: mov dword ptr [edi + ecx*4 + 0x10], eax */
+    eax = MEM32(esi + ecx * 4 + 0xC); /* 0x004145D4: mov eax, dword ptr [esi + ecx*4 + 0xc] */
+    MEM32(edi + ecx * 4 + 0xC) = eax; /* 0x004145D8: mov dword ptr [edi + ecx*4 + 0xc], eax */
+    eax = MEM32(esi + ecx * 4 + 0x8); /* 0x004145DC: mov eax, dword ptr [esi + ecx*4 + 8] */
+    MEM32(edi + ecx * 4 + 0x8) = eax; /* 0x004145E0: mov dword ptr [edi + ecx*4 + 0x8], eax */
+    eax = MEM32(esi + ecx * 4 + 0x4); /* 0x004145E4: mov eax, dword ptr [esi + ecx*4 + 0x4] */
+    MEM32(edi + ecx * 4 + 0x4) = eax; /* 0x004145E8: mov dword ptr [edi + ecx*4 + 0x4], eax */
+    eax = ecx * 4; /* 0x004145EC: lea eax, [ecx*4] */
+    _flag_a = (uint32_t)(esi); _flag_b = (uint32_t)(eax);
+    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
+    esi = esi + eax; /* 0x004145F3: add esi, eax */
+    _flag_k = FK_ADD;
+    _flag_a = (uint32_t)(edi); _flag_b = (uint32_t)(eax);
+    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
+    edi = edi + eax; /* 0x004145F5: add edi, eax */
+    _flag_k = FK_ADD;
+    { uint32_t _jt = MEM32(edx * 4 + 0x414600); /* 0x004145F7: jmp dword ptr [edx*4 + 0x414600] */
+    switch (_jt) {
+    case 0x00414610u: goto L_00414610;
+    case 0x00414618u: goto L_00414618;
+    case 0x00414628u: goto L_00414628;
+    case 0x0041463Cu: goto L_0041463C;
+    default: RECOMP_ITAIL(_jt); return;
+    } }
+
+L_00414610:
+    eax = MEM32(ebp + 0x8); /* 0x00414610: mov eax, dword ptr [ebp + 8] */
+    esi = POP32_VAL(esp); /* 0x00414613: pop esi */
+    edi = POP32_VAL(esp); /* 0x00414614: pop edi */
+    esp = ebp; ebp = POP32_VAL(esp); /* 0x00414615: leave */
+    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00414616: ret */
+
+L_00414618:
+    SET_LO8(eax, MEM8(esi + 0x3)); /* 0x00414618: mov al, byte ptr [esi + 3] */
+    MEM8(edi + 0x3) = (uint8_t)(LO8(eax)); /* 0x0041461B: mov byte ptr [edi + 3], al */
+    eax = MEM32(ebp + 0x8); /* 0x0041461E: mov eax, dword ptr [ebp + 8] */
+    esi = POP32_VAL(esp); /* 0x00414621: pop esi */
+    edi = POP32_VAL(esp); /* 0x00414622: pop edi */
+    esp = ebp; ebp = POP32_VAL(esp); /* 0x00414623: leave */
+    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00414624: ret */
+
+L_00414628:
+    SET_LO8(eax, MEM8(esi + 0x3)); /* 0x00414628: mov al, byte ptr [esi + 3] */
+    MEM8(edi + 0x3) = (uint8_t)(LO8(eax)); /* 0x0041462B: mov byte ptr [edi + 3], al */
+    SET_LO8(eax, MEM8(esi + 0x2)); /* 0x0041462E: mov al, byte ptr [esi + 2] */
+    MEM8(edi + 0x2) = (uint8_t)(LO8(eax)); /* 0x00414631: mov byte ptr [edi + 2], al */
+    eax = MEM32(ebp + 0x8); /* 0x00414634: mov eax, dword ptr [ebp + 8] */
+    esi = POP32_VAL(esp); /* 0x00414637: pop esi */
+    edi = POP32_VAL(esp); /* 0x00414638: pop edi */
+    esp = ebp; ebp = POP32_VAL(esp); /* 0x00414639: leave */
+    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041463A: ret */
+
+L_0041463C:
+    SET_LO8(eax, MEM8(esi + 0x3)); /* 0x0041463C: mov al, byte ptr [esi + 3] */
+    MEM8(edi + 0x3) = (uint8_t)(LO8(eax)); /* 0x0041463F: mov byte ptr [edi + 3], al */
+    SET_LO8(eax, MEM8(esi + 0x2)); /* 0x00414642: mov al, byte ptr [esi + 2] */
+    MEM8(edi + 0x2) = (uint8_t)(LO8(eax)); /* 0x00414645: mov byte ptr [edi + 2], al */
+    SET_LO8(eax, MEM8(esi + 0x1)); /* 0x00414648: mov al, byte ptr [esi + 1] */
+    MEM8(edi + 0x1) = (uint8_t)(LO8(eax)); /* 0x0041464B: mov byte ptr [edi + 1], al */
+    eax = MEM32(ebp + 0x8); /* 0x0041464E: mov eax, dword ptr [ebp + 8] */
+    esi = POP32_VAL(esp); /* 0x00414651: pop esi */
+    edi = POP32_VAL(esp); /* 0x00414652: pop edi */
+    esp = ebp; ebp = POP32_VAL(esp); /* 0x00414653: leave */
+    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00414654: ret */
+}
+
 void sub_00414655(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
