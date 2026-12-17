@@ -8,6 +8,18 @@
 #include <math.h>
 #include <string.h>
 
+extern volatile uint32_t g_recomp_402110_mode;
+extern volatile uint32_t g_recomp_402110_entry_esp;
+extern volatile uint32_t g_recomp_402110_arg0;
+extern volatile uint32_t g_recomp_402110_arg1;
+extern volatile uint32_t g_recomp_402110_arg2;
+extern volatile uint32_t g_recomp_402110_loaded_ebx;
+extern volatile uint32_t g_recomp_402110_loaded_ebp;
+extern volatile uint32_t g_recomp_402110_search_esi;
+extern volatile uint32_t g_recomp_402110_record_edi;
+extern volatile uint32_t g_recomp_402110_first_copy_args[3];
+extern volatile uint32_t g_recomp_402110_second_copy_args[3];
+
 void sub_00401000(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -3285,6 +3297,11 @@ void sub_00402110(void) {
     RECOMP_ENTER(0x00402110u);
 
 L_00402110:
+    g_recomp_402110_mode = MEM32(0x8EA718);
+    g_recomp_402110_entry_esp = esp;
+    g_recomp_402110_arg0 = MEM32(esp + 4);
+    g_recomp_402110_arg1 = MEM32(esp + 8);
+    g_recomp_402110_arg2 = MEM32(esp + 12);
     eax = MEM32(0x8EA718); /* 0x00402110: mov eax, dword ptr [0x8ea718] */
     PUSH32(esp, ebx); /* 0x00402115: push ebx */
     PUSH32(esp, ebp); /* 0x00402116: push ebp */
@@ -3294,11 +3311,17 @@ L_00402110:
     _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
     _flag_k = FK_CMP;
     PUSH32(esp, edi); /* 0x0040211B: push edi */
+    /* This callback only supports selectors 0..4. Values above 4 are stale
+       object/state pointers, not row indices; return no match instead of
+       calculating an address outside the fixed table. */
+    if (CMP_A(_flag_a, _flag_b)) goto L_00402143;
     if (CMP_NE(_flag_a, _flag_b)) goto L_004021F0; /* 0x0040211C: jne 0x4021f0 */
 
 L_00402122:
     ebx = MEM32(esp + 0x14); /* 0x00402122: mov ebx, dword ptr [esp + 0x14] */
     ebp = MEM32(esp + 0x18); /* 0x00402126: mov ebp, dword ptr [esp + 0x18] */
+    g_recomp_402110_loaded_ebx = ebx;
+    g_recomp_402110_loaded_ebp = ebp;
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     esi = 0; /* 0x0040212A: xor esi, esi */
     _cf = 0;
@@ -3368,6 +3391,11 @@ L_0040215C:
     edx = eax + 0x8EAF6C; /* 0x0040217C: lea edx, [eax + 0x8eaf6c] */
     PUSH32(esp, ecx); /* 0x00402182: push ecx */
     PUSH32(esp, edx); /* 0x00402183: push edx */
+    g_recomp_402110_search_esi = esi;
+    g_recomp_402110_record_edi = edi;
+    g_recomp_402110_first_copy_args[0] = MEM32(esp);
+    g_recomp_402110_first_copy_args[1] = MEM32(esp + 4);
+    g_recomp_402110_first_copy_args[2] = MEM32(esp + 8);
     g_recomp_last_call_site = 0x00402184u;
     g_recomp_last_call_args[0] = MEM32(esp);
     g_recomp_last_call_args[1] = MEM32(esp + 4);
@@ -3385,6 +3413,11 @@ L_0040215C:
     eax = edi * 4 + 0x8EA60C; /* 0x0040219F: lea eax, [edi*4 + 0x8ea60c] */
     PUSH32(esp, edx); /* 0x004021A6: push edx */
     PUSH32(esp, eax); /* 0x004021A7: push eax */
+    g_recomp_402110_search_esi = esi;
+    g_recomp_402110_record_edi = edi;
+    g_recomp_402110_second_copy_args[0] = MEM32(esp);
+    g_recomp_402110_second_copy_args[1] = MEM32(esp + 4);
+    g_recomp_402110_second_copy_args[2] = MEM32(esp + 8);
     g_recomp_last_call_site = 0x004021A8u;
     g_recomp_last_call_args[0] = MEM32(esp);
     g_recomp_last_call_args[1] = MEM32(esp + 4);
@@ -3441,6 +3474,8 @@ L_0040215C:
 L_004021F0:
     ebx = MEM32(esp + 0x14); /* 0x004021F0: mov ebx, dword ptr [esp + 0x14] */
     ebp = MEM32(esp + 0x18); /* 0x004021F4: mov ebp, dword ptr [esp + 0x18] */
+    g_recomp_402110_loaded_ebx = ebx;
+    g_recomp_402110_loaded_ebp = ebp;
     _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
     esi = 0; /* 0x004021F8: xor esi, esi */
     _cf = 0;

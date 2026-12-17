@@ -14,6 +14,27 @@ extern "C" {
 #include "win32hle.h"
 }
 
+extern "C" {
+volatile uint32_t g_recomp_414320_entry_esp = 0;
+volatile uint32_t g_recomp_414320_arg_dst = 0;
+volatile uint32_t g_recomp_414320_arg_src = 0;
+volatile uint32_t g_recomp_414320_arg_len = 0;
+}
+
+extern "C" {
+volatile uint32_t g_recomp_402110_mode = 0;
+volatile uint32_t g_recomp_402110_entry_esp = 0;
+volatile uint32_t g_recomp_402110_arg0 = 0;
+volatile uint32_t g_recomp_402110_arg1 = 0;
+volatile uint32_t g_recomp_402110_arg2 = 0;
+volatile uint32_t g_recomp_402110_loaded_ebx = 0;
+volatile uint32_t g_recomp_402110_loaded_ebp = 0;
+volatile uint32_t g_recomp_402110_search_esi = 0;
+volatile uint32_t g_recomp_402110_record_edi = 0;
+volatile uint32_t g_recomp_402110_first_copy_args[3] = {};
+volatile uint32_t g_recomp_402110_second_copy_args[3] = {};
+}
+
 namespace {
 char g_game_report_path[PATH_MAX] = {};
 char g_private_report_path[PATH_MAX] = {};
@@ -137,6 +158,44 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
         write_hex(fd, g_recomp_last_call_args[1]);
         write_text(fd, "\nLast guest copy length: ");
         write_hex(fd, g_recomp_last_call_args[2]);
+        write_text(fd, "\nsub_00402110 mode: ");
+        write_hex(fd, g_recomp_402110_mode);
+        write_text(fd, "\nsub_00402110 entry ESP: ");
+        write_hex(fd, g_recomp_402110_entry_esp);
+        write_text(fd, "\nsub_00402110 incoming arg0: ");
+        write_hex(fd, g_recomp_402110_arg0);
+        write_text(fd, "\nsub_00402110 incoming arg1: ");
+        write_hex(fd, g_recomp_402110_arg1);
+        write_text(fd, "\nsub_00402110 incoming arg2: ");
+        write_hex(fd, g_recomp_402110_arg2);
+        write_text(fd, "\nsub_00402110 loaded EBX: ");
+        write_hex(fd, g_recomp_402110_loaded_ebx);
+        write_text(fd, "\nsub_00402110 loaded EBP: ");
+        write_hex(fd, g_recomp_402110_loaded_ebp);
+        write_text(fd, "\nsub_00402110 search ESI: ");
+        write_hex(fd, g_recomp_402110_search_esi);
+        write_text(fd, "\nsub_00402110 record EDI: ");
+        write_hex(fd, g_recomp_402110_record_edi);
+        write_text(fd, "\nsub_00402110 first copy args [dst,src,len]: ");
+        write_hex(fd, g_recomp_402110_first_copy_args[0]);
+        write_text(fd, ", ");
+        write_hex(fd, g_recomp_402110_first_copy_args[1]);
+        write_text(fd, ", ");
+        write_hex(fd, g_recomp_402110_first_copy_args[2]);
+        write_text(fd, "\nsub_00402110 second copy args [dst,src,len]: ");
+        write_hex(fd, g_recomp_402110_second_copy_args[0]);
+        write_text(fd, ", ");
+        write_hex(fd, g_recomp_402110_second_copy_args[1]);
+        write_text(fd, ", ");
+        write_hex(fd, g_recomp_402110_second_copy_args[2]);
+        write_text(fd, "\nsub_00414320 entry ESP: ");
+        write_hex(fd, g_recomp_414320_entry_esp);
+        write_text(fd, "\nsub_00414320 destination: ");
+        write_hex(fd, g_recomp_414320_arg_dst);
+        write_text(fd, "\nsub_00414320 source: ");
+        write_hex(fd, g_recomp_414320_arg_src);
+        write_text(fd, "\nsub_00414320 length: ");
+        write_hex(fd, g_recomp_414320_arg_len);
         write_text(fd, "\nGuest EAX: ");
         write_hex(fd, g_eax);
         write_text(fd, "\nGuest ECX: ");

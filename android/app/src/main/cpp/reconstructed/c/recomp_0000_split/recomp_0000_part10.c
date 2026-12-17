@@ -8,6 +8,11 @@
 #include <math.h>
 #include <string.h>
 
+extern volatile uint32_t g_recomp_414320_entry_esp;
+extern volatile uint32_t g_recomp_414320_arg_dst;
+extern volatile uint32_t g_recomp_414320_arg_src;
+extern volatile uint32_t g_recomp_414320_arg_len;
+
 void sub_00413F00(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -1598,6 +1603,10 @@ void sub_00414320(void) {
     RECOMP_ENTER(0x00414320u);
 
 L_00414320:
+    g_recomp_414320_entry_esp = esp;
+    g_recomp_414320_arg_dst = MEM32(esp + 4);
+    g_recomp_414320_arg_src = MEM32(esp + 8);
+    g_recomp_414320_arg_len = MEM32(esp + 12);
     PUSH32(esp, ebp); /* 0x00414320: push ebp */
     ebp = esp; /* 0x00414321: mov ebp, esp */
     PUSH32(esp, edi); /* 0x00414323: push edi */
@@ -2130,7 +2139,13 @@ L_004144E0:
     case 0x004144A0u: goto L_004144A0;
     case 0x00414518u: goto L_00414518;
     case 0x00414538u: goto L_00414538;
-    case 0x00414560u: goto L_00414560;
+    case 0x004145B4u: goto L_004145B4;
+    case 0x004145BCu: goto L_004145BC;
+    case 0x004145C4u: goto L_004145C4;
+    case 0x004145CCu: goto L_004145CC;
+    case 0x004145D4u: goto L_004145D4;
+    case 0x004145DCu: goto L_004145DC;
+    case 0x004145E4u: goto L_004145E4;
     case 0x004145F7u: goto L_004145F7;
     case 0x00414610u: goto L_00414610;
     case 0x00414618u: goto L_00414618;
@@ -2138,6 +2153,48 @@ L_004144E0:
     case 0x0041463Cu: goto L_0041463C;
     default: RECOMP_ITAIL(_jt); return;
     } }
+
+/* The backwards-copy table at 0x4145B0 indexes into these internal
+ * blocks with negative ECX values. They are labels in this same function,
+ * not separately dispatched functions. Keeping them local preserves the
+ * original overlap-safe copy and the caller's guest stack/register state. */
+L_004145B4:
+    eax = MEM32(esi + ecx * 4 + 0x1C); /* 0x004145B4: mov eax, [esi + ecx*4 + 0x1c] */
+    MEM32(edi + ecx * 4 + 0x1C) = eax; /* 0x004145B8: mov [edi + ecx*4 + 0x1c], eax */
+
+L_004145BC:
+    eax = MEM32(esi + ecx * 4 + 0x18); /* 0x004145BC: mov eax, [esi + ecx*4 + 0x18] */
+    MEM32(edi + ecx * 4 + 0x18) = eax; /* 0x004145C0: mov [edi + ecx*4 + 0x18], eax */
+
+L_004145C4:
+    eax = MEM32(esi + ecx * 4 + 0x14); /* 0x004145C4: mov eax, [esi + ecx*4 + 0x14] */
+    MEM32(edi + ecx * 4 + 0x14) = eax; /* 0x004145C8: mov [edi + ecx*4 + 0x14], eax */
+
+L_004145CC:
+    eax = MEM32(esi + ecx * 4 + 0x10); /* 0x004145CC: mov eax, [esi + ecx*4 + 0x10] */
+    MEM32(edi + ecx * 4 + 0x10) = eax; /* 0x004145D0: mov [edi + ecx*4 + 0x10], eax */
+
+L_004145D4:
+    eax = MEM32(esi + ecx * 4 + 0x0C); /* 0x004145D4: mov eax, [esi + ecx*4 + 0x0c] */
+    MEM32(edi + ecx * 4 + 0x0C) = eax; /* 0x004145D8: mov [edi + ecx*4 + 0x0c], eax */
+
+L_004145DC:
+    eax = MEM32(esi + ecx * 4 + 0x08); /* 0x004145DC: mov eax, [esi + ecx*4 + 0x08] */
+    MEM32(edi + ecx * 4 + 0x08) = eax; /* 0x004145E0: mov [edi + ecx*4 + 0x08], eax */
+
+L_004145E4:
+    eax = MEM32(esi + ecx * 4 + 0x04); /* 0x004145E4: mov eax, [esi + ecx*4 + 0x04] */
+    MEM32(edi + ecx * 4 + 0x04) = eax; /* 0x004145E8: mov [edi + ecx*4 + 0x04], eax */
+    eax = ecx * 4; /* 0x004145EC: lea eax, [ecx*4] */
+    _flag_a = (uint32_t)(esi); _flag_b = (uint32_t)(eax);
+    _cf = (uint32_t)((uint32_t)(esi + eax) < (uint32_t)esi);
+    esi = esi + eax; /* 0x004145F3: add esi, eax */
+    _flag_k = FK_ADD;
+    _flag_a = (uint32_t)(edi); _flag_b = (uint32_t)(eax);
+    _cf = (uint32_t)((uint32_t)(edi + eax) < (uint32_t)edi);
+    edi = edi + eax; /* 0x004145F5: add edi, eax */
+    _flag_k = FK_ADD;
+    goto L_004145F7;
 
 L_004144EC:
     eax = edi; /* 0x004144EC: mov eax, edi */
