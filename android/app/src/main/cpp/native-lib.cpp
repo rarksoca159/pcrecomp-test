@@ -1,4 +1,5 @@
 #include <SDL.h>
+#include <jni.h>
 #include <cstdint>
 #include <cstdio>
 #include <csignal>
@@ -268,6 +269,17 @@ void install_crash_handlers() {
     }
 }
 } // namespace
+
+/* Android RTS overlay buttons inject real Win32 virtual-key transitions.
+ * VK and scan codes match the physical number-row keys. */
+extern "C" JNIEXPORT void JNICALL
+Java_com_arcadelab_spinwin_SDLGameActivity_nativeSendVirtualKey(
+        JNIEnv*, jobject, jint vk, jint scan, jboolean down) {
+    mach_enter();
+    hle_input_key(down == JNI_TRUE, static_cast<uint32_t>(vk),
+                  static_cast<uint32_t>(scan));
+    mach_leave();
+}
 
 /* SDLActivity supplies the game directory and a private fallback report path. */
 extern "C" int SDL_main(int argc, char** argv) {
