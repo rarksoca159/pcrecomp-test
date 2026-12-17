@@ -486,6 +486,7 @@ const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { 0x004142B2u, sub_004142B2 },
     { 0x004142ECu, sub_004142EC },
     { 0x00414320u, sub_00414320 },
+    { 0x004145BCu, sub_004145BC },
     { 0x00414655u, sub_00414655 },
     { 0x004146C2u, sub_004146C2 },
     { 0x004146D4u, sub_004146D4 },
