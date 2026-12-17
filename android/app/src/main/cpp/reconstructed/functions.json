@@ -6514,6 +6514,16 @@
     "calls_to": []
   },
   {
+    "address": "0x004145BC",
+    "address_int": 4277692,
+    "name": "sub_004145BC",
+    "size": 8,
+    "num_blocks": 5,
+    "num_instructions": 48,
+    "is_thunk": false,
+    "calls_to": []
+  },
+  {
     "address": "0x00414655",
     "address_int": 4277845,
     "name": "sub_00414655",
