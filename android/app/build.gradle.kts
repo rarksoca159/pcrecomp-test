@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("KEY_ALIAS")
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+
 android {
     namespace = "com.arcadelab.spinwin"
     compileSdk = 35
@@ -17,7 +22,25 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
-    // Keep Java and Kotlin bytecode targets aligned for Android builds.
+    signingConfigs {
+        create("release") {
+            storeFile = file(releaseKeystorePath ?: "missing-release-keystore.jks")
+            storePassword = releaseKeystorePassword.orEmpty()
+            keyAlias = releaseKeyAlias.orEmpty()
+            keyPassword = releaseKeyPassword.orEmpty()
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            val signingValues = listOf(releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword)
+            if (signingValues.any { it.isNullOrBlank() }) {
+                throw GradleException("Release signing is not configured. Set ANDROID_KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD.")
+            }
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
