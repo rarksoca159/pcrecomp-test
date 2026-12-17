@@ -15,6 +15,13 @@ extern "C" {
 }
 
 extern "C" {
+volatile uint32_t g_recomp_414320_entry_esp = 0;
+volatile uint32_t g_recomp_414320_arg_dst = 0;
+volatile uint32_t g_recomp_414320_arg_src = 0;
+volatile uint32_t g_recomp_414320_arg_len = 0;
+}
+
+extern "C" {
 volatile uint32_t g_recomp_402110_mode = 0;
 volatile uint32_t g_recomp_402110_entry_esp = 0;
 volatile uint32_t g_recomp_402110_arg0 = 0;
@@ -181,6 +188,14 @@ void fatal_signal_handler(int signal_number, siginfo_t* info, void* context) {
         write_hex(fd, g_recomp_402110_second_copy_args[1]);
         write_text(fd, ", ");
         write_hex(fd, g_recomp_402110_second_copy_args[2]);
+        write_text(fd, "\nsub_00414320 entry ESP: ");
+        write_hex(fd, g_recomp_414320_entry_esp);
+        write_text(fd, "\nsub_00414320 destination: ");
+        write_hex(fd, g_recomp_414320_arg_dst);
+        write_text(fd, "\nsub_00414320 source: ");
+        write_hex(fd, g_recomp_414320_arg_src);
+        write_text(fd, "\nsub_00414320 length: ");
+        write_hex(fd, g_recomp_414320_arg_len);
         write_text(fd, "\nGuest EAX: ");
         write_hex(fd, g_eax);
         write_text(fd, "\nGuest ECX: ");
