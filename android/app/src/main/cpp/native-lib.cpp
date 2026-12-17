@@ -1,17 +1,3 @@
-extern "C" {
-volatile uint32_t g_recomp_402110_mode = 0;
-volatile uint32_t g_recomp_402110_entry_esp = 0;
-volatile uint32_t g_recomp_402110_arg0 = 0;
-volatile uint32_t g_recomp_402110_arg1 = 0;
-volatile uint32_t g_recomp_402110_arg2 = 0;
-volatile uint32_t g_recomp_402110_loaded_ebx = 0;
-volatile uint32_t g_recomp_402110_loaded_ebp = 0;
-volatile uint32_t g_recomp_402110_search_esi = 0;
-volatile uint32_t g_recomp_402110_record_edi = 0;
-volatile uint32_t g_recomp_402110_first_copy_args[3] = {};
-volatile uint32_t g_recomp_402110_second_copy_args[3] = {};
-}
-
 #include <SDL.h>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +12,20 @@ volatile uint32_t g_recomp_402110_second_copy_args[3] = {};
 extern "C" {
 #include "host.h"
 #include "win32hle.h"
+}
+
+extern "C" {
+volatile uint32_t g_recomp_402110_mode = 0;
+volatile uint32_t g_recomp_402110_entry_esp = 0;
+volatile uint32_t g_recomp_402110_arg0 = 0;
+volatile uint32_t g_recomp_402110_arg1 = 0;
+volatile uint32_t g_recomp_402110_arg2 = 0;
+volatile uint32_t g_recomp_402110_loaded_ebx = 0;
+volatile uint32_t g_recomp_402110_loaded_ebp = 0;
+volatile uint32_t g_recomp_402110_search_esi = 0;
+volatile uint32_t g_recomp_402110_record_edi = 0;
+volatile uint32_t g_recomp_402110_first_copy_args[3] = {};
+volatile uint32_t g_recomp_402110_second_copy_args[3] = {};
 }
 
 namespace {
