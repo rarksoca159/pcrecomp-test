@@ -17,6 +17,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.
 - [Prize-result dispatch and mode tables](SPINWIN_PRIZE_RESULT_DISPATCH.md) — all five 28-sector distributions, the 16-result jump table, resource selection, and the separate reward callbacks.
 - [Game01–Game12 callback catalog](SPINWIN_MINIGAME_CALLBACKS.md) — the eight side-game instruction messages, callback entry points, stated payout rules, and four special reward/matching handlers.
+- [Game03 Scratch Cards](SPINWIN_SCRATCH_CARDS.md) — 16-card value setup, the 128-swap shuffle, permanent reveal behavior, ascending-index pair matching, five prize tiers, and result timing.
 - [Game04 Horse Race movement and prizes](SPINWIN_HORSE_RACE.md) — four-horse progress/speed updates, random speed changes, global slowdown rule, finish ordering, and 4,000/750/250/0-credit prizes.
 - [Question Quiz data and interaction](SPINWIN_QUIZ_DATA.md) — all 62 embedded questions, random selection, 32-swap answer order, clicked-answer correctness check, and 2,000-credit award.
 - [Four Spades board generation](SPINWIN_FOUR_SPADES.md) — the 4×4 tile initialization, reserved spade value, and random row/column placement.
