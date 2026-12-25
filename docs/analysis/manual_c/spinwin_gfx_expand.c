@@ -24,13 +24,10 @@ SpinWinGfxResult spinwin_gfx_expand_indexed_rects(
     const SpinWinGfxResource *resource,
     uint32_t width,
     uint32_t height,
-    size_t palette_bank_index,
     SpinWinGfxRgb24Image *output)
 {
     size_t pixel_count;
     size_t output_bytes;
-    size_t palette_entry_base;
-    size_t required_palette_entries;
     uint8_t *rgb;
 
     if (resource == NULL || output == NULL) {
@@ -61,22 +58,14 @@ SpinWinGfxResult spinwin_gfx_expand_indexed_rects(
         return SPINWIN_GFX_MISSING_DATA;
     }
 
-    if (palette_bank_index > (SIZE_MAX / 256U) - 1U) {
-        return SPINWIN_GFX_INVALID_CHUNK;
-    }
-    palette_entry_base = palette_bank_index * 256U;
-    required_palette_entries = palette_entry_base + 256U;
-    if (required_palette_entries > SIZE_MAX / 3U ||
-        resource->palette_size < required_palette_entries * 3U) {
-        return SPINWIN_GFX_MISSING_DATA;
-    }
-
     rgb = calloc(output_bytes, 1U);
     if (rgb == NULL) {
         return SPINWIN_GFX_OUT_OF_MEMORY;
     }
 
     for (size_t i = 0U; i < resource->auxiliary_rect_count; ++i) {
+        const size_t palette_entry_base = i * 256U;
+        const size_t required_palette_entries = palette_entry_base + 256U;
         const SpinWinGfxAuxiliaryRect *record = &resource->auxiliary_rects[i];
         const int32_t x = read_i32_bits(record->fields[0]);
         const int32_t y = read_i32_bits(record->fields[1]);
@@ -86,6 +75,17 @@ SpinWinGfxResult spinwin_gfx_expand_indexed_rects(
         /* The guest's signed JLE branches skip non-positive rectangle extents. */
         if (rect_width <= 0 || rect_height <= 0) {
             continue;
+        }
+
+        if (i > (SIZE_MAX / 256U) - 1U ||
+            required_palette_entries > SIZE_MAX / 3U) {
+            free(rgb);
+            return SPINWIN_GFX_INVALID_CHUNK;
+        }
+        if (i >= resource->palette_bank_count ||
+            resource->palette_size < required_palette_entries * 3U) {
+            free(rgb);
+            return SPINWIN_GFX_MISSING_DATA;
         }
 
         if (x < 0 || y < 0 ||
