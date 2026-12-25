@@ -68,14 +68,12 @@ int WINAPI spinwin_main(
         /* PM_NOREMOVE is 0. PeekMessage is used as a non-blocking test;
            GetMessage is called only after a message is known to be queued. */
         if (PeekMessageA(&message, NULL, 0, 0, PM_NOREMOVE)) {
-            if (GetMessageA(&message, NULL, 0, 0) == 0) {
-                /* WM_QUIT was retrieved; continue into the post-message
-                   state/update and shutdown checks below. */
-            } else {
-                TranslateMessage(&message);
-                DispatchMessageA(&message);
-                continue;
-            }
+            if (GetMessageA(&message, NULL, 0, 0) == 0)
+                return (int)message.wParam; /* WM_QUIT exit code */
+
+            TranslateMessage(&message);
+            DispatchMessageA(&message);
+            continue;
         }
 
         /* WM_ACTIVATEAPP writes this flag. When inactive, wait for a
