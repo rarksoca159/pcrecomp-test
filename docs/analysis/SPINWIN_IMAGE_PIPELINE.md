@@ -18,15 +18,25 @@ The dispatch is strictly first-match. A successful BMP probe calls only the BMP 
 
 The analysis-only C wrapper is `spinwin_dispatch_image_loader` in `manual_c/spinwin_image_loader.c`. It preserves both arguments passed through the original wrapper: the first is supplied to each probe and loader, while the second is forwarded only to the selected loader. Callback types deliberately keep the first argument opaque because its precise higher-level type is not assigned here. The wrapper does not implement or replace BMP, ILBM, or GFX parsing.
 
-### BMP
+### BMP: sub_0040B950 / sub_0040B9F0
 
-- The probe checks the two-byte `BM` signature.
-- It checks the bitmap bit-depth field and accepts 24-bpp data.
-- The loader stores width at object offset `+0x04`, height at `+0x08), bit depth at `+0x0C), and bytes per pixel at `+0x10).
-- It allocates a contiguous `width * height * 3` pixel buffer at `+0x20).
-- During pixel loading, it reverses the three byte components and writes file rows into the opposite vertical order. This produces a top-down RGB buffer from the BMP's BGR/bottom-up pixel stream.
+**Probe (sub_0040B950)**
 
-The exact handling of every possible BMP variant and row-padding combination is not assigned here; this is the specific path visible in this executable.
+- Opens the file, reads the first WORD and compares it with 0x4D42 (BM).
+- Skips six DWORDs from file offset 2, skips the two-byte planes field, then reads the bit-depth WORD at offset 28.
+- Accepts only 24 bpp, closes the file, and returns a nonzero result only when both the signature and bit depth match.
+- The probe does not validate compression, dimensions, DIB-header size, or the declared pixel-data offset.
+
+**Loader (sub_0040B9F0)**
+
+- Reopens the file and reads the fixed 40-byte BITMAPINFOHEADER layout. After the two-byte signature, it consumes four DWORDs, reads width and height, skips planes, reads bit depth, then skips six more DWORDs.
+- Pixel data therefore starts at the fixed file offset 54. The loader does not use the bfOffBits value it already read, and does not account for extended DIB headers.
+- It calculates bytes_per_pixel = (bits_per_pixel + 7) / 8; the accepted 24-bpp path therefore allocates width * height * 3 bytes and stores width at object +0x04, height at +0x08, bit depth at +0x0C, bytes per pixel at +0x10, and the decoded buffer at +0x20.
+- It consumes exactly three input bytes for every pixel, with no row-alignment/padding skip. Source bytes are B,G,R and destination bytes are R,G,B.
+- Input rows are written in reverse vertical order: source row zero is placed at destination row height - 1. The resulting buffer is top-down RGB24.
+- The loader does not check the compression field or handle alternate BMP pixel encodings. The 24-bpp probe is the only format gate.
+
+The analysis-only reconstruction is spinwin_probe_bmp24 / spinwin_load_bmp24 in manual_c/spinwin_bmp.c. It adds host-side bounds and integer-overflow checks while retaining the original fixed offset, BGR-to-RGB conversion, vertical flip, and lack of row-padding handling. It returns explicit diagnostic enum values rather than the guest routine's original 32-bit return value, and it is not connected to the Android loader.
 
 ### IFF / ILBM
 
@@ -116,6 +126,8 @@ The analysis-only module `spinwin_pixel_ops.c` contains three isolated reconstru
 - `spinwin_mirror_rect_horizontal` — mirrors rectangles for 15/16/24/32-bpp data while respecting a caller-provided pixel stride.
 - `spinwin_build_magenta_transparency_mask` — builds the 8/16/24-bpp magenta mask, including the 8-bpp palette scan's 255-entry limit and last-match behavior.
 
+The separate `spinwin_bmp.c` module reconstructs the 24-bpp BMP probe and image reader. Its test includes a deliberately padded 1-pixel-wide BMP row to demonstrate that the original reader consumes the padding byte as pixel data for the following row.
+
 Build the test from `docs/analysis/manual_c`:
 
 ~~~sh
@@ -125,7 +137,18 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_pixel_ops
 ~~~
 
-The code validates the isolated pixel operations only. It does not parse BMP, ILBM, or GFX files and does not call DirectDraw.
+The pixel-operation tests validate only those isolated helpers and do not call DirectDraw.
+
+Build the BMP probe/loader test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+  spinwin_bmp.c test_spinwin_bmp.c \\
+  -o test_spinwin_bmp
+./test_spinwin_bmp
+~~~
+
+The BMP test validates the reconstructed path, not all BMP variants. The actual file-format path is deliberately narrow: fixed 54-byte header, 24 bpp only, ignored bfOffBits, and no per-row padding skip.
 
 The separate `spinwin_image_loader.c` test validates only the dispatch order and error path. Build it from `docs/analysis/manual_c` with:
 
@@ -141,6 +164,6 @@ See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the full reco
 ## 6. Integration boundary and remaining work
 
 - The Android runtime still uses the generated instruction-level recomp. The readable pixel helpers are not included in that build.
-- The BMP/ILBM/GFX loaders have not been replaced with new C parsers.
+- The Android runtime still uses the generated instruction-level BMP/ILBM/GFX loaders. The BMP path now has an analysis-only readable C reconstruction, but no loader is integrated into Android; ILBM and GFX parsing remain to be reconstructed.
 - `spinwin_convert_surface_pixels` reconstructs the same-depth path and every ordinary conversion pair in `sub_004102B0`. Its option-controlled branch calls the readable C reconstruction of `sub_00410890` and `sub_00410CB0`, including their alternating scan direction and 5/16, 3/16, 5/16, 3/16 kernel.
 - The exact mapping for all ILBM compression variants and every GFX chunk flag is not claimed complete.
