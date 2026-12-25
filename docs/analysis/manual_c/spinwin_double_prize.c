@@ -21,7 +21,7 @@ SpinWinDoublePrizeResult spinwin_double_prize_step(
     }
 
     if (event == SPINWIN_DOUBLE_PRIZE_EVENT_INITIALIZE) {
-        result.refresh_global_address = UINT32_C(0x004259F8);
+        result.helper_object_global_address = UINT32_C(0x004259F8);
 
         if (state->multiplier_flag_8ea7c0 == 0U) {
             state->multiplier_flag_8ea7c0 = UINT32_MAX;
