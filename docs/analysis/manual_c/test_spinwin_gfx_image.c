@@ -71,6 +71,23 @@ static size_t make_valid_8bpp_gfx(uint8_t *file)
     return offset;
 }
 
+static size_t make_non8bpp_no_palette_gfx(uint8_t *file)
+{
+    size_t file_size = make_valid_8bpp_gfx(file);
+    const size_t cmap_offset =
+        4U + 8U + SPINWIN_GFX_INFO_SIZE +
+        8U + 4U;
+    const size_t after_cmap =
+        cmap_offset + 8U + SPINWIN_GFX_PALETTE_SIZE;
+
+    /* Remove CMAP, then declare a 16-bpp image with no palette allocation. */
+    memmove(file + cmap_offset, file + after_cmap, file_size - after_cmap);
+    file_size -= 8U + SPINWIN_GFX_PALETTE_SIZE;
+    put_u32_le(file + 4U + 8U + 8U, 16U);
+    put_u32_le(file + 4U + 8U + 20U, 0U);
+    return file_size;
+}
+
 static int test_complete_8bpp_load(void)
 {
     uint8_t file[TEST_FILE_CAPACITY];
@@ -109,24 +126,52 @@ static int test_complete_8bpp_load(void)
     return 0;
 }
 
-static int test_rejects_unsupported_depth_and_palette_mismatch(void)
+static int test_non8bpp_passthrough_and_palette_mismatch(void)
 {
     uint8_t file[TEST_FILE_CAPACITY];
     SpinWinGfxLoadedImage image;
     size_t file_size = make_valid_8bpp_gfx(file);
 
-    put_u32_le(file + 4U + 8U + 8U, 16U); /* INFO bits-per-pixel -> 16. */
-    CHECK(spinwin_load_gfx_image(file, file_size, &image) ==
-          SPINWIN_GFX_NOT_SUPPORTED);
+    /* 16-bpp keeps the original IMGE bytes and needs no CMAP allocation. */
+    put_u32_le(file + 4U + 8U + 8U, 16U);
+    CHECK(spinwin_load_gfx_image(file, file_size, &image) == SPINWIN_GFX_OK);
+    CHECK(image.width == 2U && image.height == 2U);
+    CHECK(image.source_bits_per_pixel == 16U);
+    CHECK(image.bits_per_pixel == 16U && image.bytes_per_pixel == 2U);
+    CHECK(image.pixel_bytes == 4U);
+    CHECK(image.pixels == image.chunks.image_data);
+    CHECK(image.pixels[0] == 1U && image.pixels[3] == 4U);
+    spinwin_gfx_loaded_image_destroy(&image);
     CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
 
+    /* 16-bpp also succeeds when both INFO's count and CMAP data are absent. */
+    file_size = make_non8bpp_no_palette_gfx(file);
+    CHECK(spinwin_load_gfx_image(file, file_size, &image) == SPINWIN_GFX_OK);
+    CHECK(image.source_bits_per_pixel == 16U);
+    CHECK(image.bits_per_pixel == 16U && image.bytes_per_pixel == 2U);
+    CHECK(image.pixel_bytes == 4U);
+    CHECK(image.pixels == image.chunks.image_data);
+    CHECK(image.chunks.palette_bank_count == 0U);
+    spinwin_gfx_loaded_image_destroy(&image);
+    CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
+
+    /* A sub-8-bit source with a declared palette stays in its original form. */
+    file_size = make_valid_8bpp_gfx(file);
+    put_u32_le(file + 4U + 8U + 8U, 4U);
+    CHECK(spinwin_load_gfx_image(file, file_size, &image) == SPINWIN_GFX_OK);
+    CHECK(image.source_bits_per_pixel == 4U);
+    CHECK(image.bits_per_pixel == 4U && image.bytes_per_pixel == 1U);
+    CHECK(image.pixels == image.chunks.image_data);
+    spinwin_gfx_loaded_image_destroy(&image);
+
+    /* The 8-bpp conversion path requires a nonzero matching CMAP allocation. */
     file_size = make_valid_8bpp_gfx(file);
     put_u32_le(file + 4U + 8U + 20U, 2U); /* INFO requests two CMAP banks. */
     CHECK(spinwin_load_gfx_image(file, file_size, &image) ==
           SPINWIN_GFX_MISSING_DATA);
     CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
 
-    /* Extra CMAP data exceeds the palette allocation declared in INFO. */
+    /* Extra CMAP data exceeds the 8-bpp palette allocation declared in INFO. */
     file_size = make_valid_8bpp_gfx(file);
     {
         const size_t ctbl_offset =
@@ -143,6 +188,13 @@ static int test_rejects_unsupported_depth_and_palette_mismatch(void)
     }
     CHECK(spinwin_load_gfx_image(file, file_size, &image) ==
           SPINWIN_GFX_INVALID_CHUNK);
+    CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
+
+    /* At <= 8 bpp, the executable rejects a zero INFO palette count. */
+    file_size = make_valid_8bpp_gfx(file);
+    put_u32_le(file + 4U + 8U + 20U, 0U);
+    CHECK(spinwin_load_gfx_image(file, file_size, &image) ==
+          SPINWIN_GFX_MISSING_DATA);
     CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
     return 0;
 }
@@ -177,7 +229,7 @@ static int test_invalid_rectangle_and_bad_arguments(void)
 int main(void)
 {
     CHECK(test_complete_8bpp_load() == 0);
-    CHECK(test_rejects_unsupported_depth_and_palette_mismatch() == 0);
+    CHECK(test_non8bpp_passthrough_and_palette_mismatch() == 0);
     CHECK(test_invalid_rectangle_and_bad_arguments() == 0);
     puts("SpinWin GFX combined-loader tests: PASS");
     return 0;
