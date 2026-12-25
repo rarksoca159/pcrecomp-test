@@ -85,7 +85,7 @@ static int test_standard_mode_extra_spin_pair(void)
               SPINWIN_MATCHING_DOORS_PICK_MATCH_PENDING);
         CHECK(spinwin_matching_doors_resolve_pair(&state, &extra_spins) ==
               expected);
-        if (i == 8U) {
+        if (i == 4U) {
             CHECK(state.bonus_spin_pair_found == 1U);
         }
     }
