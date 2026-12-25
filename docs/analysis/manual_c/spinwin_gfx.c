@@ -236,8 +236,7 @@ SpinWinGfxResult spinwin_load_gfx_chunks(const uint8_t *file_data,
     }
 
 finished:
-    if (!resource->has_info || !resource->has_image ||
-        resource->palette_bank_count == 0U || !saw_end) {
+    if (!resource->has_info || !resource->has_image || !saw_end) {
         result = SPINWIN_GFX_MISSING_DATA;
         goto fail;
     }
