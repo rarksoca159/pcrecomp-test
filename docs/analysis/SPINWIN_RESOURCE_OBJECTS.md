@@ -22,9 +22,10 @@ The 256-entry count follows directly from the address interval:
 
 A separate table starts at `0x008ED050), ends at `0x008ED550), and has a `0x14)-byte stride. This is exactly 64 records.
 
-- `sub_0040DBB0` scans for a free record, builds a `0x6C)-byte `DDSURFACEDESC`, and calls `IDirectDraw::CreateSurface` (+0x18) to create an off-screen surface.
-- The descriptor uses flags `0x0F` and `DDSCAPS_OFFSCREENPLAIN` (`0x40`). On success it stores the returned DirectDraw surface interface at record offset `+0x10) and marks the record's first DWORD as `0xFFFFFFFF).
-- It returns the record address to the caller. When no free slot is found, it returns null.
+- `sub_0040DBB0` scans the 64 records from the beginning and selects the first whose marker at `+0x00` is zero.
+- It zeroes a local `0x6C`-byte `DDSURFACEDESC`, sets `dwSize=0x6C`, `dwFlags=0x0F`, the requested width/height, and `ddsCaps.dwCaps=DDSCAPS_OFFSCREENPLAIN` (`0x40`). It then calls `IDirectDraw::CreateSurface` through vtable offset `+0x18`, passing the selected record's `+0x10` field as the output-interface slot and a null outer object.
+- If CreateSurface fails, it returns null without marking the record. On success it stores width at record `+0x04`, height at `+0x08`, the returned `lPitch + width` (32-bit addition) at `+0x0C`, and `0xFFFFFFFF` at `+0x00`. The returned record address is the function result.
+- The readable reconstruction is `spinwin_create_offscreen_surface` in `spinwin_surface_pool.c`. Its callback represents the DirectDraw vtable call; the helper owns first-free-slot selection, descriptor construction, success metadata, and the 64-entry capacity rule.
 
 These 64 records are the entries used by `sub_0040DDE0` for surface Restore and `sub_0040DC80` for surface Release. They are not the 256 object-pointer registry.
 
@@ -126,12 +127,30 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 This test uses the real RGB packer and color-key wrapper but stubs the one-pixel conversion dispatcher and upload coordinator. It verifies their argument mapping and the resource-setup order; it does not call DirectDraw or prove whole-game equivalence.
 
+The lower-level pool allocator is provided by `spinwin_surface_pool.c`. It accepts a contiguous 64-record table and a CreateSurface adapter, so it can be used directly as the callback for `spinwin_ensure_resource_surfaces`:
+
+~~~c
+SpinWinSurfacePoolBackend pool = {
+    .records = records_64,
+    .create_surface = directdraw_create_surface_adapter,
+    .context = directdraw_context
+};
+
+SpinWinSurfaceCreateBackend create_backend = {
+    .upload = upload_backend,
+    .create_offscreen_surface = spinwin_surface_pool_create_callback,
+    .create_context = &pool
+};
+~~~
+
+The adapter is responsible for invoking the DirectDraw COM method at vtable offset `+0x18`, passing a null outer object, and returning its HRESULT plus the created interface pointer. The standalone pool test verifies the descriptor layout, first-free-slot order, record metadata, pool-full behavior, and failed CreateSurface behavior.
+
 The three file-format handlers and the magenta mask / horizontal-mirror helpers are described in [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md).
 
 ## 6. Remaining reverse-engineering work
 
 - The full meaning of the resource-object fields and the two surface variants is not yet established.
-- The lower-level surface allocator `sub_0040DBB0` is represented by a callback in the readable wrapper; its 64-slot record selection and COM `CreateSurface` descriptor setup still need a standalone C reconstruction.
+- The DirectDraw COM call inside `sub_0040DBB0` remains an adapter boundary: the readable pool helper constructs the descriptor and manages the guest record table, but a platform-specific callback must still invoke the real DirectDraw vtable method.
 - The exact semantic meaning of the resource field at `+0x30` remains unknown; only its nonzero gate for creating the optional secondary surface is established.
 - The loader dispatch in `sub_0040C490` and its BMP/ILBM/GFX edge cases need separate analysis.
 - The manual C module remains analysis-only and is not part of the Android build.
