@@ -9,6 +9,10 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
 
+## Readable C experiments
+
+- [Manual C module](manual_c/README.md) — a standalone, testable C reconstruction of the object hit-test, key-state transitions, key-press query, and clip-bound helper. It is analysis-only and is not linked into the Android build.
+
 ## Evidence and naming
 
 An address name such as `sub_0040F000` is the recovered function's address-based name, not a guessed original symbol. Descriptive aliases such as `g_app_active_8ED558` are analysis labels based on the observed read/write behavior. Where a global's complete meaning is not yet proven, the notes keep the address visible.
