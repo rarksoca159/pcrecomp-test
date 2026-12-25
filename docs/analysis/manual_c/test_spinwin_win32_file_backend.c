@@ -142,6 +142,11 @@ static uint32_t fake_get_last_error(void *context)
     return ((FakeWin32 *)context)->last_error;
 }
 
+static void fake_set_last_error(void *context, uint32_t error_code)
+{
+    ((FakeWin32 *)context)->last_error = error_code;
+}
+
 static SpinWinWin32FileBackend make_backend(FakeWin32 *fake)
 {
     SpinWinWin32FileBackend backend;
@@ -154,6 +159,7 @@ static SpinWinWin32FileBackend make_backend(FakeWin32 *fake)
     api.read_file = fake_read_file;
     api.close_handle = fake_close_handle;
     api.get_last_error = fake_get_last_error;
+    api.set_last_error = fake_set_last_error;
     api.context = fake;
 
     memset(&options, 0, sizeof(options));
@@ -180,6 +186,7 @@ static int test_success_with_partial_reads_and_binding(void)
     fake.file_bytes = bytes;
     fake.file_size = sizeof(bytes);
     fake.read_chunk = 2U;
+    fake.last_error = 5U; /* Stale last-error must not poison a successful seek. */
     backend = make_backend(&fake);
 
     CHECK(spinwin_win32_file_backend_bind(&backend, &image_backend) ==
