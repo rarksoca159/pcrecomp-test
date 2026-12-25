@@ -57,8 +57,8 @@ static void test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(voi
     CHECK(output.pixels[4U] == (uint8_t)(257U >> 1U));
     CHECK(output.pixels[5U] == (uint8_t)(255U - (uint8_t)257U));
 
-    /* Pixel (2,1), palette entry 262. */
-    CHECK(output.pixels[(1U * 4U + 2U) * 3U] == (uint8_t)262U);
+    /* Pixel (2,1), source index 7 and palette entry 263. */
+    CHECK(output.pixels[(1U * 4U + 2U) * 3U] == (uint8_t)263U);
 
     /* Pixel outside CTBL rectangles remains zero. */
     CHECK(output.pixels[0] == 0U);
