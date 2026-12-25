@@ -41,7 +41,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_prize_selection_for_sector` | Final sector lookup and jump table at `0x00402D42` / `0x00402DCB` | Reconstructs all five reversed 28-sector result tables and maps each of the 16 result codes to its `GameNN` resource plus the exact conditional write to the transient selector at `0x008EA734`. |
 | `spinwin_activity_catalog` / `spinwin_activity_find` | UI-object setup registration and callbacks `0x00404C90`–`0x004075A0` | Catalogs all twelve `GameNN` resource callback addresses, the exact embedded instruction strings where present, analysis labels, callback categories, and whether each resource is selected by the wheel's 16-way dispatch. It describes callbacks; it does not implement their game mechanics. |
 | `spinwin_quiz_questions` / `spinwin_quiz_select_index` / `spinwin_quiz_build_answer_order` / `spinwin_quiz_resolve_answer` | Game05 callback `0x00406180` | Contains all 62 original Question Quiz records and reconstructs question selection, 32 answer-order swaps, click-position-to-source-slot mapping, source-slot-0 correctness, result phases 1.0/2.0, and the 2,000-credit correct-answer award. Text rendering, hit-testing, sound and object scheduling remain separate. |
-| `spinwin_four_spades_build_board` | Game08 callback `0x00406F20` | Reconstructs all 16 tile rolls (2.99 multiplier, remapping 1 to 3) and the seventeenth 7.99 roll that places four spades in one row or column of the 4×4 board. It does not implement input/reward resolution. |
+| `spinwin_four_spades_build_board` / `spinwin_four_spades_init_game` / `spinwin_four_spades_pick` / `spinwin_four_spades_update` | Game08 callback `0x00406F20` | Reconstructs the 4×4 board and all eight spade lines, player-picked cell states, the four-spade trigger, and the one-remaining-button-per-update sequence that awards 150 credits per unlit cell. Hit-testing, rendering, and sound remain separate. |
 | `spinwin_cherry_triple_init_strip` / `spinwin_cherry_triple_shuffle` / `spinwin_cherry_triple_get_symbol` / `spinwin_cherry_triple_evaluate_payout` | Game06 callback `0x004064A0` | Reconstructs the 30-symbol 10×3 strip, the original 128 same-reel row-pair swaps, and the complete 3-symbol payout table (2,500 / 1,500 / 1,000 / 500 / 0 credits). Reel animation and UI/audio effects remain separate. |
 | `spinwin_dice_start_speed` / `spinwin_dice_step` / `spinwin_dice_face_award` | Game07 callback `0x00406BA0` | Reconstructs three independently started die phases, speed initialization, 6-unit phase wrap, 0.995 slowdown, strict-positive `<0.01` stop condition, face conversion, and weighted 100×face×die-index reward. It does not implement UI hit testing, drawing, or sound. |
 | `spinwin_bonus_ladder_init` / `spinwin_bonus_ladder_advance_frame` / `spinwin_bonus_ladder_is_lamp_green` / `spinwin_bonus_ladder_click` | Game01 callback `0x00404C90` | Reconstructs the 0.99 initial lamp phase, 0.004 base phase step, phase wrapping, strict green-window test, five rung awards (100/250/500/750/1,500), and faster phase stepping after each successful rung. Three PE data constants remain explicit inputs. |
@@ -301,7 +301,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_quiz_data
 ~~~
 
-Build the Four Spades board-generation test from this directory:
+Build the Four Spades board, interaction, and reward test from this directory:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
