@@ -1,6 +1,6 @@
 #include "spinwin_blit_clip.h"
 
-#include <limits.h>
+#include <stddef.h>
 #include <stdint.h>
 
 static int fits_i32(int64_t value)
