@@ -274,6 +274,6 @@ The high-level order is now grounded, but the purpose of the routines below is n
 - `sub_004141E0` — active-loop helper.
 - `sub_0040F5D0` — shared shutdown/cleanup path also called by WM_DESTROY and the Escape-key path.
 
-The WNDPROC's keyboard, mouse-button, focus, and capture paths are now documented separately in [SPINWIN_INPUT.md](SPINWIN_INPUT.md). The next high-value target is the active-loop update work and its coordinate/input sampling routines.
+The WNDPROC's keyboard, mouse-button, focus, and capture paths are documented separately in [SPINWIN_INPUT.md](SPINWIN_INPUT.md). The active frame's cursor sampling, key-state consumption, text translation, and relative-mouse recentering are documented in [SPINWIN_FRAME_INPUT.md](SPINWIN_FRAME_INPUT.md). The next high-value target is the remaining active-loop update work.
 
 No generated recomp source or Android build file was changed in this step. The existing instruction-level files remain the runtime's build inputs.
