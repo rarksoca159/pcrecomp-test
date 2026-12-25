@@ -1,0 +1,53 @@
+# Spin & Win source-level decompilation
+
+## Why there are two different kinds of C output
+
+The Android game currently builds from:
+
+`android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part*.c`
+
+Those files are **machine-code lifting output**, not source-level decompilation. They preserve x86 behaviour by modelling registers, flags, the guest stack, and memory operations. Reformatting or renaming those statements does not turn them into the original game logic.
+
+The branch contains 879 recovered functions in `functions.json`. Most have address-based names such as `sub_00401000`; the original variable names, structures, comments, and source-file boundaries are not present in the executable.
+
+For readable C-like pseudocode, run a real decompiler such as Ghidra against the original `SpinWin.exe`.
+
+## Export one C file per function with Ghidra
+
+The original game executable is intentionally not committed to this repository. Put a legally obtained copy at `input/SpinWin.exe` on your local checkout, or use another path in the command below.
+
+From the repository root, run Ghidra's headless analyzer:
+
+```sh
+/path/to/ghidra/support/analyzeHeadless \
+  /tmp/spinwin-ghidra-project SpinWin \
+  -import input/SpinWin.exe \
+  -scriptPath tools/ghidra \
+  -postScript DecompileSplit.java decompiled/spinwin
+```
+
+The exporter creates:
+
+- `decompiled/spinwin/functions/*.c` — one readable Ghidra pseudocode file per function, named with its address and symbol.
+- `decompiled/spinwin/functions.json` — addresses, names, sizes, export status, file paths, and errors.
+- `decompiled/spinwin/README.md` — a decompilation summary.
+
+The script skips external/imported functions and records failures in the manifest instead of silently dropping them. The existing `DecompileAll.java` remains available when a single combined file is preferred.
+
+## Turning pseudocode into editable game code
+
+Ghidra pseudocode is a reverse-engineering aid, not the original source and not automatically a drop-in replacement for the Android build. Types, class layouts, calling conventions, global variables, and pointer arithmetic may still need correction.
+
+A safe feature-development workflow is:
+
+1. Use the address in `functions.json` and the call graph to locate the game behaviour.
+2. Read the corresponding Ghidra function and inspect its strings, callers, callees, and global-memory references.
+3. Give the function and its data meaningful names only after the behaviour is understood.
+4. Reimplement or isolate that behaviour in normal C/C++ behind a small interface.
+5. Keep the generated recomp files unchanged until the replacement has been checked against the working game.
+
+This keeps the known-working recompilation intact while creating a separate, reviewable path toward editable game logic.
+
+## Current limitation on this branch
+
+The repository's `input/` directory does not contain `SpinWin.exe`; it contains only the placeholder log file. Therefore no true Ghidra decompilation could be run from the branch contents alone. The exporter is committed and ready, but its per-function `.c` output can only be generated once the original executable is available to Ghidra.
