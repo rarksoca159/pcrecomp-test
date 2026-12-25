@@ -228,7 +228,7 @@ SpinWinSettingsResult spinwin_settings_decode(
     READ_FIELD(read_i32(&reader, &decoded.current_score_credits));
     READ_FIELD(read_i32(&reader, &decoded.spins_remaining));
     READ_FIELD(read_u32(&reader, &decoded.fortune_spin_count));
-    READ_FIELD(read_u32(&reader, &decoded.unknown_008EAD40));
+    READ_FIELD(read_u32(&reader, &decoded.fresh_game_init_count));
     READ_FIELD(read_i32(&reader, &decoded.high_score_insert_rank));
     READ_FIELD(read_i32(&reader, &decoded.unknown_0041F5AC));
     READ_FIELD(read_u32(&reader, &decoded.wheel_advance_distance));
@@ -247,7 +247,7 @@ SpinWinSettingsResult spinwin_settings_decode(
     READ_FIELD(read_float(&reader, &decoded.wheel_spin_progress));
     READ_FIELD(read_float(&reader, &decoded.wheel_spin_offset));
 
-    READ_FIELD(read_u32(&reader, &decoded.unknown_008EA7C0));
+    READ_FIELD(read_u32(&reader, &decoded.double_prize_multiplier_owned));
     READ_FIELD(read_u32(&reader, &decoded.saved_game_resume_marker));
     READ_FIELD(read_u32(&reader, &decoded.fullscreen_windowed_selector));
     READ_FIELD(read_i32(&reader, &decoded.display_pixel_depth));
@@ -313,7 +313,7 @@ SpinWinSettingsResult spinwin_settings_encode(
     WRITE_FIELD(write_i32(&writer, settings->current_score_credits));
     WRITE_FIELD(write_i32(&writer, settings->spins_remaining));
     WRITE_FIELD(write_u32(&writer, settings->fortune_spin_count));
-    WRITE_FIELD(write_u32(&writer, settings->unknown_008EAD40));
+    WRITE_FIELD(write_u32(&writer, settings->fresh_game_init_count));
     WRITE_FIELD(write_i32(&writer, settings->high_score_insert_rank));
     WRITE_FIELD(write_i32(&writer, settings->unknown_0041F5AC));
     WRITE_FIELD(write_u32(&writer, settings->wheel_advance_distance));
@@ -332,7 +332,7 @@ SpinWinSettingsResult spinwin_settings_encode(
     WRITE_FIELD(write_float(&writer, settings->wheel_spin_progress));
     WRITE_FIELD(write_float(&writer, settings->wheel_spin_offset));
 
-    WRITE_FIELD(write_u32(&writer, settings->unknown_008EA7C0));
+    WRITE_FIELD(write_u32(&writer, settings->double_prize_multiplier_owned));
     WRITE_FIELD(write_u32(&writer, settings->saved_game_resume_marker));
     WRITE_FIELD(write_u32(&writer, settings->fullscreen_windowed_selector));
     WRITE_FIELD(write_i32(&writer, settings->display_pixel_depth));
