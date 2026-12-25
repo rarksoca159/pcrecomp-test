@@ -57,7 +57,7 @@ typedef struct SpinWinImageResource {
     uint32_t auxiliary_record_count;        /* guest +0x38 */
     uint32_t opaque_3c;
     void *auxiliary_records;                /* guest +0x40; freed */
-    uint32_t opaque_44;
+    void *allocation_44;               /* guest +0x44; freed, meaning unknown */
 } SpinWinImageResource;
 
 /*
