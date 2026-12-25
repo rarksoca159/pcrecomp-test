@@ -77,6 +77,19 @@ static int test_stop_threshold_and_award(void)
     return 0;
 }
 
+static int test_zero_speed_does_not_trigger_stop_branch(void)
+{
+    SpinWinDieState die = {2.5F, 0.0F, 0U, false};
+    uint32_t award = 123U;
+
+    CHECK(spinwin_dice_step(&die, 1U, &award) == SPINWIN_DICE_OK);
+    CHECK(die.phase == 2.5F);
+    CHECK(die.speed == 0.0F);
+    CHECK(!die.stopped);
+    CHECK(award == 0U);
+    return 0;
+}
+
 static int test_invalid_state(void)
 {
     SpinWinDieState die = {6.0F, 0.1F, 0U, false};
@@ -99,6 +112,7 @@ int main(void)
     CHECK(test_weighted_face_rewards() == 0);
     CHECK(test_phase_wrap_and_face_award() == 0);
     CHECK(test_stop_threshold_and_award() == 0);
+    CHECK(test_zero_speed_does_not_trigger_stop_branch() == 0);
     CHECK(test_invalid_state() == 0);
     puts("SpinWin dice-game tests: PASS");
     return 0;
