@@ -95,4 +95,4 @@ This analysis proves the stream format and field traversal, but not the gameplay
 
 The string reader's lack of a destination bound is also significant: the executable trusts the contents of `settings.bin`. A safe standalone C reimplementation should preserve valid-file behavior while adding explicit bounds checks, but that hardening would be a deliberate safety improvement rather than a byte-for-byte reproduction of the original helper.
 
-The document is analysis-only. It does not modify the instruction-level Android runtime, and no settings C serializer has been substituted into the game.
+The analysis-only C model is available in [spinwin_settings_file.h](manual_c/spinwin_settings_file.h) and [spinwin_settings_file.c](manual_c/spinwin_settings_file.c), with a strict-C11 test in [test_spinwin_settings_file.c](manual_c/test_spinwin_settings_file.c). It reconstructs the byte layout with explicit host-side bounds checks; it is not linked into or substituted for the instruction-level Android runtime.
