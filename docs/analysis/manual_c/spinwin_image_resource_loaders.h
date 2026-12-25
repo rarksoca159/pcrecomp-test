@@ -11,11 +11,11 @@ extern "C" {
 #endif
 
 /*
- * Move a decoded format result into an empty common image resource.
- *
- * On success, the source result is reset and no longer owns the transferred
- * pixel buffer. The destination must be zero-initialized / empty before use.
- * On failure, both source and destination remain unchanged.
+ * Move a decoded format result into a resource whose image-owned fields are
+ * empty. Registry metadata may already be present: the name allocation at
+ * +0x00, refresh mark at +0x14, and conversion option at +0x18 are preserved.
+ * On success, the source result is reset and no longer owns transferred
+ * buffers. On failure, source and destination remain unchanged.
  */
 SpinWinImageResourceResult spinwin_image_resource_take_bmp(
     SpinWinImageResource *resource,
