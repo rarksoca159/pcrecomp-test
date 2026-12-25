@@ -36,6 +36,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_upload_resource_surfaces` | `sub_0040C790` | Reconstructs both full-surface Lock/convert/Unlock paths, source/destination pitch arguments, the +0x18 conversion option, and flagged auxiliary-rectangle mirroring on the secondary surface. |
 | `spinwin_upload_registered_resources` | `sub_0040C8E0` | Scans the 256-entry named-resource registry in order and invokes the upload coordinator only for objects with a non-null +0x1C primary surface. |
 | `spinwin_dispatch_image_loader` / `spinwin_load_image_resource_data` / `spinwin_image_resource_load_callback` | `sub_0040C490` | Connects BMP → ILBM → GFX probes to the real readable decoders and ownership adapters; preserves registry metadata and exposes a file-backend callback compatible with the resource registry. |
+| `spinwin_memory_stream_*` | `sub_0040FC50` / `sub_0040FF30` / `sub_0040FEF0` / `sub_0040FE90` / `sub_004101xx` | Reconstructs the memory-stream sentinel path, little/big-endian numeric reads, raw DWORD reads, byte-block copies, and cursor skips with host bounds checks. |
 | `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` | `sub_0040BEB0` / partial `sub_0040BF10` | Parses the little-endian GFX chunk stream, retaining raw INFO plus observed width, height, source bpp, +0x2C metadata, palette-bank count, and the consumed/skipped DWORDs; also collects IMGE, CMAP, and ten-DWORD CTBL records. |
 | `spinwin_gfx_expand_indexed_rects` | 8-bpp expansion loop in `sub_0040BF10` | Expands CTBL-described rectangles from indexed bytes to RGB24; CTBL record i selects CMAP bank i, and pixels outside rectangles remain zero-filled. |
 | `spinwin_load_gfx_image` | finalization branches in `sub_0040BF10` | Reconstructs 8-bpp CTBL/CMAP expansion to RGB24 and the non-8-bpp raw-IMGE pass-through path, including source bit depth, rounded-up bytes per pixel, palette-count gate, and ownership-safe cleanup. |
@@ -230,6 +231,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_surface_registry.c test_spinwin_surface_registry.c \
   -o test_spinwin_surface_registry
 ./test_spinwin_surface_registry
+~~~
+
+Build the in-memory stream test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_memory_stream.c test_spinwin_memory_stream.c \
+  -o test_spinwin_memory_stream
+./test_spinwin_memory_stream
 ~~~
 
 Build the image-loader dispatch test from this directory:
