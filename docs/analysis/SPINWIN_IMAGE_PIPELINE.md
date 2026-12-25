@@ -38,14 +38,29 @@ The analysis-only C wrapper is `spinwin_dispatch_image_loader` in `manual_c/spin
 
 The analysis-only reconstruction is spinwin_probe_bmp24 / spinwin_load_bmp24 in manual_c/spinwin_bmp.c. It adds host-side bounds and integer-overflow checks while retaining the original fixed offset, BGR-to-RGB conversion, vertical flip, and lack of row-padding handling. It returns explicit diagnostic enum values rather than the guest routine's original 32-bit return value, and it is not connected to the Android loader.
 
-### IFF / ILBM
+### IFF / ILBM: sub_0040BB30 / sub_0040BBB0
 
-- The probe enables the big-endian read mode, checks `FORM`, then checks the `ILBM` form type.
-- The loader walks IFF chunks and recognizes the bitmap header (`BMHD`), color map (`CMAP`), and image body (`BODY`).
-- It reports distinct errors when the bitmap header, palette, or body is absent.
-- The parsed width, height, bitplane depth, palette, and image data are stored in the common resource object.
+**Probe (sub_0040BB30)**
 
-The chunk reader handles byte order explicitly. Do not parse its 32-bit chunk lengths as host-endian values without reproducing the file reader's byte-order mode.
+- Opens the stream with the big-endian read mode.
+- Reads the first four bytes and compares them with FORM.
+- Skips the four-byte FORM length, reads the next four bytes, and compares them with ILBM.
+- Closes the probe stream and returns true only when both identifiers match. It does not inspect the chunks.
+
+**Loader (sub_0040BBB0)**
+
+- Reopens the stream in big-endian mode, consumes the FORM ID and length, then consumes the ILBM form type. The chunk walk begins after the 12-byte FORM header.
+- Checks that the remaining form data can contain at least an eight-byte chunk header. Each chunk has a big-endian four-byte ID and four-byte length.
+- Recognizes BMHD, CMAP, and BODY. Unknown chunks are skipped by their declared length.
+- Adds one byte after an odd-length chunk. This is the IFF word-alignment byte and is included when advancing through the enclosing FORM length.
+- Reads the 20-byte BMHD fields used by the game: signed 16-bit width and height, the plane count byte, and the compression byte. The x/y origin, masking byte, transparent-color word, aspect bytes, page width, and page height are consumed but not used by the image decode path described here.
+- Allocates a 768-byte color-map buffer and reads the CMAP chunk into it. The source resource stores the resulting palette pointer at +0x28.
+- Allocates and reads the BODY chunk into a temporary source buffer.
+- The image decode path rounds the pixel width up to a 16-pixel boundary. Each bitplane scanline therefore occupies ((width + 15) / 16) * 2 bytes, including its 16-bit row padding.
+- The decompression helper sub_004113C0 fills the expected planar output buffer. A control byte below 0x80 copies control + 1 literal bytes. A control byte at or above 0x80 repeats the following byte 257 - control times. This is the exact count calculation visible in this executable; notably, 0x80 is treated as a 129-byte repeat, not as the no-op used by standard ByteRun1 implementations.
+- The planar-to-chunky pass combines the bitplanes into one byte per pixel. For the indexed path recovered here, the resulting resource stores plane count at +0x0C, one byte per pixel at +0x10, chunky palette indices at +0x20, and the CMAP pointer at +0x28.
+
+The analysis-only reconstruction is spinwin_probe_ilbm / spinwin_load_ilbm in manual_c/spinwin_ilbm.c. It handles the 1..8-plane indexed path, compression modes 0 and 1, unknown chunks, and odd-byte alignment. It adds strict file bounds, dimension and allocation checks, rejects duplicate BMHD/CMAP/BODY chunks, and rejects palettes larger than 768 bytes. These are host-safety restrictions around the recovered path, not claims that the original loader validated every malformed input. The C module produces chunky palette indices and a separate 768-byte palette; it is analysis-only and is not wired into Android.
 
 ### GFX
 
@@ -128,6 +143,8 @@ The analysis-only module `spinwin_pixel_ops.c` contains three isolated reconstru
 
 The separate `spinwin_bmp.c` module reconstructs the 24-bpp BMP probe and image reader. Its test includes a deliberately padded 1-pixel-wide BMP row to demonstrate that the original reader consumes the padding byte as pixel data for the following row.
 
+The separate `spinwin_ilbm.c` module reconstructs the bounded 1..8-plane indexed ILBM path. Its standalone test exercises a big-endian FORM, BMHD/CMAP/BODY chunks, an odd-sized unknown chunk with its alignment byte, raw planar data, and the loader's ByteRun-style literal/repeat controls.
+
 Build the test from `docs/analysis/manual_c`:
 
 ~~~sh
@@ -150,6 +167,17 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \\
 
 The BMP test validates the reconstructed path, not all BMP variants. The actual file-format path is deliberately narrow: fixed 54-byte header, 24 bpp only, ignored bfOffBits, and no per-row padding skip.
 
+Build the ILBM test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_ilbm.c test_spinwin_ilbm.c \
+  -o test_spinwin_ilbm
+./test_spinwin_ilbm
+~~~
+
+The ILBM test covers the supported indexed decode path, not every ILBM extension. It deliberately tests the PE's repeat-count rule for control byte 0x80 separately from standard ByteRun1 behavior.
+
 The separate `spinwin_image_loader.c` test validates only the dispatch order and error path. Build it from `docs/analysis/manual_c` with:
 
 ~~~sh
@@ -164,6 +192,6 @@ See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the full reco
 ## 6. Integration boundary and remaining work
 
 - The Android runtime still uses the generated instruction-level recomp. The readable pixel helpers are not included in that build.
-- The Android runtime still uses the generated instruction-level BMP/ILBM/GFX loaders. The BMP path now has an analysis-only readable C reconstruction, but no loader is integrated into Android; ILBM and GFX parsing remain to be reconstructed.
+- The Android runtime still uses the generated instruction-level BMP/ILBM/GFX loaders. BMP and the 1..8-plane indexed ILBM path now have analysis-only readable C reconstructions, but neither is integrated into Android; GFX parsing remains to be reconstructed.
 - `spinwin_convert_surface_pixels` reconstructs the same-depth path and every ordinary conversion pair in `sub_004102B0`. Its option-controlled branch calls the readable C reconstruction of `sub_00410890` and `sub_00410CB0`, including their alternating scan direction and 5/16, 3/16, 5/16, 3/16 kernel.
 - The exact mapping for all ILBM compression variants and every GFX chunk flag is not claimed complete.
