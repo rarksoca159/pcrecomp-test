@@ -124,7 +124,8 @@ typedef struct SpinWinWin32FileBackend {
 /*
  * Returns the CreateFileA options used by the game's ordinary read-mode
  * image stream: GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
- * OPEN_EXISTING, and FILE_ATTRIBUTE_NORMAL. Other C modes remain explicit.
+ * OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, and inheritable SECURITY_ATTRIBUTES
+ * (length 12, null security descriptor). Other C modes remain explicit.
  */
 SpinWinWin32FileOpenOptions spinwin_win32_file_open_options_for_read(void);
 
