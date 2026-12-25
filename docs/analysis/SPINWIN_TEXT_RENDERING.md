@@ -97,8 +97,10 @@ The manual C module contains two pieces:
 - `spinwin_visit_centered_bitmap_glyph_draws` reconstructs the width-measurement and half-width offset in `sub_004122A0`.
 - `spinwin_clip_blit_rect` reconstructs the rectangle clipping and source-coordinate adjustment in `sub_0040E0E0`.
 - `spinwin_visit_clipped_bitmap_glyph_draws` and `spinwin_visit_clipped_centered_bitmap_glyph_draws` compose glyph layout, centering, and clipping, forwarding only visible clipped glyph requests to the renderer callback.
+- `spinwin_execute_bltfast` reconstructs the DirectDraw call/result loop, including the `DDBLTFAST_WAIT` flag, busy-result retry, deferred lost-surface request, and `-1` success return.
+- `spinwin_bltfast_glyph_draw_callback` adapts the existing clipped glyph requests to the host-supplied BltFast backend.
 
-The pipeline helpers emit draw requests through a callback rather than making a DirectDraw call. They apply the same clipping geometry first, so the callback receives the adjusted destination position, source origin, and extent. Fully clipped glyphs are omitted. The host renderer still owns the actual `BltFast` call, busy-result retries, and lost-surface recovery.
+The pipeline helpers emit draw requests through a callback after applying the recovered clipping geometry. `spinwin_bltfast_glyph_draw_callback` is a host adapter for those already-clipped requests: it reads the source interface token at record `+0x10`, creates the exclusive-edge source RECT, invokes the supplied BltFast backend with `DDBLTFAST_WAIT`, retries the busy result, and requests deferred surface restoration on surface loss. The host still supplies the actual COM/HLE call and the callback that sets the restore-pending flag.
 
 Build the text helper tests from `docs/analysis/manual_c`:
 
@@ -137,7 +139,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 ## 7. Remaining limits
 
-- The combined C pipeline produces clipped glyph draw requests; it does not execute DirectDraw `BltFast`, busy-result retries, or lost-surface recovery.
+- The manual C path now executes `BltFast` through a host-supplied adapter, but it does not implement native COM calls or the Android HLE renderer itself.
 - The remaining DWORDs in each 0x28-byte glyph record have not been assigned meanings.
 - The text functions operate on single-byte strings; they do not implement Unicode, kerning, line wrapping, or multiline layout.
 - The C experiments are analysis-only and are not included in the Android build.
