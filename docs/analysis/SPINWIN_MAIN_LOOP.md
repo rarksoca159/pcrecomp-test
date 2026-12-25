@@ -136,7 +136,7 @@ int create_main_window(HINSTANCE instance, int show_command)
     wc.hInstance     = instance;
     wc.hIcon         = LoadIconA(NULL, MAKEINTRESOURCEA(0x7F00));
     wc.hCursor       = LoadCursorA(NULL, MAKEINTRESOURCEA(0x7F00));
-    wc.hbrBackground = (HBRUSH)GetStockObject(4);
+    wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH); /* stock-object index 4 */
 
     /* The same guest buffer address is supplied as class name and caption.
        Its actual string contents are not yet recovered. */
@@ -214,11 +214,11 @@ LRESULT CALLBACK game_window_proc(
         g_app_active_8ED558 = (uint32_t)wParam;
 
         if (wParam != 0) {
-            sub_00414252(0, -1000);
+            sub_00414252(-1000, 0);
             sub_0040D220();
             sub_0040EED0();
         } else {
-            sub_00414252(-1, -1000);
+            sub_00414252(-1000, -1);
             sub_0040D290();
             sub_0040EED0();
         }
