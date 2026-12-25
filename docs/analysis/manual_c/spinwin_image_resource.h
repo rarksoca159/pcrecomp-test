@@ -48,7 +48,7 @@ typedef struct SpinWinImageResource {
     uint32_t height;                        /* guest +0x08 */
     uint32_t bits_per_pixel;                /* guest +0x0C */
     uint32_t bytes_per_pixel;               /* guest +0x10 */
-    uint32_t opaque_14;                      /* guest +0x14; reset by registration mode */
+    uint32_t opaque_14;                      /* guest +0x14; refresh mark: UINT32_MAX stale, 0 touched */
     uint32_t opaque_18;                      /* guest +0x18; registration argument */
     SpinWinImageSurfaceRecord *primary_surface;   /* guest +0x1C */
     uint8_t *pixels;                        /* guest +0x20; freed */
