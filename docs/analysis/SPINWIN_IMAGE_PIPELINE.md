@@ -86,7 +86,7 @@ Per-depth behavior:
 - **24 bpp:** compares the three source bytes to `FF 00 FF`.
 - Other depths are not processed by this routine.
 
-The 16-bpp helper is kept parameterized in the manual C reconstruction: it accepts the already-packed 16-bit key instead of guessing the exact device-mask conversion for every DirectDraw pixel format.
+The 16-bpp helper is kept parameterized in the manual C reconstruction: it accepts the already-packed 16-bit key instead of guessing the exact device-mask conversion for every DirectDraw pixel format. The lower-level color packer `sub_00410200` is also reconstructed as `spinwin_pack_rgb_for_depth`: it packs 15-bpp as RGB555, 16-bpp as RGB565, 24/32-bpp as `0xRRGGBB`, returns `0x80` for other depths from 8 through 32, and returns zero outside that range.
 
 ## 4. Horizontal mirroring: sub_0040C5F0
 
@@ -108,6 +108,7 @@ The rectangle coordinates and iteration behavior are visible in the caller. The 
 
 The analysis-only module `spinwin_pixel_ops.c` contains two isolated reconstructions:
 
+- `spinwin_pack_rgb_for_depth` — reproduces the PE's 15/16/24/32-bpp RGB packing and fallback return values.
 - `spinwin_mirror_rect_horizontal` — mirrors rectangles for 15/16/24/32-bpp data while respecting a caller-provided pixel stride.
 - `spinwin_build_magenta_transparency_mask` — builds the 8/16/24-bpp magenta mask, including the 8-bpp palette scan's 255-entry limit and last-match behavior.
 
