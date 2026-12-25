@@ -111,9 +111,10 @@ static int test_auxiliary_selector_write_rules(void)
     CHECK(!selection.writes_auxiliary_selector);
 
     /* Ordinary graphic results do not write the transient selector. */
-    CHECK(spinwin_prize_selection_for_sector(0U, 3, &selection) ==
+    CHECK(spinwin_prize_selection_for_sector(0U, 25, &selection) ==
           SPINWIN_PRIZE_DISPATCH_OK);
-    CHECK(selection.result_code == 1U);
+    CHECK(selection.result_code == 4U);
+    CHECK(strcmp(selection.resource_basename, "Game01") == 0);
     CHECK(!selection.writes_auxiliary_selector);
     return 0;
 }
