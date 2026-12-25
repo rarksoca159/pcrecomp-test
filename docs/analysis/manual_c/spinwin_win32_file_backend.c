@@ -87,7 +87,7 @@ SpinWinWin32FileOpenOptions spinwin_win32_file_open_options_for_read(void)
                          SPINWIN_WIN32_FILE_SHARE_WRITE;
     options.creation_disposition = SPINWIN_WIN32_OPEN_EXISTING;
     options.flags_and_attributes = SPINWIN_WIN32_FILE_ATTRIBUTE_NORMAL;
-    options.inherit_handle = 0U;
+    options.inherit_handle = 1U;
     options.template_file = 0U;
     return options;
 }
