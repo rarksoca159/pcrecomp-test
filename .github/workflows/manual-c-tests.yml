@@ -17,6 +17,9 @@ on:
       - "docs/analysis/manual_c/spinwin_bonus_ladder.c"
       - "docs/analysis/manual_c/spinwin_bonus_ladder.h"
       - "docs/analysis/manual_c/test_spinwin_bonus_ladder.c"
+      - "docs/analysis/manual_c/spinwin_golden_star.c"
+      - "docs/analysis/manual_c/spinwin_golden_star.h"
+      - "docs/analysis/manual_c/test_spinwin_golden_star.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -75,3 +78,14 @@ jobs:
       - name: Run Game01 Bonus Ladder tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_bonus_ladder
+
+      - name: Compile Game02 Golden Star module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+            spinwin_golden_star.c test_spinwin_golden_star.c \\
+            -o test_spinwin_golden_star
+
+      - name: Run Game02 Golden Star tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_golden_star
