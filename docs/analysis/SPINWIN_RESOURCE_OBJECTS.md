@@ -120,8 +120,9 @@ Build its isolated dispatch test with:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_surface_create.c spinwin_surface_access.c spinwin_pixel_ops.c \
-  test_spinwin_surface_create.c -o test_spinwin_surface_create
+  spinwin_surface_create.c spinwin_surface_pool.c spinwin_surface_access.c \
+  spinwin_pixel_ops.c test_spinwin_surface_create.c \
+  -o test_spinwin_surface_create
 ./test_spinwin_surface_create
 ~~~
 
@@ -143,7 +144,7 @@ SpinWinSurfaceCreateBackend create_backend = {
 };
 ~~~
 
-The adapter is responsible for invoking the DirectDraw COM method at vtable offset `+0x18`, passing a null outer object, and returning its HRESULT plus the created interface pointer. The standalone pool test verifies the descriptor layout, first-free-slot order, record metadata, pool-full behavior, and failed CreateSurface behavior.
+The adapter is responsible for invoking the DirectDraw COM method at vtable offset `+0x18`, passing a null outer object, and returning its HRESULT plus the created interface pointer. The standalone pool test verifies the descriptor layout, first-free-slot order, record metadata, pool-full behavior, and failed CreateSurface behavior. The C910 test also composes the two helpers: it passes `spinwin_surface_pool_create_callback` as the surface-creation callback and verifies that both resulting records are stored and color-keyed before upload.
 
 The three file-format handlers and the magenta mask / horizontal-mirror helpers are described in [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md).
 
