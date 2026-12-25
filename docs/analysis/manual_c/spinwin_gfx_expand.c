@@ -56,6 +56,11 @@ SpinWinGfxResult spinwin_gfx_expand_indexed_rects(
         return SPINWIN_GFX_MISSING_DATA;
     }
 
+    if (resource->auxiliary_rect_count != 0U &&
+        resource->auxiliary_rects == NULL) {
+        return SPINWIN_GFX_MISSING_DATA;
+    }
+
     if (palette_bank_index > (SIZE_MAX / 256U) - 1U) {
         return SPINWIN_GFX_INVALID_CHUNK;
     }
