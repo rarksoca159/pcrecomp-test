@@ -15,6 +15,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, the 2× prize-multiplier flag, fresh-game counter, and the prize-wheel sector/rotation animation state.
 - [Saved grid and matching-card arrays](SPINWIN_SETTINGS_GAME_ARRAYS.md) — the shuffled 16-position matching values, per-position state, and the two 5-by-5 cell arrays.
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.
+- [Prize-result dispatch and mode tables](SPINWIN_PRIZE_RESULT_DISPATCH.md) — all five 28-sector distributions, the 16-result jump table, resource selection, and the separate reward callbacks.
 - [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the complete format matrix, and the recovered serpentine 24-to-15/16-bpp error-diffusion kernel.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
