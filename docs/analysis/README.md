@@ -9,6 +9,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md) — desktop color-depth branch, exclusive fullscreen flip chain, windowed off-screen surface, and HWND clipper.
 - [Named resources and surface lifetime](SPINWIN_RESOURCE_OBJECTS.md) — 256-entry resource registry, 64-slot DirectDraw surface pool creation, mode-change release/recreation, missing-surface creation and magenta source-key setup, and registry-wide upload pass.
 - [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md) — BMP and indexed ILBM reader behavior, GFX chunk parsing, 8-bpp-to-RGB24 loading, and raw-depth pass-through, BMP/ILBM/GFX loader dispatch, indexed-color expansion, magenta masks, horizontal mirroring, and the reconstructed surface-upload coordinator.
+- [Win32 file-open mode parser](SPINWIN_FILE_MODE.md) — recovered `r`/`w`/`a` and `+` flags, CRT share selector conversion, `CreateFileA` arguments, and the still-unknown literal suffix at `0x004236AC`.
 - [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the complete format matrix, and the recovered serpentine 24-to-15/16-bpp error-diffusion kernel.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
