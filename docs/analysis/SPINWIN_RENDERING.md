@@ -92,7 +92,7 @@ The main tick coordinator calls this when guest flag `0x008ED550` is nonzero. Th
 
 - checks the surface at `0x008ECF18` and calls its COM vtable slot `+0x6C`;
 - checks the surface at `0x008ECE80` and calls its COM vtable slot `+0x6C`;
-- walks a fixed table of 20 records, 0x14 bytes each, beginning from the record area around `0x008ED050`; for qualifying records it calls the same vtable slot `+0x6C` on the stored surface/object pointer;
+- walks 64 records with a 0x14-byte stride, beginning at `0x008ED050`; for qualifying records it calls the same vtable slot `+0x6C` on the stored surface/object pointer;
 - clears `0x008ED550` when the pass is complete.
 
 For `IDirectDrawSurface`, vtable offset `+0x6C` is `Restore`. The observable operation is therefore equivalent to:
@@ -134,9 +134,13 @@ These routines release the display objects rather than presenting a frame.
 
 ### `sub_0040DA70`
 
-This is the broader teardown path. When the DirectDraw object exists, it releases the surface at `0x008ECE80` if present, then the surface at `0x008ECF18` if present. Before releasing the latter it calls another vtable method at `+0x70` with a zero argument; the method's exact interface meaning is not assigned here. It then releases the DirectDraw object and clears its pointer.
+This is the broader teardown path. When the DirectDraw object exists, it releases the surface at `0x008ECE80` if present, then the surface at `0x008ECF18` if present. Before releasing the latter it calls vtable offset `+0x70` with a null clipper. For `IDirectDrawSurface`, this is `SetClipper(NULL)`, which detaches the clipper before release. It then releases the DirectDraw object and clears its pointer.
 
 The object slots are not safe to rename as a specific front/back buffer pair until the creation routines are fully mapped. Their presentation roles are inferred from the Flip/Blt call paths.
+
+### `sub_0040DC80` and `sub_0040DC60`
+
+The shutdown helper walks 64 records from `0x008ED050` to `0x008ED550`, stepping by `0x14). For each record whose first DWORD is nonzero, it calls `sub_0040DC60`. That helper releases the COM pointer at record offset `+0x10), then clears the pointer and the record's first DWORD. This is the teardown counterpart to the 64-record surface restore loop in `sub_0040DDE0`.
 
 ## 4. Window/viewport bounds reset: `sub_0040D370`
 
@@ -161,6 +165,8 @@ void reset_view_bounds(void)
 ```
 
 ## 5. Display setup
+
+Runtime switching, the FMOD pause/resume calls around a mode rebuild, and the 64-record cleanup table are described in [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md).
 
 The two DirectDraw initialization paths have now been mapped in detail:
 
