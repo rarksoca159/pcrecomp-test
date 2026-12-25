@@ -104,9 +104,8 @@ static int test_byterun_literal_and_repeat_runs(void)
     /* Eight output bytes: a literal pair, then a repeated six-byte run. */
     const uint8_t compressed_body[5] = {
         1U, 0x80U, 0x00U, /* literal two bytes */
-        251U, 0x40U       /* repeat six copies: 257 - 251 */
+        251U, 0x80U       /* repeat six copies: 257 - 251 */
     };
-    const uint8_t expected[4] = {1U, 0U, 1U, 0U};
     SpinWinIlbmBitmap bitmap;
     /*
      * This compact body isn't the same 2x2 planar stream as the raw test:
@@ -133,8 +132,7 @@ static int test_byterun_literal_and_repeat_runs(void)
     CHECK(spinwin_load_ilbm(file, offset, &bitmap) == SPINWIN_ILBM_OK);
     CHECK(bitmap.width == 1U && bitmap.height == 2U);
     CHECK(bitmap.pixel_bytes == 2U);
-    CHECK(bitmap.pixels[0] == 1U && bitmap.pixels[1] == 1U);
-    CHECK(memcmp(expected, (uint8_t[]){1U,0U,1U,0U}, sizeof(expected)) == 0);
+    CHECK(bitmap.pixels[0] == 1U && bitmap.pixels[1] == 3U);
     spinwin_ilbm_destroy(&bitmap);
     return 0;
 }
