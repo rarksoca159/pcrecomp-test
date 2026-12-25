@@ -154,7 +154,7 @@ static int test_bad_lengths_and_missing_required_chunks(void)
           SPINWIN_GFX_MISSING_DATA);
 
     size = make_gfx(file, 0, 1);
-    put_u32_le(file + 4U + 8U, 31U); /* INFO must be exactly 32 bytes. */
+    put_u32_le(file + 4U + 4U, 31U); /* INFO must be exactly 32 bytes. */
     CHECK(spinwin_load_gfx_chunks(file, size, &resource) ==
           SPINWIN_GFX_INVALID_CHUNK);
     return 0;
