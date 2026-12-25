@@ -82,8 +82,8 @@ jobs:
       - name: Compile Game02 Golden Star module with strict C11
         working-directory: docs/analysis/manual_c
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-            spinwin_golden_star.c test_spinwin_golden_star.c \\
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_golden_star.c test_spinwin_golden_star.c \
             -o test_spinwin_golden_star
 
       - name: Run Game02 Golden Star tests
