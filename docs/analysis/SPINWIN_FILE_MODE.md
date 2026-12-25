@@ -80,10 +80,10 @@ The parser also recognizes additional suffix characters. The uppercase and lower
 | `R` | Sets mode bit `0x10` | Adds `FILE_FLAG_RANDOM_ACCESS` (`0x10000000`) |
 | `S` | Sets mode bit `0x20` | Adds `FILE_FLAG_SEQUENTIAL_SCAN` (`0x08000000`) |
 | `T` | Sets mode bit `0x1000` | Adds `FILE_ATTRIBUTE_TEMPORARY` (`0x100`) |
-| `b` | Sets mode bit `0x4000` in the high byte | Binary-stream mode flag |
-| `t` | Sets mode bit `0x8000` in the high byte | Text-stream mode flag |
-| `c` | Clears bit `0x4000` in the separate stream-state word | Stream-state option; downstream meaning not fully assigned |
-| `n` | Sets bit `0x4000` in the separate stream-state word | Mutually exclusive with `c`; downstream meaning not fully assigned |
+| `b` | Sets mode bit `0x8000` in the high byte | Binary-stream mode flag |
+| `t` | Sets mode bit `0x4000` in the high byte | Text-stream mode flag |
+| `c` | Sets bit `0x4000` in the separate stream-state word | Stream-state option; downstream meaning not fully assigned |
+| `n` | Clears bit `0x4000` in the separate stream-state word | Mutually exclusive with `c`; downstream meaning not fully assigned |
 
 The parser keeps `b` and `t` mutually exclusive. It also prevents duplicate `+`, `D`, and `T` modifiers, treats `R` and `S` as mutually exclusive, and treats `c` and `n` as mutually exclusive. The `D`, `R`, `S`, and uppercase `T` mode bits are translated by `sub_0041A756` into the Win32 attribute/flag values shown above; the lowercase `b` and `t` flags remain in the CRT stream-mode state rather than changing the read-mode access/share/disposition mapping.
 
