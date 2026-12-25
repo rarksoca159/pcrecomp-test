@@ -102,11 +102,11 @@ For each row it swaps the leftmost and rightmost pixel, then moves inward for ha
 
 `sub_0040C790` locks the resource surfaces, obtains their pitch, populates the first surface through a separate pixel-format helper, then walks the object's auxiliary 0x28-byte rectangle records for the second surface. Entries with bit 0 set in the flags field at record offset `+0x24` are skipped; other entries are passed through the horizontal-mirror helper using their rectangle bounds.
 
-The rectangle coordinates and iteration behavior are visible in the caller. The larger `sub_0040C790` routine is not replaced wholesale because its other copy/conversion helper still needs its own full mapping.
+The rectangle coordinates and iteration behavior are visible in the caller. The larger `sub_0040C790` routine is not replaced wholesale. Its copy/conversion dispatcher is now documented separately in [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md); only the same-depth row-copy path has a standalone C reconstruction so far.
 
 ## 5. Readable C experiments
 
-The analysis-only module `spinwin_pixel_ops.c` contains two isolated reconstructions:
+The analysis-only module `spinwin_pixel_ops.c` contains three isolated reconstructions:
 
 - `spinwin_pack_rgb_for_depth` — reproduces the PE's 15/16/24/32-bpp RGB packing and fallback return values.
 - `spinwin_mirror_rect_horizontal` — mirrors rectangles for 15/16/24/32-bpp data while respecting a caller-provided pixel stride.
@@ -123,9 +123,11 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 The code validates the isolated pixel operations only. It does not parse BMP, ILBM, or GFX files and does not call DirectDraw.
 
+See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the equal-depth copy branch and remaining conversion paths.
+
 ## 6. Integration boundary and remaining work
 
 - The Android runtime still uses the generated instruction-level recomp. The readable pixel helpers are not included in that build.
 - The BMP/ILBM/GFX loaders have not been replaced with new C parsers.
-- The generic copy/format routine called from `sub_0040C790` still needs separate analysis before its behavior can be safely reimplemented.
+- Only the equal-depth copy path from `sub_004102B0` has a standalone C implementation. Indexed conversion, differing-depth conversions, and the specialized error-diffusion paths remain unimplemented as readable C.
 - The exact mapping for all ILBM compression variants and every GFX chunk flag is not claimed complete.
