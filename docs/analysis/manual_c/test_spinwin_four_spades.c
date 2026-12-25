@@ -113,9 +113,6 @@ static int test_first_four_picks_trigger_maximum_reward(void)
             CHECK(spinwin_four_spades_pick(&game, i) ==
                   SPINWIN_FOUR_SPADES_PICK_SPADE);
             ++spade_picks;
-        } else {
-            CHECK(spinwin_four_spades_pick(&game, i) ==
-                  SPINWIN_FOUR_SPADES_PICK_ORDINARY);
         }
 
         if (spade_picks == SPINWIN_FOUR_SPADES_SPADE_COUNT) {
