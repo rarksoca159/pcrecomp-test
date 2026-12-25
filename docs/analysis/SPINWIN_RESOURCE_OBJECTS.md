@@ -1,0 +1,97 @@
+# Spin & Win — named resources and DirectDraw surface lifetime
+
+> Manual reconstruction from SpinWin.exe. This is analysis documentation, not original source or Ghidra output. The accompanying C module is a host-testable model of one cleanup routine, not a complete reconstruction of the resource system.
+
+## 1. Two distinct tables
+
+The executable uses two separate structures that must not be conflated.
+
+### Named-resource registry: 256 pointers
+
+The registry begins at `0x008EC77C` and the loops stop at `0x008ECB7C), incrementing by four bytes. This gives exactly 256 pointer slots.
+
+- `sub_0040C3B0` scans the table and compares the string pointer at object offset `+0x00` with a requested name. A match returns the existing object.
+- `sub_0040C510` rejects null/empty names, reuses a matching object when found, or allocates a new `0x48)-byte object in the first empty registry slot. It duplicates the name into offset `+0x00` and stores its additional argument at `+0x18`.
+- The table therefore behaves as a fixed-capacity named-resource registry. The complete semantic types of every object field are not recovered yet.
+
+The 256-entry count follows directly from the address interval:
+
+`(0x008ECB7C - 0x008EC77C) / 4 = 256`.
+
+### DirectDraw surface-record table: 64 records
+
+A separate table starts at `0x008ED050), ends at `0x008ED550), and has a `0x14)-byte stride. This is exactly 64 records.
+
+- `sub_0040DBB0` scans for a free record, builds a `0x6C)-byte `DDSURFACEDESC`, and calls `IDirectDraw::CreateSurface` (+0x18) to create an off-screen surface.
+- The descriptor uses flags `0x0F` and `DDSCAPS_OFFSCREENPLAIN` (`0x40`). On success it stores the returned DirectDraw surface interface at record offset `+0x10) and marks the record's first DWORD as `0xFFFFFFFF).
+- It returns the record address to the caller. When no free slot is found, it returns null.
+
+These 64 records are the entries used by `sub_0040DDE0` for surface Restore and `sub_0040DC80` for surface Release. They are not the 256 object-pointer registry.
+
+## 2. Surface record release: sub_0040DC60
+
+The helper receives a pointer to a 0x14-byte record:
+
+1. Reads the DirectDraw surface interface pointer at offset `+0x10).
+2. Calls its COM `Release` method through vtable offset `+0x08).
+3. Clears the interface pointer at `+0x10).
+4. Clears the record marker at offset `+0x00).
+
+`sub_0040DC80` walks all 64 records at `0x008ED050), stepping by `0x14), and calls this helper for each record with a nonzero marker.
+
+The matching restore pass in `sub_0040DDE0` iterates the same 64-record range. It calls the surface `Restore` method through vtable offset `+0x6C` when the record is marked and the interface pointer exists.
+
+## 3. How named objects use the surface records
+
+A named-resource object has size `0x48) bytes. Two fields point to surface records:
+
+| Object offset | Observed purpose |
+|---|---|
+| `+0x1C` | First DirectDraw surface-record pointer |
+| `+0x34` | Optional second DirectDraw surface-record pointer |
+
+`sub_0040C910` recreates these records when the first one is missing. It uses the current bit depth at `0x008ECCB0) and per-object dimension/format fields, obtains a record through `sub_0040DBB0`, stores it at `+0x1C), and performs the related surface setup. If the object's field at `+0x30) is nonzero and `+0x34) is null, it creates a second surface record as well.
+
+`sub_0040CB50` scans all 256 registered objects and calls `sub_0040C910` for each object whose `+0x1C) record pointer is null. The mode-transition routine calls this after rebuilding the DirectDraw display path.
+
+Before a mode transition, `sub_0040CB80` scans all 256 registry entries. For each non-null object it releases the record referenced by `+0x1C), clears that field, then releases and clears `+0x34). The common record-release helper is `sub_0040DC60`.
+
+This gives a grounded lifecycle:
+
+1. A resource object is found or registered by name.
+2. One or two DirectDraw surface records are allocated from the separate 64-slot table.
+3. Before changing display mode, the 256-object scan releases the associated records.
+4. After new surfaces are created, the scan rebuilds missing primary records, and may also recreate the second record.
+
+The 256-entry registry and 64-record surface pool are separate capacity limits.
+
+## 4. Object destruction: sub_0040C400 and sub_0040CB20
+
+`sub_0040C400` destroys one 0x48-byte resource object. It releases the records referenced by `+0x1C) and `+0x34), releases several other heap-owned fields (including the name pointer at `+0x00)), and zeroes all 18 DWORDs in the object.
+
+`sub_0040CB20` walks the 256-entry registry. For every populated slot it calls the object destructor, releases the object allocation, and clears the registry slot.
+
+The remaining object fields at `+0x20), `+0x24), `+0x28), `+0x40), and `+0x44) are observed as separately released allocations, but their detailed meanings are not assigned here.
+
+## 5. Readable C experiment
+
+The analysis-only module `spinwin_resource_surfaces.c` reconstructs the central part of `sub_0040CB80): it visits 256 registered resource objects, releases their `+0x1C) and `+0x34) surface records in that order, and clears both object references. Its `SpinWinSurfaceRecord` uses five 32-bit words so the COM interface token remains at offset `+0x10) and the record remains exactly `0x14) bytes on any host.
+
+The release callback represents the guest COM `Release` call; it lets the test run without Windows or DirectDraw.
+
+Build the isolated test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_resource_surfaces.c test_spinwin_resource_surfaces.c \
+  -o test_spinwin_resource_surfaces
+./test_spinwin_resource_surfaces
+~~~
+
+This models only the record-release path. It does not recreate the original allocator, resource loader, or Android renderer.
+
+## 6. Remaining reverse-engineering work
+
+- The full meaning of the resource-object fields and the two surface variants is not yet established.
+- The format-conversion/update path in `sub_0040C790) and the loader dispatch in `sub_0040C490) need separate analysis.
+- The manual C module remains analysis-only and is not part of the Android build.
