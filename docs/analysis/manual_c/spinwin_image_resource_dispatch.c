@@ -199,6 +199,7 @@ SpinWinImageResourceDispatchResult spinwin_load_image_resource_path(
 {
     uint8_t *file_data = NULL;
     size_t file_size = 0U;
+    int read_succeeded;
     SpinWinImageResourceDispatchResult result;
 
     if (format_out != NULL) {
@@ -209,9 +210,12 @@ SpinWinImageResourceDispatchResult spinwin_load_image_resource_path(
         return SPINWIN_IMAGE_RESOURCE_DISPATCH_INVALID_ARGUMENT;
     }
 
-    if (backend->read_file(backend->context, path, &file_data,
-                           &file_size) == 0 ||
-        file_data == NULL) {
+    read_succeeded = backend->read_file(backend->context, path, &file_data,
+                                        &file_size);
+    if (read_succeeded == 0 || file_data == NULL) {
+        if (file_data != NULL) {
+            backend->release_file(backend->context, file_data);
+        }
         return SPINWIN_IMAGE_RESOURCE_DISPATCH_FILE_READ_FAILED;
     }
 
