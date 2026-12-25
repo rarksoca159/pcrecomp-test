@@ -48,6 +48,33 @@ static void test_32_bit_uses_same_windowed_path(void)
     assert(plan.creates_window_clipper == 1);
 }
 
+static void test_fullscreen_toggle_requests_windowed_24_bit(void)
+{
+    SpinWinDisplayToggleRequest request;
+
+    assert(spinwin_choose_display_toggle(32U, UINT32_MAX, &request) == 1);
+    assert(request.new_mode_flag == 0U);
+    assert(request.new_bits_per_pixel == 24U);
+}
+
+static void test_windowed_toggle_requests_fullscreen_16_bit(void)
+{
+    SpinWinDisplayToggleRequest request;
+
+    assert(spinwin_choose_display_toggle(32U, 0U, &request) == 1);
+    assert(request.new_mode_flag == UINT32_MAX);
+    assert(request.new_bits_per_pixel == 16U);
+}
+
+static void test_low_color_display_suppresses_toggle(void)
+{
+    SpinWinDisplayToggleRequest request = {123U, 456U};
+
+    assert(spinwin_choose_display_toggle(14U, 0U, &request) == 0);
+    assert(request.new_mode_flag == 123U);
+    assert(request.new_bits_per_pixel == 456U);
+}
+
 static void test_null_output_is_rejected(void)
 {
     assert(spinwin_choose_display_plan(32U, NULL) == 0);
@@ -58,6 +85,9 @@ int main(void)
     test_low_color_uses_fullscreen_flip_chain();
     test_15_bit_uses_windowed_offscreen_surface();
     test_32_bit_uses_same_windowed_path();
+    test_fullscreen_toggle_requests_windowed_24_bit();
+    test_windowed_toggle_requests_fullscreen_16_bit();
+    test_low_color_display_suppresses_toggle();
     test_null_output_is_rejected();
 
     puts("SpinWin display-plan tests: PASS");
