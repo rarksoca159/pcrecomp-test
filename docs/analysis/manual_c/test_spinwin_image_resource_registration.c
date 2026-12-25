@@ -15,12 +15,21 @@ typedef struct LoaderState {
     size_t calls;
     int return_value;
     const char *expected_path;
-    uint32_t width_to_set;
 } LoaderState;
 
-static int fake_loader(SpinWinImageResource *resource,
-                       const char *path,
-                       void *context)
+typedef struct ActionState {
+    size_t calls;
+    int return_value;
+} ActionState;
+
+typedef struct ReleaseLog {
+    void *released[16];
+    size_t count;
+} ReleaseLog;
+
+static int metadata_loader(SpinWinImageResource *resource,
+                           const char *path,
+                           void *context)
 {
     LoaderState *state = (LoaderState *)context;
 
@@ -29,20 +38,80 @@ static int fake_loader(SpinWinImageResource *resource,
         strcmp(path, state->expected_path) != 0) {
         return 0;
     }
-    resource->width = state->width_to_set;
+
+    resource->width = 64U;
     resource->height = 32U;
     resource->bits_per_pixel = 24U;
     resource->bytes_per_pixel = 3U;
     return state->return_value;
 }
 
+static int pixel_loader(SpinWinImageResource *resource,
+                        const char *path,
+                        void *context)
+{
+    LoaderState *state = (LoaderState *)context;
+
+    ++state->calls;
+    if (state->expected_path != NULL &&
+        strcmp(path, state->expected_path) != 0) {
+        return 0;
+    }
+
+    if (resource->pixels == NULL) {
+        resource->pixels = (uint8_t *)malloc(1U);
+        if (resource->pixels == NULL) {
+            return 0;
+        }
+        resource->pixels[0] = 0xA5U;
+    }
+    resource->width = 64U;
+    resource->height = 32U;
+    resource->bits_per_pixel = 24U;
+    resource->bytes_per_pixel = 3U;
+    return state->return_value;
+}
+
+static int ensure_surface(SpinWinImageResource *resource, void *context)
+{
+    ActionState *state = (ActionState *)context;
+    (void)resource;
+    ++state->calls;
+    return state->return_value;
+}
+
+static int build_mask(SpinWinImageResource *resource, void *context)
+{
+    ActionState *state = (ActionState *)context;
+
+    ++state->calls;
+    if (resource->transparency_mask == NULL) {
+        resource->transparency_mask = (uint8_t *)malloc(1U);
+        if (resource->transparency_mask == NULL) {
+            return 0;
+        }
+        resource->transparency_mask[0] = 0xFFU;
+    }
+    return state->return_value;
+}
+
+static void record_release(void *surface_interface, void *context)
+{
+    ReleaseLog *log = (ReleaseLog *)context;
+
+    if (log->count < sizeof(log->released) / sizeof(log->released[0])) {
+        log->released[log->count] = surface_interface;
+    }
+    ++log->count;
+}
+
 static int test_lookup_and_existing_registration(void)
 {
     SpinWinImageResourceRegistry registry = {0};
-    SpinWinImageResource *first = NULL;
-    SpinWinImageResource *found;
+    SpinWinImageResource *resource = NULL;
+    SpinWinImageResource *found = NULL;
+    LoaderState loader = {0U, 1, "images/title.bmp"};
     int created = 0;
-    LoaderState loader = {0U, 1, NULL, 640U};
     const char name[] = "images/title.bmp";
 
     CHECK(spinwin_find_image_resource_by_name(&registry, name) == NULL);
@@ -50,40 +119,43 @@ static int test_lookup_and_existing_registration(void)
     CHECK(spinwin_find_image_resource_by_name(&registry, "") == NULL);
 
     CHECK(spinwin_register_image_resource(
-              &registry, name, 7U, 1, NULL, NULL, &first, &created) ==
-          SPINWIN_IMAGE_RESOURCE_OK);
-    CHECK(first != NULL && created == 1);
-    CHECK(registry.slots[0] == first);
-    CHECK(first->allocation_00 != NULL);
-    CHECK(first->allocation_00 != (void *)name);
-    CHECK(strcmp((const char *)first->allocation_00, name) == 0);
-    CHECK(first->opaque_18 == 7U);
-    CHECK(first->opaque_14 == 0U);
-    CHECK(spinwin_find_image_resource_by_name(&registry, name) == first);
+              &registry, name, 7U, metadata_loader, &loader,
+              &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(resource != NULL && created == 1);
+    CHECK(registry.slots[0] == resource);
+    CHECK(resource->allocation_00 != NULL);
+    CHECK(resource->allocation_00 != (void *)name);
+    CHECK(strcmp((const char *)resource->allocation_00, name) == 0);
+    CHECK(resource->opaque_18 == 7U);
+    CHECK(resource->opaque_14 == 0U);
+    CHECK(loader.calls == 1U);
+    CHECK(spinwin_find_image_resource_by_name(&registry, name) == resource);
 
     /* Existing names update +0x18 but do not invoke the file loader. */
-    first->opaque_14 = 0xAABBCCDDU;
+    resource->opaque_14 = 0xAABBCCDDU;
     created = 1;
-    found = NULL;
     CHECK(spinwin_register_image_resource(
-              &registry, name, 99U, 0, NULL, NULL,
+              &registry, name, 99U, NULL, NULL,
               &found, &created) == SPINWIN_IMAGE_RESOURCE_OK);
-    CHECK(found == first && created == 0);
-    CHECK(first->opaque_18 == 99U);
-    CHECK(first->opaque_14 == 0xAABBCCDDU);
-    CHECK(loader.calls == 0U);
+    CHECK(found == resource && created == 0);
+    CHECK(resource->opaque_18 == 99U);
+    CHECK(resource->opaque_14 == 0xAABBCCDDU);
+    CHECK(loader.calls == 1U);
 
-    /* Deferred mode clears the observed +0x14 state field. */
-    first->opaque_14 = 0x12345678U;
+    /* During refresh, touching an existing entry clears its stale mark. */
+    CHECK(spinwin_begin_image_resource_refresh(&registry) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(resource->opaque_14 == UINT32_MAX);
     CHECK(spinwin_register_image_resource(
-              &registry, name, 101U, 1, NULL, NULL,
+              &registry, name, 101U, NULL, NULL,
               &found, &created) == SPINWIN_IMAGE_RESOURCE_OK);
-    CHECK(found == first && created == 0);
-    CHECK(first->opaque_14 == 0U);
-    CHECK(first->opaque_18 == 101U);
+    CHECK(found == resource && created == 0);
+    CHECK(resource->opaque_14 == 0U);
+    CHECK(resource->opaque_18 == 101U);
 
     CHECK(spinwin_destroy_image_resource_registry(
               &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(registry.refresh_active == 0);
     return 0;
 }
 
@@ -91,17 +163,17 @@ static int test_new_registration_load_success(void)
 {
     SpinWinImageResourceRegistry registry = {0};
     SpinWinImageResource *resource = NULL;
-    LoaderState loader = {0U, 1, "images/background.gfx", 800U};
+    LoaderState loader = {0U, 1, "images/background.gfx"};
     int created = 0;
 
     CHECK(spinwin_register_image_resource(
-              &registry, "images/background.gfx", 0x55U, 0,
-              fake_loader, &loader, &resource, &created) ==
+              &registry, "images/background.gfx", 0x55U,
+              metadata_loader, &loader, &resource, &created) ==
           SPINWIN_IMAGE_RESOURCE_OK);
     CHECK(created == 1 && resource != NULL);
     CHECK(registry.slots[0] == resource);
     CHECK(loader.calls == 1U);
-    CHECK(resource->width == 800U && resource->height == 32U);
+    CHECK(resource->width == 64U && resource->height == 32U);
     CHECK(resource->bits_per_pixel == 24U);
     CHECK(resource->opaque_18 == 0x55U);
 
@@ -114,13 +186,13 @@ static int test_load_failure_keeps_registered_entry(void)
 {
     SpinWinImageResourceRegistry registry = {0};
     SpinWinImageResource *resource = NULL;
-    SpinWinImageResource *found;
-    LoaderState loader = {0U, 0, "images/missing.bmp", 0U};
+    SpinWinImageResource *found = NULL;
+    LoaderState loader = {0U, 0, "images/missing.bmp"};
     int created = 0;
 
     CHECK(spinwin_register_image_resource(
-              &registry, "images/missing.bmp", 3U, 0,
-              fake_loader, &loader, &resource, &created) ==
+              &registry, "images/missing.bmp", 3U,
+              metadata_loader, &loader, &resource, &created) ==
           SPINWIN_IMAGE_RESOURCE_LOAD_FAILED);
     CHECK(created == 1 && resource != NULL);
     CHECK(registry.slots[0] == resource);
@@ -132,9 +204,8 @@ static int test_load_failure_keeps_registered_entry(void)
     found = NULL;
     created = 1;
     CHECK(spinwin_register_image_resource(
-              &registry, "images/missing.bmp", 4U, 0,
-              fake_loader, &loader, &found, &created) ==
-          SPINWIN_IMAGE_RESOURCE_OK);
+              &registry, "images/missing.bmp", 4U, NULL, NULL,
+              &found, &created) == SPINWIN_IMAGE_RESOURCE_OK);
     CHECK(found == resource && created == 0);
     CHECK(loader.calls == 1U);
     CHECK(resource->opaque_18 == 4U);
@@ -151,26 +222,29 @@ static int test_invalid_arguments_and_missing_loader(void)
     int created = 1;
 
     CHECK(spinwin_register_image_resource(
-              &registry, NULL, 0U, 1, NULL, NULL,
+              &registry, NULL, 0U, NULL, NULL,
               &resource, &created) ==
           SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT);
     CHECK(resource == NULL && created == 0);
     CHECK(spinwin_register_image_resource(
-              &registry, "", 0U, 1, NULL, NULL,
+              &registry, "", 0U, NULL, NULL,
               &resource, &created) ==
           SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT);
     CHECK(spinwin_register_image_resource(
-              &registry, "x", 0U, 0, NULL, NULL,
+              &registry, "x", 0U, NULL, NULL,
               &resource, &created) ==
           SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT);
     CHECK(registry.slots[0] == NULL);
     CHECK(spinwin_register_image_resource(
-              NULL, "x", 0U, 1, NULL, NULL,
+              NULL, "x", 0U, NULL, NULL,
               &resource, &created) ==
           SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT);
     CHECK(spinwin_register_image_resource(
-              &registry, "x", 0U, 1, NULL, NULL,
+              &registry, "x", 0U, NULL, NULL,
               NULL, &created) ==
+          SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT);
+
+    CHECK(spinwin_begin_image_resource_refresh(NULL) ==
           SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT);
     return 0;
 }
@@ -182,14 +256,16 @@ static int test_first_free_slot_and_full_registry(void)
     char names[SPINWIN_IMAGE_RESOURCE_REGISTRY_CAPACITY][16];
     int created = 0;
 
+    CHECK(spinwin_begin_image_resource_refresh(&registry) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
     for (size_t i = 0U; i < SPINWIN_IMAGE_RESOURCE_REGISTRY_CAPACITY; ++i) {
         (void)snprintf(names[i], sizeof(names[i]), "item_%03u", (unsigned)i);
         CHECK(spinwin_register_image_resource(
-                  &registry, names[i], (uint32_t)i, 1,
-                  NULL, NULL, &resource, &created) ==
-              SPINWIN_IMAGE_RESOURCE_OK);
+                  &registry, names[i], (uint32_t)i, NULL, NULL,
+                  &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
         CHECK(created == 1);
         CHECK(registry.slots[i] == resource);
+        CHECK(resource->opaque_14 == 0U);
     }
 
     /* A later match wins over an earlier empty slot; lookup scans all 256. */
@@ -201,7 +277,7 @@ static int test_first_free_slot_and_full_registry(void)
         registry.slots[73] = NULL;
 
         CHECK(spinwin_register_image_resource(
-                  &registry, names[200], 999U, 1, NULL, NULL,
+                  &registry, names[200], 999U, NULL, NULL,
                   &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
         CHECK(resource == later && created == 0);
         CHECK(registry.slots[73] == NULL);
@@ -209,15 +285,164 @@ static int test_first_free_slot_and_full_registry(void)
 
     /* A genuinely new name reuses the first hole. */
     CHECK(spinwin_register_image_resource(
-              &registry, "replacement", 0U, 1, NULL, NULL,
+              &registry, "replacement", 0U, NULL, NULL,
               &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
     CHECK(created == 1 && registry.slots[73] == resource);
 
     CHECK(spinwin_register_image_resource(
-              &registry, "overflow", 0U, 1, NULL, NULL,
+              &registry, "overflow", 0U, NULL, NULL,
               &resource, &created) == SPINWIN_IMAGE_RESOURCE_REGISTRY_FULL);
     CHECK(resource == NULL && created == 0);
 
+    CHECK(spinwin_destroy_image_resource_registry(
+              &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
+    return 0;
+}
+
+static int test_refresh_mark_sweep_and_post_actions(void)
+{
+    SpinWinImageResourceRegistry registry = {0};
+    SpinWinImageResource *stale_plain = NULL;
+    SpinWinImageResource *stale_surface = NULL;
+    SpinWinImageResource *keep = NULL;
+    SpinWinImageResource *added_during_refresh = NULL;
+    LoaderState initial_loads = {0U, 1, NULL};
+    LoaderState reloads = {0U, 1, NULL};
+    ActionState surface_actions = {0U, 1};
+    ActionState mask_actions = {0U, 1};
+    ReleaseLog releases = {{0}, 0U};
+    SpinWinImageSurfaceRecord stale_primary = {0};
+    SpinWinImageSurfaceRecord keep_primary = {0};
+    SpinWinImageSurfaceRecord keep_secondary = {0};
+    SpinWinImageResourceRefreshStats stats;
+    int stale_token = 1;
+    int keep_primary_token = 2;
+    int keep_secondary_token = 3;
+    int created = 0;
+
+    CHECK(spinwin_register_image_resource(
+              &registry, "stale-plain.bmp", 1U, metadata_loader,
+              &initial_loads, &stale_plain, &created) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(spinwin_register_image_resource(
+              &registry, "stale-surface.bmp", 2U, metadata_loader,
+              &initial_loads, &stale_surface, &created) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(spinwin_register_image_resource(
+              &registry, "keep.gfx", 3U, metadata_loader,
+              &initial_loads, &keep, &created) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(initial_loads.calls == 3U);
+
+    stale_primary.surface_interface_10 = &stale_token;
+    keep_primary.surface_interface_10 = &keep_primary_token;
+    keep_secondary.surface_interface_10 = &keep_secondary_token;
+    stale_surface->primary_surface = &stale_primary;
+    keep->primary_surface = &keep_primary;
+    keep->secondary_surface = &keep_secondary;
+
+    CHECK(spinwin_begin_image_resource_refresh(&registry) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(registry.refresh_active == 1);
+    CHECK(stale_plain->opaque_14 == UINT32_MAX);
+    CHECK(stale_surface->opaque_14 == UINT32_MAX);
+    CHECK(keep->opaque_14 == UINT32_MAX);
+
+    /* Only touched resources survive; a new resource is also retained. */
+    {
+        SpinWinImageResource *touched = NULL;
+        CHECK(spinwin_register_image_resource(
+                  &registry, "keep.gfx", 30U, NULL, NULL,
+                  &touched, &created) == SPINWIN_IMAGE_RESOURCE_OK);
+        CHECK(touched == keep && created == 0);
+        CHECK(keep->opaque_14 == 0U);
+    }
+
+    CHECK(spinwin_register_image_resource(
+              &registry, "added-during-refresh.ilbm", 4U, NULL, NULL,
+              &added_during_refresh, &created) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(created == 1 && added_during_refresh != NULL);
+    CHECK(added_during_refresh->opaque_14 == 0U);
+    CHECK(added_during_refresh->pixels == NULL);
+
+    CHECK(spinwin_finish_image_resource_refresh(
+              &registry, record_release, pixel_loader,
+              ensure_surface, build_mask,
+              1, 1, &releases, &stats) == SPINWIN_IMAGE_RESOURCE_OK);
+
+    CHECK(registry.refresh_active == 0);
+    CHECK(stats.removed_resources == 2U);
+    CHECK(stats.reloaded_resources == 2U);
+    CHECK(stats.released_surface_records == 2U);
+    CHECK(stats.ensured_surfaces == 2U);
+    CHECK(stats.built_masks == 2U);
+    CHECK(stats.callback_failures == 0U);
+    CHECK(reloads.calls == 0U);
+    CHECK(releases.count == 3U);
+    CHECK(releases.released[0] == &stale_token);
+    CHECK(releases.released[1] == &keep_primary_token);
+    CHECK(releases.released[2] == &keep_secondary_token);
+    CHECK(spinwin_find_image_resource_by_name(
+              &registry, "stale-plain.bmp") == NULL);
+    CHECK(spinwin_find_image_resource_by_name(
+              &registry, "stale-surface.bmp") == NULL);
+    CHECK(spinwin_find_image_resource_by_name(&registry, "keep.gfx") == keep);
+    CHECK(spinwin_find_image_resource_by_name(
+              &registry, "added-during-refresh.ilbm") ==
+          added_during_refresh);
+    CHECK(keep->pixels != NULL && keep->pixels[0] == 0xA5U);
+    CHECK(added_during_refresh->pixels != NULL);
+    CHECK(keep->transparency_mask != NULL);
+    CHECK(added_during_refresh->transparency_mask != NULL);
+    CHECK(keep->primary_surface == NULL);
+    CHECK(keep->secondary_surface == NULL);
+    CHECK(surface_actions.calls == 2U);
+    CHECK(mask_actions.calls == 2U);
+
+    CHECK(spinwin_destroy_image_resource_registry(
+              &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
+    return 0;
+}
+
+static int test_refresh_preflight_and_callback_failure(void)
+{
+    SpinWinImageResourceRegistry registry = {0};
+    SpinWinImageResource *resource = NULL;
+    LoaderState initial = {0U, 1, NULL};
+    LoaderState failing_reload = {0U, 0, NULL};
+    SpinWinImageResourceRefreshStats stats;
+    int created = 0;
+
+    CHECK(spinwin_register_image_resource(
+              &registry, "refresh-fail.bmp", 1U, metadata_loader,
+              &initial, &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(spinwin_begin_image_resource_refresh(&registry) ==
+          SPINWIN_IMAGE_RESOURCE_OK);
+    CHECK(spinwin_register_image_resource(
+              &registry, "refresh-fail.bmp", 2U, NULL, NULL,
+              &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
+
+    /* The missing loader is rejected before the refresh flag is cleared. */
+    CHECK(spinwin_finish_image_resource_refresh(
+              &registry, NULL, NULL, NULL, NULL,
+              0, 0, NULL, &stats) ==
+          SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT);
+    CHECK(registry.refresh_active == 1);
+    CHECK(resource->opaque_14 == 0U);
+
+    CHECK(spinwin_finish_image_resource_refresh(
+              &registry, NULL, pixel_loader, NULL, NULL,
+              0, 0, &failing_reload, &stats) ==
+          SPINWIN_IMAGE_RESOURCE_CALLBACK_FAILED);
+    CHECK(registry.refresh_active == 0);
+    CHECK(stats.removed_resources == 0U);
+    CHECK(stats.reloaded_resources == 0U);
+    CHECK(stats.callback_failures == 1U);
+
+    /* Resource remains registered after a failed refresh reload. */
+    CHECK(spinwin_find_image_resource_by_name(
+              &registry, "refresh-fail.bmp") == resource);
     CHECK(spinwin_destroy_image_resource_registry(
               &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
     return 0;
@@ -230,6 +455,8 @@ int main(void)
     CHECK(test_load_failure_keeps_registered_entry() == 0);
     CHECK(test_invalid_arguments_and_missing_loader() == 0);
     CHECK(test_first_free_slot_and_full_registry() == 0);
-    puts("SpinWin named image-resource registration tests: PASS");
+    CHECK(test_refresh_mark_sweep_and_post_actions() == 0);
+    CHECK(test_refresh_preflight_and_callback_failure() == 0);
+    puts("SpinWin named image-resource registry tests: PASS");
     return 0;
 }
