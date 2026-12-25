@@ -14,6 +14,9 @@ on:
       - "docs/analysis/manual_c/spinwin_scratch_cards.c"
       - "docs/analysis/manual_c/spinwin_scratch_cards.h"
       - "docs/analysis/manual_c/test_spinwin_scratch_cards.c"
+      - "docs/analysis/manual_c/spinwin_bonus_ladder.c"
+      - "docs/analysis/manual_c/spinwin_bonus_ladder.h"
+      - "docs/analysis/manual_c/test_spinwin_bonus_ladder.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -61,3 +64,14 @@ jobs:
       - name: Run Game03 Scratch Cards tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_scratch_cards
+
+      - name: Compile Game01 Bonus Ladder module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+            spinwin_bonus_ladder.c test_spinwin_bonus_ladder.c -lm \\
+            -o test_spinwin_bonus_ladder
+
+      - name: Run Game01 Bonus Ladder tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_bonus_ladder
