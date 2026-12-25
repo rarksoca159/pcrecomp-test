@@ -18,6 +18,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Prize-result dispatch and mode tables](SPINWIN_PRIZE_RESULT_DISPATCH.md) — all five 28-sector distributions, the 16-result jump table, resource selection, and the separate reward callbacks.
 - [Game01–Game12 callback catalog](SPINWIN_MINIGAME_CALLBACKS.md) — the eight side-game instruction messages, callback entry points, stated payout rules, and four special reward/matching handlers.
 - [Game01 Bonus Ladder](SPINWIN_BONUS_LADDER.md) — lamp phase timing, strict green-window click rule, five-rung 3,100-credit total, and phase-speed increase.
+- [Game02 Golden Star](SPINWIN_GOLDEN_STAR.md) — hidden target selection, two door-state arrays, one-door-per-update reveals, and the 100-credit-per-covered-door reward.
 - [Game03 Scratch Cards](SPINWIN_SCRATCH_CARDS.md) — 16-card value setup, the 128-swap shuffle, permanent reveal behavior, ascending-index pair matching, five prize tiers, and result timing.
 - [Game04 Horse Race movement and prizes](SPINWIN_HORSE_RACE.md) — four-horse progress/speed updates, random speed changes, global slowdown rule, finish ordering, and 4,000/750/250/0-credit prizes.
 - [Question Quiz data and interaction](SPINWIN_QUIZ_DATA.md) — all 62 embedded questions, random selection, 32-swap answer order, clicked-answer correctness check, and 2,000-credit award.
