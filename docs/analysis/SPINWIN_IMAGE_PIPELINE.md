@@ -100,9 +100,9 @@ It supports:
 
 For each row it swaps the leftmost and rightmost pixel, then moves inward for half the width. It advances by the supplied row stride and repeats for the requested height.
 
-`sub_0040C790` locks the resource surfaces, obtains their pitch, populates the first surface through a separate pixel-format helper, then walks the object's auxiliary 0x28-byte rectangle records for the second surface. Entries with bit 0 set in the flags field at record offset `+0x24` are skipped; other entries are passed through the horizontal-mirror helper using their rectangle bounds.
+`sub_0040C790` locks the primary surface, converts the resource pixels, and unlocks it. It then independently locks the optional secondary surface, performs the same conversion, mirrors each unflagged auxiliary rectangle, and unlocks. The auxiliary records are 0x28 bytes, with the skip flag at +0x24. The mirror pointer is offset by `(y * surface_pitch_pixels + x) * bytes_per_pixel`, and the full surface pitch is passed as the mirror row stride.
 
-The rectangle coordinates and iteration behavior are visible in the caller. The larger `sub_0040C790` routine is not replaced wholesale. Its copy/conversion dispatcher is documented separately in [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md); the standalone C module now covers its same-depth copy and all format-conversion branches, including the option-controlled serpentine error-diffusion paths.
+The stack arguments show that the converter source pitch is the resource width, the destination pitch is queried separately for each surface, and the value at resource +0x18 is the conversion option forwarded to `sub_004102B0`. The analysis-only module `spinwin_surface_upload.c` now reconstructs this coordinator using the existing Lock/pitch/Unlock, conversion, and mirror helpers. It remains separate from the Android runtime.
 
 ## 5. Readable C experiments
 
