@@ -98,6 +98,16 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_pixel_ops
 ~~~
 
+Build the common image-resource mask adapter test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_pixel_ops.c spinwin_image_resource_mask.c \
+  test_spinwin_image_resource_mask.c \
+  -o test_spinwin_image_resource_mask
+./test_spinwin_image_resource_mask
+~~~
+
 Build the RGB24-to-15/16 conversion test from this directory:
 
 ~~~sh
