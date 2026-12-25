@@ -93,7 +93,7 @@ Build the full non-error-diffusion surface-conversion test from this directory:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_surface_convert.c spinwin_copy_rows.c \\
+  spinwin_surface_convert.c spinwin_copy_rows.c \
   test_spinwin_surface_convert.c -o test_spinwin_surface_convert
 ./test_spinwin_surface_convert
 ~~~
