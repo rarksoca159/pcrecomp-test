@@ -26,6 +26,9 @@ on:
       - "docs/analysis/manual_c/spinwin_matching_doors.c"
       - "docs/analysis/manual_c/spinwin_matching_doors.h"
       - "docs/analysis/manual_c/test_spinwin_matching_doors.c"
+      - "docs/analysis/manual_c/spinwin_spin_reward.c"
+      - "docs/analysis/manual_c/spinwin_spin_reward.h"
+      - "docs/analysis/manual_c/test_spinwin_spin_reward.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -117,3 +120,14 @@ jobs:
       - name: Run Game12 Matching Doors tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_matching_doors
+
+      - name: Compile Game09 Spin Reward module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_spin_reward.c test_spinwin_spin_reward.c \
+            -o test_spinwin_spin_reward
+
+      - name: Run Game09 Spin Reward tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_spin_reward
