@@ -10,7 +10,7 @@
     } \
 } while (0)
 
-static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void)
+static int test_expands_ctbl_rectangles_using_record_indexed_palette_banks(void)
 {
     SpinWinGfxResource resource = {0};
     SpinWinGfxAuxiliaryRect rects[2];
@@ -62,7 +62,7 @@ static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void
     /* Pixel (2,1), still on CTBL record 0 / palette bank 0, index 7. */
     CHECK(output.pixels[(1U * 4U + 2U) * 3U] == (uint8_t)7U);
 
-    /* CTBL record 1 maps the last rectangle through palette bank 1. */
+    /* CTBL record 1 maps the last rectangle through CMAP bank 1. */
     CHECK(output.pixels[(2U * 4U) * 3U] == (uint8_t)9U);
 
     /* Pixel outside CTBL rectangles remains zero. */
