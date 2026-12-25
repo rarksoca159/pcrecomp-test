@@ -1,5 +1,7 @@
 #include "spinwin_image_loader.h"
 
+#include <stddef.h>
+
 uint32_t spinwin_dispatch_image_loader(
     const void *file_argument,
     uintptr_t load_argument,
