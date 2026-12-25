@@ -110,7 +110,7 @@ The following fields are directly accessed by the loader and pixel routines:
 | `+0x0C` | Current bits per pixel |
 | `+0x10` | Bytes per pixel / byte stride for the current decoded pixels |
 | `+0x14` | Resource-refresh mark: `0xFFFFFFFF` marks a resource stale at refresh start; use during refresh clears it to zero |
-| `+0x18` | Opaque DWORD supplied as the second argument to `sub_0040C510`; full meaning unknown |
+| `+0x18` | Pixel-conversion option; forwarded unchanged to `sub_004102B0` during surface uploads |
 | `+0x1C` | First DirectDraw surface record |
 | `+0x20` | CPU-side decoded pixel buffer |
 | `+0x24` | CPU-side one-byte-per-pixel transparency mask |
