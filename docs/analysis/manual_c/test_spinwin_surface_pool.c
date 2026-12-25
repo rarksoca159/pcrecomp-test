@@ -24,11 +24,11 @@ static uint32_t fake_create_surface(void *context,
 {
     FakeCreateSurface *fake = context;
     ++fake->calls;
-    fake->last_desc = *desc;
     if (fake->result == 0U) {
         *surface_interface_out = fake->interface_value;
         desc->pitch = fake->returned_pitch;
     }
+    fake->last_desc = *desc;
     return fake->result;
 }
 
