@@ -9,6 +9,17 @@ extern "C" {
 #endif
 
 /*
+ * Reconstructs sub_00410200: pack an RGB triple for the requested depth.
+ * Exact specialized paths are 15-bpp RGB555, 16-bpp RGB565, and 24/32-bpp
+ * 0xRRGGBB. Other depths from 8 through 32 return the original 0x80 default;
+ * values outside that interval return 0.
+ */
+uint32_t spinwin_pack_rgb_for_depth(uint8_t red,
+                                    uint8_t green,
+                                    uint8_t blue,
+                                    unsigned bits_per_pixel);
+
+/*
  * Reconstructs sub_0040C5F0: mirror each row of a pixel rectangle horizontally.
  * Supported source depths are 15/16, 24, and 32 bits per pixel.
  * row_stride_pixels is the distance between row starts, measured in pixels.
