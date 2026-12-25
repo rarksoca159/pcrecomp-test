@@ -281,6 +281,13 @@ SpinWinImageResourceResult spinwin_finish_image_resource_refresh(
             continue;
         }
 
+        if (resource->primary_surface != NULL) {
+            ++local_stats.released_surface_records;
+        }
+        if (resource->secondary_surface != NULL) {
+            ++local_stats.released_surface_records;
+        }
+
         result = spinwin_image_resource_destroy(resource, release_surface,
                                                 context);
         if (result != SPINWIN_IMAGE_RESOURCE_OK) {
