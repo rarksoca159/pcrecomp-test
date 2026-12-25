@@ -102,6 +102,11 @@ static int test_take_gfx_8bpp_expanded(void)
     image.chunks.has_info = 1;
     image.chunks.has_image = 1;
     image.chunks.has_end_marker = 1;
+    image.chunks.info_fields.width = 1U;
+    image.chunks.info_fields.height = 1U;
+    image.chunks.info_fields.bits_per_pixel = 8U;
+    image.chunks.info_fields.palette_bank_count = 1U;
+    image.chunks.info_fields.metadata_2c = 0x12345678U;
     image.chunks.image_data = indexed;
     image.chunks.image_size = 1U;
     image.chunks.palette_rgb = palette;
@@ -145,6 +150,9 @@ static int test_take_gfx_raw_depth_alias(void)
     image.chunks.has_info = 1;
     image.chunks.has_image = 1;
     image.chunks.has_end_marker = 1;
+    image.chunks.info_fields.width = 1U;
+    image.chunks.info_fields.height = 1U;
+    image.chunks.info_fields.bits_per_pixel = 16U;
     image.chunks.image_data = raw;
     image.chunks.image_size = 4U;
 
