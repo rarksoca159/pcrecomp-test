@@ -67,7 +67,7 @@ SpinWinDiceResult spinwin_dice_step(
 
     next_speed = die->speed * SPINWIN_DICE_SPEED_DAMPING;
     die->speed = next_speed;
-    if (next_speed >= 0.0F && next_speed < SPINWIN_DICE_STOP_SPEED) {
+    if (next_speed > 0.0F && next_speed < SPINWIN_DICE_STOP_SPEED) {
         face = (uint32_t)trunc((double)(die->phase + 1.0F));
         if (face == 0U || face > SPINWIN_DICE_FACE_COUNT) {
             return SPINWIN_DICE_INVALID_VALUE;
