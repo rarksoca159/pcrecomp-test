@@ -83,11 +83,11 @@ The analysis-only reconstruction is spinwin_probe_ilbm / spinwin_load_ilbm in ma
 
 The IDs above are the numeric DWORD values compared by the PE after little-endian reading. Their on-disk byte sequences are the little-endian encodings of those values (for example, the INFO ID appears as `4F 46 4E 49`). This is why their byte order looks reversed if viewed as ordinary ASCII text.
 
-After the chunks are read, the original loader populates the common image resource with dimensions, bit depth, decoded image data, palette data, and the optional auxiliary table. For the 8-bpp path, it allocates an RGB24 buffer and expands indexed bytes into three RGB bytes inside the CTBL-described rectangles. The first four DWORDs of each record are used as x, y, width, and height; the loop walks the corresponding source rectangle and writes palette triples into the matching destination positions. The allocation is zero-initialized, so positions outside those rectangles remain zero. The code computes a palette-entry offset in units of 256 entries, but the exact source of that bank selector is not yet conclusively mapped.
+After the chunks are read, the original loader populates the common image resource with dimensions, bit depth, decoded image data, palette data, and the optional auxiliary table. For the 8-bpp path, it allocates an RGB24 buffer and expands indexed bytes into three RGB bytes inside the CTBL-described rectangles. The first four DWORDs of each record are used as x, y, width, and height; the loop walks the corresponding source rectangle and writes palette triples into the matching destination positions. The allocation is zero-initialized, so positions outside those rectangles remain zero. The code keeps a bank counter initialized to zero, shifts it left by eight bits before each rectangle's pixel loop, and increments it once after each CTBL record. Therefore CTBL record i uses CMAP bank i; even a record skipped for non-positive width/height consumes its position in that sequence.
 
 The partial analysis-only reconstruction is `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` in `manual_c/spinwin_gfx.c`. It parses the little-endian magic and chunk stream, preserves the 32-byte INFO block, extracts IMGE bytes, accumulates 768-byte CMAP banks, reads CTBL as a count plus 0x28-byte records, and skips unknown chunks until ENDF. It validates chunk lengths and allocation sizes.
 
-A separate pixel-operation reconstruction, `spinwin_gfx_expand_indexed_rects` in `manual_c/spinwin_gfx_expand.c`, applies the rectangle loop to a supplied width/height and explicit palette-bank index. It treats the first four CTBL DWORDs as signed x, y, width, and height, converts indexed source pixels to RGB24, and leaves non-rectangle pixels zero. The explicit bank-index argument is intentional: the original code's bank-offset source is not yet proven. This helper does not free/replace the indexed buffer or complete the full guest resource setup. Neither GFX helper is integrated into Android.
+A separate pixel-operation reconstruction, `spinwin_gfx_expand_indexed_rects` in `manual_c/spinwin_gfx_expand.c`, applies the rectangle loop to a supplied width/height. It treats the first four CTBL DWORDs as signed x, y, width, and height, selects palette bank i for CTBL record i, converts indexed source pixels to RGB24, and leaves non-rectangle pixels zero. This helper does not free/replace the indexed buffer or complete the full guest resource setup. Neither GFX helper is integrated into Android.
 
 ## 2. Common image-resource fields used by these routines
 
@@ -211,7 +211,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_gfx_expand
 ~~~
 
-This test checks the isolated rectangle pixel operation. It does not verify the unresolved palette-bank selection in the complete game loader.
+This test checks the isolated rectangle pixel operation and the recovered one-bank-per-CTBL-record sequence. It does not reconstruct the resource's full INFO metadata or wire this operation into the guest loader.
 
 The separate `spinwin_image_loader.c` test validates only the dispatch order and error path. Build it from `docs/analysis/manual_c` with:
 
