@@ -16,6 +16,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_capture_acquire` / `spinwin_capture_release` | `sub_0040D2C0` / `sub_0040D2F0` | Preserves the original reference-counted SetCapture/ReleaseCapture behavior. |
 | `spinwin_left_*` / `spinwin_right_*` | WNDPROC at `sub_0040F660` | Writes left/right pressed and double-click state values. |
 | `spinwin_choose_display_plan` | part of `sub_0040D750` | Reconstructs the desktop BITSPIXEL threshold, 16-bit fullscreen fallback, and surface/clipper setup constants. |
+| `spinwin_choose_display_toggle` | part of `sub_00403C6E` / `sub_0040F520` | Reconstructs the fullscreen-to-windowed 24-bpp and windowed-to-fullscreen 16-bpp toggle requests. |
 
 ## Build the small local test
 
@@ -33,7 +34,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, and the 14/15/32-bpp display-path cases. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, and the display-toggle direction / low-color suppression cases. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
