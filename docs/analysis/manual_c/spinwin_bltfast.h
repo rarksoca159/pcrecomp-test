@@ -12,7 +12,9 @@
 extern "C" {
 #endif
 
-#define SPINWIN_DDBLTFAST_WAIT UINT32_C(0x00000001)
+#define SPINWIN_DDBLTFAST_SRCCOLORKEY UINT32_C(0x00000001)
+#define SPINWIN_DDBLTFAST_DESTCOLORKEY UINT32_C(0x00000002)
+#define SPINWIN_DDBLTFAST_WAIT UINT32_C(0x00000010)
 #define SPINWIN_DDERR_WASSTILLDRAWING UINT32_C(0x8876021C)
 #define SPINWIN_DDERR_SURFACELOST UINT32_C(0x887601C2)
 
@@ -62,7 +64,8 @@ typedef struct SpinWinBltFastGlyphRenderer {
 /*
  * Reconstructs the call/result portion of sub_0040E0E0 for an already-clipped
  * destination/source rectangle. The source record's COM interface token is
- * read from +0x10. The source RECT has exclusive right/bottom edges.
+ * read from +0x10. The source RECT has exclusive right/bottom edges. The
+ * original PE passes DDBLTFAST_SRCCOLORKEY (1), not DDBLTFAST_WAIT (0x10).
  *
  * Returns -1 when BltFast succeeds, exactly like the original x86 routine.
  * A busy result retries indefinitely. A surface-lost result requests a later
