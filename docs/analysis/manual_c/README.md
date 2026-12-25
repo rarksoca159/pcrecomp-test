@@ -24,6 +24,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_copy_rows_same_format` | same-depth branch of `sub_004102B0` | Copies active pixel bytes row-by-row using independent source/destination pitches and leaves row padding untouched. |
 | `spinwin_convert_rgb24_to_15_or_16` | 24-bpp conversion branch of `sub_004102B0` | Converts RGB24 rows to 15-bpp RGB555 or 16-bpp RGB565 with independent source/destination pitches. |
 | `spinwin_measure_bitmap_text_width` | `sub_004121B0` | Measures NUL-terminated single-byte text using 0x28-byte glyph records and per-glyph advance widths. |
+| `spinwin_measure_bitmap_text_width` | `sub_004121B0` | Measures NUL-terminated single-byte text using 0x28-byte glyph records and per-glyph advance widths. |
 
 ## Build the small local test
 
@@ -88,6 +89,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_copy_rows.c test_spinwin_copy_rows.c \
   -o test_spinwin_copy_rows
 ./test_spinwin_copy_rows
+~~~
+
+Build the bitmap-font text-metrics test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_text_metrics.c test_spinwin_text_metrics.c \
+  -o test_spinwin_text_metrics
+./test_spinwin_text_metrics
 ~~~
 
 Build the bitmap-font text-metrics test from this directory:
