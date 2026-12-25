@@ -50,7 +50,9 @@ The callback's event-0 initialization path displays the following instruction me
 
 **Game08 — Four Spades.** Its initializer builds a 4×4 board with exactly four spades in one complete row or column. The other twelve tiles use values 0, 2, or 3; value 1 is reserved for spades. The row/column generator is reconstructed in [the Four Spades board note](SPINWIN_FOUR_SPADES.md) and its C test module. The separate input state and the instruction's “150 credits per unlit button” reward condition are not fully reconciled yet.
 
-For Game06 and Game07, the complete reel/line and dice interaction transitions still require individual study before changing those mechanics.
+**Game06 — Cherry Triple.** The callback initializes a 30-symbol, 10-row × 3-reel strip and performs 128 random swaps, always swapping two rows in the same reel column. It also tracks five plays and displays the remaining-play messages. The strip initialization and shuffle are reconstructed in [the Cherry Triple analysis](SPINWIN_CHERRY_TRIPLE.md) and the C module; the match/payout rules remain unfinished.
+
+For Game07 — Dice Game — the complete die-roll and payout transitions still require individual study.
 
 ## Game09–Game12: special result handlers
 
