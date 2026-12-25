@@ -9,12 +9,13 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md) — desktop color-depth branch, exclusive fullscreen flip chain, windowed off-screen surface, and HWND clipper.
 - [Named resources and surface lifetime](SPINWIN_RESOURCE_OBJECTS.md) — 256-entry resource registry, 64-slot DirectDraw surface pool, and mode-change release/recreation.
 - [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md) — BMP/ILBM/GFX loader dispatch, indexed-color expansion, magenta masks, and horizontal mirroring.
+- [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the format-conversion dispatcher, and specialized 24-to-15/16-bpp paths.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, the DirectDraw display-path decision, and resource-surface cleanup. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, the DirectDraw display-path decision, resource-surface cleanup, and tested pixel-memory operations. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
