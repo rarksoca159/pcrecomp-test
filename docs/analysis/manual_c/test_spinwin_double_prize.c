@@ -17,7 +17,7 @@ static int test_first_time_multiplier_award(void)
     result = spinwin_double_prize_step(&state, 0, 0);
     CHECK(result.message == SPINWIN_DOUBLE_PRIZE_MESSAGE_AWARDED);
     CHECK(result.message_address == UINT32_C(0x00423F8C));
-    CHECK(result.refresh_global_address == UINT32_C(0x004259F8));
+    CHECK(result.helper_object_global_address == UINT32_C(0x004259F8));
     CHECK(result.wrote_multiplier_flag == 1U);
     CHECK(result.wrote_marker == 0U);
     CHECK(result.decremented_fortune_spin_count == 0U);
