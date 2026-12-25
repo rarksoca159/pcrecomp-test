@@ -23,12 +23,24 @@ typedef enum SpinWinGfxResult {
     SPINWIN_GFX_OUT_OF_MEMORY = 6
 } SpinWinGfxResult;
 
+typedef struct SpinWinGfxInfo {
+    uint32_t width;                 /* INFO DWORD 0 -> resource +0x04. */
+    uint32_t height;                /* INFO DWORD 1 -> resource +0x08. */
+    uint32_t bits_per_pixel;        /* INFO DWORD 2 -> resource +0x0C. */
+    uint32_t metadata_2c;            /* INFO DWORD 3 -> resource +0x2C; meaning unknown. */
+    uint32_t discarded_dword_4;     /* INFO DWORD 4 is read, then discarded. */
+    uint32_t palette_bank_count;    /* INFO DWORD 5 controls CMAP allocation. */
+    uint32_t skipped_dword_6;       /* INFO DWORD 6 is skipped by this loader path. */
+    uint32_t skipped_dword_7;       /* INFO DWORD 7 is skipped by this loader path. */
+} SpinWinGfxInfo;
+
 typedef struct SpinWinGfxAuxiliaryRect {
     uint32_t fields[SPINWIN_GFX_AUX_RECT_DWORDS];
 } SpinWinGfxAuxiliaryRect;
 
 typedef struct SpinWinGfxResource {
-    uint8_t info[SPINWIN_GFX_INFO_SIZE]; /* Raw 8-DWORD INFO payload. */
+    uint8_t info[SPINWIN_GFX_INFO_SIZE]; /* Raw INFO bytes, retained losslessly. */
+    SpinWinGfxInfo info_fields;           /* Decoded little-endian INFO values. */
     uint8_t *image_data;                 /* Raw IMGE payload. */
     size_t image_size;
     uint8_t *palette_rgb;                /* One or more consecutive 768-byte banks. */
@@ -48,7 +60,8 @@ int spinwin_probe_gfx(const uint8_t *file_data, size_t file_size);
  * Partial readable reconstruction of sub_0040BF10.
  *
  * Parses the little-endian GFX chunk stream after the four-byte magic:
- * INFO is 32 bytes, IMGE is a byte buffer, each CMAP contributes 768 bytes,
+ * INFO is 32 bytes and is preserved both raw and as the observed fields in
+ * SpinWinGfxInfo; IMGE is a byte buffer, each CMAP contributes 768 bytes,
  * CTBL begins with a record count followed by 0x28-byte / ten-DWORD records,
  * and ENDF terminates the stream. Unknown chunks are skipped by their
  * declared length. This function only parses the data containers; it does
