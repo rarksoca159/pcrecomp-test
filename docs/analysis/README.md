@@ -9,7 +9,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md) — desktop color-depth branch, exclusive fullscreen flip chain, windowed off-screen surface, and HWND clipper.
 - [Named resources and surface lifetime](SPINWIN_RESOURCE_OBJECTS.md) — 256-entry resource registry, 64-slot DirectDraw surface pool, and mode-change release/recreation.
 - [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md) — BMP/ILBM/GFX loader dispatch, indexed-color expansion, magenta masks, and horizontal mirroring.
-- [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the complete non-error-diffusion format matrix, and specialized 24-to-15/16-bpp error diffusion.
+- [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the complete format matrix, and the recovered serpentine 24-to-15/16-bpp error-diffusion kernel.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
 - [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) — glyph records, signed-byte character lookup, text measurement, per-glyph drawing, centered text, source-preserving clipping, and the composed text pipeline.
@@ -19,7 +19,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning, BltFast execution, surface Lock/Unlock and pitch access, resource-surface cleanup, pixel-memory operations and surface-format conversion, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning, BltFast execution, surface Lock/Unlock and pitch access, resource-surface cleanup, pixel-memory operations, surface-format conversion and error diffusion, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
