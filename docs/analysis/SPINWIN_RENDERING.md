@@ -88,7 +88,7 @@ The reconstruction shows the API-level intent. The exact local rectangle-field l
 
 ## 2. Lost-surface recovery: `sub_0040DDE0`
 
-The main tick coordinator calls this when guest flag `0x008ED550` is nonzero. The function:
+The main tick coordinator calls this when guest flag `0x008ED550` is nonzero. That flag is set by `sub_0040DDD0`, which only writes `0xFFFFFFFF` to `0x008ED550`; the `BltFast` caller does not restore surfaces synchronously. The function:
 
 - checks the surface at `0x008ECF18` and calls its COM vtable slot `+0x6C`;
 - checks the surface at `0x008ECE80` and calls its COM vtable slot `+0x6C`;
