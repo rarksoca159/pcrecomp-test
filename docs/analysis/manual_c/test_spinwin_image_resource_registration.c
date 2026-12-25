@@ -192,15 +192,22 @@ static int test_first_free_slot_and_full_registry(void)
         CHECK(registry.slots[i] == resource);
     }
 
-    /* Free a middle slot; the next registration must reuse the first hole. */
+    /* A later match wins over an earlier empty slot; lookup scans all 256. */
     {
-        SpinWinImageResource *removed = registry.slots[73];
-        CHECK(spinwin_image_resource_destroy(removed, NULL, NULL) ==
+        SpinWinImageResource *later = registry.slots[200];
+        CHECK(spinwin_image_resource_destroy(registry.slots[73], NULL, NULL) ==
               SPINWIN_IMAGE_RESOURCE_OK);
-        free(removed);
+        free(registry.slots[73]);
         registry.slots[73] = NULL;
+
+        CHECK(spinwin_register_image_resource(
+                  &registry, names[200], 999U, 1, NULL, NULL,
+                  &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
+        CHECK(resource == later && created == 0);
+        CHECK(registry.slots[73] == NULL);
     }
 
+    /* A genuinely new name reuses the first hole. */
     CHECK(spinwin_register_image_resource(
               &registry, "replacement", 0U, 1, NULL, NULL,
               &resource, &created) == SPINWIN_IMAGE_RESOURCE_OK);
