@@ -53,10 +53,10 @@ static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void
     CHECK(output.bits_per_pixel == 24U && output.bytes_per_pixel == 3U);
     CHECK(output.pixel_bytes == 36U);
 
-    /* Pixel (1,0), palette entry 257. */
-    CHECK(output.pixels[3U] == (uint8_t)257U);
-    CHECK(output.pixels[4U] == (uint8_t)(257U >> 1U));
-    CHECK(output.pixels[5U] == (uint8_t)(255U - (uint8_t)257U));
+    /* Pixel (1,0), source index 2 and palette entry 258. */
+    CHECK(output.pixels[3U] == (uint8_t)258U);
+    CHECK(output.pixels[4U] == (uint8_t)(258U >> 1U));
+    CHECK(output.pixels[5U] == (uint8_t)(255U - (uint8_t)258U));
 
     /* Pixel (2,1), source index 7 and palette entry 263. */
     CHECK(output.pixels[(1U * 4U + 2U) * 3U] == (uint8_t)263U);
