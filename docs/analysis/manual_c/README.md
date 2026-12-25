@@ -24,7 +24,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_copy_rows_same_format` | same-depth branch of `sub_004102B0` | Copies active pixel bytes row-by-row using independent source/destination pitches and leaves row padding untouched. |
 | `spinwin_convert_rgb24_to_15_or_16` | 24-bpp conversion branch of `sub_004102B0` | Converts RGB24 rows to 15-bpp RGB555 or 16-bpp RGB565 with independent source/destination pitches. |
 | `spinwin_measure_bitmap_text_width` | `sub_004121B0` | Measures NUL-terminated single-byte text using 0x28-byte glyph records and per-glyph advance widths. |
-| `spinwin_measure_bitmap_text_width` | `sub_004121B0` | Measures NUL-terminated single-byte text using 0x28-byte glyph records and per-glyph advance widths. |
+| `spinwin_visit_bitmap_glyph_draws` | `sub_00412200` | Emits callback draw requests with the glyph source rectangle, truncated destination position, and per-glyph pen advance. |
 
 ## Build the small local test
 
@@ -42,7 +42,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, RGB24-to-15/16 conversion, and bitmap-font metrics with signed characters and letter spacing. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, RGB24-to-15/16 conversion, bitmap-font metrics with signed characters and letter spacing, and glyph draw placement / advance requests. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
@@ -100,13 +100,14 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_text_metrics
 ~~~
 
-Build the bitmap-font text-metrics test from this directory:
+
+Build the bitmap-font glyph-drawing test from this directory:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_text_metrics.c test_spinwin_text_metrics.c \
-  -o test_spinwin_text_metrics
-./test_spinwin_text_metrics
+  spinwin_text_draw.c test_spinwin_text_draw.c \
+  -o test_spinwin_text_draw
+./test_spinwin_text_draw
 ~~~
 
 ## Important limits
