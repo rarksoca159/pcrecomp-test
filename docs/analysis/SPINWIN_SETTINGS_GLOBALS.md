@@ -126,6 +126,21 @@ This persisted DWORD is used as a result code by the three-option UI interaction
 
 The code uses these values to distinguish the selected UI action. The actual user-facing names of all three choices are not established by these stores alone, so this is named an action-result code rather than assigning guessed labels.
 
+## 2× prize-multiplier ownership flag: `0x008EA7C0`
+
+This raw DWORD controls the prize multiplier earned from the 2× icon. The result/UI path at `0x00407480` checks this value:
+
+- If it is zero, the game displays `THE 2x ICON DOUBLES YOUR PRIZE THE NEXT GAME.` and sets the flag to `0xFFFFFFFF`.
+- If it is already nonzero, the game displays `YOU ALREADY OWN A 2x MULTIPLIER! THIS ROUND DIDN'T COST YOU A SPIN!`
+
+The field is initialized to zero for a fresh game at `0x00403324`. A separate animation/update path at `0x004043A0` writes zero or `-1` according to its transition phase. The meaningful persisted state is therefore zero (no active 2× prize multiplier) versus nonzero (the multiplier is already owned). It remains a 32-bit raw field in the file for compatibility with the original layout.
+
+## Fresh-game initialization counter: `0x008EAD40`
+
+This DWORD is read from the settings file and incremented by one in the fresh-game initialization path at `0x004032C9`–`0x004032DB`. That increment occurs only in the zero-argument branch of `sub_004031C0`; the settings-reader path calls the same routine with `-1` and does not increment it. The value is then written back by the normal settings save routine.
+
+A search of the executable's direct references finds no other consumer that tests or uses this value to control gameplay. It is safe to describe its observed operation as a fresh-game initialization counter, but its original purpose is unknown. It should not be repurposed as a random seed, level number, or games-played statistic without external evidence.
+
 ## Unidentified bounded integer: `0x0041F5AC`
 
 This is a 32-bit integer serialized with the integer-word helper. On load, values below zero or above 900,000 are replaced with zero (reader code at `0x00401C13`–`0x00401C2C`).
@@ -176,6 +191,6 @@ The twelve-byte name stride describes the in-memory slot spacing. The on-disk st
 
 ## Fields deliberately not renamed
 
-The 16-entry matching-card table, its 16 per-position state values, and the two 25-cell arrays are examined further in [the saved grid and matching-card array note](SPINWIN_SETTINGS_GAME_ARRAYS.md). That analysis establishes their data structures and some operations, but it does not assign a gameplay name to every individual cell or companion value. The remaining integer fields, other arrays, separate raw-word fields, and floating-point values still require tracing before they can safely receive semantic C names; they remain address-labelled until their consumer functions establish their roles.
+The 16-entry matching-card table, its 16 per-position state values, and the two 25-cell arrays are examined further in [the saved grid and matching-card array note](SPINWIN_SETTINGS_GAME_ARRAYS.md). That analysis establishes their data structures and some operations, but it does not assign a gameplay name to every individual cell or companion value. The remaining integer fields and raw-word fields (including `0x0041F5AC`) still require tracing before they can safely receive semantic C names; they remain address-labelled until their consumer functions establish their roles. The fresh-game counter `0x008EAD40` and 2× prize-multiplier flag `0x008EA7C0` are now documented above.
 
 This document is analysis-only. It does not change the original instruction-level runtime or add a new settings implementation.
