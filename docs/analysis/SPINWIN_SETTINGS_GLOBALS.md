@@ -84,6 +84,18 @@ The high-score insertion routine `sub_00402110` writes the zero-based insertion 
 
 The leaderboard UI iterates rank positions 0 through 9 and compares each position with `0x0041F5A8`; the matching row receives the special highlight treatment. New-game initialization sets the value to `0xFFFFFFFF` (`-1`), meaning there is no active highlighted insertion row. Although serialized in `settings.bin`, its observed role is a current/highlighted high-score rank rather than one of the persistent score/name arrays.
 
+## SFX master volume: `0x0041F5B4`
+
+This is a normalized floating-point SFX master-volume setting. The settings reader loads it as a float, clamps it to the range 0.0 through 1.0, multiplies it by 255, converts it to an integer, and passes it to `FSOUND_SetSFXMasterVolume` through `sub_00401000`.
+
+The connection to the FMOD API is direct: `sub_00401000` calls the import thunk at `0x00414246`, which resolves to `_FSOUND_SetSFXMasterVolume@4`. The in-game slider/update path at `0x00403A33` writes this setting and applies the converted value immediately.
+
+## Background-ambience volume: `0x0041F5B8`
+
+This is a normalized floating-point volume setting for the two looping background ambience samples. The audio loader at `0x0040111D` and `0x00401137` loads `Audio/BackAmb1.ogg` and `Audio/BackAmb2.ogg`; their sample handles are played into the channel globals `0x008EAC54` and `0x008EACD4`.
+
+The startup audio path at `0x0040326A` plays both samples and applies this setting to both resulting channels using `FSOUND_SetVolume`. The value is multiplied by 255 and converted to an integer before each call. The ambience slider/update path at `0x00403B47` changes the saved float and updates both channels. The evidence identifies it as the paired background-ambience volume; it is distinct from the SFX master-volume control above.
+
 ## High-score table layout
 
 The file's 50 name/value records are not an arbitrary list. They are five mode-specific leaderboards, each with ten positions:
