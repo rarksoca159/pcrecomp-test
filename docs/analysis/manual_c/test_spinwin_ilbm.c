@@ -109,7 +109,7 @@ static int test_byterun_literal_and_repeat_runs(void)
     SpinWinIlbmBitmap bitmap;
     /*
      * This compact body isn't the same 2x2 planar stream as the raw test:
-     * it expands to [80 00 40 40 40 40 40 40].
+     * it expands to [80 00 00 00 00 00 00 00].
      * The test uses width=1,height=2,nPlanes=2 to validate the RLE helper
      * independently of the visual pattern.
      */
