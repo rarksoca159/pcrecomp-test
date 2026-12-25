@@ -82,3 +82,54 @@ SpinWinCherryTripleResult spinwin_cherry_triple_get_symbol(
     *symbol = strip->symbols[row * SPINWIN_CHERRY_TRIPLE_REEL_COUNT + reel];
     return SPINWIN_CHERRY_TRIPLE_OK;
 }
+
+SpinWinCherryTripleResult spinwin_cherry_triple_evaluate_payout(
+    const uint8_t reel_symbols[SPINWIN_CHERRY_TRIPLE_REEL_COUNT],
+    uint32_t *credit_award,
+    SpinWinCherryTriplePayoutKind *payout_kind)
+{
+    uint32_t special_count = 0U;
+    uint32_t i;
+
+    if (reel_symbols == NULL || credit_award == NULL || payout_kind == NULL) {
+        return SPINWIN_CHERRY_TRIPLE_INVALID_ARGUMENT;
+    }
+
+    for (i = 0U; i < SPINWIN_CHERRY_TRIPLE_REEL_COUNT; ++i) {
+        if (reel_symbols[i] >= SPINWIN_CHERRY_TRIPLE_SYMBOL_KIND_COUNT) {
+            return SPINWIN_CHERRY_TRIPLE_INVALID_SYMBOL;
+        }
+        if (reel_symbols[i] == 0U) {
+            ++special_count;
+        }
+    }
+
+    *credit_award = 0U;
+    *payout_kind = SPINWIN_CHERRY_TRIPLE_NO_PAYOUT;
+
+    switch (special_count) {
+    case 3U:
+        *credit_award = 2500U;
+        *payout_kind = SPINWIN_CHERRY_TRIPLE_THREE_SPECIAL;
+        break;
+    case 2U:
+        *credit_award = 1000U;
+        *payout_kind = SPINWIN_CHERRY_TRIPLE_TWO_SPECIAL;
+        break;
+    case 1U:
+        *credit_award = 500U;
+        *payout_kind = SPINWIN_CHERRY_TRIPLE_ONE_SPECIAL;
+        break;
+    case 0U:
+        if (reel_symbols[0] == reel_symbols[1] &&
+            reel_symbols[1] == reel_symbols[2]) {
+            *credit_award = 1500U;
+            *payout_kind = SPINWIN_CHERRY_TRIPLE_MATCHED_TRIPLE;
+        }
+        break;
+    default:
+        return SPINWIN_CHERRY_TRIPLE_INVALID_SYMBOL;
+    }
+
+    return SPINWIN_CHERRY_TRIPLE_OK;
+}
