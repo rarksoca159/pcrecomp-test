@@ -59,6 +59,31 @@ The mode setup routine assigns this counter according to the selected mode:
 
 The ordinary play path decrements it for non-Fortune modes. A corresponding rollback path can increment it again. Fortune completion is instead determined by the 50,000-credit check; its counter is initialized to 9,999 and is not decremented by that ordinary path.
 
+## Saved-game/resume marker: `0x008EAD10`
+
+This raw DWORD is loaded from and written to the third raw-word position in the settings stream. Its nonzero state controls the resume path:
+
+- During startup/game initialization at `0x004032F2`, a nonzero value displays the literal `YOU ARE RESUMING A PREVIOUS GAME...` and returns before calling the new-game initializer `sub_00407500`.
+- The game-start UI routine at `0x00409A4C` tests the same value to choose between the resume UI path and the non-resume path.
+- A normal new-game/end-of-round path clears it at `0x00402A2D`; the Fortune completion path also clears it at `0x00402A8F`.
+- Other screen-transition paths clear it at `0x0040419C` or assign a current state value at `0x0040425D`.
+
+This proves that it is a saved in-progress/resume marker. The program checks only zero versus nonzero in the resume decision; the exact meaning of every possible nonzero value is not established, so this is not reduced to a C `bool`.
+
+## Saved display pixel depth: `0x008ECCB0`
+
+This integer is the active display/surface pixel depth in **bits per pixel**. DirectDraw setup obtains the surface pixel format and copies its `dwRGBBitCount` field into this global at `0x0040D8F0`. A format/mask normalization path selects the corresponding depth value, and fallback paths assign 16 or 15 bits per pixel.
+
+The display setup checks for 15- and 16-bit formats, and surface allocation, software drawing, and pixel conversion routines pass this global as the destination/source bit depth. The settings reader and writer also serialize it as a 32-bit integer-helper word. This is a persisted graphics-format value, not a window width or height.
+
+Observed assignments include 15 (`0x0040D5AC`), 16 (`0x0040D76C` and initial defaults), and a value copied from the DirectDraw pixel format description (`0x0040D8F0`). The decoder/renderer has paths for other supported depths as well.
+
+## Current high-score insertion rank: `0x0041F5A8`
+
+The high-score insertion routine `sub_00402110` writes the zero-based insertion position (`ESI`) into this global when a score qualifies for the selected mode's ten-entry list. If it does not qualify, the routine returns without setting a new rank.
+
+The leaderboard UI iterates rank positions 0 through 9 and compares each position with `0x0041F5A8`; the matching row receives the special highlight treatment. New-game initialization sets the value to `0xFFFFFFFF` (`-1`), meaning there is no active highlighted insertion row. Although serialized in `settings.bin`, its observed role is a current/highlighted high-score rank rather than one of the persistent score/name arrays.
+
 ## High-score table layout
 
 The file's 50 name/value records are not an arbitrary list. They are five mode-specific leaderboards, each with ten positions:
