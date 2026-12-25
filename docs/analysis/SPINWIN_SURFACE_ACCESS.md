@@ -54,11 +54,33 @@ The corresponding ordinary C functions are spinwin_unlock_surface and spinwin_se
 
 ## 5. Higher-level upload path: sub_0040C790
 
-For a resource object's first surface record (+0x1C), sub_0040C790 requests a full-surface lock using the resource width (+0x04) and height (+0x08). If Lock returns a nonzero pixel pointer, it obtains pitch in pixels, calls sub_004102B0 to transfer/convert image data using the resource's dimensions, format and associated pixel buffers, and then unlocks the surface.
+The routine takes one resource-object pointer and returns no status. It reads width (+0x04), height (+0x08), source bit depth (+0x0C), the conversion option (+0x18), the primary surface record (+0x1C), source pixels (+0x20), palette (+0x28), optional secondary surface (+0x34), auxiliary-record count (+0x38), and auxiliary-record pointer (+0x40). The destination bit depth comes from the global at 0x008ECCB0.
 
-The optional second surface record (+0x34) follows a similar Lock, pitch, transfer and Unlock sequence. After the second transfer, the routine also walks the object's 0x28-byte auxiliary records and invokes sub_0040C5F0 for records whose flag at +0x24 has bit 0 clear.
+For each non-null surface record, it locks the full rectangle (0, 0, width, height). A failed Lock skips that surface. The primary and secondary paths are independent: a primary Lock failure does not prevent the secondary path from running.
 
-This establishes that the original game writes directly into DirectDraw surface memory through Lock/Unlock; BltFast is not the only way it updates surfaces. The exact pixel conversion belongs to sub_004102B0 and its callees and is not guessed in this note.
+After a successful Lock, the routine obtains that surface's pitch in pixels through sub_0040DD50 and calls sub_004102B0 with this argument mapping:
+
+| Converter argument | Value |
+|---|---|
+| Destination pixels | Locked surface pointer |
+| Destination depth | Global bit depth at 0x008ECCB0 |
+| Destination pitch | Pitch returned for this surface, in pixels |
+| Source pixels | Resource +0x20 |
+| Source depth | Resource +0x0C |
+| Source pitch | Resource width (+0x04), in pixels |
+| Width / height | Resource +0x04 / +0x08 |
+| Palette | Resource +0x28 |
+| Conversion option | Resource +0x18 |
+
+The source pitch being equal to the resource width is visible in both converter call sites. The value at +0x18 is forwarded unchanged; the conversion dispatcher uses a nonzero value to select serpentine error diffusion for 24-bpp input going to 15- or 16-bpp output. The primary surface is unlocked immediately after conversion.
+
+After conversion of the secondary surface, the routine walks the auxiliary table at +0x40. Each record is 0x28 bytes: X, Y, width and height are at +0x00, +0x04, +0x08 and +0x0C; the flag DWORD is at +0x24. Records with bit 0 set are skipped. Every other record is passed to sub_0040C5F0 as a horizontal mirror operation. The starting pixel pointer is:
+
+    locked_pixels + (rect_y * surface_pitch_pixels + rect_x) * bytes_per_pixel
+
+The mirror helper receives the rectangle width and height, the global destination depth, and the full surface pitch in pixels as its row stride. The secondary surface is unlocked only after the auxiliary pass completes.
+
+This confirms that the game writes directly into DirectDraw surface memory through Lock/Unlock; BltFast is not the only way it updates surfaces. The analysis-only reconstruction is spinwin_upload_resource_surfaces in manual_c/spinwin_surface_upload.c. It composes the existing Lock/pitch/Unlock, pixel-conversion and horizontal-mirror helpers. A resolver callback maps the 32-bit guest lpSurface address into a host pointer for testing and future integration.
 
 ## 6. Existing Android HLE behavior
 
