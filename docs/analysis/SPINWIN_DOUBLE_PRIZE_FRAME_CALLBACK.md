@@ -43,11 +43,11 @@ If global 0x008EADD0 is zero, the helper stops after incrementing. If it is nonz
 
 sub_004121B0 returns a font-metric text-width value. The caller adds 0x118 (280) as a 32-bit DWORD, interprets the resulting bits as a signed integer with FILD, and compares that value against the progress float. When the progress value is greater than the resulting limit, it resets 0x008EA758 to zero.
 
-The C API therefore accepts the measured text-width result as an input rather than guessing the font layout or reimplementing the glyph-metric helper. It preserves the guest's 32-bit addition wrap and signed-integer conversion before the floating-point comparison.
+The readable C API no longer accepts a precomputed width. It receives the live text bytes plus the host-side glyph-record array and count, then calls `spinwin_measure_bitmap_text_width` directly with character base `0x57` and letter spacing `0`. The shared metrics helper follows the PE layout: glyph count at font-object `+0x38`, record pointer at `+0x40`, 0x28-byte records, and advance DWORD at each record's `+0x18`. This keeps the extracted callback self-contained while avoiding a guest-address dereference in the analysis-only C code. The callback then preserves the guest's 32-bit addition wrap and signed-integer conversion before the floating-point comparison.
 
 ## C extraction boundary
 
-spinwin_double_prize_frame_callback_step handles event 0 and event 1. For event 1 it returns both the nested animation result and the independent progress-timer effects, including the exact text/font addresses and glyph-base argument that the original code passes to sub_004121B0.
+spinwin_double_prize_frame_callback_step handles event 0 and event 1. For event 1 it returns both the nested animation result and the independent progress-timer effects, including the measured string width, exact text/font addresses, glyph base, and spacing argument that the original code passes to sub_004121B0. Its font input is supplied by the host as ordinary text bytes and glyph records. Tests include the base-0x57 mapping, skipped out-of-range glyphs, the 0x118 threshold, and DWORD-wrap behavior.
 
 Event 2 is deliberately marked RENDER_PATH_UNMODELED. It is not a no-op in the original executable: it performs substantial presentation work and also touches presentation state. The C module does not claim to reproduce that path, and it must not be used as a drop-in replacement for the whole callback until event 2 is extracted separately.
 
