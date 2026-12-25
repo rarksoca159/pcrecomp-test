@@ -65,7 +65,7 @@ That helper:
 2. When clipping the left or top edge, moves the source rectangle origin by the same amount. When clipping the right or bottom edge, reduces its width or height.
 3. Gets the actual DirectDraw source surface interface from offset `+0x10` of the supplied surface record.
 4. Calls the destination surface stored at `0x008ECE80` through vtable offset `+0x1C`, which is `IDirectDrawSurface::BltFast`, with flag `1` (`DDBLTFAST_SRCCOLORKEY`). The standard `DDBLTFAST_WAIT` flag is `0x10`; the original PE does not pass it.
-5. Retries the busy-surface result `0x8876021C`. On surface-lost `0x887601C2`, it calls `sub_0040DDD0` to run the surface-restore path.
+5. Retries the busy-surface result `0x8876021C`. On surface-lost `0x887601C2`, it calls `sub_0040DDD0`, which only sets the restore-pending flag at `0x008ED550`; the main tick performs the actual restore later through `sub_0040DDE0`.
 
 The destination surface at `0x008ECE80` is mode-dependent: it is the attached backbuffer in fullscreen mode and the off-screen drawing surface in windowed mode. The same DirectDraw surface path is used for glyphs and other clipped image draws.
 
