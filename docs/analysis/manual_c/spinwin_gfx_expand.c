@@ -64,8 +64,8 @@ SpinWinGfxResult spinwin_gfx_expand_indexed_rects(
     }
 
     for (size_t i = 0U; i < resource->auxiliary_rect_count; ++i) {
-        const size_t palette_entry_base = i * 256U;
-        const size_t required_palette_entries = palette_entry_base + 256U;
+        size_t palette_entry_base;
+        size_t required_palette_entries;
         const SpinWinGfxAuxiliaryRect *record = &resource->auxiliary_rects[i];
         const int32_t x = read_i32_bits(record->fields[0]);
         const int32_t y = read_i32_bits(record->fields[1]);
@@ -77,8 +77,13 @@ SpinWinGfxResult spinwin_gfx_expand_indexed_rects(
             continue;
         }
 
-        if (i > (SIZE_MAX / 256U) - 1U ||
-            required_palette_entries > SIZE_MAX / 3U) {
+        if (i > (SIZE_MAX / 256U) - 1U) {
+            free(rgb);
+            return SPINWIN_GFX_INVALID_CHUNK;
+        }
+        palette_entry_base = i * 256U;
+        required_palette_entries = palette_entry_base + 256U;
+        if (required_palette_entries > SIZE_MAX / 3U) {
             free(rgb);
             return SPINWIN_GFX_INVALID_CHUNK;
         }
