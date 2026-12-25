@@ -57,11 +57,22 @@ The order array is therefore a permutation of the three source answer slots. It 
 
 The C extraction accepts the 32 generated swap pairs as input so that the original sequence of swaps can be reproduced and tested independently of the host random-number generator.
 
-## Callback behavior confirmed so far
+## Answer selection and correctness
 
-- Event 0 selects a question index, resets the selected-answer marker at object offset `+0xB8` to `-1`, resets the shared game-selection global `0x008EAC3C` to `-1`, displays the Game05 instruction message, and shuffles the three answer slots.
-- Event 2 draws the selected question and its three answers using the source strings and shuffled order array.
-- The callback's event-1 path does not itself contain the full answer selection/reward resolution. That transition remains to be traced through the separate UI/input path; it is not invented in this reconstruction.
+The event-2 callback also handles the answer click when the global interaction gate `0x008EACE0` is zero. It iterates the three display positions, computes each answer hit rectangle, draws the answer string selected by the shuffled source-index array, and checks the shared mouse/object hit-test helpers.
+
+When an answer is clicked:
+
+1. The clicked display position `edi` is stored at object offset `+0xB8`.
+2. The callback reads the source-answer index from `order[edi]` at object offset `+0xC0 + 4*edi`.
+3. It compares that source index with zero. The first source answer in each PE record is the correct answer.
+4. On a correct answer, it sets the quiz result phase at object offset `+0x7C` to `1.0f`, adds `0x7D0` (2,000) to the bonus-credit accumulator at `0x008EAD08`, and plays the correct-answer sound.
+5. On a wrong answer, it sets the result phase to `2.0f`, awards no credits, and plays the incorrect-answer sound.
+6. Both click outcomes call the shared object completion/phase routine at `0x00404370`.
+
+The display position and source-answer index are different pieces of state. Since the three choices are shuffled, the clicked visual position must be translated through the order array before checking correctness. The C helper preserves both values in its result structure.
+
+The event-0 path selects the question, resets the selected-answer marker at object offset `+0xB8` to `-1`, resets the shared game-selection global `0x008EAC3C` to `-1`, displays the instruction message, and shuffles the three answer slots. Event 2 draws the question/answers and performs the gated click handling described above.
 
 ## Readable C module
 
@@ -69,6 +80,8 @@ The C extraction accepts the 32 generated swap pairs as input so that the origin
 - [spinwin_quiz_data.c](manual_c/spinwin_quiz_data.c)
 - [test_spinwin_quiz_data.c](manual_c/test_spinwin_quiz_data.c)
 
-The module provides all 62 source records, lookup by index, the 61.99 question-index conversion, and the original 32-pair answer-order shuffle. The strict C11 test checks every original address and string bound, sample records including the intentionally empty third answer in record 38, question-index limits, and a deterministic 32-swap permutation.
+The module provides all 62 source records, lookup by index, the 61.99 question-index conversion, the original 32-pair answer-order shuffle, and answer-click resolution through the randomized source-slot order. The resolver returns the selected visual position, underlying source answer, correctness, result phase (1.0 correct / 2.0 wrong), and credit award (2,000 / 0).
 
-This is a standalone analysis component. It does not change the instruction-level Android runtime and is not yet a replacement for the complete Question Quiz interaction.
+The strict C11 test checks every original address and string bound, the intentionally empty third answer in record 38, question-index limits, a deterministic 32-swap permutation, all six answer permutations at every clicked position, and invalid-order handling. The result covers the quiz data/display/correctness core; text drawing, hit testing, sound and object scheduling are still owned by the original callback.
+
+This is a standalone analysis component. It does not change the instruction-level Android runtime.
