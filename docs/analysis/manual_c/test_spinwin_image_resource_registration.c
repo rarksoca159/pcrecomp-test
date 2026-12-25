@@ -372,6 +372,18 @@ static int test_refresh_mark_sweep_and_post_actions(void)
     CHECK(added_during_refresh->opaque_14 == 0U);
     CHECK(added_during_refresh->pixels == NULL);
 
+    /* Required Release callback is checked before refresh state is mutated. */
+    CHECK(spinwin_finish_image_resource_refresh(
+              &registry, NULL, refresh_pixel_loader,
+              ensure_surface, build_mask,
+              1, 1, &callbacks, &stats) ==
+          SPINWIN_IMAGE_RESOURCE_MISSING_RELEASE_CALLBACK);
+    CHECK(registry.refresh_active == 1);
+    CHECK(stale_surface->primary_surface == &stale_primary);
+    CHECK(keep->primary_surface == &keep_primary);
+    CHECK(callbacks.loader.calls == 0U);
+    CHECK(callbacks.releases.count == 0U);
+
     CHECK(spinwin_finish_image_resource_refresh(
               &registry, record_release, refresh_pixel_loader,
               ensure_surface, build_mask,
