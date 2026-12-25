@@ -11,6 +11,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md) — BMP and indexed ILBM reader behavior, GFX chunk parsing, 8-bpp-to-RGB24 loading, and raw-depth pass-through, BMP/ILBM/GFX loader dispatch, indexed-color expansion, magenta masks, horizontal mirroring, and the reconstructed surface-upload coordinator.
 - [Win32 file-open mode parser](SPINWIN_FILE_MODE.md) — recovered `r`/`w`/`a` and `+` flags, CRT share selector conversion, `CreateFileA` arguments, and the PE-confirmed `rb` image-read / `wb` settings-write strings.
 - [Win32 descriptor and stream I/O](SPINWIN_STREAM_IO.md) — descriptor-table layout, low-level ReadFile, SetFilePointer error handling, close behavior, and the mode-dependent text translation path.
+- [Settings-file serialization](SPINWIN_SETTINGS_FORMAT.md) — the exact `settings.bin` load/save field order, primitive encodings, 50 string/value records, and file-size accounting.
 - [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the complete format matrix, and the recovered serpentine 24-to-15/16-bpp error-diffusion kernel.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
