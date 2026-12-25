@@ -166,7 +166,7 @@ void reset_view_bounds(void)
 
 ## 5. Display setup
 
-Runtime switching, the FMOD pause/resume calls around a mode rebuild, and the 64-record cleanup table are described in [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md).
+Runtime switching and FMOD pause/resume are described in [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md). The separate 256-entry named-resource registry and its references into the 64-record surface pool are described in [Named resources and surface lifetime](SPINWIN_RESOURCE_OBJECTS.md).
 
 The two DirectDraw initialization paths have now been mapped in detail:
 
