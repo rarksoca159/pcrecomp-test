@@ -90,6 +90,8 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 This models only the record-release path. It does not recreate the original allocator, resource loader, or Android renderer.
 
+The three file-format handlers and the magenta mask / horizontal-mirror helpers are described in [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md).
+
 ## 6. Remaining reverse-engineering work
 
 - The full meaning of the resource-object fields and the two surface variants is not yet established.
