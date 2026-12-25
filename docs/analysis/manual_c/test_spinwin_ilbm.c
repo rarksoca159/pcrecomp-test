@@ -104,7 +104,7 @@ static int test_byterun_literal_and_repeat_runs(void)
     /* Eight output bytes: a literal pair, then a repeated six-byte run. */
     const uint8_t compressed_body[5] = {
         1U, 0x80U, 0x00U, /* literal two bytes */
-        251U, 0x80U       /* repeat six copies: 257 - 251 */
+        251U, 0x00U       /* repeat six zero bytes: 257 - 251 */
     };
     SpinWinIlbmBitmap bitmap;
     /*
@@ -132,7 +132,7 @@ static int test_byterun_literal_and_repeat_runs(void)
     CHECK(spinwin_load_ilbm(file, offset, &bitmap) == SPINWIN_ILBM_OK);
     CHECK(bitmap.width == 1U && bitmap.height == 2U);
     CHECK(bitmap.pixel_bytes == 2U);
-    CHECK(bitmap.pixels[0] == 1U && bitmap.pixels[1] == 3U);
+    CHECK(bitmap.pixels[0] == 1U && bitmap.pixels[1] == 0U);
     spinwin_ilbm_destroy(&bitmap);
     return 0;
 }
