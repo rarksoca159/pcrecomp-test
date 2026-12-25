@@ -118,7 +118,7 @@ The following fields are directly accessed by the loader and pixel routines:
 | `+0x38` | Auxiliary rectangle-record count |
 | `+0x40` | Pointer to 0x28-byte auxiliary rectangle records |
 | `+0x44` | Additional heap-owned pointer; destructor frees it, meaning not yet known |
-| `+0x44` | Opaque DWORD cleared by resource cleanup |
+
 
 The resource object is 0x48 bytes. This list names only fields whose uses are visible in the paths above; other fields remain only partially understood. A font resource uses the count and record-pointer pair at `+0x38` / `+0x40` as its glyph table; see [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) for that interpretation.
 
