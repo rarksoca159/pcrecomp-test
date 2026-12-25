@@ -58,7 +58,7 @@ SpinWinImageResourceResult spinwin_begin_image_resource_refresh(
  * Reconstructs sub_0040C510:
  *
  * - null or empty names are rejected;
- * - an existing name returns the same object and updates +0x18;
+ * - an existing name returns the same object and updates its pixel-conversion option at +0x18;
  * - while refresh_active is set, an existing object's +0x14 mark is cleared
  *   and newly created resources skip immediate file loading;
  * - otherwise a newly created resource is registered in the first free slot
@@ -71,7 +71,7 @@ SpinWinImageResourceResult spinwin_begin_image_resource_refresh(
 SpinWinImageResourceResult spinwin_register_image_resource(
     SpinWinImageResourceRegistry *registry,
     const char *name,
-    uint32_t value_18,
+    uint32_t conversion_option,
     SpinWinImageResourceLoadFn load_resource,
     void *context,
     SpinWinImageResource **out_resource,
