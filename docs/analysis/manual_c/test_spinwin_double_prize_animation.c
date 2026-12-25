@@ -209,12 +209,12 @@ static int test_periodic_and_final_helpers_can_run_together(void)
 {
     SpinWinDoublePrizeAnimationState state = {
         {UINT32_MAX, 0, 0, 0U, 1U},
-        0U, 606, 0, 0U, 0x1234U
+        0U, 607, 0, 0U, 0x1234U
     };
     SpinWinDoublePrizeAnimationResult result;
 
     result = spinwin_double_prize_animation_step(&state, 0U, 0U);
-    CHECK(state.frame_counter_8eaf54 == 607);
+    CHECK(state.frame_counter_8eaf54 == 608);
     CHECK(result.object_helper_count == 2U);
     CHECK(result.object_helper_globals[0] == UINT32_C(0x008EA5B0));
     CHECK(result.object_helper_globals[1] == UINT32_C(0x008EA5BC));
@@ -261,7 +261,7 @@ static int test_signed_pending_credit_check(void)
 {
     SpinWinDoublePrizeAnimationState state = {
         {UINT32_MAX, 0, 0, 0U, UINT32_MAX},
-        0U, 560, 0, 1U, 0U
+        0U, 559, 0, 1U, 0U
     };
     SpinWinDoublePrizeAnimationResult result;
 
