@@ -314,8 +314,8 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 Build the Game12 Matching Doors test from this directory:
 
 ~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_matching_doors.c test_spinwin_matching_doors.c -lm \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_matching_doors.c test_spinwin_matching_doors.c -lm \
   -o test_spinwin_matching_doors
 ./test_spinwin_matching_doors
 ~~~
