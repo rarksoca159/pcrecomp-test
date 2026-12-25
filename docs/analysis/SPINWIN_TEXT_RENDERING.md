@@ -96,8 +96,9 @@ The manual C module contains two pieces:
 - `spinwin_visit_bitmap_glyph_draws` reconstructs glyph selection, source rectangles, destination offsets, integer coordinate conversion, and pen advance in `sub_00412200`.
 - `spinwin_visit_centered_bitmap_glyph_draws` reconstructs the width-measurement and half-width offset in `sub_004122A0`.
 - `spinwin_clip_blit_rect` reconstructs the rectangle clipping and source-coordinate adjustment in `sub_0040E0E0`.
+- `spinwin_visit_clipped_bitmap_glyph_draws` and `spinwin_visit_clipped_centered_bitmap_glyph_draws` compose glyph layout, centering, and clipping, forwarding only visible clipped glyph requests to the renderer callback.
 
-The glyph functions emit draw requests through a callback rather than making a DirectDraw call. The clip helper returns the adjusted destination/source rectangle. The host renderer can connect these results to DirectDraw or another backend.
+The pipeline helpers emit draw requests through a callback rather than making a DirectDraw call. They apply the same clipping geometry first, so the callback receives the adjusted destination position, source origin, and extent. Fully clipped glyphs are omitted. The host renderer still owns the actual `BltFast` call, busy-result retries, and lost-surface recovery.
 
 Build the text helper tests from `docs/analysis/manual_c`:
 
@@ -115,6 +116,16 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 The drawing tests cover glyph source rectangles, destination offsets, fractional-coordinate truncation, character-base lookup, pen advances, skipped characters, negative letter spacing, and centered placement.
 
+Build the combined centered-and-clipped text-pipeline test:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+  spinwin_blit_clip.c spinwin_text_metrics.c spinwin_text_draw.c \\
+  spinwin_text_pipeline.c test_spinwin_text_pipeline.c \\
+  -o test_spinwin_text_pipeline
+./test_spinwin_text_pipeline
+~~~
+
 Build the BltFast clipping test from `docs/analysis/manual_c`:
 
 ~~~sh
@@ -126,7 +137,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 ## 7. Remaining limits
 
-- The callback-based C module produces glyph draw requests; it does not execute DirectDraw `BltFast`, surface clipping, lost-surface recovery, or retry behavior.
+- The combined C pipeline produces clipped glyph draw requests; it does not execute DirectDraw `BltFast`, busy-result retries, or lost-surface recovery.
 - The remaining DWORDs in each 0x28-byte glyph record have not been assigned meanings.
 - The text functions operate on single-byte strings; they do not implement Unicode, kerning, line wrapping, or multiline layout.
 - The C experiments are analysis-only and are not included in the Android build.
