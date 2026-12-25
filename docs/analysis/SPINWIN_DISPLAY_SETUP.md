@@ -69,7 +69,26 @@ The following names match the DirectDraw interface method order for the objects 
 
 The imported API and vtable calls also establish the global roles used above: 0x008ECBA0 is the DirectDraw object, 0x008ECBA4 is the game HWND, 0x008ECBA8 is the client width, 0x008ECE84 is the client height, and 0x008ECCB0 is the active bit-depth value written from the off-screen pixel format in windowed mode.
 
-## 5. Readable C experiment
+## 5. Runtime mode switching and shutdown
+
+The setup functions are called by a separate mode-transition routine, sub_0040F520.
+
+A game action path at 0x00403C6E first calls sub_0040D1B0, which is the same GetDC(NULL) / GetDeviceCaps(BITSPIXEL) query. When the result is at least 15, it toggles the current mode:
+
+- If 0x008ED55C is nonzero (fullscreen), it requests mode flag 0 and 24 bits per pixel.
+- If 0x008ED55C is zero (windowed), it requests mode flag 0xFFFFFFFF and 16 bits per pixel.
+
+sub_0040F520 performs the transition. It pauses the imported FMOD function _FSOUND_SetPaused@8 using arguments (-1000, -1), releases per-object COM resources through sub_0040CB80, and tears down the current DirectDraw mode. When leaving windowed mode it first calls GetWindowRect and saves the rectangle's left/top coordinates at 0x00424A0C / 0x00424A10. When leaving fullscreen mode it calls sub_0040D700 to restore the display mode.
+
+It then writes the requested mode flag and bit depth, calls sub_0040D3A0 for fullscreen or sub_0040D750 for windowed, and adjusts ShowCursor only if the fullscreen flag changed: FALSE when entering fullscreen, TRUE when returning to windowed mode. Finally it runs sub_0040CB50 and sub_0040EED0, then calls _FSOUND_SetPaused@8 with (-1000, 0) to resume the same FMOD channel/group selector. The numeric selector is recorded as observed; its symbolic FMOD meaning is not inferred here.
+
+sub_0040F5D0 is the higher-level cleanup path. It calls sub_0040D290 to apply two saved SystemParametersInfoA settings (raw action IDs 0x3B and 0x33) when the corresponding flag is set, then runs a multi-subsystem cleanup routine at 0x00414190. If the game is still in fullscreen mode it asks sub_0040F520 to return to windowed mode at 24 bpp. It then releases the 64-entry surface-record table through sub_0040DC80 and chooses DirectDraw teardown based on the final mode flag.
+
+The table at 0x008ED050 contains 64 records with a 0x14-byte stride. sub_0040DC80 visits all 64 records; sub_0040DC60 releases the COM pointer at record offset +0x10 and clears that pointer and the record's first DWORD. The related surface-restore loop in sub_0040DDE0 covers the same 64-record range. A separate 64-pointer table from 0x008EC77C through 0x008ECB78 is traversed by sub_0040CB80 during mode changes; for each populated object it releases the COM-backed records at object offsets +0x1C and +0x34.
+
+This confirms that the executable uses the FMOD import during display transitions, but it does not reconstruct FMOD initialization, sample loading, channel selection, or the complete sound path.
+
+## 6. Readable C experiment
 
 The analysis-only manual C module now includes spinwin_choose_display_plan(). It captures the desktop-depth branch and the observed DirectDraw surface descriptor constants in a normal C structure. It does not call DirectDraw, create windows, or replace the runtime implementation.
 
@@ -82,7 +101,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_display_plan
 ~~~
 
-## 6. Remaining limits
+## 7. Remaining limits
 
 - The setup code is manually reconstructed from x86 instructions. It is not yet Ghidra's high-level decompilation.
 - The RGB-mask normalization in the fullscreen path and the exact SetWindowPos coordinates still need a closer data-flow pass.
