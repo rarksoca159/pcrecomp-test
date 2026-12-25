@@ -18,6 +18,18 @@ static uint32_t read_u32_le(const uint8_t *p)
            ((uint32_t)p[3] << 24U);
 }
 
+static void decode_info(const uint8_t *data, SpinWinGfxInfo *info)
+{
+    info->width = read_u32_le(data);
+    info->height = read_u32_le(data + 4U);
+    info->bits_per_pixel = read_u32_le(data + 8U);
+    info->metadata_2c = read_u32_le(data + 12U);
+    info->discarded_dword_4 = read_u32_le(data + 16U);
+    info->palette_bank_count = read_u32_le(data + 20U);
+    info->skipped_dword_6 = read_u32_le(data + 24U);
+    info->skipped_dword_7 = read_u32_le(data + 28U);
+}
+
 void spinwin_gfx_destroy(SpinWinGfxResource *resource)
 {
     if (resource == NULL) {
@@ -172,6 +184,7 @@ SpinWinGfxResult spinwin_load_gfx_chunks(const uint8_t *file_data,
                 goto fail;
             }
             memcpy(resource->info, chunk_data, SPINWIN_GFX_INFO_SIZE);
+            decode_info(chunk_data, &resource->info_fields);
             resource->has_info = 1;
             break;
 
