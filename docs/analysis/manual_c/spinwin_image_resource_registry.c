@@ -232,13 +232,25 @@ SpinWinImageResourceResult spinwin_finish_image_resource_refresh(
             if (resource->pixels == NULL) {
                 needs_reload = 1;
             }
-            if (ensure_missing_surfaces &&
-                resource->primary_surface == NULL) {
-                needs_surface_ensure = 1;
-            }
             if (build_missing_masks &&
                 resource->transparency_mask == NULL) {
                 needs_mask_build = 1;
+            }
+        }
+    }
+
+    /*
+     * A stale primary surface triggers a later release of every survivor's
+     * surface records, so those resources will also need surface recreation.
+     */
+    if (ensure_missing_surfaces) {
+        for (size_t i = 0U; i < SPINWIN_IMAGE_RESOURCE_REGISTRY_CAPACITY; ++i) {
+            SpinWinImageResource *resource = registry->slots[i];
+
+            if (resource != NULL && resource->opaque_14 == 0U &&
+                (release_all_surfaces || resource->primary_surface == NULL)) {
+                needs_surface_ensure = 1;
+                break;
             }
         }
     }
