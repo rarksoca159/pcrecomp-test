@@ -89,7 +89,7 @@ static uint32_t fake_set_file_pointer(
 
     fake->cursor = (size_t)position;
     *high = 0;
-    fake->last_error = 0U;
+    /* Win32 success need not clear a pre-existing last-error value. */
     return (uint32_t)fake->cursor;
 }
 
