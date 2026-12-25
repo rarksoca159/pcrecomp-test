@@ -136,6 +136,7 @@ static int test_invalid_rectangle_and_bad_arguments(void)
 
     CHECK(spinwin_load_gfx_image(NULL, file_size, &image) ==
           SPINWIN_GFX_INVALID_ARGUMENT);
+    CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
     CHECK(spinwin_load_gfx_image(file, file_size, NULL) ==
           SPINWIN_GFX_INVALID_ARGUMENT);
 
