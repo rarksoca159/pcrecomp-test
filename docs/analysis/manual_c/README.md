@@ -38,6 +38,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_dispatch_image_loader` | `sub_0040C490` | Reconstructs BMP → ILBM → GFX probe priority, matching loader dispatch, no-fallback-on-load-failure behavior, and the error/cleanup path. |
 | `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` | `sub_0040BEB0` / partial `sub_0040BF10` | Parses the little-endian GFX chunk stream, retaining raw INFO plus observed width, height, source bpp, +0x2C metadata, palette-bank count, and the consumed/skipped DWORDs; also collects IMGE, CMAP, and ten-DWORD CTBL records. |
 | `spinwin_gfx_expand_indexed_rects` | 8-bpp expansion loop in `sub_0040BF10` | Expands CTBL-described rectangles from indexed bytes to RGB24; CTBL record i selects CMAP bank i, and pixels outside rectangles remain zero-filled. |
+| `spinwin_load_gfx_image` | composed 8-bpp path in `sub_0040BF10` | Combines chunk parsing, INFO dimensions/metadata, CMAP bank-count validation, and CTBL expansion into one owned RGB24 result; other source bit depths remain unsupported by this readable path. |
 
 | `spinwin_probe_bmp24` / `spinwin_load_bmp24` | `sub_0040B950` / `sub_0040B9F0` | Reconstructs the BM + 24-bpp probe and fixed 54-byte BMP read path, producing top-down RGB24 while preserving the original ignored pixel offset and unhandled row-padding behavior. |
 
@@ -248,6 +249,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_gfx_expand.c test_spinwin_gfx_expand.c \
   -o test_spinwin_gfx_expand
 ./test_spinwin_gfx_expand
+~~~
+
+Build the combined GFX 8-bpp loader test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_gfx.c spinwin_gfx_expand.c spinwin_gfx_image.c \
+  test_spinwin_gfx_image.c -o test_spinwin_gfx_image
+./test_spinwin_gfx_image
 ~~~
 
 Build the resource surface-creation test from this directory. It uses the real surface-access and RGB packing helpers, with stubs at the lower-level pixel-conversion and surface-upload boundaries:
