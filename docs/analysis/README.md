@@ -8,6 +8,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Per-frame input](SPINWIN_FRAME_INPUT.md) — cursor sampling, frame-side keyboard-state consumption, text translation, and relative-mouse recentering.
 - [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md) — desktop color-depth branch, exclusive fullscreen flip chain, windowed off-screen surface, and HWND clipper.
 - [Named resources and surface lifetime](SPINWIN_RESOURCE_OBJECTS.md) — 256-entry resource registry, 64-slot DirectDraw surface pool, and mode-change release/recreation.
+- [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md) — BMP/ILBM/GFX loader dispatch, indexed-color expansion, magenta masks, and horizontal mirroring.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
 
