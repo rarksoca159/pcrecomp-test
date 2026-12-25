@@ -96,7 +96,9 @@ The composed `spinwin_load_gfx_image` API in `manual_c/spinwin_gfx_image.c` now 
 
 The standalone test checks RGB24 expansion, 16-bpp pass-through with and without CMAP, the sub-8-bpp pass-through metadata, 8-bpp palette-count failures, invalid rectangles, and cleanup. This remains analysis-only and is not integrated into Android.
 
-The common-resource transfer adapters are in `manual_c/spinwin_image_resource_loaders.c`. `spinwin_image_resource_take_bmp`, `spinwin_image_resource_take_ilbm`, and `spinwin_image_resource_take_gfx` consume successful decoder results and move their owned buffers into the corresponding common fields: pixels at `+0x20), palette at `+0x28), GFX metadata at `+0x2C), and auxiliary records at `+0x38)/`+0x40`. ILBM copies its inline decoded palette into the heap-owned palette block expected by the common resource. GFX 8-bpp transfers the expanded RGB24 buffer and frees the temporary indexed IMGE allocation; other depths transfer the original IMGE allocation itself. These adapters require an empty destination and leave both arguments unchanged on validation failure. They are analysis-only; `sub_0040C490` and the Android runtime still use the generated recomp path.
+The common-resource transfer adapters are in `manual_c/spinwin_image_resource_loaders.c`. `spinwin_image_resource_take_bmp`, `spinwin_image_resource_take_ilbm`, and `spinwin_image_resource_take_gfx` consume successful decoder results and move their owned buffers into the corresponding common fields: pixels at `+0x20), palette at `+0x28), GFX metadata at `+0x2C), and auxiliary records at `+0x38)/`+0x40`. ILBM copies its inline decoded palette into the heap-owned palette block expected by the common resource. GFX 8-bpp transfers the expanded RGB24 buffer and frees the temporary indexed IMGE allocation; other depths transfer the original IMGE allocation itself. These adapters require only that the image-owned payload fields be empty; they preserve an already-registered resource's name at `+0x00`, refresh mark at `+0x14`, and conversion option at `+0x18`. They leave the source result and destination unchanged on validation failure.
+
+The integrated readable loader is `spinwin_load_image_resource_data` in `manual_c/spinwin_image_resource_dispatch.c`. It connects the BMP24, ILBM, and GFX probes to their real decoders and the corresponding transfer adapters, preserving the original probe order and no-fallback behavior after a format has been selected. `spinwin_load_image_resource_path` wraps it in an injectable read/release file backend, while `spinwin_image_resource_load_callback` has the exact callback shape needed by `spinwin_register_image_resource` and `spinwin_finish_image_resource_refresh`. The host file backend remains a platform boundary: this code does not assume a particular filesystem or Android asset API. These are analysis-only modules; the Android runtime still uses the generated recomp path.
 
 ## 2. Common image-resource fields used by these routines
 
@@ -205,6 +207,20 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   test_spinwin_image_resource_mask.c \
   -o test_spinwin_image_resource_mask
 ./test_spinwin_image_resource_mask
+~~~
+
+Build the integrated image-resource dispatch test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_bmp.c spinwin_ilbm.c spinwin_gfx.c \
+  spinwin_gfx_expand.c spinwin_gfx_image.c \
+  spinwin_image_loader.c spinwin_image_resource.c \
+  spinwin_image_resource_loaders.c \
+  spinwin_image_resource_dispatch.c \
+  test_spinwin_image_resource_dispatch.c \
+  -o test_spinwin_image_resource_dispatch
+./test_spinwin_image_resource_dispatch
 ~~~
 
 Build the BMP probe/loader test from `docs/analysis/manual_c`:
