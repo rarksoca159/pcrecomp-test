@@ -19,8 +19,17 @@ typedef enum SpinWinCherryTripleResult {
     SPINWIN_CHERRY_TRIPLE_OK = 0,
     SPINWIN_CHERRY_TRIPLE_INVALID_ARGUMENT = 1,
     SPINWIN_CHERRY_TRIPLE_INVALID_RANDOM_VALUE = 2,
-    SPINWIN_CHERRY_TRIPLE_OUT_OF_RANGE = 3
+    SPINWIN_CHERRY_TRIPLE_OUT_OF_RANGE = 3,
+    SPINWIN_CHERRY_TRIPLE_INVALID_SYMBOL = 4
 } SpinWinCherryTripleResult;
+
+typedef enum SpinWinCherryTriplePayoutKind {
+    SPINWIN_CHERRY_TRIPLE_NO_PAYOUT = 0,
+    SPINWIN_CHERRY_TRIPLE_ONE_SPECIAL = 1,
+    SPINWIN_CHERRY_TRIPLE_TWO_SPECIAL = 2,
+    SPINWIN_CHERRY_TRIPLE_THREE_SPECIAL = 3,
+    SPINWIN_CHERRY_TRIPLE_MATCHED_TRIPLE = 4
+} SpinWinCherryTriplePayoutKind;
 
 typedef struct SpinWinCherryTripleStrip {
     uint8_t symbols[SPINWIN_CHERRY_TRIPLE_SYMBOL_COUNT];
@@ -47,6 +56,16 @@ SpinWinCherryTripleResult spinwin_cherry_triple_get_symbol(
     uint32_t row,
     uint32_t reel,
     uint8_t *symbol);
+
+/*
+ * Evaluates the three center-line reel symbols selected by the original
+ * callback. Symbol 0 is the special payout symbol; IDs 1..4 pay only when
+ * all three are identical.
+ */
+SpinWinCherryTripleResult spinwin_cherry_triple_evaluate_payout(
+    const uint8_t reel_symbols[SPINWIN_CHERRY_TRIPLE_REEL_COUNT],
+    uint32_t *credit_award,
+    SpinWinCherryTriplePayoutKind *payout_kind);
 
 #ifdef __cplusplus
 }
