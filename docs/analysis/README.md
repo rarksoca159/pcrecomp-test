@@ -17,7 +17,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.
 - [Prize-result dispatch and mode tables](SPINWIN_PRIZE_RESULT_DISPATCH.md) — all five 28-sector distributions, the 16-result jump table, resource selection, and the separate reward callbacks.
 - [Game01–Game12 callback catalog](SPINWIN_MINIGAME_CALLBACKS.md) — the eight side-game instruction messages, callback entry points, stated payout rules, and four special reward/matching handlers.
-- [Question Quiz data and initialization](SPINWIN_QUIZ_DATA.md) — all 62 embedded questions, three answer slots per record, random question selection, and the original 32-swap display-order algorithm.
+- [Question Quiz data and interaction](SPINWIN_QUIZ_DATA.md) — all 62 embedded questions, random selection, 32-swap answer order, clicked-answer correctness check, and 2,000-credit award.
 - [Four Spades board generation](SPINWIN_FOUR_SPADES.md) — the 4×4 tile initialization, reserved spade value, and random row/column placement.
 - [Cherry Triple reel strip and shuffle](SPINWIN_CHERRY_TRIPLE.md) — the original 30-symbol/three-reel matrix, 128 same-reel row swaps, and five-play countdown.
 - [Dice Game roll and reward logic](SPINWIN_DICE_GAME.md) — three independent die phases/speeds, the 0.995 slowdown, 1–6 face conversion, and weighted 3,600-credit maximum.
