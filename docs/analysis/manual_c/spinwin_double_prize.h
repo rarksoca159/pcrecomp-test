@@ -28,7 +28,7 @@ typedef struct SpinWinDoublePrizeState {
 typedef struct SpinWinDoublePrizeResult {
     SpinWinDoublePrizeMessage message;
     uint32_t message_address;
-    uint32_t refresh_global_address;
+    uint32_t helper_object_global_address;
     uint8_t wrote_multiplier_flag;
     uint8_t wrote_marker;
     uint8_t decremented_fortune_spin_count;
@@ -37,7 +37,7 @@ typedef struct SpinWinDoublePrizeResult {
 /*
  * Reconstructs callback sub_00407480.
  *
- * Event 0 refreshes the object referenced by global 0x004259F8.
+ * Event 0 passes the object pointer from global 0x004259F8 to the common helper.
  * If multiplier_flag_8ea7c0 is zero, it sets it to UINT32_MAX and
  * reports the first-time award message. Otherwise, it reports the
  * already-owned message, writes -1 to marker_8ead38, and decrements
