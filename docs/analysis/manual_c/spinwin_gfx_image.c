@@ -24,10 +24,13 @@ SpinWinGfxResult spinwin_load_gfx_image(const uint8_t *file_data,
     SpinWinGfxResult result;
     const SpinWinGfxInfo *info;
 
-    if (file_data == NULL || image == NULL) {
+    if (image == NULL) {
         return SPINWIN_GFX_INVALID_ARGUMENT;
     }
     memset(image, 0, sizeof(*image));
+    if (file_data == NULL) {
+        return SPINWIN_GFX_INVALID_ARGUMENT;
+    }
 
     result = spinwin_load_gfx_chunks(file_data, file_size, &image->chunks);
     if (result != SPINWIN_GFX_OK) {
