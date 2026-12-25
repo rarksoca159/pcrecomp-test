@@ -12,6 +12,9 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_advance_key_states` | part of `sub_0040F000` | Key state 1 becomes 2; key state 3 becomes 0. |
 | `spinwin_is_new_key_press` | `sub_0040EE60` | Returns true only for state 1, unless interaction gate or text-input mode is set. |
 | `spinwin_update_clip_bounds` | `sub_0040D310` | Applies negative-edge filtering and client-bound clamping. |
+| `spinwin_key_down` / `spinwin_key_up` | WNDPROC at `sub_0040F660` | Writes the new-key/new-release states and keyboard-changed flag; Escape can request shutdown. |
+| `spinwin_capture_acquire` / `spinwin_capture_release` | `sub_0040D2C0` / `sub_0040D2F0` | Preserves the original reference-counted SetCapture/ReleaseCapture behavior. |
+| `spinwin_left_*` / `spinwin_right_*` | WNDPROC at `sub_0040F660` | Writes left/right pressed and double-click state values.
 
 ## Build the small local test
 
@@ -22,9 +25,14 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_interaction.c test_spinwin_interaction.c \
   -o test_spinwin_interaction
 ./test_spinwin_interaction
+
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_interaction.c spinwin_win32_input.c test_spinwin_win32_input.c \
+  -o test_spinwin_win32_input
+./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, and clip-bound clamping. They validate this isolated reconstruction only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, and mouse-capture reference counting. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 ## Important limits
 
