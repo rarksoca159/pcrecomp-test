@@ -15,7 +15,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, the DirectDraw display-path decision, resource-surface cleanup, and tested pixel-memory operations. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, the DirectDraw display-path decision, resource-surface cleanup, and tested pixel-memory operations including pitch-aware copying and RGB24 conversion. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
