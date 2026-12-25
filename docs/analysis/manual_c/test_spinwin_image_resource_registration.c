@@ -135,7 +135,7 @@ static int test_lookup_and_existing_registration(void)
     CHECK(resource->allocation_00 != NULL);
     CHECK(resource->allocation_00 != (void *)name);
     CHECK(strcmp((const char *)resource->allocation_00, name) == 0);
-    CHECK(resource->opaque_18 == 7U);
+    CHECK(resource->conversion_option == 7U);
     CHECK(resource->opaque_14 == 0U);
     CHECK(loader.calls == 1U);
     CHECK(spinwin_find_image_resource_by_name(&registry, name) == resource);
@@ -147,7 +147,7 @@ static int test_lookup_and_existing_registration(void)
               &registry, name, 99U, NULL, NULL,
               &found, &created) == SPINWIN_IMAGE_RESOURCE_OK);
     CHECK(found == resource && created == 0);
-    CHECK(resource->opaque_18 == 99U);
+    CHECK(resource->conversion_option == 99U);
     CHECK(resource->opaque_14 == 0xAABBCCDDU);
     CHECK(loader.calls == 1U);
 
@@ -160,7 +160,7 @@ static int test_lookup_and_existing_registration(void)
               &found, &created) == SPINWIN_IMAGE_RESOURCE_OK);
     CHECK(found == resource && created == 0);
     CHECK(resource->opaque_14 == 0U);
-    CHECK(resource->opaque_18 == 101U);
+    CHECK(resource->conversion_option == 101U);
 
     CHECK(spinwin_destroy_image_resource_registry(
               &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
@@ -184,7 +184,7 @@ static int test_new_registration_load_success(void)
     CHECK(loader.calls == 1U);
     CHECK(resource->width == 64U && resource->height == 32U);
     CHECK(resource->bits_per_pixel == 24U);
-    CHECK(resource->opaque_18 == 0x55U);
+    CHECK(resource->conversion_option == 0x55U);
 
     CHECK(spinwin_destroy_image_resource_registry(
               &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
@@ -217,7 +217,7 @@ static int test_load_failure_keeps_registered_entry(void)
               &found, &created) == SPINWIN_IMAGE_RESOURCE_OK);
     CHECK(found == resource && created == 0);
     CHECK(loader.calls == 1U);
-    CHECK(resource->opaque_18 == 4U);
+    CHECK(resource->conversion_option == 4U);
 
     CHECK(spinwin_destroy_image_resource_registry(
               &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
