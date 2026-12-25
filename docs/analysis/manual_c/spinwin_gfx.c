@@ -18,14 +18,6 @@ static uint32_t read_u32_le(const uint8_t *p)
            ((uint32_t)p[3] << 24U);
 }
 
-static void write_u32_le(uint8_t *p, uint32_t value)
-{
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8U);
-    p[2] = (uint8_t)(value >> 16U);
-    p[3] = (uint8_t)(value >> 24U);
-}
-
 void spinwin_gfx_destroy(SpinWinGfxResource *resource)
 {
     if (resource == NULL) {
