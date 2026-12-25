@@ -123,7 +123,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 The code validates the isolated pixel operations only. It does not parse BMP, ILBM, or GFX files and does not call DirectDraw.
 
-See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the equal-depth copy branch and remaining conversion paths.
+See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the recovered non-error-diffusion conversion matrix and the outstanding error-diffusion paths.
 
 ## 6. Integration boundary and remaining work
 
