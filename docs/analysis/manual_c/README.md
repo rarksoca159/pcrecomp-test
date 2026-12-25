@@ -41,6 +41,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_load_gfx_image` | finalization branches in `sub_0040BF10` | Reconstructs 8-bpp CTBL/CMAP expansion to RGB24 and the non-8-bpp raw-IMGE pass-through path, including source bit depth, rounded-up bytes per pixel, palette-count gate, and ownership-safe cleanup. |
 | `spinwin_image_resource_destroy` | `sub_0040C400` / `sub_0040DC60` | Frees the common image resource's owned buffers, releases both optional DirectDraw surface interfaces through a host callback, clears each surface record, and zeroes the resource fields. |
 | `spinwin_destroy_image_resource_registry` | `sub_0040CB20` | Walks all 256 named-resource slots in order, performs member cleanup, frees each outer resource allocation, and clears the slot. |
+| `spinwin_find_image_resource_by_name` / `spinwin_register_image_resource` | `sub_0040C3B0` / `sub_0040C510` | Searches the 256-entry name registry, updates an existing object's +0x18 value, or allocates a new named object in the first free slot before optionally dispatching its file load. |
 | `spinwin_image_resource_take_bmp` / `take_ilbm` / `take_gfx` | `sub_0040B9F0` / `sub_0040BBB0` / `sub_0040BF10` | Transfers each standalone decoder's owned pixel/palette/auxiliary data into the common logical resource fields, preserving ILBM plane depth and GFX raw-depth buffer aliasing. |
 
 | `spinwin_probe_bmp24` / `spinwin_load_bmp24` | `sub_0040B950` / `sub_0040B9F0` | Reconstructs the BM + 24-bpp probe and fixed 54-byte BMP read path, producing top-down RGB24 while preserving the original ignored pixel offset and unhandled row-padding behavior. |
@@ -270,6 +271,16 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_image_resource.c test_spinwin_image_resource.c \
   -o test_spinwin_image_resource
 ./test_spinwin_image_resource
+~~~
+
+Build the named image-resource lookup/registration test:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_image_resource.c spinwin_image_resource_registry.c \
+  test_spinwin_image_resource_registration.c \
+  -o test_spinwin_image_resource_registration
+./test_spinwin_image_resource_registration
 ~~~
 
 Build the 256-slot common image-resource registry-cleanup test:
