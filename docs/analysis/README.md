@@ -19,7 +19,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning, BltFast execution, surface Lock/Unlock and pitch access, resource-surface cleanup, the 64-slot surface pool, missing-surface creation and uploads, image-loader dispatch, the 24-bpp BMP reader, the 1..8-plane ILBM reader, partial GFX chunk parser, pixel-memory operations, surface-format conversion and error diffusion, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning, BltFast execution, surface Lock/Unlock and pitch access, resource-surface cleanup, the 64-slot surface pool, missing-surface creation and uploads, image-loader dispatch, the 24-bpp BMP reader, the 1..8-plane ILBM reader, partial GFX chunk parser and indexed-rectangle expansion, pixel-memory operations, surface-format conversion and error diffusion, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
