@@ -17,6 +17,13 @@ extern "C" {
 #define SPINWIN_WIN32_FILE_END 2U
 #define SPINWIN_WIN32_READ_CHUNK_MAX UINT32_C(0x00100000)
 
+/* CreateFileA constants recovered from the original read-mode path. */
+#define SPINWIN_WIN32_GENERIC_READ UINT32_C(0x80000000)
+#define SPINWIN_WIN32_FILE_SHARE_READ UINT32_C(0x00000001)
+#define SPINWIN_WIN32_FILE_SHARE_WRITE UINT32_C(0x00000002)
+#define SPINWIN_WIN32_OPEN_EXISTING UINT32_C(3)
+#define SPINWIN_WIN32_FILE_ATTRIBUTE_NORMAL UINT32_C(0x00000080)
+
 /*
  * Host-side semantic view of SECURITY_ATTRIBUTES used by the PE. The guest
  * sets nLength to 12, a null security descriptor, and a mode-derived inherit
@@ -113,6 +120,13 @@ typedef struct SpinWinWin32FileBackend {
     SpinWinWin32FileOpenOptions open_options;
     SpinWinWin32FileOutcome last_outcome;
 } SpinWinWin32FileBackend;
+
+/*
+ * Returns the CreateFileA options used by the game's ordinary read-mode
+ * image stream: GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+ * OPEN_EXISTING, and FILE_ATTRIBUTE_NORMAL. Other C modes remain explicit.
+ */
+SpinWinWin32FileOpenOptions spinwin_win32_file_open_options_for_read(void);
 
 /*
  * Initializes the backend. All API callbacks, including the host-side
