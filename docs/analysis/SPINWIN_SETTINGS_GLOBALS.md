@@ -73,6 +73,6 @@ The twelve-byte name stride describes the in-memory slot spacing. The on-disk st
 
 ## Fields deliberately not renamed
 
-The following serialized fields still require tracing their remaining users before they can safely receive semantic C names: `0x008EAC50` is now identified as the screen state, but the other integer and float fields in the settings stream are not all semantically assigned. In particular, the analysis does not rename every member of the 25-, 16-, and 25-word arrays, nor the separate raw-word fields or floating-point values. They remain address-labelled in the serialization table until their consumer functions establish their roles.
+The 16-entry matching-card table, its 16 per-position state values, and the two 25-cell arrays are examined further in [the saved grid and matching-card array note](SPINWIN_SETTINGS_GAME_ARRAYS.md). That analysis establishes their data structures and some operations, but it does not assign a gameplay name to every individual cell or companion value. The remaining integer fields, other arrays, separate raw-word fields, and floating-point values still require tracing before they can safely receive semantic C names; they remain address-labelled until their consumer functions establish their roles.
 
 This document is analysis-only. It does not change the original instruction-level runtime or add a new settings implementation.
