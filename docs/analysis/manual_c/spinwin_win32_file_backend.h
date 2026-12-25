@@ -65,6 +65,8 @@ typedef struct SpinWinWin32FileApi {
 
     uint32_t (*close_handle)(void *context, uint32_t handle);
     uint32_t (*get_last_error)(void *context);
+    /* Host-side helper; SetLastError is not one of the PE imports listed above. */
+    void (*set_last_error)(void *context, uint32_t error_code);
     void *context;
 } SpinWinWin32FileApi;
 
@@ -113,7 +115,8 @@ typedef struct SpinWinWin32FileBackend {
 } SpinWinWin32FileBackend;
 
 /*
- * Initializes the backend. All API callbacks are required.
+ * Initializes the backend. All API callbacks, including the host-side
+ * set_last_error helper, are required.
  */
 SpinWinWin32FileResult spinwin_win32_file_backend_init(
     SpinWinWin32FileBackend *backend,
