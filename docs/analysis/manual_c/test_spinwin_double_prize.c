@@ -35,7 +35,7 @@ static int test_already_owned_penalty(void)
     result = spinwin_double_prize_step(&state, 0, 0);
     CHECK(result.message == SPINWIN_DOUBLE_PRIZE_MESSAGE_ALREADY_OWNED);
     CHECK(result.message_address == UINT32_C(0x00423F3C));
-    CHECK(result.refresh_global_address == UINT32_C(0x004259F8));
+    CHECK(result.helper_object_global_address == UINT32_C(0x004259F8));
     CHECK(result.wrote_multiplier_flag == 0U);
     CHECK(result.wrote_marker == 1U);
     CHECK(result.decremented_fortune_spin_count == 1U);
@@ -88,7 +88,7 @@ static int test_update_spin_label_gate(void)
     result = spinwin_double_prize_step(&state, 1, 399);
     CHECK(result.message == SPINWIN_DOUBLE_PRIZE_MESSAGE_NONE);
     CHECK(result.message_address == 0U);
-    CHECK(result.refresh_global_address == 0U);
+    CHECK(result.helper_object_global_address == 0U);
     CHECK(state.multiplier_flag_8ea7c0 == 0U);
     CHECK(state.fortune_spin_count_8ead34 == 20);
     CHECK(state.marker_8ead38 == 6);
@@ -96,7 +96,7 @@ static int test_update_spin_label_gate(void)
     result = spinwin_double_prize_step(&state, 1, 400);
     CHECK(result.message == SPINWIN_DOUBLE_PRIZE_MESSAGE_SPIN_LABEL);
     CHECK(result.message_address == UINT32_C(0x00423A38));
-    CHECK(result.refresh_global_address == 0U);
+    CHECK(result.helper_object_global_address == 0U);
     CHECK(state.multiplier_flag_8ea7c0 == 0U);
     CHECK(state.fortune_spin_count_8ead34 == 20);
     CHECK(state.marker_8ead38 == 6);
@@ -110,7 +110,7 @@ static int test_ignored_event_and_null_state(void)
 
     result = spinwin_double_prize_step(&state, 2, 400);
     CHECK(result.message == SPINWIN_DOUBLE_PRIZE_MESSAGE_NONE);
-    CHECK(result.refresh_global_address == 0U);
+    CHECK(result.helper_object_global_address == 0U);
     CHECK(state.multiplier_flag_8ea7c0 == 1U);
     CHECK(state.fortune_spin_count_8ead34 == 4);
     CHECK(state.marker_8ead38 == 8);
