@@ -31,6 +31,7 @@ typedef int (*SpinWinImageResourceActionFn)(SpinWinImageResource *resource,
 typedef struct SpinWinImageResourceRefreshStats {
     size_t removed_resources;
     size_t reloaded_resources;
+    /* Both records released during stale-object destruction and survivor reset. */
     size_t released_surface_records;
     size_t ensured_surfaces;
     size_t built_masks;
