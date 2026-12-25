@@ -125,7 +125,7 @@ The registry module also reconstructs `spinwin_begin_image_resource_refresh` and
 
 The registry-level reconstruction is `spinwin_destroy_image_resource_registry` in `manual_c/spinwin_image_resource_registry.c`. It scans all 256 slots in ascending order, calls the member destructor, frees the outer host resource object, and clears its slot. Before mutation, it checks that every required surface-release callback is available and that no object pointer appears twice in the registry. The wrapper's registry is a host-side array of native pointers, not the original 32-bit 1024-byte pointer table.
 
-The decoder adapters in `spinwin_image_resource_loaders.c` now move BMP, ILBM, and GFX outputs into this common resource shape. BMP supplies top-down RGB24 pixels; ILBM supplies chunky palette indices, plane count, and a heap copy of its 768-byte palette; GFX supplies either expanded RGB24 or its original raw-depth IMGE bytes, plus any palette and auxiliary records. The source decoder result is cleared after a successful transfer so there is one owner for every allocation.
+The decoder adapters in `spinwin_image_resource_loaders.c` now move BMP, ILBM, and GFX outputs into this common resource shape while preserving the registered name, refresh mark, and conversion option. BMP supplies top-down RGB24 pixels; ILBM supplies chunky palette indices, plane count, and a heap copy of its 768-byte palette; GFX supplies either expanded RGB24 or its original raw-depth IMGE bytes, plus any palette and auxiliary records. The source decoder result is cleared after a successful transfer so there is one owner for every allocation. `spinwin_image_resource_dispatch.c` connects these readers in the exact BMP → ILBM → GFX probe order and provides `spinwin_image_resource_load_callback`, which can be supplied directly to the named-resource registry with an application-specific file read/release backend.
 
 ## 5. Readable C experiment
 
@@ -209,5 +209,5 @@ The three file-format handlers and the magenta mask / horizontal-mirror helpers 
 - `sub_0040CB20`'s 256-slot registry walk has been inspected; a host-side registry-level destructor wrapper remains to be added on top of the member destructor and outer-allocation free.
 - The DirectDraw COM call inside `sub_0040DBB0` remains an adapter boundary: the readable pool helper constructs the descriptor and manages the guest record table, but a platform-specific callback must still invoke the real DirectDraw vtable method.
 - The exact semantic meaning of the resource field at `+0x30` remains unknown; only its nonzero gate for creating the optional secondary surface is established.
-- The loader dispatch in `sub_0040C490` and its BMP/ILBM/GFX edge cases need separate analysis.
+- The integrated data path of `sub_0040C490` is represented in manual C, but matching a platform-specific file backend to the original file helper and checking more BMP/ILBM/GFX corpus cases remain separate validation tasks.
 - The manual C module remains analysis-only and is not part of the Android build.
