@@ -1,0 +1,35 @@
+name: Spin & Win manual C tests
+
+on:
+  push:
+    branches:
+      - decomp
+    paths:
+      - "docs/analysis/manual_c/spinwin_quiz_data.c"
+      - "docs/analysis/manual_c/spinwin_quiz_data.h"
+      - "docs/analysis/manual_c/test_spinwin_quiz_data.c"
+      - ".github/workflows/manual-c-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quiz-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out decomp branch
+        uses: actions/checkout@v4
+        with:
+          ref: decomp
+
+      - name: Compile Question Quiz module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_quiz_data.c test_spinwin_quiz_data.c -lm \
+            -o test_spinwin_quiz_data
+
+      - name: Run Question Quiz tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_quiz_data
