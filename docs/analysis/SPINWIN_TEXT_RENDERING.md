@@ -71,14 +71,33 @@ The destination surface at `0x008ECE80` is mode-dependent: it is the attached ba
 
 ## 4. Centered text: sub_004122A0
 
-The centered-text wrapper first calls `sub_004121B0` to measure the string. It takes half of the measured width, subtracts that from the requested X position, and then calls `sub_00412200` with the adjusted X. Centering is a caller-side positioning calculation.
+The wrapper's arguments are text, center X, Y, font resource, character base, and letter spacing. It calls `sub_004121B0` with the text/resource/base/spacing, treats the returned width as a signed 32-bit value, divides it by two with truncation toward zero, and subtracts that half-width from the requested floating-point X. It then calls `sub_00412200` with the adjusted X and the original Y/resource/base/spacing.
 
-## 5. Readable C reconstruction
+The readable wrapper `spinwin_visit_centered_bitmap_glyph_draws` composes the existing width and glyph-visitor helpers to reproduce this behavior.
+
+## 5. Clipping: sub_0040E0E0
+
+The common BltFast helper uses inclusive destination clip bounds:
+
+- Left = `0x008ECCC0`
+- Right = `0x008ECE78`
+- Top = `0x008ECF1C`
+- Bottom = `0x008ECF40`
+
+A rectangle that starts before the left or top edge is shifted to that edge, and its source X or Y is advanced by the same amount. A rectangle that extends beyond the right or bottom edge has its width or height reduced. It returns without issuing BltFast if the remaining width or height is not positive.
+
+The resulting source RECT uses exclusive right/bottom edges: source origin plus the clipped width/height. The destination X/Y are the clipped top-left. `spinwin_clip_blit_rect` models this geometry using wide intermediates and leaves its input untouched when the rectangle is invisible or invalid. The separate DirectDraw layer still owns BltFast, busy-result retries, and lost-surface recovery.
+
+## 6. Readable C reconstruction
 
 The manual C module contains two pieces:
 
 - `spinwin_measure_bitmap_text_width` reconstructs `sub_004121B0`, including signed-byte glyph indexing, skipped out-of-range characters, and per-glyph advances.
-- `spinwin_visit_bitmap_glyph_draws` reconstructs glyph selection, source rectangles, destination offsets, integer coordinate conversion, and pen advance in `sub_00412200`. It emits each draw request through a callback rather than making a DirectDraw call. The host renderer can implement the callback separately.
+- `spinwin_visit_bitmap_glyph_draws` reconstructs glyph selection, source rectangles, destination offsets, integer coordinate conversion, and pen advance in `sub_00412200`.
+- `spinwin_visit_centered_bitmap_glyph_draws` reconstructs the width-measurement and half-width offset in `sub_004122A0`.
+- `spinwin_clip_blit_rect` reconstructs the rectangle clipping and source-coordinate adjustment in `sub_0040E0E0`.
+
+The glyph functions emit draw requests through a callback rather than making a DirectDraw call. The clip helper returns the adjusted destination/source rectangle. The host renderer can connect these results to DirectDraw or another backend.
 
 Build the text helper tests from `docs/analysis/manual_c`:
 
@@ -94,9 +113,18 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_text_draw
 ~~~
 
-The drawing tests cover glyph source rectangles, destination offsets, fractional-coordinate truncation, character-base lookup, pen advances, skipped characters, and negative letter spacing.
+The drawing tests cover glyph source rectangles, destination offsets, fractional-coordinate truncation, character-base lookup, pen advances, skipped characters, negative letter spacing, and centered placement.
 
-## 6. Remaining limits
+Build the BltFast clipping test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_blit_clip.c test_spinwin_blit_clip.c \
+  -o test_spinwin_blit_clip
+./test_spinwin_blit_clip
+~~~
+
+## 7. Remaining limits
 
 - The callback-based C module produces glyph draw requests; it does not execute DirectDraw `BltFast`, surface clipping, lost-surface recovery, or retry behavior.
 - The remaining DWORDs in each 0x28-byte glyph record have not been assigned meanings.
