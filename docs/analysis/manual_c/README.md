@@ -45,6 +45,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_matching_doors_init` / `spinwin_matching_doors_pick` / `spinwin_matching_doors_resolve_pair` / `spinwin_matching_doors_select_option` / `spinwin_matching_doors_update_option` | Game12 callback `0x004075A0` | Reconstructs the 16-value pair deck, 128 independent swaps, mode-specific value-13 pair, match/mismatch state transitions, value-2 +2-spin outcome, and the three-option spin/credit reward timer. Hit-testing, animation, and audio remain separate. |
 | `spinwin_spin_reward_step` | Game09 callback `0x00407270` | Reconstructs selector values 0/1/2, the exact +1/+2/−1 counter writes, the `0x008EAD34` negative clamp, object `+0x7C` selector copy, and event-1 progress-400 completion marker. Display helpers remain separate. |
 | `spinwin_bonus_prize_pick_step` | Game10 callback `0x00407370` | Reconstructs selector values 0–3, exact +100/+250/+500/+750 additions to `0x008EAC4C`, object `+0x7C` selector copy, selector-specific UI refresh-source globals, original credit-text addresses, and the event-1 progress-500 label request. |
+| `spinwin_double_prize_step` | Game11 callback `0x00407480` | Reconstructs the persistent 2× ownership flag, first-time award message, already-owned message, unconditional `0x008EAD38` marker write, positive-only decrement of Fortune spin count `0x008EAD34`, and event-1 progress-400 label request. |
 | `spinwin_cherry_triple_init_strip` / `spinwin_cherry_triple_shuffle` / `spinwin_cherry_triple_get_symbol` / `spinwin_cherry_triple_evaluate_payout` | Game06 callback `0x004064A0` | Reconstructs the 30-symbol 10×3 strip, the original 128 same-reel row-pair swaps, and the complete 3-symbol payout table (2,500 / 1,500 / 1,000 / 500 / 0 credits). Reel animation and UI/audio effects remain separate. |
 | `spinwin_dice_start_speed` / `spinwin_dice_step` / `spinwin_dice_face_award` | Game07 callback `0x00406BA0` | Reconstructs three independently started die phases, speed initialization, 6-unit phase wrap, 0.995 slowdown, strict-positive `<0.01` stop condition, face conversion, and weighted 100×face×die-index reward. It does not implement UI hit testing, drawing, or sound. |
 | `spinwin_bonus_ladder_init` / `spinwin_bonus_ladder_advance_frame` / `spinwin_bonus_ladder_is_lamp_green` / `spinwin_bonus_ladder_click` | Game01 callback `0x00404C90` | Reconstructs the 0.99 initial lamp phase, 0.004 base phase step, phase wrapping, strict green-window test, five rung awards (100/250/500/750/1,500), and faster phase stepping after each successful rung. Three PE data constants remain explicit inputs. |
@@ -338,6 +339,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_bonus_prize_pick.c test_spinwin_bonus_prize_pick.c \
   -o test_spinwin_bonus_prize_pick
 ./test_spinwin_bonus_prize_pick
+~~~
+
+Build the Game11 2× Prize Multiplier test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_double_prize.c test_spinwin_double_prize.c \
+  -o test_spinwin_double_prize
+./test_spinwin_double_prize
 ~~~
 
 Build the Cherry Triple strip/shuffle test from this directory:
