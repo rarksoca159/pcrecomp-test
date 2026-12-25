@@ -62,10 +62,6 @@ SpinWinImageResourceResult spinwin_register_image_resource(
     if (name[0] == '\0') {
         return SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT;
     }
-    if (!defer_image_load && load_resource == NULL) {
-        return SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT;
-    }
-
     /*
      * Mirror the guest's full lookup before deciding that the name is new.
      * Remember the earliest empty slot while continuing to search for a later
@@ -94,6 +90,9 @@ SpinWinImageResourceResult spinwin_register_image_resource(
 
     if (first_free == SPINWIN_IMAGE_RESOURCE_REGISTRY_CAPACITY) {
         return SPINWIN_IMAGE_RESOURCE_REGISTRY_FULL;
+    }
+    if (!defer_image_load && load_resource == NULL) {
+        return SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT;
     }
 
     name_length = strlen(name);
