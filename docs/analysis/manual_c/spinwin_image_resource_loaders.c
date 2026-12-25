@@ -6,15 +6,12 @@
 
 #define ILBM_PALETTE_BYTES (256U * 3U)
 
-static int resource_is_empty(const SpinWinImageResource *resource)
+static int resource_has_empty_image_payload(const SpinWinImageResource *resource)
 {
-    return resource->allocation_00 == NULL &&
-           resource->width == 0U &&
+    return resource->width == 0U &&
            resource->height == 0U &&
            resource->bits_per_pixel == 0U &&
            resource->bytes_per_pixel == 0U &&
-           resource->opaque_14 == 0U &&
-           resource->conversion_option == 0U &&
            resource->primary_surface == NULL &&
            resource->pixels == NULL &&
            resource->transparency_mask == NULL &&
@@ -56,7 +53,7 @@ static SpinWinImageResourceResult check_destination(
     if (resource == NULL || source == NULL) {
         return SPINWIN_IMAGE_RESOURCE_INVALID_ARGUMENT;
     }
-    if (!resource_is_empty(resource)) {
+    if (!resource_has_empty_image_payload(resource)) {
         return SPINWIN_IMAGE_RESOURCE_DESTINATION_NOT_EMPTY;
     }
     return SPINWIN_IMAGE_RESOURCE_OK;
