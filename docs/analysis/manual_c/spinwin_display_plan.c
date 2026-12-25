@@ -56,3 +56,22 @@ int spinwin_choose_display_plan(uint32_t desktop_bits_per_pixel,
     plan->pixel_format_source = SPINWIN_PIXEL_FORMAT_OFFSCREEN_SURFACE;
     return 1;
 }
+
+int spinwin_choose_display_toggle(uint32_t desktop_bits_per_pixel,
+                                  uint32_t current_mode_flag,
+                                  SpinWinDisplayToggleRequest *request)
+{
+    if (request == NULL || desktop_bits_per_pixel < 15U) {
+        return 0;
+    }
+
+    if (current_mode_flag != 0U) {
+        request->new_mode_flag = 0U;
+        request->new_bits_per_pixel = 24U;
+    } else {
+        request->new_mode_flag = UINT32_MAX;
+        request->new_bits_per_pixel = 16U;
+    }
+
+    return 1;
+}
