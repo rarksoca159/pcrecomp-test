@@ -69,6 +69,8 @@ static int test_15_and_16_bit_conversions(void)
     uint8_t dst15[4] = {0U};
     uint8_t dst24[6] = {0U};
     uint8_t dst32[8] = {0U};
+    uint8_t dst24_from_16[3] = {0U};
+    uint8_t dst32_from_15[4] = {0U};
 
     CHECK(spinwin_convert_surface_pixels(dst16, 16U, 2U, src15, 15U, 2U,
                                          1U, 1U, NULL, 0U) ==
@@ -84,6 +86,16 @@ static int test_15_and_16_bit_conversions(void)
                                          1U, 1U, NULL, 0U) ==
           SPINWIN_SURFACE_CONVERT_OK);
     CHECK(memcmp(dst24, (uint8_t[]){0x18U, 0x50U, 0xA8U}, 3U) == 0);
+
+    CHECK(spinwin_convert_surface_pixels(dst32_from_15, 32U, 1U,
+                                         src15, 15U, 1U, 1U, 1U,
+                                         NULL, 0U) == SPINWIN_SURFACE_CONVERT_OK);
+    CHECK(memcmp(dst32_from_15, (uint8_t[]){0x18U, 0x50U, 0xA8U, 0U}, 4U) == 0);
+
+    CHECK(spinwin_convert_surface_pixels(dst24_from_16, 24U, 1U,
+                                         src16, 16U, 1U, 1U, 1U,
+                                         NULL, 0U) == SPINWIN_SURFACE_CONVERT_OK);
+    CHECK(memcmp(dst24_from_16, (uint8_t[]){0x38U, 0x94U, 0x90U}, 3U) == 0);
 
     CHECK(spinwin_convert_surface_pixels(dst32, 32U, 1U, src16, 16U, 1U,
                                          1U, 1U, NULL, 0U) ==
