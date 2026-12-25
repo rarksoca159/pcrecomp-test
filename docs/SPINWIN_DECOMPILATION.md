@@ -48,6 +48,10 @@ A safe feature-development workflow is:
 
 This keeps the known-working recompilation intact while creating a separate, reviewable path toward editable game logic.
 
-## Current limitation on this branch
+## Supplied executable and current execution limitation
 
-The repository's `input/` directory does not contain `SpinWin.exe`; it contains only the placeholder log file. Therefore no true Ghidra decompilation could be run from the branch contents alone. The exporter is committed and ready, but its per-function `.c` output can only be generated once the original executable is available to Ghidra.
+The user has now supplied `SpinWin.exe` to the analysis session. Its PE32/i386 entry point is `0x00415264`, matching the entry point documented by the generated recomp output. Its SHA-256 is `67849b5d01c48402d2fc4920f864934466e2b45b60410abeb0669446f1d90df2`. The executable was analyzed in place and was not committed to this public repository; the repository's `input/` directory remains without the binary.
+
+The initial manual recovery is recorded in [SPINWIN_ENTRYPOINT.md](analysis/SPINWIN_ENTRYPOINT.md). It identifies the startup wrapper at `0x00415264` and the WinMain-like game/message-loop routine at `0x0040F9D0`.
+
+The current analysis environment has Java 21 but no Ghidra installation, and outbound downloads are unavailable. Therefore the full Ghidra pass and the per-function pseudocode files have **not** been generated here. The exporter is committed and ready to run in a local Ghidra installation against the supplied executable.
