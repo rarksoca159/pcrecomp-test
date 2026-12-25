@@ -12,6 +12,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the format-conversion dispatcher, and specialized 24-to-15/16-bpp paths.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
+- [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) — glyph records, signed-byte character lookup, text-width measurement, and centered text drawing.
 - [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) — glyph records, signed-byte character lookup, text width measurement, and centered text drawing.
 
 ## Readable C experiments
