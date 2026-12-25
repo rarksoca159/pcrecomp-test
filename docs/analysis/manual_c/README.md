@@ -18,6 +18,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_choose_display_plan` | part of `sub_0040D750` | Reconstructs the desktop BITSPIXEL threshold, 16-bit fullscreen fallback, and surface/clipper setup constants. |
 | `spinwin_choose_display_toggle` | part of `sub_00403C6E` / `sub_0040F520` | Reconstructs the fullscreen-to-windowed 24-bpp and windowed-to-fullscreen 16-bpp toggle requests. |
 | `spinwin_release_registered_surfaces` | `sub_0040CB80` / `sub_0040DC60` | Releases each named resource object's two surface-record references across the 256-entry registry, preserving release order and clearing record/object fields. |
+| `spinwin_pack_rgb_for_depth` | `sub_00410200` | Packs RGB into 15-bpp RGB555, 16-bpp RGB565, or 24/32-bpp `0xRRGGBB`, preserving the helper's fallback values. |
 | `spinwin_mirror_rect_horizontal` | `sub_0040C5F0` | Mirrors 15/16-, 24-, or 32-bpp pixel rectangles one row at a time while respecting row stride. |
 | `spinwin_build_magenta_transparency_mask` | `sub_0040C9C0` | Builds 8/16/24-bpp one-byte masks with the original magenta color-key behavior. |
 
@@ -37,7 +38,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, horizontal mirroring at supported pixel depths, and 8/16/24-bpp magenta-mask generation. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, and 8/16/24-bpp magenta-mask generation. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
