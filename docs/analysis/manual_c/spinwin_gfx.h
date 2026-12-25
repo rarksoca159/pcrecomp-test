@@ -64,12 +64,13 @@ int spinwin_probe_gfx(const uint8_t *file_data, size_t file_size);
  * SpinWinGfxInfo; IMGE is a byte buffer, each CMAP contributes 768 bytes,
  * CTBL begins with a record count followed by 0x28-byte / ten-DWORD records,
  * and ENDF terminates the stream. Unknown chunks are skipped by their
- * declared length. This function only parses the data containers; it does
- * not perform the original 8-bpp palette expansion or construct a complete
- * 0x48-byte guest resource object.
+ * declared length. CMAP is optional here because source depths above 8 bpp
+ * can pass through without palette data; the composed 8-bpp loader validates
+ * the required bank count before expanding pixels. This function parses the
+ * data containers but does not construct the complete 0x48-byte guest object.
  *
- * Additional length, allocation, duplicate-chunk, and count validation is
- * applied for safe host-side use.
+ * Additional length, allocation, and duplicate-chunk validation is applied
+ * for safe host-side use.
  */
 SpinWinGfxResult spinwin_load_gfx_chunks(const uint8_t *file_data,
                                          size_t file_size,
