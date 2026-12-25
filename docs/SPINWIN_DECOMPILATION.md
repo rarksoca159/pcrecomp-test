@@ -59,4 +59,4 @@ The current analysis environment has Java 21 but no Ghidra installation, and out
 
 ## Manual analysis already recovered
 
-The first manual C-level findings are indexed in [docs/analysis/README.md](analysis/README.md). They cover the CRT entry point, WinMain-like message/frame loop, keyboard/mouse WNDPROC, and frame-side input processing. These are explicitly analysis reconstructions, not Ghidra output or build inputs.
+The current manual C-level findings are indexed in [docs/analysis/README.md](analysis/README.md). They cover the CRT entry point, WinMain-like message/frame loop, keyboard/mouse WNDPROC, frame-side input, DirectDraw presentation/recovery, and pointer hit-testing. A small standalone C module under `docs/analysis/manual_c/` converts several recovered interaction helpers into readable, testable C. These are analysis reconstructions, not Ghidra output or Android build inputs.
