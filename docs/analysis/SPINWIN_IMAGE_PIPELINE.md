@@ -62,23 +62,30 @@ The analysis-only reconstruction is spinwin_probe_bmp24 / spinwin_load_bmp24 in 
 
 The analysis-only reconstruction is spinwin_probe_ilbm / spinwin_load_ilbm in manual_c/spinwin_ilbm.c. It handles the 1..8-plane indexed path, compression modes 0 and 1, unknown chunks, and odd-byte alignment. It adds strict file bounds, dimension and allocation checks, rejects duplicate BMHD/CMAP/BODY chunks, and rejects palettes larger than 768 bytes. These are host-safety restrictions around the recovered path, not claims that the original loader validated every malformed input. The C module produces chunky palette indices and a separate 768-byte palette; it is analysis-only and is not wired into Android.
 
-### GFX
+### GFX: sub_0040BEB0 / sub_0040BF10
 
-The executable labels the paired handlers `TestGFX()` and `LoadGFX()`. The probe compares the four-byte file value `0x47465831`. The loader then reads a chunked structure, including these numeric chunk identifiers:
+**Probe (sub_0040BEB0)**
 
-| 32-bit value | Observed role |
-|---:|---|
-| `0x494E464F` | Image information/header |
-| `0x494D4745` | Image pixel buffer |
-| `0x434D4150` | Palette |
-| `0x4354424C` | Auxiliary rectangle/table records |
-| `0x454E4446` | End marker |
+- Opens the input in the default little-endian mode and reads one DWORD.
+- Compares that numeric DWORD with `0x47465831`.
+- Because the stream read is little-endian, the four file bytes corresponding to that value are `31 58 46 47`. Do not interpret the numeric compare as a big-endian ASCII tag.
+- Closes the probe stream and returns true only when the value matches.
 
-These are the exact values compared by the PE; their displayed ASCII ordering depends on the file reader and should not be silently byte-swapped.
+**Loader (sub_0040BF10)**
 
-The loader reports separate errors for a missing information header, image buffer, or palette. The auxiliary records are 0x28 bytes each. The common object retains the record count at `+0x38` and the record-array pointer at `+0x40).
+- Reopens the file in little-endian mode, skips the four-byte magic DWORD, then reads successive chunk headers as a little-endian DWORD ID followed by a little-endian DWORD length.
+- `INFO` (`0x494E464F`): consumes eight DWORD-sized values (32 bytes total). Four values are kept in local metadata, one is read by the separate four-byte helper, one additional DWORD is read, and two DWORDs are skipped. The companion C parser keeps the 32 payload bytes raw because the exact semantic mapping of all eight fields is not established.
+- `IMGE` (`0x494D4745`): allocates a buffer of the declared chunk length and reads that many image bytes.
+- `CMAP` (`0x434D4150`): reads a fixed `0x300` (768-byte) palette block for each occurrence. The INFO metadata controls the expected palette-bank allocation in the guest. The companion parser represents each 768-byte block as one palette bank and validates that each block has that size.
+- `CTBL` (`0x4354424C`): reads a DWORD record count, allocates `count * 0x28` bytes, and consumes ten DWORDs per record. The resource stores the count at `+0x38` and the record pointer at `+0x40`. The C parser preserves all ten DWORDs without assigning unproven meanings to the individual fields.
+- `ENDF` (`0x454E4446`): skips the declared payload length, closes the stream, and proceeds to final validation.
+- Unknown chunk IDs are skipped by the declared length.
 
-When an 8-bpp GFX image is loaded, the loader expands its palette indices into a 24-bpp, three-byte-per-pixel image buffer. It replaces the stored bit depth with 24 and the bytes-per-pixel value with 3. This is a real format conversion in the original executable, not an Android-side change.
+The IDs above are the numeric DWORD values compared by the PE after little-endian reading. Their on-disk byte sequences are the little-endian encodings of those values (for example, the INFO ID appears as `4F 46 4E 49`). This is why their byte order looks reversed if viewed as ordinary ASCII text.
+
+After the chunks are read, the original loader populates the common image resource with dimensions, bit depth, decoded image data, palette data, and the optional auxiliary table. For the 8-bpp path, it allocates an RGB24 buffer and expands pixels using the palette, with the auxiliary rectangles controlling which regions are expanded and which palette bank/offset is applied. The complete CTBL-field-to-palette-bank and rectangle mapping is not yet assigned.
+
+The partial analysis-only reconstruction is `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` in `manual_c/spinwin_gfx.c`. It parses the little-endian magic and chunk stream, preserves the 32-byte INFO block, extracts IMGE bytes, accumulates 768-byte CMAP banks, reads CTBL as a count plus 0x28-byte records, and skips unknown chunks until ENDF. It validates chunk lengths and allocation sizes. It does **not** build the final guest resource object or perform the original 8-bpp indexed-to-RGB24 rectangle expansion, and it is not integrated into Android.
 
 ## 2. Common image-resource fields used by these routines
 
@@ -98,7 +105,7 @@ The following fields are directly accessed by the loader and pixel routines:
 | `+0x38` | Auxiliary rectangle-record count |
 | `+0x40` | Pointer to 0x28-byte auxiliary rectangle records |
 
-The resource object is 0x48 bytes. This list names only fields whose uses are visible in the paths above; other fields remain only partially understood. A font resource uses the count and record-pointer pair at `+0x38` / `+0x40` as its glyph table; see [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) for that interpretation. A font resource uses the count and record-pointer pair at `+0x38` / `+0x40` as its glyph table; see [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) for that interpretation.
+The resource object is 0x48 bytes. This list names only fields whose uses are visible in the paths above; other fields remain only partially understood. A font resource uses the count and record-pointer pair at `+0x38` / `+0x40` as its glyph table; see [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) for that interpretation.
 
 ## 3. Magenta transparency mask: sub_0040C9C0
 
@@ -145,6 +152,8 @@ The separate `spinwin_bmp.c` module reconstructs the 24-bpp BMP probe and image 
 
 The separate `spinwin_ilbm.c` module reconstructs the bounded 1..8-plane indexed ILBM path. Its standalone test exercises a big-endian FORM, BMHD/CMAP/BODY chunks, an odd-sized unknown chunk with its alignment byte, raw planar data, and the loader's ByteRun-style literal/repeat controls.
 
+The separate `spinwin_gfx.c` module provides a partial little-endian GFX chunk parser. It preserves INFO as an opaque 32-byte block, reads IMGE bytes, appends fixed-size CMAP palette banks, preserves ten-DWORD CTBL records, skips unknown chunks, and stops at ENDF. The test covers the chunk structure and malformed lengths; it does not test the original later 8-bpp RGB expansion.
+
 Build the test from `docs/analysis/manual_c`:
 
 ~~~sh
@@ -178,6 +187,17 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 The ILBM test covers the supported indexed decode path, not every ILBM extension. It deliberately tests the PE's repeat-count rule for control byte 0x80 separately from standard ByteRun1 behavior.
 
+Build the partial GFX chunk-parser test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_gfx.c test_spinwin_gfx.c \
+  -o test_spinwin_gfx
+./test_spinwin_gfx
+~~~
+
+The GFX module parses the chunk/data layer only. It deliberately leaves INFO fields opaque and does not perform the game's palette-bank and CTBL-driven pixel expansion.
+
 The separate `spinwin_image_loader.c` test validates only the dispatch order and error path. Build it from `docs/analysis/manual_c` with:
 
 ~~~sh
@@ -192,6 +212,6 @@ See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the full reco
 ## 6. Integration boundary and remaining work
 
 - The Android runtime still uses the generated instruction-level recomp. The readable pixel helpers are not included in that build.
-- The Android runtime still uses the generated instruction-level BMP/ILBM/GFX loaders. BMP and the 1..8-plane indexed ILBM path now have analysis-only readable C reconstructions, but neither is integrated into Android; GFX parsing remains to be reconstructed.
+- The Android runtime still uses the generated instruction-level BMP/ILBM/GFX loaders. BMP and the 1..8-plane indexed ILBM path have analysis-only readable C reconstructions; GFX now has a partial analysis-only chunk parser. None of these modules is integrated into Android, and the original GFX pixel expansion remains unfinished.
 - `spinwin_convert_surface_pixels` reconstructs the same-depth path and every ordinary conversion pair in `sub_004102B0`. Its option-controlled branch calls the readable C reconstruction of `sub_00410890` and `sub_00410CB0`, including their alternating scan direction and 5/16, 3/16, 5/16, 3/16 kernel.
 - The exact mapping for all ILBM compression variants and every GFX chunk flag is not claimed complete.
