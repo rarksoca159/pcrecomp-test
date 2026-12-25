@@ -1,5 +1,7 @@
 #include "spinwin_double_prize.h"
 
+#include <stddef.h>
+
 SpinWinDoublePrizeResult spinwin_double_prize_step(
     SpinWinDoublePrizeState *state,
     int32_t event,
