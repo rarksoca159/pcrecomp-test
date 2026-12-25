@@ -17,6 +17,9 @@ extern "C" {
 #define SPINWIN_WIN32_FILE_END 2U
 #define SPINWIN_WIN32_READ_CHUNK_MAX UINT32_C(0x00100000)
 
+/* Exact binary-read mode string used by the original image pipeline. */
+#define SPINWIN_WIN32_IMAGE_READ_MODE "rb"
+
 /* CreateFileA constants recovered from the original read-mode path. */
 #define SPINWIN_WIN32_GENERIC_READ UINT32_C(0x80000000)
 #define SPINWIN_WIN32_FILE_SHARE_READ UINT32_C(0x00000001)
