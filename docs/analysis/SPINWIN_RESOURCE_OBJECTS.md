@@ -18,6 +18,16 @@ The 256-entry count follows directly from the address interval:
 
 `(0x008ECB7C - 0x008EC77C) / 4 = 256`.
 
+### Name lookup and registration: sub_0040C3B0 / sub_0040C510
+
+- `sub_0040C3B0` walks the 256 slots in ascending order. For every populated slot it reads the NUL-terminated string pointer at resource `+0x00`, compares it with the requested name using the helper at `0x0041C450`, and returns the matching resource pointer when the comparison result is zero. The host reconstruction uses `strcmp`; the helper's standalone implementation is not recovered in the current readable-C set.
+- `sub_0040C510` rejects a null name or a name whose first byte is NUL. If lookup finds an existing object, it updates the DWORD at `+0x18` from its second argument and returns the same object. When the global DWORD at `0x008ECB7C` is nonzero, it also clears the object's `+0x14` field. The existing-object branch does not reload the file.
+- If the name is new, the function scans again for the first empty slot, allocates a 0x48-byte resource object, duplicates the requested name into `+0x00`, stores the second argument at `+0x18`, and places the object pointer in that first free slot.
+- The same global flag controls the new-object branch: when nonzero, the object remains registered without entering the file loader. When zero, the function calls `sub_0040C490(name, resource)` after registration. A failed load returns a null result from the original routine, but the newly allocated object has already been inserted in the registry; the source does not roll that registration back here.
+- If all 256 slots are occupied, the original reports an error and enters its fatal cleanup path instead of allocating an object.
+
+The meanings of the DWORD passed into `+0x18), the `+0x14) state, and the global flag are not fully assigned. The host API exposes them as an opaque registration value and a `defer_image_load` switch rather than inventing semantic names. Its load callback represents `sub_0040C490`; an unsuccessful callback leaves the newly registered object in place to preserve the observed registration-before-load order.
+
 ### DirectDraw surface-record table: 64 records
 
 A separate table starts at `0x008ED050), ends at `0x008ED550), and has a `0x14)-byte stride. This is exactly 64 records.
@@ -99,6 +109,8 @@ The remaining object fields at `+0x20), `+0x24), `+0x28), `+0x40), and `+0x44) a
 
 The common host-side logical field map is represented by `SpinWinImageResource` in `manual_c/spinwin_image_resource.h`. It is deliberately not a packed guest overlay: host pointers retain native width, while comments map each known field to its guest offset. `spinwin_image_resource_destroy` models the member cleanup in `sub_0040C400`; its release callback stands in for the COM `Release` call in `sub_0040DC60`. The outer 0x48-byte guest allocation is separately owned by the registry caller, matching `sub_0040CB20`.
 
+The name lookup and registration reconstructions are `spinwin_find_image_resource_by_name` and `spinwin_register_image_resource` in the same module. They preserve ascending lookup/first-free-slot order, owned name duplication, existing-object reuse, and registration-before-load behavior. Their test covers deferred registration, loader success/failure, reuse, first-hole allocation, invalid arguments, and a full 256-slot registry.
+
 The registry-level reconstruction is `spinwin_destroy_image_resource_registry` in `manual_c/spinwin_image_resource_registry.c`. It scans all 256 slots in ascending order, calls the member destructor, frees the outer host resource object, and clears its slot. Before mutation, it checks that every required surface-release callback is available and that no object pointer appears twice in the registry. The wrapper's registry is a host-side array of native pointers, not the original 32-bit 1024-byte pointer table.
 
 The decoder adapters in `spinwin_image_resource_loaders.c` now move BMP, ILBM, and GFX outputs into this common resource shape. BMP supplies top-down RGB24 pixels; ILBM supplies chunky palette indices, plane count, and a heap copy of its 768-byte palette; GFX supplies either expanded RGB24 or its original raw-depth IMGE bytes, plus any palette and auxiliary records. The source decoder result is cleared after a successful transfer so there is one owner for every allocation.
@@ -119,6 +131,16 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ~~~
 
 This models only the record-release path. It does not recreate the original allocator, resource loader, or Android renderer.
+
+Build the name lookup and registration test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_image_resource.c spinwin_image_resource_registry.c \
+  test_spinwin_image_resource_registration.c \
+  -o test_spinwin_image_resource_registration
+./test_spinwin_image_resource_registration
+~~~
 
 Build the member and registry destructor tests from `docs/analysis/manual_c`:
 
