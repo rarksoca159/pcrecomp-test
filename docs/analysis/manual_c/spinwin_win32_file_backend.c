@@ -21,6 +21,9 @@ static int set_file_position(
     uint32_t low;
     uint32_t error;
 
+    /* SetFilePointer may legitimately return 0xFFFFFFFF; clear stale error. */
+    backend->api.set_last_error(backend->api.context,
+                                SPINWIN_WIN32_ERROR_SUCCESS);
     low = backend->api.set_file_pointer(
         backend->api.context, handle, distance_low, distance_high, method);
 
@@ -64,7 +67,7 @@ SpinWinWin32FileResult spinwin_win32_file_backend_init(
     if (backend == NULL || api == NULL || open_options == NULL ||
         api->create_file_a == NULL || api->set_file_pointer == NULL ||
         api->read_file == NULL || api->close_handle == NULL ||
-        api->get_last_error == NULL) {
+        api->get_last_error == NULL || api->set_last_error == NULL) {
         return SPINWIN_WIN32_FILE_INVALID_ARGUMENT;
     }
 
@@ -223,7 +226,8 @@ SpinWinImageResourceDispatchResult spinwin_win32_file_backend_bind(
         backend->api.set_file_pointer == NULL ||
         backend->api.read_file == NULL ||
         backend->api.close_handle == NULL ||
-        backend->api.get_last_error == NULL) {
+        backend->api.get_last_error == NULL ||
+        backend->api.set_last_error == NULL) {
         return SPINWIN_IMAGE_RESOURCE_DISPATCH_INVALID_ARGUMENT;
     }
 
