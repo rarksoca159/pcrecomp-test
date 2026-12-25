@@ -160,17 +160,14 @@ void reset_view_bounds(void)
 }
 ```
 
-## 5. Remaining presentation setup
+## 5. Display setup
 
-The functions that create/configure the DirectDraw device and surfaces still need a deeper pass:
+The two DirectDraw initialization paths have now been mapped in detail:
 
-- `sub_0040D3A0` changes display/cooperative mode through the DirectDraw object and then creates related surfaces.
-- `sub_0040D750` is the alternate startup/display-mode path.
-- `sub_0040D1D0` calls `SystemParametersInfoA` with actions `0x3A` and `0x32`.
-- `sub_0040D220` and related helpers update the stored system/cursor settings.
-- `sub_0040F5D0` selects resource/device cleanup paths.
+- [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md) documents sub_0040D3A0 (exclusive fullscreen with a primary flip surface and one attached backbuffer) and sub_0040D750 (windowed primary/off-screen surfaces and HWND clipper), including the low-color fallback.
+- [Manual C display plan](manual_c/README.md) includes a standalone reconstruction of the branch selection and surface descriptor constants. It is analysis-only and does not create DirectDraw objects.
 
-The display-mode flags and settings are not yet fully mapped. In particular, do not hard-code a modern resolution, bit depth, or windowed/fullscreen policy from these preliminary notes.
+The display-path choice is best understood together with the Flip/Blt frame-presentation paths above. Surface creation and surface presentation are separate operations.
 
 ## 6. Android porting boundary
 
