@@ -38,7 +38,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_dispatch_image_loader` | `sub_0040C490` | Reconstructs BMP → ILBM → GFX probe priority, matching loader dispatch, no-fallback-on-load-failure behavior, and the error/cleanup path. |
 | `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` | `sub_0040BEB0` / partial `sub_0040BF10` | Parses the little-endian GFX magic and INFO/IMGE/CMAP/CTBL/ENDF chunk stream, retaining raw INFO, image bytes, palette banks, and ten-DWORD auxiliary records. Leaves the later 8-bpp palette/rectangle expansion unfinished. |
 | `spinwin_gfx_expand_indexed_rects` | 8-bpp expansion loop in `sub_0040BF10` | Expands only the CTBL-described rectangles from indexed bytes to RGB24, preserving zero-filled pixels outside rectangles and accepting palette-bank index explicitly because its source remains ambiguous. |
-| `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` | `sub_0040BEB0` / partial `sub_0040BF10` | Parses the little-endian GFX magic and INFO/IMGE/CMAP/CTBL/ENDF chunk stream, retaining raw INFO, image bytes, palette banks, and ten-DWORD auxiliary records. Does not perform the later indexed-to-RGB expansion. |
+
 | `spinwin_probe_bmp24` / `spinwin_load_bmp24` | `sub_0040B950` / `sub_0040B9F0` | Reconstructs the BM + 24-bpp probe and fixed 54-byte BMP read path, producing top-down RGB24 while preserving the original ignored pixel offset and unhandled row-padding behavior. |
 
 | `spinwin_probe_ilbm` / `spinwin_load_ilbm` | `sub_0040BB30` / `sub_0040BBB0` | Reconstructs big-endian FORM/ILBM probing, BMHD/CMAP/BODY chunk collection, even-byte chunk alignment, the observed ByteRun-style decompressor, and 1..8-plane planar-to-indexed conversion. |
@@ -239,14 +239,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   -o test_spinwin_gfx
 ./test_spinwin_gfx
 ~~~
-Build the partial GFX chunk-parser test from this directory:
 
-~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_gfx.c test_spinwin_gfx.c \
-  -o test_spinwin_gfx
-./test_spinwin_gfx
-~~~
 
 Build the GFX indexed-rectangle expansion test from this directory:
 
