@@ -89,7 +89,12 @@ The partial analysis-only reconstruction is `spinwin_probe_gfx` / `spinwin_load_
 
 A separate pixel-operation reconstruction, `spinwin_gfx_expand_indexed_rects` in `manual_c/spinwin_gfx_expand.c`, applies the rectangle loop to a supplied width/height. It treats the first four CTBL DWORDs as signed x, y, width, and height, selects palette bank i for CTBL record i, converts indexed source pixels to RGB24, and leaves non-rectangle pixels zero. This helper does not free/replace the indexed buffer or complete the full guest resource setup.
 
-The composed `spinwin_load_gfx_image` API in `manual_c/spinwin_gfx_image.c` joins the chunk parser and expansion helper for the recovered 8-bpp path. It uses INFO width/height/source-depth/metadata, requires a nonzero INFO palette-bank count, checks that the parsed CMAP bank count matches that declaration, and returns an owned RGB24 image while retaining the parsed indexed data, palette, and CTBL records in the result. It deliberately returns `SPINWIN_GFX_NOT_SUPPORTED` for other source depths because this composed conversion only reconstructs the observed 8-bpp branch. Its standalone test checks the full parse-to-RGB result, retained source ownership, unsupported depth, missing or excess palette banks, invalid rectangles, and cleanup. This remains analysis-only and is not integrated into Android.
+The composed `spinwin_load_gfx_image` API in `manual_c/spinwin_gfx_image.c` now reconstructs both finalization branches in `sub_0040BF10`:
+
+- **8 bpp:** the loader requires a nonzero INFO palette-bank count, checks that the parsed CMAP count matches it, allocates a zero-filled RGB24 buffer, and expands the CTBL-described rectangles. The original indexed IMGE data, palette banks, and CTBL records remain available in the parsed `chunks` member.
+- **Other source depths:** the loader preserves the raw IMGE bytes as the image's pixel buffer. It keeps the INFO bit depth and sets bytes per pixel to `(bits_per_pixel + 7) / 8`. In this branch `pixels` aliases `chunks.image_data`, so the destructor releases the source allocation only once. The executable's finalization condition also requires a nonzero INFO palette count when the source depth is 8 or less; depths above 8 can pass through with no CMAP chunks.
+
+The standalone test checks RGB24 expansion, 16-bpp pass-through with and without CMAP, the sub-8-bpp pass-through metadata, 8-bpp palette-count failures, invalid rectangles, and cleanup. This remains analysis-only and is not integrated into Android.
 
 ## 2. Common image-resource fields used by these routines
 
