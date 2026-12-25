@@ -120,6 +120,7 @@ static int test_invalid_rectangles_and_missing_palette_are_rejected(void)
     resource.image_size = sizeof(indexed);
     resource.palette_rgb = palette;
     resource.palette_size = sizeof(palette);
+    resource.palette_bank_count = 1U;
     resource.auxiliary_rects = &rect;
     resource.auxiliary_rect_count = 1U;
 
