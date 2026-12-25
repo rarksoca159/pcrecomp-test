@@ -183,6 +183,7 @@ static int test_success_with_partial_reads_and_binding(void)
     fake.last_error = 5U; /* Stale last-error must not poison a successful seek. */
     backend = make_backend(&fake);
 
+    CHECK(strcmp(SPINWIN_WIN32_IMAGE_READ_MODE, "rb") == 0);
     CHECK(spinwin_win32_file_backend_bind(&backend, &image_backend) ==
           SPINWIN_IMAGE_RESOURCE_DISPATCH_OK);
     CHECK(image_backend.read_file(image_backend.context, "assets/splash.bmp",
