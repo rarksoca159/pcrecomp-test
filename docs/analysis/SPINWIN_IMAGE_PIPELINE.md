@@ -102,7 +102,7 @@ For each row it swaps the leftmost and rightmost pixel, then moves inward for ha
 
 `sub_0040C790` locks the resource surfaces, obtains their pitch, populates the first surface through a separate pixel-format helper, then walks the object's auxiliary 0x28-byte rectangle records for the second surface. Entries with bit 0 set in the flags field at record offset `+0x24` are skipped; other entries are passed through the horizontal-mirror helper using their rectangle bounds.
 
-The rectangle coordinates and iteration behavior are visible in the caller. The larger `sub_0040C790` routine is not replaced wholesale. Its copy/conversion dispatcher is now documented separately in [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md); only the same-depth row-copy path has a standalone C reconstruction so far.
+The rectangle coordinates and iteration behavior are visible in the caller. The larger `sub_0040C790` routine is not replaced wholesale. Its copy/conversion dispatcher is documented separately in [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md); the standalone C module now covers its same-depth copy and all non-error-diffusion format-conversion branches.
 
 ## 5. Readable C experiments
 
@@ -129,5 +129,5 @@ See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the equal-dep
 
 - The Android runtime still uses the generated instruction-level recomp. The readable pixel helpers are not included in that build.
 - The BMP/ILBM/GFX loaders have not been replaced with new C parsers.
-- Only the equal-depth copy path from `sub_004102B0` has a standalone C implementation. Indexed conversion, differing-depth conversions, and the specialized error-diffusion paths remain unimplemented as readable C.
+- `spinwin_convert_surface_pixels` reconstructs the equal-depth path and every ordinary, non-error-diffusion depth-conversion pair in `sub_004102B0`. The option-controlled error-diffusion routines `sub_00410890` and `sub_00410CB0` remain the outstanding pixel-conversion work.
 - The exact mapping for all ILBM compression variants and every GFX chunk flag is not claimed complete.
