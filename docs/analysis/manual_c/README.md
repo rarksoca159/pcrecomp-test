@@ -30,6 +30,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_visit_clipped_bitmap_glyph_draws` | `sub_00412200` + `sub_0040E0E0` | Combines glyph placement with source-preserving clipping, forwarding only visible requests. |
 | `spinwin_visit_clipped_centered_bitmap_glyph_draws` | `sub_004122A0` + `sub_0040E0E0` | Combines text centering, glyph placement, and viewport clipping. |
 | `spinwin_execute_bltfast` / `spinwin_bltfast_glyph_draw_callback` | call/result portion of `sub_0040E0E0` | Calls a host BltFast adapter with the original `DDBLTFAST_SRCCOLORKEY` flag, retries busy results, requests deferred restoration on surface loss, and returns `-1` on success. |
+| `spinwin_lock_surface_rect` / `spinwin_get_surface_pitch_pixels` / `spinwin_unlock_surface` / `spinwin_set_source_color_key` | `sub_0040DCB0` / `sub_0040DD50` / `sub_0040DD30` / `sub_0040DDA0` | Reconstructs rectangular Lock with busy retry, descriptor lpSurface return, pitch in pixels, Unlock(NULL), and source color-key setup. |
 
 ## Build the small local test
 
@@ -47,7 +48,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, RGB24-to-15/16 conversion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, source-preserving DirectDraw rectangle clipping, the combined clipped text pipeline, BltFast argument packing, source-colour-key flag propagation, busy retries, deferred surface-restore requests, and the original `-1` success convention. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, RGB24-to-15/16 conversion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, source-preserving DirectDraw rectangle clipping, the combined clipped text pipeline, BltFast argument packing, source-colour-key flag propagation, busy retries, deferred surface-restore requests, and the original `-1` success convention. Surface-access tests cover Lock RECT construction and busy retries, descriptor lpSurface, pitch-in-pixels calculation, Unlock(NULL), and source colour-key arguments. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
@@ -140,6 +141,15 @@ Build the BltFast execution-adapter test from this directory:
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_bltfast.c test_spinwin_bltfast.c -o test_spinwin_bltfast
 ./test_spinwin_bltfast
+~~~
+
+Build the DirectDraw surface-access wrapper test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_access.c test_spinwin_surface_access.c \
+  -o test_spinwin_surface_access
+./test_spinwin_surface_access
 ~~~
 
 ## Important limits
