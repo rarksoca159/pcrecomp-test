@@ -5,7 +5,7 @@
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
-        fprintf(stderr, "FAIL line %d: %s\\n", __LINE__, #condition); \
+        fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); \
         return 1; \
     } \
 } while (0)
@@ -140,7 +140,17 @@ static int test_invalid_rectangle_and_bad_arguments(void)
           SPINWIN_GFX_INVALID_ARGUMENT);
 
     /* CTBL width is outside the two-pixel-wide image. */
-    put_u32_le(file + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U + 4U + 8U, 3U);
+    {
+        const size_t ctbl_payload_offset =
+            4U + 8U + SPINWIN_GFX_INFO_SIZE +
+            8U + 4U +
+            8U + SPINWIN_GFX_PALETTE_SIZE +
+            8U;
+        put_u32_le(file + ctbl_payload_offset + 4U + 8U, 3U);
+    }
+    CHECK(spinwin_load_gfx_image(file, file_size, &image) ==
+          SPINWIN_GFX_INVALID_CHUNK);
+    CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
     return 0;
 }
 
@@ -148,6 +158,7 @@ int main(void)
 {
     CHECK(test_complete_8bpp_load() == 0);
     CHECK(test_rejects_unsupported_depth_and_palette_mismatch() == 0);
+    CHECK(test_invalid_rectangle_and_bad_arguments() == 0);
     puts("SpinWin GFX combined-loader tests: PASS");
     return 0;
 }
