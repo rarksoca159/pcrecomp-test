@@ -137,3 +137,40 @@ SpinWinQuizResult spinwin_quiz_build_answer_order(
 
     return SPINWIN_QUIZ_OK;
 }
+
+SpinWinQuizResult spinwin_quiz_resolve_answer(
+    const uint8_t display_order[SPINWIN_QUIZ_ANSWER_COUNT],
+    uint32_t selected_display_index,
+    SpinWinQuizAnswerResolution *resolution)
+{
+    uint8_t seen = 0U;
+    uint32_t i;
+    SpinWinQuizAnswerResolution resolved;
+
+    if (display_order == NULL || resolution == NULL) {
+        return SPINWIN_QUIZ_INVALID_ARGUMENT;
+    }
+    if (selected_display_index >= SPINWIN_QUIZ_ANSWER_COUNT) {
+        return SPINWIN_QUIZ_OUT_OF_RANGE;
+    }
+
+    for (i = 0U; i < SPINWIN_QUIZ_ANSWER_COUNT; ++i) {
+        uint8_t source_index = display_order[i];
+
+        if (source_index >= SPINWIN_QUIZ_ANSWER_COUNT ||
+            (seen & (uint8_t)(1U << source_index)) != 0U) {
+            return SPINWIN_QUIZ_INVALID_ANSWER_ORDER;
+        }
+        seen = (uint8_t)(seen | (uint8_t)(1U << source_index));
+    }
+
+    resolved.selected_display_index = (uint8_t)selected_display_index;
+    resolved.selected_source_index = display_order[selected_display_index];
+    resolved.is_correct = (uint8_t)(resolved.selected_source_index == 0U);
+    resolved.result_phase = resolved.is_correct != 0U ? 1.0F : 2.0F;
+    resolved.bonus_credit_award =
+        resolved.is_correct != 0U ? UINT32_C(2000) : UINT32_C(0);
+
+    *resolution = resolved;
+    return SPINWIN_QUIZ_OK;
+}
