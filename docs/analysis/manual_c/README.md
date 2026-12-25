@@ -21,6 +21,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_pack_rgb_for_depth` | `sub_00410200` | Packs RGB into 15-bpp RGB555, 16-bpp RGB565, or 24/32-bpp `0xRRGGBB`, preserving the helper's fallback values. |
 | `spinwin_mirror_rect_horizontal` | `sub_0040C5F0` | Mirrors 15/16-, 24-, or 32-bpp pixel rectangles one row at a time while respecting row stride. |
 | `spinwin_build_magenta_transparency_mask` | `sub_0040C9C0` | Builds 8/16/24-bpp one-byte masks with the original magenta color-key behavior. |
+| `spinwin_copy_rows_same_format` | same-depth branch of `sub_004102B0` | Copies active pixel bytes row-by-row using independent source/destination pitches and leaves row padding untouched. |
 
 ## Build the small local test
 
@@ -38,7 +39,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, and 8/16/24-bpp magenta-mask generation. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, and same-format pitch-aware row copying. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
@@ -67,6 +68,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_pixel_ops.c test_spinwin_pixel_ops.c \
   -o test_spinwin_pixel_ops
 ./test_spinwin_pixel_ops
+~~~
+
+Build the same-format row-copy test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_copy_rows.c test_spinwin_copy_rows.c \
+  -o test_spinwin_copy_rows
+./test_spinwin_copy_rows
 ~~~
 
 ## Important limits
