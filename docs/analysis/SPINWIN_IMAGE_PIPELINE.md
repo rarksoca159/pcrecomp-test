@@ -102,6 +102,7 @@ The following fields are directly accessed by the loader and pixel routines:
 
 | Object offset | Observed use |
 |---|---|
+| `+0x00` | Owned allocation released during resource cleanup; exact role not assigned here |
 | `+0x04` | Image width |
 | `+0x08` | Image height |
 | `+0x0C` | Current bits per pixel |
@@ -114,8 +115,20 @@ The following fields are directly accessed by the loader and pixel routines:
 | `+0x34` | Optional second DirectDraw surface record |
 | `+0x38` | Auxiliary rectangle-record count |
 | `+0x40` | Pointer to 0x28-byte auxiliary rectangle records |
+| `+0x44` | Opaque DWORD cleared by resource cleanup |
 
 The resource object is 0x48 bytes. This list names only fields whose uses are visible in the paths above; other fields remain only partially understood. A font resource uses the count and record-pointer pair at `+0x38` / `+0x40` as its glyph table; see [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) for that interpretation.
+
+### Common resource cleanup: sub_0040C400
+
+The destructor visits the resource fields in this order:
+
+1. Frees the allocation at `+0x00`, when non-null.
+2. Releases the primary surface record at `+0x1C`, then the optional secondary record at `+0x34`. The helper `sub_0040DC60` calls the COM `Release` method through the interface pointer at surface-record `+0x10`, then clears surface-record `+0x10` and `+0x00`. The shared surface-record storage is not freed here.
+3. Frees the CPU pixel buffer at `+0x20`, transparency mask at `+0x24`, palette at `+0x28`, and auxiliary records at `+0x40`, when present.
+4. Clears the complete 0x48-byte resource object (18 DWORDs).
+
+The object at the resource pointer is not freed by `sub_0040C400`. The registry cleanup path `sub_0040CB20` calls this destructor, frees the top-level object allocation, and clears the registry slot. The readable host adaptation is `spinwin_image_resource_destroy` in `manual_c/spinwin_image_resource.c`; it takes a callback for the COM release operation and refuses to destroy an object containing surface records when no callback is supplied. Its struct is a logical host-side map, not a packed overlay on guest memory.
 
 ## 3. Magenta transparency mask: sub_0040C9C0
 
