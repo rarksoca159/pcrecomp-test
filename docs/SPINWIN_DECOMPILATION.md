@@ -55,3 +55,8 @@ The user has now supplied `SpinWin.exe` to the analysis session. Its PE32/i386 e
 The initial manual recovery is recorded in [SPINWIN_ENTRYPOINT.md](analysis/SPINWIN_ENTRYPOINT.md). It identifies the startup wrapper at `0x00415264` and the WinMain-like game/message-loop routine at `0x0040F9D0`.
 
 The current analysis environment has Java 21 but no Ghidra installation, and outbound downloads are unavailable. Therefore the full Ghidra pass and the per-function pseudocode files have **not** been generated here. The exporter is committed and ready to run in a local Ghidra installation against the supplied executable.
+
+
+## Manual analysis already recovered
+
+The first manual C-level findings are indexed in [docs/analysis/README.md](analysis/README.md). They cover the CRT entry point, WinMain-like message/frame loop, keyboard/mouse WNDPROC, and frame-side input processing. These are explicitly analysis reconstructions, not Ghidra output or build inputs.
