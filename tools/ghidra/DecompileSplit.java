@@ -64,8 +64,9 @@ public class DecompileSplit extends GhidraScript {
         } else {
             String executable = currentProgram.getExecutablePath();
             File parent = executable == null
-                ? new File(".")
+                ? null
                 : new File(executable).getParentFile();
+            if (parent == null) parent = new File(".");
             outputPath = new File(parent, currentProgram.getName() + "_decompiled").getPath();
         }
 
