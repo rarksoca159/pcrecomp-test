@@ -2,6 +2,7 @@
 
 #include "spinwin_gfx_expand.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 void spinwin_gfx_loaded_image_destroy(SpinWinGfxLoadedImage *image)
