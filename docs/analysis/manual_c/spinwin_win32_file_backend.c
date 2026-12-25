@@ -78,6 +78,20 @@ SpinWinWin32FileResult spinwin_win32_file_backend_init(
     return SPINWIN_WIN32_FILE_OK;
 }
 
+SpinWinWin32FileOpenOptions spinwin_win32_file_open_options_for_read(void)
+{
+    SpinWinWin32FileOpenOptions options;
+
+    options.desired_access = SPINWIN_WIN32_GENERIC_READ;
+    options.share_mode = SPINWIN_WIN32_FILE_SHARE_READ |
+                         SPINWIN_WIN32_FILE_SHARE_WRITE;
+    options.creation_disposition = SPINWIN_WIN32_OPEN_EXISTING;
+    options.flags_and_attributes = SPINWIN_WIN32_FILE_ATTRIBUTE_NORMAL;
+    options.inherit_handle = 0U;
+    options.template_file = 0U;
+    return options;
+}
+
 int spinwin_win32_file_read_all(
     void *context,
     const char *path,
