@@ -94,7 +94,7 @@ Build the complete surface-conversion dispatcher test from this directory:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_surface_convert.c spinwin_copy_rows.c \
+  spinwin_surface_convert.c spinwin_copy_rows.c spinwin_error_diffusion.c \
   test_spinwin_surface_convert.c -o test_spinwin_surface_convert
 ./test_spinwin_surface_convert
 ~~~
@@ -102,8 +102,8 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 Build the standalone error-diffusion test from this directory:
 
 ~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_error_diffusion.c test_spinwin_error_diffusion.c \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_error_diffusion.c test_spinwin_error_diffusion.c \
   -o test_spinwin_error_diffusion
 ./test_spinwin_error_diffusion
 ~~~
