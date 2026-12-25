@@ -13,7 +13,8 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
 - [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) — glyph records, signed-byte character lookup, text measurement, per-glyph drawing, centered text, source-preserving clipping, and the composed text pipeline.
-- [DirectDraw BltFast execution](SPINWIN_BLIT_EXECUTION.md) — recovered call arguments, the `DDBLTFAST_WAIT` flag, busy retry, the original `-1` success value, and deferred lost-surface recovery.
+- [DirectDraw BltFast execution](SPINWIN_BLIT_EXECUTION.md) — recovered call arguments, the `DDBLTFAST_SRCCOLORKEY` flag, busy retry, the original `-1` success value, and deferred lost-surface recovery.
+- [DirectDraw HLE and SDL presentation](SPINWIN_DDRAW_HLE.md) — the actual software `BltFast`/`Blt` path, color-key handling, surface pixel storage, and SDL primary-surface presentation.
 
 ## Readable C experiments
 
