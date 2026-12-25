@@ -117,6 +117,8 @@ The callback uses different FMOD sample handles for the two lower and two higher
 
 The Game11 callback at 0x00407480 checks the saved raw DWORD at 0x008EA7C0. If it is zero, it displays THE 2x ICON DOUBLES YOUR PRIZE THE NEXT GAME. and writes 0xFFFFFFFF to the flag. If it is already nonzero, it displays YOU ALREADY OWN A 2x MULTIPLIER! THIS ROUND DIDN'T COST YOU A SPIN! and decrements the Fortune spin count. This confirms the Game11 double-prize/multiplier interaction.
 
+For the broader resource registry—eight side games plus the Game09–Game12 special handlers—see [the Game01–Game12 callback catalog](SPINWIN_MINIGAME_CALLBACKS.md). This distinguishes the wheel's resource selection from the callback that later responds to player interaction.
+
 ## Readable C extraction
 
 The table-driven mapping is implemented in [spinwin_prize_dispatch.h](manual_c/spinwin_prize_dispatch.h) and [spinwin_prize_dispatch.c](manual_c/spinwin_prize_dispatch.c), with tests in [test_spinwin_prize_dispatch.c](manual_c/test_spinwin_prize_dispatch.c).
