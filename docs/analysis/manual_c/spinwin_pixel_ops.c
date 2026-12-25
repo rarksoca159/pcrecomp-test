@@ -2,6 +2,34 @@
 
 #include <stddef.h>
 
+uint32_t spinwin_pack_rgb_for_depth(uint8_t red,
+                                    uint8_t green,
+                                    uint8_t blue,
+                                    unsigned bits_per_pixel)
+{
+    if (bits_per_pixel < 8U || bits_per_pixel > 32U) {
+        return 0U;
+    }
+
+    switch (bits_per_pixel) {
+    case 15U:
+        return ((uint32_t)(red & 0xF8U) << 7U) |
+               ((uint32_t)(green & 0xF8U) << 2U) |
+               ((uint32_t)blue >> 3U);
+    case 16U:
+        return ((uint32_t)(red & 0xF8U) << 8U) |
+               ((uint32_t)(green & 0xFCU) << 3U) |
+               ((uint32_t)blue >> 3U);
+    case 24U:
+    case 32U:
+        return ((uint32_t)red << 16U) |
+               ((uint32_t)green << 8U) |
+               (uint32_t)blue;
+    default:
+        return 0x80U;
+    }
+}
+
 static int pixel_size_for_depth(unsigned bits_per_pixel, size_t *pixel_size)
 {
     if (pixel_size == NULL) {
