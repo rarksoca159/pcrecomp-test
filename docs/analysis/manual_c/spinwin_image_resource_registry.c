@@ -87,7 +87,7 @@ SpinWinImageResourceResult spinwin_begin_image_resource_refresh(
 SpinWinImageResourceResult spinwin_register_image_resource(
     SpinWinImageResourceRegistry *registry,
     const char *name,
-    uint32_t value_18,
+    uint32_t conversion_option,
     SpinWinImageResourceLoadFn load_resource,
     void *context,
     SpinWinImageResource **out_resource,
@@ -126,7 +126,7 @@ SpinWinImageResourceResult spinwin_register_image_resource(
 
         if (candidate->allocation_00 != NULL &&
             strcmp((const char *)candidate->allocation_00, name) == 0) {
-            candidate->opaque_18 = value_18;
+            candidate->conversion_option = conversion_option;
             if (registry->refresh_active) {
                 candidate->opaque_14 = 0U;
             }
@@ -160,7 +160,7 @@ SpinWinImageResourceResult spinwin_register_image_resource(
     }
 
     resource->allocation_00 = name_copy;
-    resource->opaque_18 = value_18;
+    resource->conversion_option = conversion_option;
 
     /* Registration precedes the optional file load in sub_0040C510. */
     registry->slots[first_free] = resource;
