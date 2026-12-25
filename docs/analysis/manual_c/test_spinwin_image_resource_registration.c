@@ -66,7 +66,7 @@ static int test_lookup_and_existing_registration(void)
     created = 1;
     found = NULL;
     CHECK(spinwin_register_image_resource(
-              &registry, name, 99U, 0, fake_loader, &loader,
+              &registry, name, 99U, 0, NULL, NULL,
               &found, &created) == SPINWIN_IMAGE_RESOURCE_OK);
     CHECK(found == first && created == 0);
     CHECK(first->opaque_18 == 99U);
