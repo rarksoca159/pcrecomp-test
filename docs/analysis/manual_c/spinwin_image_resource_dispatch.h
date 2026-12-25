@@ -29,8 +29,8 @@ typedef enum SpinWinImageResourceDispatchResult {
 /*
  * Read/release pair for the registry-compatible callback below. read_file
  * must return an owned, writable, nonnull allocation through file_data when
- * it reports success. release_file is called exactly once for that allocation,
- * including when decoding fails.
+ * it reports success. release_file is called for every nonnull allocation
+ * returned by read_file, including decode failures and read-error cleanup.
  */
 typedef int (*SpinWinImageResourceReadFileFn)(
     void *context,
