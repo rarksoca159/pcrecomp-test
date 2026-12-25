@@ -1,10 +1,13 @@
 #include "spinwin_double_prize_frame_callback.h"
 
+#include "spinwin_text_metrics.h"
+
 #include <stddef.h>
 #include <string.h>
 
 #define SPINWIN_DOUBLE_PRIZE_PROGRESS_STEP 0.4F
 #define SPINWIN_DOUBLE_PRIZE_WRAP_OFFSET UINT32_C(0x118)
+#define SPINWIN_DOUBLE_PRIZE_MEASUREMENT_GLYPH_BASE INT32_C(0x57)
 
 static float signed_dword_as_float(uint32_t bits)
 {
@@ -12,6 +15,20 @@ static float signed_dword_as_float(uint32_t bits)
 
     memcpy(&signed_value, &bits, sizeof(signed_value));
     return (float)signed_value;
+}
+
+static uint32_t measure_progress_label(const SpinWinDoublePrizeFontInput *font_input)
+{
+    if (font_input == NULL) {
+        return 0U;
+    }
+
+    return spinwin_measure_bitmap_text_width(
+        font_input->text,
+        font_input->glyph_records,
+        font_input->glyph_count,
+        SPINWIN_DOUBLE_PRIZE_MEASUREMENT_GLYPH_BASE,
+        0);
 }
 
 SpinWinDoublePrizeFrameCallbackResult
@@ -22,7 +39,7 @@ spinwin_double_prize_frame_callback_step(
     uint32_t context_helper_result,
     uint32_t counting_helper_result,
     uint32_t text_context_8eadd0,
-    uint32_t measured_text_width)
+    const SpinWinDoublePrizeFontInput *font_input)
 {
     SpinWinDoublePrizeFrameCallbackResult result;
 
@@ -56,15 +73,16 @@ spinwin_double_prize_frame_callback_step(
 
         if (text_context_8eadd0 != 0U) {
             result.requested_text_measurement = 1U;
-            result.measured_text_width = measured_text_width;
             result.measurement_string_address = UINT32_C(0x008EA82C);
             result.measurement_font_address = UINT32_C(0x008EA600);
-            result.measurement_glyph_base = UINT32_C(0x57);
+            result.measurement_glyph_base =
+                (uint32_t)SPINWIN_DOUBLE_PRIZE_MEASUREMENT_GLYPH_BASE;
             result.measurement_extra_argument = 0U;
+            result.measured_text_width = measure_progress_label(font_input);
 
             /* The guest adds 0x118 as a DWORD, then FILDs it as signed. */
             result.wrap_limit_bits =
-                measured_text_width + SPINWIN_DOUBLE_PRIZE_WRAP_OFFSET;
+                result.measured_text_width + SPINWIN_DOUBLE_PRIZE_WRAP_OFFSET;
             result.wrap_limit = signed_dword_as_float(result.wrap_limit_bits);
 
             if (state->progress_8ea758 > result.wrap_limit) {
