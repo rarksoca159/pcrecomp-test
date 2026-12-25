@@ -24,7 +24,7 @@ The three format readers use a shared stream wrapper rather than calling OS file
 
 - `sub_0040FB60` stores the caller's byte-order selector at `0x008ED57C` and calls `sub_004147CB` with the filename and mode string.
 - `sub_004147CB` supplies the CRT file-sharing selector `0x40` (`_SH_DENYNO`) to `sub_004147AB`. The latter obtains a stream object through `sub_004165FC` and passes the filename, mode string, sharing selector, and stream object to the mode parser at `sub_0041648C`, which calls `sub_0041A756`. The `0x40` here is not a buffer-size argument.
-- The format readers pass the mode string at `0x004236AC`; the observed calls use the same read-mode string. BMP and GFX select byte-order mode 0, while ILBM selects mode 1.
+- The format readers pass the exact binary-read string `"rb"` at `0x004236AC`; the observed calls use this same pointer. BMP and GFX select byte-order mode 0, while ILBM selects mode 1.
 - `sub_0040FB80` closes/releases the selected stream. The file-backed path uses the stream cleanup helper at `sub_00414755`; the special in-memory sentinel path has separate buffer cleanup.
 
 The shared read wrappers are:
@@ -75,7 +75,7 @@ The readable module `spinwin_win32_file_backend.c` exposes an injectable API tab
 | `w+` | `GENERIC_READ | GENERIC_WRITE` (`0xC0000000`) | `CREATE_ALWAYS` (`2`) |
 | `a+` | `GENERIC_READ | GENERIC_WRITE` (`0xC0000000`) | `OPEN_ALWAYS` (`4`) |
 
-For the image pipeline's read-mode string at `0x004236AC`, the leading `r` therefore yields `GENERIC_READ` and `OPEN_EXISTING`. The `0x40` share selector yields share mode `3`. The call also passes a 12-byte `SECURITY_ATTRIBUTES` with a null security descriptor and `bInheritHandle = TRUE`; `dwFlagsAndAttributes` is `FILE_ATTRIBUTE_NORMAL` (`0x80`) on this ordinary read path, and the template handle is null. The parser's `b`/`t` suffix state is stored separately from the low access/disposition bits, so the exact suffix byte at `0x004236AC` is still not established by the checked-in PE metadata. The helper `spinwin_win32_file_open_options_for_read` packages the recovered Win32 settings; other modes remain configurable.
+For the image pipeline's `"rb"` read-mode string at `0x004236AC`, the leading `r` yields `GENERIC_READ` and `OPEN_EXISTING`, while the `b` suffix selects binary-stream behavior. The `0x40` share selector yields share mode `3`. The call also passes a 12-byte `SECURITY_ATTRIBUTES` with a null security descriptor and `bInheritHandle = TRUE`; `dwFlagsAndAttributes` is `FILE_ATTRIBUTE_NORMAL` (`0x80`) on this path, and the template handle is null. The helper `spinwin_win32_file_open_options_for_read` packages the recovered Win32 settings; other modes remain configurable.
 The prior interpretation of the `0x40` argument at `sub_004147CB` as a 64-byte buffer request was incorrect; the call trace shows it is passed as the CRT sharing selector and converted to `FILE_SHARE_READ | FILE_SHARE_WRITE`. The size and allocation details of the separate stream buffer are not inferred from that argument.
 
 The executable also uses the special stream handle `0x00101010` for an in-memory source. That path reads from the buffer at `0x008ED574`, advances the byte cursor at `0x008ED594`, and applies the same endian selector at `0x008ED57C` to numeric reads. The analysis-only module `spinwin_memory_stream.c` reconstructs this memory-backed path, including the raw-DWORD distinction and byte/word/DWORD/block skips. It adds bounds checks and is not used as a replacement for the file-backed stream object.
