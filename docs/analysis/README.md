@@ -12,11 +12,11 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the format-conversion dispatcher, and specialized 24-to-15/16-bpp paths.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
-- [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) — glyph records, signed-byte character lookup, text measurement, per-glyph drawing, centered text, and shared DirectDraw rectangle clipping.
+- [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) — glyph records, signed-byte character lookup, text measurement, per-glyph drawing, centered text, source-preserving clipping, and the composed text pipeline.
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, the DirectDraw display-path decision, resource-surface cleanup, and tested pixel-memory operations including pitch-aware copying, RGB24 conversion, bitmap-font text measurement/drawing, centered placement, and tested DirectDraw clipping geometry. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, the DirectDraw display-path decision, resource-surface cleanup, and tested pixel-memory operations including pitch-aware copying, RGB24 conversion, bitmap-font text measurement/drawing, centered placement, tested DirectDraw clipping, and an integrated clipped text pipeline. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
