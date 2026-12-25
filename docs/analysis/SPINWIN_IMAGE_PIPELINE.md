@@ -24,7 +24,7 @@ The three format readers use a shared stream wrapper rather than calling OS file
 
 - `sub_0040FB60` stores the caller's byte-order selector at `0x008ED57C` and calls `sub_004147CB` with the filename and mode string.
 - `sub_004147CB` supplies a fixed `0x40` buffer size to `sub_004147AB`. The latter obtains a stream object and routes the filename/mode string through the internal mode parser at `sub_0041648C`, which in turn calls `sub_0041A756`.
-- The format readers pass the mode string at `0x004236AC`; the observed calls use the same binary-read path. BMP and GFX select byte-order mode 0, while ILBM selects mode 1.
+- The format readers pass the mode string at `0x004236AC`; the observed calls use the same read-mode string. BMP and GFX select byte-order mode 0, while ILBM selects mode 1.
 - `sub_0040FB80` closes/releases the selected stream. The file-backed path uses the stream cleanup helper at `sub_00414755`; the special in-memory sentinel path has separate buffer cleanup.
 
 The shared read wrappers are:
