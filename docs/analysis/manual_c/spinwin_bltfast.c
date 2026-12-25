@@ -73,7 +73,7 @@ int32_t spinwin_execute_bltfast(
             (uint32_t)clipped_rect->destination_y,
             source_record->guest_surface_interface,
             &source_rect,
-            SPINWIN_DDBLTFAST_WAIT);
+            SPINWIN_DDBLTFAST_SRCCOLORKEY);
         ++local_outcome.attempts;
         local_outcome.hresult = hresult;
 
