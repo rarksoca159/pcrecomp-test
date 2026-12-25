@@ -54,7 +54,7 @@ The image-stream wrapper supplies `0x40`, so its Win32 share mode is exactly `3`
 
 ## Ordinary read-mode CreateFileA call
 
-For the image pipeline's read mode, the first mode character is `r` (parser flags `0`). The seven arguments observed at the call site are:
+For the image pipeline's exact `rb` mode, the leading `r` character contributes parser flags `0`; the following `b` selects binary-stream behavior. The seven arguments observed at the call site are:
 
 | CreateFileA argument | Value / meaning |
 |---|---|
@@ -66,7 +66,7 @@ For the image pipeline's read mode, the first mode character is `r` (parser flag
 | `dwFlagsAndAttributes` | `FILE_ATTRIBUTE_NORMAL` (`0x80`) for this plain read mode |
 | `hTemplateFile` | `NULL` (`0`) |
 
-The 12-byte `SECURITY_ATTRIBUTES` contains a null security descriptor and `bInheritHandle = TRUE` for plain `r` mode. The parser can alter inheritance and file attributes for other mode flags; this table describes the image reader's plain read-mode path.
+The 12-byte `SECURITY_ATTRIBUTES` contains a null security descriptor and `bInheritHandle = TRUE` for the image pipeline's `rb` mode. The parser can alter inheritance and file attributes for other mode flags; this table describes the image reader's binary read-mode path.
 
 The analysis-only adapter packages these values in `spinwin_win32_file_open_options_for_read()`. Its test checks access, sharing, disposition, attributes, template handle, security-attribute length, and handle inheritance. The adapter remains configurable for other modes.
 
