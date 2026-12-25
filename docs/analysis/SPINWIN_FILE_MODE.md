@@ -1,6 +1,6 @@
 # Spin & Win — Win32 file-open mode parser
 
-> Manual reconstruction from the instruction-level recomp output for the supplied PE. The common mode-string literal is stored in the executable's data section and is not reproduced in the checked-in analysis metadata; this note separates recovered parser behavior from the suffix bytes that remain unverified.
+> Manual reconstruction from the supplied SpinWin.exe and the matching instruction-level recomp output. The common mode-string literal was verified directly in the PE data section.
 
 ## Call chain and the 0x40 argument
 
@@ -87,8 +87,10 @@ The parser also recognizes additional suffix characters. The uppercase and lower
 
 The parser keeps `b` and `t` mutually exclusive. It also prevents duplicate `+`, `D`, and `T` modifiers, treats `R` and `S` as mutually exclusive, and treats `c` and `n` as mutually exclusive. The `D`, `R`, `S`, and uppercase `T` mode bits are translated by `sub_0041A756` into the Win32 attribute/flag values shown above; the lowercase `b` and `t` flags remain in the CRT stream-mode state rather than changing the read-mode access/share/disposition mapping.
 
-## Remaining data-section uncertainty
+## Exact mode string recovered from the PE
 
-The literal bytes beginning at `0x004236AC` are not embedded in `functions.json`, `pe-analysis.json`, or the checked-in split C source. The caller and parser establish the pointer and its role, and the file path is the read-mode path, but the exact suffix characters (for example, the distinction between `r` and `rb`) cannot be stated from the current checked-in evidence. The parser's suffix branches are visible in `sub_0041648C`; recovering the precise common string requires the original executable's data bytes.
+The uploaded executable maps VA `0x004236AC` to file offset `0x000236AC` in `.data`. The bytes are `72 62 00`, which decode to the exact NUL-terminated string **`"rb"`**. This is binary read mode, not plain text read mode.
 
-The readable file adapter does not need to guess that suffix to reproduce the Win32 arguments for plain read mode. The suffix may still affect CRT-side stream behavior, so it should be recovered before claiming byte-for-byte equivalence of the complete CRT stream.
+The same mode-string pointer is pushed by the BMP probe/loader, ILBM probe/loader, and GFX probe/loader call sites. The executable also contains a separate NUL-terminated **`"wb"`** string at VA `0x004236FC` (file offset `0x000236FC`), used by the settings-write path. These are distinct read and write mode strings.
+
+The image backend therefore needs raw binary bytes. Its whole-file `ReadFile` loop does not perform text-mode CR/LF or Ctrl+Z conversion, which is consistent with the confirmed `"rb"` mode. It still does not recreate the original descriptor table, buffered stream's refill/consume behavior, or all CRT error-state details; those remain separate reconstruction work.
