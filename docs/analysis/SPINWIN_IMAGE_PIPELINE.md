@@ -83,9 +83,11 @@ The analysis-only reconstruction is spinwin_probe_ilbm / spinwin_load_ilbm in ma
 
 The IDs above are the numeric DWORD values compared by the PE after little-endian reading. Their on-disk byte sequences are the little-endian encodings of those values (for example, the INFO ID appears as `4F 46 4E 49`). This is why their byte order looks reversed if viewed as ordinary ASCII text.
 
-After the chunks are read, the original loader populates the common image resource with dimensions, bit depth, decoded image data, palette data, and the optional auxiliary table. For the 8-bpp path, it allocates an RGB24 buffer and expands pixels using the palette, with the auxiliary rectangles controlling which regions are expanded and which palette bank/offset is applied. The complete CTBL-field-to-palette-bank and rectangle mapping is not yet assigned.
+After the chunks are read, the original loader populates the common image resource with dimensions, bit depth, decoded image data, palette data, and the optional auxiliary table. For the 8-bpp path, it allocates an RGB24 buffer and expands indexed bytes into three RGB bytes inside the CTBL-described rectangles. The first four DWORDs of each record are used as x, y, width, and height; the loop walks the corresponding source rectangle and writes palette triples into the matching destination positions. The allocation is zero-initialized, so positions outside those rectangles remain zero. The code computes a palette-entry offset in units of 256 entries, but the exact source of that bank selector is not yet conclusively mapped.
 
-The partial analysis-only reconstruction is `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` in `manual_c/spinwin_gfx.c`. It parses the little-endian magic and chunk stream, preserves the 32-byte INFO block, extracts IMGE bytes, accumulates 768-byte CMAP banks, reads CTBL as a count plus 0x28-byte records, and skips unknown chunks until ENDF. It validates chunk lengths and allocation sizes. It does **not** build the final guest resource object or perform the original 8-bpp indexed-to-RGB24 rectangle expansion, and it is not integrated into Android.
+The partial analysis-only reconstruction is `spinwin_probe_gfx` / `spinwin_load_gfx_chunks` in `manual_c/spinwin_gfx.c`. It parses the little-endian magic and chunk stream, preserves the 32-byte INFO block, extracts IMGE bytes, accumulates 768-byte CMAP banks, reads CTBL as a count plus 0x28-byte records, and skips unknown chunks until ENDF. It validates chunk lengths and allocation sizes.
+
+A separate pixel-operation reconstruction, `spinwin_gfx_expand_indexed_rects` in `manual_c/spinwin_gfx_expand.c`, applies the rectangle loop to a supplied width/height and explicit palette-bank index. It treats the first four CTBL DWORDs as signed x, y, width, and height, converts indexed source pixels to RGB24, and leaves non-rectangle pixels zero. The explicit bank-index argument is intentional: the original code's bank-offset source is not yet proven. This helper does not free/replace the indexed buffer or complete the full guest resource setup. Neither GFX helper is integrated into Android.
 
 ## 2. Common image-resource fields used by these routines
 
@@ -154,6 +156,8 @@ The separate `spinwin_ilbm.c` module reconstructs the bounded 1..8-plane indexed
 
 The separate `spinwin_gfx.c` module provides a partial little-endian GFX chunk parser. It preserves INFO as an opaque 32-byte block, reads IMGE bytes, appends fixed-size CMAP palette banks, preserves ten-DWORD CTBL records, skips unknown chunks, and stops at ENDF. The test covers the chunk structure and malformed lengths; it does not test the original later 8-bpp RGB expansion.
 
+The separate `spinwin_gfx_expand.c` helper models the later indexed-to-RGB24 rectangle copy, with the palette-bank index passed explicitly. Its test covers rectangle coordinate interpretation, palette lookup, skipped non-positive extents, bounds rejection, and zero-filled pixels outside the listed regions.
+
 Build the test from `docs/analysis/manual_c`:
 
 ~~~sh
@@ -197,6 +201,17 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ~~~
 
 The GFX module parses the chunk/data layer only. It deliberately leaves INFO fields opaque and does not perform the game's palette-bank and CTBL-driven pixel expansion.
+
+Build the GFX rectangle-expansion test from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_gfx_expand.c test_spinwin_gfx_expand.c \
+  -o test_spinwin_gfx_expand
+./test_spinwin_gfx_expand
+~~~
+
+This test checks the isolated rectangle pixel operation. It does not verify the unresolved palette-bank selection in the complete game loader.
 
 The separate `spinwin_image_loader.c` test validates only the dispatch order and error path. Build it from `docs/analysis/manual_c` with:
 
