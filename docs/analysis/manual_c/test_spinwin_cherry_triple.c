@@ -103,11 +103,79 @@ static int test_symbol_lookup_and_invalid_inputs(void)
     return 0;
 }
 
+static int test_all_payout_combinations(void)
+{
+    uint8_t symbols[SPINWIN_CHERRY_TRIPLE_REEL_COUNT];
+    uint32_t a;
+    uint32_t b;
+    uint32_t c;
+
+    for (a = 0U; a < 5U; ++a) {
+        for (b = 0U; b < 5U; ++b) {
+            for (c = 0U; c < 5U; ++c) {
+                uint32_t expected_award;
+                uint32_t zeros = (a == 0U) + (b == 0U) + (c == 0U);
+                uint32_t award = UINT32_MAX;
+                SpinWinCherryTriplePayoutKind kind =
+                    SPINWIN_CHERRY_TRIPLE_MATCHED_TRIPLE;
+                SpinWinCherryTriplePayoutKind expected_kind;
+
+                symbols[0] = (uint8_t)a;
+                symbols[1] = (uint8_t)b;
+                symbols[2] = (uint8_t)c;
+
+                if (zeros == 3U) {
+                    expected_award = 2500U;
+                    expected_kind = SPINWIN_CHERRY_TRIPLE_THREE_SPECIAL;
+                } else if (zeros == 2U) {
+                    expected_award = 1000U;
+                    expected_kind = SPINWIN_CHERRY_TRIPLE_TWO_SPECIAL;
+                } else if (zeros == 1U) {
+                    expected_award = 500U;
+                    expected_kind = SPINWIN_CHERRY_TRIPLE_ONE_SPECIAL;
+                } else if (a == b && b == c) {
+                    expected_award = 1500U;
+                    expected_kind = SPINWIN_CHERRY_TRIPLE_MATCHED_TRIPLE;
+                } else {
+                    expected_award = 0U;
+                    expected_kind = SPINWIN_CHERRY_TRIPLE_NO_PAYOUT;
+                }
+
+                CHECK(spinwin_cherry_triple_evaluate_payout(
+                          symbols, &award, &kind) == SPINWIN_CHERRY_TRIPLE_OK);
+                CHECK(award == expected_award);
+                CHECK(kind == expected_kind);
+            }
+        }
+    }
+    return 0;
+}
+
+static int test_invalid_payout_inputs(void)
+{
+    const uint8_t valid[SPINWIN_CHERRY_TRIPLE_REEL_COUNT] = {0U, 1U, 2U};
+    const uint8_t invalid[SPINWIN_CHERRY_TRIPLE_REEL_COUNT] = {0U, 1U, 5U};
+    uint32_t award = 123U;
+    SpinWinCherryTriplePayoutKind kind = SPINWIN_CHERRY_TRIPLE_NO_PAYOUT;
+
+    CHECK(spinwin_cherry_triple_evaluate_payout(
+              NULL, &award, &kind) == SPINWIN_CHERRY_TRIPLE_INVALID_ARGUMENT);
+    CHECK(spinwin_cherry_triple_evaluate_payout(
+              valid, NULL, &kind) == SPINWIN_CHERRY_TRIPLE_INVALID_ARGUMENT);
+    CHECK(spinwin_cherry_triple_evaluate_payout(
+              valid, &award, NULL) == SPINWIN_CHERRY_TRIPLE_INVALID_ARGUMENT);
+    CHECK(spinwin_cherry_triple_evaluate_payout(
+              invalid, &award, &kind) == SPINWIN_CHERRY_TRIPLE_INVALID_SYMBOL);
+    return 0;
+}
+
 int main(void)
 {
     CHECK(test_initial_30_symbol_strip() == 0);
     CHECK(test_swaps_stay_within_one_reel_column() == 0);
     CHECK(test_symbol_lookup_and_invalid_inputs() == 0);
+    CHECK(test_all_payout_combinations() == 0);
+    CHECK(test_invalid_payout_inputs() == 0);
     puts("SpinWin Cherry Triple tests: PASS");
     return 0;
 }
