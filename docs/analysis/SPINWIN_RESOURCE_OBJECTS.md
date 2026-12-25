@@ -20,14 +20,26 @@ The 256-entry count follows directly from the address interval:
 
 ### Name lookup and registration: sub_0040C3B0 / sub_0040C510
 
-- `sub_0040C3B0` walks the 256 slots in ascending order. For every populated slot it reads the NUL-terminated string pointer at resource `+0x00`, compares it with the requested name using the helper at `0x0041C450`, and returns the matching resource pointer when the comparison result is zero. The host reconstruction uses `strcmp`; the helper's standalone implementation is not recovered in the current readable-C set.
-- `sub_0040C510` rejects a null name or a name whose first byte is NUL. If lookup finds an existing object, it updates the DWORD at `+0x18` from its second argument and returns the same object. When the global DWORD at `0x008ECB7C` is nonzero, it also clears the object's `+0x14` field. The existing-object branch does not reload the file.
-- If the name is new, the function scans again for the first empty slot, allocates a 0x48-byte resource object, duplicates the requested name into `+0x00`, stores the second argument at `+0x18`, and places the object pointer in that first free slot.
-- The same global flag controls the new-object branch: when nonzero, the object remains registered without entering the file loader. When zero, the function calls `sub_0040C490(name, resource)` after registration. A failed load returns a null result from the original routine, but the newly allocated object has already been inserted in the registry; the source does not roll that registration back here.
+- `sub_0040C3B0` walks the 256 slots in ascending order. For each populated slot it reads the NUL-terminated string pointer at resource `+0x00), compares it with the requested name using the helper at `0x0041C450), and returns the matching resource pointer when the comparison result is zero. The host reconstruction uses `strcmp`; the helper's standalone implementation is not recovered in the current readable-C set.
+- `sub_0040C510` rejects a null name or a name whose first byte is NUL. If lookup finds an existing object, it updates the DWORD at `+0x18) from its second argument and returns the same object. It does not reload an existing object's file.
+- If the name is new, the function finds the first empty slot, allocates a 0x48-byte resource object, duplicates the requested name into `+0x00), stores the second argument at `+0x18), and inserts the object into the registry before trying to load the file.
+- The global DWORD at `0x008ECB7C) controls the resource-refresh cycle. When it is nonzero, the existing-object path clears `+0x14) and the new-object path returns without calling `sub_0040C490). When the flag is zero, a newly registered object is loaded immediately through `sub_0040C490(name, resource)`. If that load fails, the object has already been inserted and is not rolled back here.
 - If all 256 slots are occupied, the original reports an error and enters its fatal cleanup path instead of allocating an object.
 
-The meanings of the DWORD passed into `+0x18), the `+0x14) state, and the global flag are not fully assigned. The host API exposes them as an opaque registration value and a `defer_image_load` switch rather than inventing semantic names. Its load callback represents `sub_0040C490`; an unsuccessful callback leaves the newly registered object in place to preserve the observed registration-before-load order.
+The meanings of the DWORD passed into `+0x18) are not fully assigned. The field at `+0x14) is now understood as the refresh mark: `sub_0040CBD0` writes `0xFFFFFFFF` to it on every current resource, while a call to `sub_0040C510` during the refresh clears it to zero for each resource still in use.
 
+### Resource mark-and-sweep refresh: sub_0040CBD0 / sub_0040CC00
+
+The pair implements a mark-and-sweep update over the named-resource registry:
+
+1. **Begin (sub_0040CBD0):** sets the global flag at `0x008ECB7C) to `0xFFFFFFFF` and writes the same value to every populated resource's `+0x14) field.
+2. **Touch or add resources:** code that still needs an existing resource calls `sub_0040C510), which clears that object's mark and updates `+0x18). A new resource is allocated in the first free slot with a zero mark, but its file load is deferred while the global refresh flag is active.
+3. **Sweep (sub_0040CC00):** clears the global flag, destroys and frees every resource whose `+0x14) mark is still nonzero, and clears the corresponding registry slot.
+4. **Reload:** walks retained resources and calls `sub_0040C490(name, resource)` for those whose pixel buffer at `+0x20) is null. The original routine continues the refresh even if a reload fails.
+5. **Surface release:** if at least one removed resource had a primary surface pointer at `+0x1C), it calls `sub_0040CB80` to release and clear both surface-record pointers on every surviving resource.
+6. **Optional post-passes:** the first argument to `sub_0040CC00` enables `sub_0040CB50`, which ensures missing primary surfaces. The second argument enables a registry walk that calls `sub_0040C9C0` only for resources whose transparency mask at `+0x24` is null.
+
+The host reconstruction exposes this as `spinwin_begin_image_resource_refresh`, `spinwin_register_image_resource`, and `spinwin_finish_image_resource_refresh`. Platform actions are callbacks: the loader represents `sub_0040C490), the surface callback represents `sub_0040C910) via the `sub_0040CB50` pass, and the mask callback represents `sub_0040C9C0`. The host wrapper adds preflight checks and callback-failure statistics without changing the observed pass order.
 ### DirectDraw surface-record table: 64 records
 
 A separate table starts at `0x008ED050), ends at `0x008ED550), and has a `0x14)-byte stride. This is exactly 64 records.
@@ -109,7 +121,7 @@ The remaining object fields at `+0x20), `+0x24), `+0x28), `+0x40), and `+0x44) a
 
 The common host-side logical field map is represented by `SpinWinImageResource` in `manual_c/spinwin_image_resource.h`. It is deliberately not a packed guest overlay: host pointers retain native width, while comments map each known field to its guest offset. `spinwin_image_resource_destroy` models the member cleanup in `sub_0040C400`; its release callback stands in for the COM `Release` call in `sub_0040DC60`. The outer 0x48-byte guest allocation is separately owned by the registry caller, matching `sub_0040CB20`.
 
-The name lookup and registration reconstructions are `spinwin_find_image_resource_by_name` and `spinwin_register_image_resource` in the same module. They preserve ascending lookup/first-free-slot order, owned name duplication, existing-object reuse, and registration-before-load behavior. Their test covers deferred registration, loader success/failure, reuse, first-hole allocation, invalid arguments, and a full 256-slot registry.
+The registry module also reconstructs `spinwin_begin_image_resource_refresh` and `spinwin_finish_image_resource_refresh`. Together with lookup and registration, they model the guest's stale marking, touched-resource retention, sweep deletion, missing-pixel reload, conditional all-resource surface release, optional surface recreation, and optional transparency-mask generation. The registration/refresh test covers the 256-slot first-free rule, name reuse, load success/failure, refresh marks, stale-resource removal, new resources created during refresh, reloads, post-passes, and callback preflight/failure handling.
 
 The registry-level reconstruction is `spinwin_destroy_image_resource_registry` in `manual_c/spinwin_image_resource_registry.c`. It scans all 256 slots in ascending order, calls the member destructor, frees the outer host resource object, and clears its slot. Before mutation, it checks that every required surface-release callback is available and that no object pointer appears twice in the registry. The wrapper's registry is a host-side array of native pointers, not the original 32-bit 1024-byte pointer table.
 
@@ -132,7 +144,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 This models only the record-release path. It does not recreate the original allocator, resource loader, or Android renderer.
 
-Build the name lookup and registration test from `docs/analysis/manual_c`:
+Build the name lookup, registration, and mark-and-sweep refresh test from `docs/analysis/manual_c`:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
