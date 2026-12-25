@@ -8,7 +8,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Per-frame input](SPINWIN_FRAME_INPUT.md) — cursor sampling, frame-side keyboard-state consumption, text translation, and relative-mouse recentering.
 - [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md) — desktop color-depth branch, exclusive fullscreen flip chain, windowed off-screen surface, and HWND clipper.
 - [Named resources and surface lifetime](SPINWIN_RESOURCE_OBJECTS.md) — 256-entry resource registry, 64-slot DirectDraw surface pool creation, mode-change release/recreation, missing-surface creation and magenta source-key setup, and registry-wide upload pass.
-- [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md) — BMP/ILBM/GFX loader dispatch, indexed-color expansion, magenta masks, horizontal mirroring, and the reconstructed surface-upload coordinator.
+- [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md) — BMP probe/reader behavior, BMP/ILBM/GFX loader dispatch, indexed-color expansion, magenta masks, horizontal mirroring, and the reconstructed surface-upload coordinator.
 - [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the complete format matrix, and the recovered serpentine 24-to-15/16-bpp error-diffusion kernel.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
@@ -19,7 +19,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning, BltFast execution, surface Lock/Unlock and pitch access, resource-surface cleanup, the 64-slot surface pool, missing-surface creation and uploads, image-loader dispatch, pixel-memory operations, surface-format conversion and error diffusion, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning, BltFast execution, surface Lock/Unlock and pitch access, resource-surface cleanup, the 64-slot surface pool, missing-surface creation and uploads, image-loader dispatch, the 24-bpp BMP reader, pixel-memory operations, surface-format conversion and error diffusion, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
