@@ -44,22 +44,26 @@ static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void
     resource.image_size = sizeof(indexed);
     resource.palette_rgb = palette;
     resource.palette_size = sizeof(palette);
+    resource.palette_bank_count = 2U;
     resource.auxiliary_rects = rects;
     resource.auxiliary_rect_count = 2U;
 
     CHECK(spinwin_gfx_expand_indexed_rects(
-              &resource, 4U, 3U, 1U, &output) == SPINWIN_GFX_OK);
+              &resource, 4U, 3U, &output) == SPINWIN_GFX_OK);
     CHECK(output.width == 4U && output.height == 3U);
     CHECK(output.bits_per_pixel == 24U && output.bytes_per_pixel == 3U);
     CHECK(output.pixel_bytes == 36U);
 
-    /* Pixel (1,0), source index 2 and palette entry 258. */
-    CHECK(output.pixels[3U] == (uint8_t)258U);
-    CHECK(output.pixels[4U] == (uint8_t)(258U >> 1U));
-    CHECK(output.pixels[5U] == (uint8_t)(255U - (uint8_t)258U));
+    /* First CTBL record uses palette bank 0, source index 2. */
+    CHECK(output.pixels[3U] == (uint8_t)2U);
+    CHECK(output.pixels[4U] == (uint8_t)(2U >> 1U));
+    CHECK(output.pixels[5U] == (uint8_t)(255U - (uint8_t)2U));
 
-    /* Pixel (2,1), source index 7 and palette entry 263. */
-    CHECK(output.pixels[(1U * 4U + 2U) * 3U] == (uint8_t)263U);
+    /* Pixel (2,1), still on CTBL record 0 / palette bank 0, index 7. */
+    CHECK(output.pixels[(1U * 4U + 2U) * 3U] == (uint8_t)7U);
+
+    /* CTBL record 1 maps the last rectangle through palette bank 1. */
+    CHECK(output.pixels[(2U * 4U) * 3U] == (uint8_t)9U);
 
     /* Pixel outside CTBL rectangles remains zero. */
     CHECK(output.pixels[0] == 0U);
@@ -91,7 +95,7 @@ static int test_nonpositive_rectangles_are_skipped(void)
     resource.auxiliary_rect_count = 1U;
 
     CHECK(spinwin_gfx_expand_indexed_rects(
-              &resource, 1U, 1U, 0U, &output) == SPINWIN_GFX_OK);
+              &resource, 1U, 1U, &output) == SPINWIN_GFX_OK);
     CHECK(output.pixels[0] == 0U && output.pixels[1] == 0U &&
           output.pixels[2] == 0U);
     spinwin_gfx_rgb24_destroy(&output);
@@ -119,7 +123,7 @@ static int test_invalid_rectangles_and_missing_palette_are_rejected(void)
     resource.auxiliary_rect_count = 1U;
 
     CHECK(spinwin_gfx_expand_indexed_rects(
-              &resource, 4U, 1U, 0U, &output) == SPINWIN_GFX_INVALID_CHUNK);
+              &resource, 4U, 1U, &output) == SPINWIN_GFX_INVALID_CHUNK);
     CHECK(output.pixels == NULL);
 
     resource.palette_rgb = NULL;
