@@ -25,7 +25,7 @@ static int resource_is_empty(const SpinWinImageResource *resource)
            resource->auxiliary_record_count == 0U &&
            resource->opaque_3c == 0U &&
            resource->auxiliary_records == NULL &&
-           resource->opaque_44 == 0U;
+           resource->allocation_44 == NULL;
 }
 
 static int valid_pixel_extent(uint32_t width,
