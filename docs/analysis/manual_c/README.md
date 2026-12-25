@@ -286,6 +286,8 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_activity_catalog
 ~~~
 
+The Question Quiz source and test are also covered by [the `decomp` manual-C Actions workflow](../../.github/workflows/manual-c-tests.yml). It runs the strict C11 compile and test whenever the quiz source/header/test changes on `decomp`, or when manually dispatched.
+
 Build the Question Quiz data test from this directory:
 
 ~~~sh
