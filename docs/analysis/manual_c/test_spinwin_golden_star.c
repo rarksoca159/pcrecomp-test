@@ -67,7 +67,7 @@ static void test_first_pick_maximum_prize(void)
                &state, &bonus_credits, &awarded) ==
            SPINWIN_GOLDEN_STAR_UPDATE_ALREADY_COMPLETED);
     assert(spinwin_golden_star_pick(&state, 1U) ==
-           SPINWIN_GOLDEN_STAR_PICK_INVALID);
+           SPINWIN_GOLDEN_STAR_PICK_ALREADY_RESOLVED);
 }
 
 static void test_wrong_pick_reduces_reward(void)
@@ -83,7 +83,7 @@ static void test_wrong_pick_reduces_reward(void)
     assert(spinwin_golden_star_pick(&state, 0U) ==
            SPINWIN_GOLDEN_STAR_PICK_WRONG);
     assert(spinwin_golden_star_pick(&state, 0U) ==
-           SPINWIN_GOLDEN_STAR_PICK_INVALID);
+           SPINWIN_GOLDEN_STAR_PICK_ALREADY_REVEALED);
     assert(spinwin_golden_star_remaining_covered(&state) == 15U);
 
     assert(spinwin_golden_star_pick(&state, 8U) ==
@@ -156,9 +156,9 @@ static void test_invalid_arguments(void)
     assert(spinwin_golden_star_init(&state, 0.25, 16.0) ==
            SPINWIN_GOLDEN_STAR_OK);
     assert(spinwin_golden_star_pick(NULL, 0U) ==
-           SPINWIN_GOLDEN_STAR_PICK_INVALID);
+           SPINWIN_GOLDEN_STAR_PICK_INVALID_ARGUMENT);
     assert(spinwin_golden_star_pick(&state, 16U) ==
-           SPINWIN_GOLDEN_STAR_PICK_INVALID);
+           SPINWIN_GOLDEN_STAR_PICK_OUT_OF_RANGE);
     assert(spinwin_golden_star_update(NULL, &credits, &awarded) ==
            SPINWIN_GOLDEN_STAR_UPDATE_INVALID);
     assert(spinwin_golden_star_update(&state, NULL, &awarded) ==
