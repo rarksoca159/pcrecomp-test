@@ -145,7 +145,7 @@ A search of the executable's direct references finds no other consumer that test
 
 This is a 32-bit integer serialized with the integer-word helper. On load, values below zero or above 900,000 are replaced with zero (reader code at `0x00401C13`–`0x00401C2C`).
 
-The inspected consumers test whether the value is greater than zero at `0x004081A8`, `0x00409AC5`, and `0x00409EF0`. In the latter two UI paths, zero and positive values take different branches. The executable code references found so far do not expose a normal-play increment/decrement or a descriptive UI label for this field. Its exact meaning remains unresolved; it should not be called money, trial time, or remaining plays without more evidence.
+The inspected consumers test whether the value is greater than zero at `0x004081A8`, `0x00409AC5`, and `0x00409EF0`. In the latter two start-selection paths, a positive value calls the fresh-game initialization path; zero or a negative value takes a different UI branch that returns to the `Trial` screen through `sub_00401ED0`. The code at `0x004081A8` also uses the zero/positive distinction when choosing a UI draw path. The executable code references found so far do not expose a normal-play increment/decrement or a descriptive label for the value itself. Its exact meaning remains unresolved; it should not be called money, trial time, remaining plays, or a license key without more evidence.
 
 ## Wheel sector position: `0x0041F5B0`
 
