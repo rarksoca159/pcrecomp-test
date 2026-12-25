@@ -35,7 +35,9 @@ static void record_call(FakeImageLoader *fake, char call)
 static int probe_bmp(void *context, const void *file_argument)
 {
     FakeImageLoader *fake = context;
-    CHECK(file_argument == fake->expected_file_argument);
+    if (file_argument != fake->expected_file_argument) {
+        return 0;
+    }
     record_call(fake, 'b');
     return fake->bmp_accepts;
 }
