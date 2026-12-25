@@ -48,7 +48,9 @@ The callback's event-0 initialization path displays the following instruction me
 
 **Game05 — Question Quiz.** The callback's event-0 path chooses one of 62 questions from the PE data table and shuffles its three answer slots with 32 random pair-swaps. Event 2 renders the selected question and answers. All 62 question/answer strings, their original VAs, and the selection/shuffle algorithm are reconstructed in [the Question Quiz data note](SPINWIN_QUIZ_DATA.md) and the analysis-only C module. The separate event/input path that resolves a clicked answer is still not fully reconstructed.
 
-For Game06–Game08, the exact instruction strings and callback entry points are proven, but the complete reel, die, or board-interaction transitions still require individual study before changing those mechanics.
+**Game08 — Four Spades.** Its initializer builds a 4×4 board with exactly four spades in one complete row or column. The other twelve tiles use values 0, 2, or 3; value 1 is reserved for spades. The row/column generator is reconstructed in [the Four Spades board note](SPINWIN_FOUR_SPADES.md) and its C test module. The separate input state and the instruction's “150 credits per unlit button” reward condition are not fully reconciled yet.
+
+For Game06 and Game07, the complete reel/line and dice interaction transitions still require individual study before changing those mechanics.
 
 ## Game09–Game12: special result handlers
 
