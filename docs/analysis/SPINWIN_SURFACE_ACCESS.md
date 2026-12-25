@@ -110,6 +110,18 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 The standalone tests cover rectangle construction including 32-bit wrap, busy Lock retries, lpSurface return, pitch-in-pixels calculation, Unlock(NULL), source color-key bounds and flag, and invalid inputs. Strict C11 compilation and AddressSanitizer/UndefinedBehaviorSanitizer runs passed for this isolated module.
 
+Build the higher-level upload-coordinator test from the same directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_access.c spinwin_surface_convert.c spinwin_copy_rows.c \
+  spinwin_error_diffusion.c spinwin_pixel_ops.c spinwin_surface_upload.c \
+  test_spinwin_surface_upload.c -o test_spinwin_surface_upload
+./test_spinwin_surface_upload
+~~~
+
+The upload test covers both surface paths, continuation after a failed primary Lock, the 0x28-byte auxiliary-record flag, horizontal mirroring with pitch-aware offsets, preserved row padding, and cleanup after a successful Lock. It is a host-side test of the isolated C adapter, not an Android or game-binary equivalence test.
+
 runtime/win32hle/ddraw_selftest.c also contains new tests that call the real HLE shims for Lock, Unlock and SetSurfaceDesc rebinding. Those integrated tests have been added but were not run in this environment because runtime/win32hle/build_selftests.sh requires SDL2 and SDL2_ttf development packages. No Android APK or device test was performed.
 
 The standalone module documents the guest-side behavior behind callbacks; it does not replace sf_Lock, sf_Unlock, sf_SetSurfaceDesc, the HLE pixel store, or SDL presentation.
