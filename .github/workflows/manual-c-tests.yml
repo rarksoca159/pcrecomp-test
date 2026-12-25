@@ -41,6 +41,9 @@ on:
       - "docs/analysis/manual_c/spinwin_double_prize_animation.c"
       - "docs/analysis/manual_c/spinwin_double_prize_animation.h"
       - "docs/analysis/manual_c/test_spinwin_double_prize_animation.c"
+      - "docs/analysis/manual_c/spinwin_text_metrics.c"
+      - "docs/analysis/manual_c/spinwin_text_metrics.h"
+      - "docs/analysis/manual_c/test_spinwin_text_metrics.c"
       - "docs/analysis/manual_c/spinwin_double_prize_frame_callback.c"
       - "docs/analysis/manual_c/spinwin_double_prize_frame_callback.h"
       - "docs/analysis/manual_c/test_spinwin_double_prize_frame_callback.c"
@@ -192,12 +195,23 @@ jobs:
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_double_prize_animation
 
+      - name: Compile bitmap-font text-metrics module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_text_metrics.c test_spinwin_text_metrics.c \
+            -o test_spinwin_text_metrics
+
+      - name: Run bitmap-font text-metrics tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_text_metrics
+
       - name: Compile 2x Prize frame callback module with strict C11
         working-directory: docs/analysis/manual_c
         run: |
           cc -std=c11 -Wall -Wextra -Werror -pedantic \
             spinwin_double_prize_timer.c spinwin_double_prize_animation.c \
-            spinwin_double_prize_frame_callback.c \
+            spinwin_text_metrics.c spinwin_double_prize_frame_callback.c \
             test_spinwin_double_prize_frame_callback.c \
             -o test_spinwin_double_prize_frame_callback
 
