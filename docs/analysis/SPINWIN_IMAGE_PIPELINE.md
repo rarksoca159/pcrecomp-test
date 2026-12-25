@@ -96,6 +96,8 @@ The composed `spinwin_load_gfx_image` API in `manual_c/spinwin_gfx_image.c` now 
 
 The standalone test checks RGB24 expansion, 16-bpp pass-through with and without CMAP, the sub-8-bpp pass-through metadata, 8-bpp palette-count failures, invalid rectangles, and cleanup. This remains analysis-only and is not integrated into Android.
 
+The common-resource transfer adapters are in `manual_c/spinwin_image_resource_loaders.c`. `spinwin_image_resource_take_bmp`, `spinwin_image_resource_take_ilbm`, and `spinwin_image_resource_take_gfx` consume successful decoder results and move their owned buffers into the corresponding common fields: pixels at `+0x20), palette at `+0x28), GFX metadata at `+0x2C), and auxiliary records at `+0x38)/`+0x40`. ILBM copies its inline decoded palette into the heap-owned palette block expected by the common resource. GFX 8-bpp transfers the expanded RGB24 buffer and frees the temporary indexed IMGE allocation; other depths transfer the original IMGE allocation itself. These adapters require an empty destination and leave both arguments unchanged on validation failure. They are analysis-only; `sub_0040C490` and the Android runtime still use the generated recomp path.
+
 ## 2. Common image-resource fields used by these routines
 
 The following fields are directly accessed by the loader and pixel routines:
