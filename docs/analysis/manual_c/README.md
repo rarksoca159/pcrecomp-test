@@ -34,6 +34,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_execute_bltfast` / `spinwin_bltfast_glyph_draw_callback` | call/result portion of `sub_0040E0E0` | Calls a host BltFast adapter with the original `DDBLTFAST_SRCCOLORKEY` flag, retries busy results, requests deferred restoration on surface loss, and returns `-1` on success. |
 | `spinwin_lock_surface_rect` / `spinwin_get_surface_pitch_pixels` / `spinwin_unlock_surface` / `spinwin_set_source_color_key` | `sub_0040DCB0` / `sub_0040DD50` / `sub_0040DD30` / `sub_0040DDA0` | Reconstructs rectangular Lock with busy retry, descriptor lpSurface return, pitch in pixels, Unlock(NULL), and source color-key setup. |
 | `spinwin_upload_resource_surfaces` | `sub_0040C790` | Reconstructs both full-surface Lock/convert/Unlock paths, source/destination pitch arguments, the +0x18 conversion option, and flagged auxiliary-rectangle mirroring on the secondary surface. |
+| `spinwin_upload_registered_resources` | `sub_0040C8E0` | Scans the 256-entry named-resource registry in order and invokes the upload coordinator only for objects with a non-null +0x1C primary surface. |
 
 ## Build the small local test
 
@@ -51,7 +52,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, the full surface-conversion matrix, serpentine RGB24-to-15/16 error diffusion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, source-preserving DirectDraw rectangle clipping, the combined clipped text pipeline, BltFast argument packing, source-colour-key flag propagation, busy retries, deferred surface-restore requests, and the original `-1` success convention. Surface-access tests cover Lock RECT construction and busy retries, descriptor lpSurface, pitch-in-pixels calculation, Unlock(NULL), and source colour-key arguments. Surface-upload tests cover the primary and secondary Lock/convert/Unlock paths, continuation after a primary Lock failure, auxiliary flag filtering, horizontal mirroring, row padding, and unmapped guest addresses. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, the full surface-conversion matrix, serpentine RGB24-to-15/16 error diffusion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, source-preserving DirectDraw rectangle clipping, the combined clipped text pipeline, BltFast argument packing, source-colour-key flag propagation, busy retries, deferred surface-restore requests, and the original `-1` success convention. Surface-access tests cover Lock RECT construction and busy retries, descriptor lpSurface, pitch-in-pixels calculation, Unlock(NULL), and source colour-key arguments. Surface-upload tests cover the primary and secondary Lock/convert/Unlock paths, continuation after a primary Lock failure, auxiliary flag filtering, horizontal mirroring, row padding, and unmapped guest addresses. The registry test checks ascending traversal across all 256 slots, skips null and secondary-only entries, and verifies the per-resource upload call sequence. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
@@ -181,6 +182,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_error_diffusion.c spinwin_pixel_ops.c spinwin_surface_upload.c \
   test_spinwin_surface_upload.c -o test_spinwin_surface_upload
 ./test_spinwin_surface_upload
+~~~
+
+Build the registry-wide upload-dispatch test from this directory. This test stubs the per-resource upload function so it can verify the 256-slot scan and eligibility rule independently:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_registry.c test_spinwin_surface_registry.c \
+  -o test_spinwin_surface_registry
+./test_spinwin_surface_registry
 ~~~
 
 ## Important limits
