@@ -38,6 +38,9 @@ on:
       - "docs/analysis/manual_c/spinwin_double_prize_timer.c"
       - "docs/analysis/manual_c/spinwin_double_prize_timer.h"
       - "docs/analysis/manual_c/test_spinwin_double_prize_timer.c"
+      - "docs/analysis/manual_c/spinwin_double_prize_animation.c"
+      - "docs/analysis/manual_c/spinwin_double_prize_animation.h"
+      - "docs/analysis/manual_c/test_spinwin_double_prize_animation.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -173,3 +176,15 @@ jobs:
       - name: Run 2x Prize timer tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_double_prize_timer
+
+      - name: Compile 2x Prize animation module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_double_prize_timer.c spinwin_double_prize_animation.c \
+            test_spinwin_double_prize_animation.c \
+            -o test_spinwin_double_prize_animation
+
+      - name: Run 2x Prize animation tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_double_prize_animation
