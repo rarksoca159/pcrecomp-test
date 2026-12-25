@@ -69,7 +69,7 @@ static SpinWinBltFastBackend make_backend(FakeBackend *fake)
     return backend;
 }
 
-static void test_success_uses_original_bltfast_arguments(void)
+static void test_success_uses_original_bltfast_arguments_and_source_key_flag(void)
 {
     FakeBackend fake = {0};
     SpinWinBltFastBackend backend = make_backend(&fake);
@@ -92,7 +92,7 @@ static void test_success_uses_original_bltfast_arguments(void)
     assert(fake.calls[0].source_rect.top == 11);
     assert(fake.calls[0].source_rect.right == 13);
     assert(fake.calls[0].source_rect.bottom == 15);
-    assert(fake.calls[0].flags == SPINWIN_DDBLTFAST_WAIT);
+    assert(fake.calls[0].flags == SPINWIN_DDBLTFAST_SRCCOLORKEY);
 }
 
 static void test_busy_result_retries_same_blt(void)
@@ -202,7 +202,7 @@ static void test_bad_rect_and_null_backend_do_not_call(void)
 
 int main(void)
 {
-    test_success_uses_original_bltfast_arguments();
+    test_success_uses_original_bltfast_arguments_and_source_key_flag();
     test_busy_result_retries_same_blt();
     test_surface_lost_requests_deferred_restore();
     test_other_error_does_not_retry_or_restore();
