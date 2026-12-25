@@ -1,4 +1,5 @@
 #include "spinwin_image_resource_dispatch.h"
+#include "spinwin_bmp.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,7 @@ typedef struct FakeFile {
     size_t size;
     size_t read_count;
     size_t release_count;
+    int fail_read;
 } FakeFile;
 
 static void write_u16le(uint8_t *buffer, size_t offset, uint16_t value)
@@ -68,7 +70,7 @@ static int fake_read_file(void *context,
 {
     FakeFile *fake = (FakeFile *)context;
 
-    if (strcmp(path, "assets/player.bmp") != 0 ||
+    if (fake->fail_read || strcmp(path, "assets/player.bmp") != 0 ||
         file_data == NULL || file_size == NULL) {
         return 0;
     }
@@ -151,17 +153,35 @@ static int test_callback_reads_and_releases_file_bytes(void)
 
 static int test_selected_but_truncated_bmp_does_not_fall_through(void)
 {
-    uint8_t truncated[54];
+    uint8_t complete_file[57];
     SpinWinImageResource resource = {0};
     SpinWinImageResourceFormat format = SPINWIN_IMAGE_RESOURCE_FORMAT_UNKNOWN;
 
-    make_one_pixel_bmp((uint8_t *)truncated);
-    CHECK(spinwin_probe_bmp24(truncated, sizeof(truncated)) != 0);
+    make_one_pixel_bmp(complete_file);
+    CHECK(spinwin_probe_bmp24(complete_file, 54U) != 0);
     CHECK(spinwin_load_image_resource_data(
-              &resource, truncated, sizeof(truncated), &format) ==
+              &resource, complete_file, 54U, &format) ==
           SPINWIN_IMAGE_RESOURCE_DISPATCH_DECODE_FAILED);
     CHECK(format == SPINWIN_IMAGE_RESOURCE_FORMAT_BMP24);
     CHECK(resource.pixels == NULL && resource.width == 0U);
+    return 0;
+}
+
+static int test_file_read_failure_is_reported(void)
+{
+    SpinWinImageResource resource = {0};
+    FakeFile fake = {0};
+    SpinWinImageResourceFileBackend backend = {0};
+
+    fake.fail_read = 1;
+    backend.read_file = fake_read_file;
+    backend.release_file = fake_release_file;
+    backend.context = &fake;
+
+    CHECK(spinwin_load_image_resource_path(
+              &resource, "assets/player.bmp", &backend, NULL) ==
+          SPINWIN_IMAGE_RESOURCE_DISPATCH_FILE_READ_FAILED);
+    CHECK(fake.read_count == 0U && fake.release_count == 0U);
     return 0;
 }
 
@@ -183,6 +203,7 @@ int main(void)
     CHECK(test_load_bmp_data_preserves_registry_fields() == 0);
     CHECK(test_callback_reads_and_releases_file_bytes() == 0);
     CHECK(test_selected_but_truncated_bmp_does_not_fall_through() == 0);
+    CHECK(test_file_read_failure_is_reported() == 0);
     CHECK(test_unknown_format() == 0);
     puts("SpinWin image-resource dispatch tests: PASS");
     return 0;
