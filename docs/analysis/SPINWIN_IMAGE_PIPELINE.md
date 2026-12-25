@@ -41,6 +41,30 @@ The shared read wrappers are:
 
 The shared read primitive `sub_00414D74` receives destination, element count, element size, and stream object. It uses the stream's buffered state where available and falls back to its lower-level read path when needed. The exact CRT/OS implementation behind the lower-level helpers is not replaced by the manual C code.
 
+#### Win32 file API boundary
+
+The project import map and generated `import-stubs.c` identify the OS calls used by the buffered file stream:
+
+| IAT address | Imported API | Observed caller |
+|---|---|---|
+| `0x0041D050` | `CreateFileA` | `sub_0041A756`, which translates the mode-parser result into a seven-argument file-open call |
+| `0x0041D09C` | `ReadFile` | `sub_00417972`, the low-level stream read routine |
+| `0x0041D094` | `SetFilePointer` | `sub_00418052`, the stream seek routine |
+| `0x0041D0A4` | `CloseHandle` | `sub_004162A1`, reached by stream cleanup |
+| `0x0041D0A8` | `GetLastError` | Error paths for file read, seek, and close |
+| `0x0041D05C` | `GetFileType` | Called after a successful open to classify the returned handle |
+| `0x0041D054` | `FlushFileBuffers` | Present in the import table; used by the separate flush path |
+
+The table is grounded by both `pe-analysis.json`’s IAT map and the generated bridge declarations. The call chain is:
+
+1. `sub_004147CB` requests a `0x40`-byte stream buffer.
+2. `sub_004147AB` allocates a stream object and calls the mode parser `sub_0041648C`.
+3. `sub_0041648C` reads the C mode string and calls `sub_0041A756`.
+4. `sub_0041A756` invokes `CreateFileA`, then uses `GetFileType` and `GetLastError` on its handle path.
+5. `sub_00414D74` coordinates typed/block reads, copying already-buffered data first and requesting additional data through `sub_00417972` when needed.
+6. `sub_00417972` calls `ReadFile`; `sub_00418052` calls `SetFilePointer`; `sub_00414755` releases the buffered stream and its underlying handle through the close helpers.
+
+The readable module `spinwin_win32_file_backend.c` exposes an injectable API table for those confirmed imports and binds it to the existing image-resource whole-file callback. It queries the file length, rewinds, reads in bounded blocks, and closes the handle. This is deliberately a bridge for the already-decoded whole-file modules, not a reimplementation of the PE’s buffered `FILE` object. The mode-to-`CreateFileA` option mapping remains configurable: the mode parser is recovered, but the common mode string’s exact bytes and every derived access/share/disposition combination are not yet fully assigned. Do not treat the test’s sample open options as the game’s defaults.
 The executable also uses the special stream handle `0x00101010` for an in-memory source. That path reads from the buffer at `0x008ED574`, advances the byte cursor at `0x008ED594`, and applies the same endian selector at `0x008ED57C` to numeric reads. The analysis-only module `spinwin_memory_stream.c` reconstructs this memory-backed path, including the raw-DWORD distinction and byte/word/DWORD/block skips. It adds bounds checks and is not used as a replacement for the file-backed stream object.
 
 ### BMP: sub_0040B950 / sub_0040B9F0
