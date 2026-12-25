@@ -22,6 +22,7 @@ typedef struct SpinWinAuxiliaryRect {
     uint32_t flags;
 } SpinWinAuxiliaryRect;
 
+/* Host-side view of the resource fields used by sub_0040C790; not a packed mirror of the guest 0x48-byte object. */
 typedef struct SpinWinSurfaceUploadResource {
     uint32_t width;
     uint32_t height;
