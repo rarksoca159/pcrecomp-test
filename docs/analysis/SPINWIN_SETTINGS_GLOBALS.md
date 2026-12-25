@@ -155,9 +155,9 @@ This is a sector index, not the floating-point display angle. The angle used by 
 
 ## Wheel advance distance: `0x008EA740`
 
-This DWORD is calculated when a spin finishes. The code converts the oscillating float at `0x008EAD44` to an integer, divides it by ten, and adds eight. A special branch changes a calculated value of 28 to 29. The value is then used as the number of wheel positions to subtract from `0x0041F5B0`.
+This DWORD is calculated when a spin finishes. The code converts the oscillating float at `0x008EAD44` to a signed integer using the x87 conversion helper configured to truncate toward zero. It then performs signed integer division by five (implemented with a multiply/shift sequence), adds eight, and changes an exact result of 28 to 29. The value is then used as the number of wheel positions to subtract from `0x0041F5B0`.
 
-The source of this value is the float oscillator at `0x008EAD44`, which rises or falls by 1.4 per update between zero and 140. That gives the spin result a changing position based on the timing/state of the oscillator; the inspected code does not call a random-number generator at this calculation site. The value is saved, so the exact advance used by the current spin is retained in `settings.bin`.
+The source of this value is the float oscillator at `0x008EAD44`, which rises or falls by 1.4 per update between zero and 140. For that range, the calculated advance normally ranges from 8 through 36; an oscillator value of 100 produces the special 29-step result instead of 28. That gives the spin result a changing position based on the timing/state of the oscillator; the inspected code does not call a random-number generator at this calculation site. The value is saved, so the exact advance used by the current spin is retained in `settings.bin`.
 
 ## Wheel rotation fraction: `0x008EAF58`
 
