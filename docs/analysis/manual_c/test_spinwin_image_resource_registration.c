@@ -46,11 +46,19 @@ static int metadata_loader(SpinWinImageResource *resource,
     return state->return_value;
 }
 
-static int pixel_loader(SpinWinImageResource *resource,
-                        const char *path,
-                        void *context)
+typedef struct RefreshContext {
+    LoaderState loader;
+    ActionState surface_actions;
+    ActionState mask_actions;
+    ReleaseLog releases;
+} RefreshContext;
+
+static int refresh_pixel_loader(SpinWinImageResource *resource,
+                                const char *path,
+                                void *context)
 {
-    LoaderState *state = (LoaderState *)context;
+    RefreshContext *refresh = (RefreshContext *)context;
+    LoaderState *state = &refresh->loader;
 
     ++state->calls;
     if (state->expected_path != NULL &&
@@ -74,17 +82,17 @@ static int pixel_loader(SpinWinImageResource *resource,
 
 static int ensure_surface(SpinWinImageResource *resource, void *context)
 {
-    ActionState *state = (ActionState *)context;
+    RefreshContext *refresh = (RefreshContext *)context;
     (void)resource;
-    ++state->calls;
-    return state->return_value;
+    ++refresh->surface_actions.calls;
+    return refresh->surface_actions.return_value;
 }
 
 static int build_mask(SpinWinImageResource *resource, void *context)
 {
-    ActionState *state = (ActionState *)context;
+    RefreshContext *refresh = (RefreshContext *)context;
 
-    ++state->calls;
+    ++refresh->mask_actions.calls;
     if (resource->transparency_mask == NULL) {
         resource->transparency_mask = (uint8_t *)malloc(1U);
         if (resource->transparency_mask == NULL) {
@@ -92,12 +100,13 @@ static int build_mask(SpinWinImageResource *resource, void *context)
         }
         resource->transparency_mask[0] = 0xFFU;
     }
-    return state->return_value;
+    return refresh->mask_actions.return_value;
 }
 
 static void record_release(void *surface_interface, void *context)
 {
-    ReleaseLog *log = (ReleaseLog *)context;
+    RefreshContext *refresh = (RefreshContext *)context;
+    ReleaseLog *log = &refresh->releases;
 
     if (log->count < sizeof(log->released) / sizeof(log->released[0])) {
         log->released[log->count] = surface_interface;
@@ -307,10 +316,7 @@ static int test_refresh_mark_sweep_and_post_actions(void)
     SpinWinImageResource *keep = NULL;
     SpinWinImageResource *added_during_refresh = NULL;
     LoaderState initial_loads = {0U, 1, NULL};
-    LoaderState reloads = {0U, 1, NULL};
-    ActionState surface_actions = {0U, 1};
-    ActionState mask_actions = {0U, 1};
-    ReleaseLog releases = {{0}, 0U};
+    RefreshContext callbacks = {{0U, 1, NULL}, {0U, 1}, {0U, 1}, {{0}, 0U}};
     SpinWinImageSurfaceRecord stale_primary = {0};
     SpinWinImageSurfaceRecord keep_primary = {0};
     SpinWinImageSurfaceRecord keep_secondary = {0};
@@ -367,9 +373,9 @@ static int test_refresh_mark_sweep_and_post_actions(void)
     CHECK(added_during_refresh->pixels == NULL);
 
     CHECK(spinwin_finish_image_resource_refresh(
-              &registry, record_release, pixel_loader,
+              &registry, record_release, refresh_pixel_loader,
               ensure_surface, build_mask,
-              1, 1, &releases, &stats) == SPINWIN_IMAGE_RESOURCE_OK);
+              1, 1, &callbacks, &stats) == SPINWIN_IMAGE_RESOURCE_OK);
 
     CHECK(registry.refresh_active == 0);
     CHECK(stats.removed_resources == 2U);
@@ -378,11 +384,11 @@ static int test_refresh_mark_sweep_and_post_actions(void)
     CHECK(stats.ensured_surfaces == 2U);
     CHECK(stats.built_masks == 2U);
     CHECK(stats.callback_failures == 0U);
-    CHECK(reloads.calls == 0U);
-    CHECK(releases.count == 3U);
-    CHECK(releases.released[0] == &stale_token);
-    CHECK(releases.released[1] == &keep_primary_token);
-    CHECK(releases.released[2] == &keep_secondary_token);
+    CHECK(callbacks.loader.calls == 2U);
+    CHECK(callbacks.releases.count == 3U);
+    CHECK(callbacks.releases.released[0] == &stale_token);
+    CHECK(callbacks.releases.released[1] == &keep_primary_token);
+    CHECK(callbacks.releases.released[2] == &keep_secondary_token);
     CHECK(spinwin_find_image_resource_by_name(
               &registry, "stale-plain.bmp") == NULL);
     CHECK(spinwin_find_image_resource_by_name(
@@ -397,8 +403,8 @@ static int test_refresh_mark_sweep_and_post_actions(void)
     CHECK(added_during_refresh->transparency_mask != NULL);
     CHECK(keep->primary_surface == NULL);
     CHECK(keep->secondary_surface == NULL);
-    CHECK(surface_actions.calls == 2U);
-    CHECK(mask_actions.calls == 2U);
+    CHECK(callbacks.surface_actions.calls == 2U);
+    CHECK(callbacks.mask_actions.calls == 2U);
 
     CHECK(spinwin_destroy_image_resource_registry(
               &registry, NULL, NULL, NULL) == SPINWIN_IMAGE_RESOURCE_OK);
@@ -410,7 +416,7 @@ static int test_refresh_preflight_and_callback_failure(void)
     SpinWinImageResourceRegistry registry = {0};
     SpinWinImageResource *resource = NULL;
     LoaderState initial = {0U, 1, NULL};
-    LoaderState failing_reload = {0U, 0, NULL};
+    RefreshContext callbacks = {{0U, 0, NULL}, {0U, 1}, {0U, 1}, {{0}, 0U}};
     SpinWinImageResourceRefreshStats stats;
     int created = 0;
 
@@ -432,13 +438,14 @@ static int test_refresh_preflight_and_callback_failure(void)
     CHECK(resource->opaque_14 == 0U);
 
     CHECK(spinwin_finish_image_resource_refresh(
-              &registry, NULL, pixel_loader, NULL, NULL,
-              0, 0, &failing_reload, &stats) ==
+              &registry, NULL, refresh_pixel_loader, NULL, NULL,
+              0, 0, &callbacks, &stats) ==
           SPINWIN_IMAGE_RESOURCE_CALLBACK_FAILED);
     CHECK(registry.refresh_active == 0);
     CHECK(stats.removed_resources == 0U);
     CHECK(stats.reloaded_resources == 0U);
     CHECK(stats.callback_failures == 1U);
+    CHECK(callbacks.loader.calls == 1U);
 
     /* Resource remains registered after a failed refresh reload. */
     CHECK(spinwin_find_image_resource_by_name(
