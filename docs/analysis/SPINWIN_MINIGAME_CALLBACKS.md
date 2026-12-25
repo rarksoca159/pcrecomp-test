@@ -46,7 +46,9 @@ The callback's event-0 initialization path displays the following instruction me
 
 **Game04 — Horse Race.** The callback maintains horse/race animation state, accepts a selected horse bet, and handles the finishing positions. The instruction message explicitly defines the three payout tiers (4,000 / 750 / 250). This is a horse-selection/betting game, not the wheel's sector animation.
 
-For Game05–Game08, the exact instruction strings and callback entry points are proven, but this pass does not claim a complete semantic reconstruction of every question, reel/line, die, or card-state transition. Their remaining event-1 paths still require individual study before changing their mechanics.
+**Game05 — Question Quiz.** The callback's event-0 path chooses one of 62 questions from the PE data table and shuffles its three answer slots with 32 random pair-swaps. Event 2 renders the selected question and answers. All 62 question/answer strings, their original VAs, and the selection/shuffle algorithm are reconstructed in [the Question Quiz data note](SPINWIN_QUIZ_DATA.md) and the analysis-only C module. The separate event/input path that resolves a clicked answer is still not fully reconstructed.
+
+For Game06–Game08, the exact instruction strings and callback entry points are proven, but the complete reel, die, or board-interaction transitions still require individual study before changing those mechanics.
 
 ## Game09–Game12: special result handlers
 
