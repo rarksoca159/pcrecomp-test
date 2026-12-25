@@ -38,6 +38,8 @@ The callback's event-0 initialization path displays the following instruction me
 
 ### Extra mechanics established from the callback code
 
+See [the dedicated Game01 Bonus Ladder analysis](SPINWIN_BONUS_LADDER.md) and its analysis-only C module for the exact phase/click gate and five-rung progression.
+
 **Game01 — Bonus Ladder.** The event-1 update advances through five lamp/step states. Once the lamp timing reaches the winning branch, the callback adds the selected rung amount to the bonus-credit global `0x008EAD08`. The observed increments include 100, 250, 500, and 750 credits; the fifth rung adds 1,500 credits and triggers the completion path. The instruction's 3,100-credit top prize is the total ladder amount, not a single 3,100-credit addition.
 
 **Game02 — Golden Star.** Initialization chooses a target position from the 16-position board. A click reveals a position; the callback compares it with the saved target position. Correct selection enters the win/stop branch; wrong selections are marked and the remaining covered positions are tracked. The UI text defines the reward in terms of how many doors remain.
