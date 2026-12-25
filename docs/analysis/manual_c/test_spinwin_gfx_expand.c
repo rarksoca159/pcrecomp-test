@@ -91,6 +91,7 @@ static int test_nonpositive_rectangles_are_skipped(void)
     resource.image_size = sizeof(indexed);
     resource.palette_rgb = palette;
     resource.palette_size = sizeof(palette);
+    resource.palette_bank_count = 1U;
     resource.auxiliary_rects = &rect;
     resource.auxiliary_rect_count = 1U;
 
@@ -105,7 +106,7 @@ static int test_nonpositive_rectangles_are_skipped(void)
 static int test_invalid_rectangles_and_missing_palette_are_rejected(void)
 {
     SpinWinGfxResource resource = {0};
-    SpinWinGfxAuxiliaryRect rect = {{{0}}};
+    SpinWinGfxAuxiliaryRect rect;
     uint8_t indexed[4] = {0U, 1U, 2U, 3U};
     uint8_t palette[SPINWIN_GFX_PALETTE_SIZE] = {0};
     SpinWinGfxRgb24Image output;
@@ -129,7 +130,7 @@ static int test_invalid_rectangles_and_missing_palette_are_rejected(void)
     resource.palette_rgb = NULL;
     resource.palette_size = 0U;
     CHECK(spinwin_gfx_expand_indexed_rects(
-              &resource, 4U, 1U, 0U, &output) == SPINWIN_GFX_MISSING_DATA);
+              &resource, 4U, 1U, &output) == SPINWIN_GFX_MISSING_DATA);
     return 0;
 }
 
