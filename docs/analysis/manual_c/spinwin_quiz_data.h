@@ -22,8 +22,26 @@ typedef enum SpinWinQuizResult {
     SPINWIN_QUIZ_OK = 0,
     SPINWIN_QUIZ_INVALID_ARGUMENT = 1,
     SPINWIN_QUIZ_OUT_OF_RANGE = 2,
-    SPINWIN_QUIZ_INVALID_SWAP = 3
+    SPINWIN_QUIZ_INVALID_SWAP = 3,
+    SPINWIN_QUIZ_INVALID_ANSWER_ORDER = 4
 } SpinWinQuizResult;
+
+typedef struct SpinWinQuizAnswerResolution {
+    uint8_t selected_display_index;
+    uint8_t selected_source_index;
+    uint8_t is_correct;
+    float result_phase;          /* 1.0 correct, 2.0 wrong. */
+    uint32_t bonus_credit_award;  /* 2,000 correct; 0 wrong. */
+} SpinWinQuizAnswerResolution;
+
+/*
+ * Resolves a clicked display position through the randomized source-slot
+ * order. Source slot zero is the correct answer in the original PE records.
+ */
+SpinWinQuizResult spinwin_quiz_resolve_answer(
+    const uint8_t display_order[SPINWIN_QUIZ_ANSWER_COUNT],
+    uint32_t selected_display_index,
+    SpinWinQuizAnswerResolution *resolution);
 
 /* Returns the immutable PE-extracted question table. */
 const SpinWinQuizQuestion *spinwin_quiz_questions(size_t *count);
