@@ -50,7 +50,9 @@ A separate option path is present for 24-bpp source data converted to 15- or 16-
 - Destination 15 bpp calls `sub_00410890`.
 - Destination 16 bpp calls `sub_00410CB0`.
 
-Both helpers allocate temporary per-channel working buffers and perform clamping, quantization, and error propagation across neighboring pixels. This is an error-diffusion-style conversion path, not merely truncating the low bits of each RGB channel. The two variants use different quantization masks for their 15- and 16-bit output formats. The exact semantic name of the per-resource option at object offset `+0x18` remains unknown.
+Both helpers allocate two scanline working buffers sized for three 32-bit channel values per pixel plus boundary cells: `(width * 3 + 6) * 4` bytes each. They expand each input color component to a 4-bit-fraction fixed-point range by shifting it left four bits, clamp accumulated channel values to `0..0xFF0`, quantize to the destination format, and propagate quantization error into neighboring working cells.
+
+The loop tests the row index parity and has separate forward- and reverse-traversal branches, so the scan direction alternates between rows (serpentine error diffusion). The arithmetic includes weighted error updates using factors such as 5 and 3. The exact per-neighbor weight assignment and boundary behavior are still being traced, so these helpers should not yet be replaced with an assumed Floyd–Steinberg implementation. The two variants use different quantization masks for their 15- and 16-bit output formats. The exact semantic name of the per-resource option at object offset `+0x18` remains unknown.
 
 Do not replace these specialized routines with `spinwin_pack_rgb_for_depth` alone: the packer is a simple scalar color conversion, while these helpers preserve local quantization error across the image.
 
