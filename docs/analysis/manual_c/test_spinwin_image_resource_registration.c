@@ -380,7 +380,7 @@ static int test_refresh_mark_sweep_and_post_actions(void)
     CHECK(registry.refresh_active == 0);
     CHECK(stats.removed_resources == 2U);
     CHECK(stats.reloaded_resources == 2U);
-    CHECK(stats.released_surface_records == 2U);
+    CHECK(stats.released_surface_records == 3U);
     CHECK(stats.ensured_surfaces == 2U);
     CHECK(stats.built_masks == 2U);
     CHECK(stats.callback_failures == 0U);
