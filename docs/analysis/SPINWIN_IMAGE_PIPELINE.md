@@ -14,6 +14,10 @@ The resource image loader tries three format-specific probes, in order:
 
 If none of the probes accepts the file, `sub_0040C490` reports `Can't load image '%s'` and returns failure. The probe functions open and close the file independently, then the matching loader opens it again to read the image.
 
+The dispatch is strictly first-match. A successful BMP probe calls only the BMP loader; if that loader returns zero, the dispatcher still returns zero and does not try ILBM or GFX. The same rule applies to the ILBM and GFX branches. Only when all three probes reject the input does the error-formatting callback run, followed by the fatal cleanup callback.
+
+The analysis-only C wrapper is `spinwin_dispatch_image_loader` in `manual_c/spinwin_image_loader.c`. It preserves both arguments passed through the original wrapper: the first is supplied to each probe and loader, while the second is forwarded only to the selected loader. Callback types deliberately keep the first argument opaque because its precise higher-level type is not assigned here. The wrapper does not implement or replace BMP, ILBM, or GFX parsing.
+
 ### BMP
 
 - The probe checks the two-byte `BM` signature.
@@ -122,6 +126,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ~~~
 
 The code validates the isolated pixel operations only. It does not parse BMP, ILBM, or GFX files and does not call DirectDraw.
+
+The separate `spinwin_image_loader.c` test validates only the dispatch order and error path. Build it from `docs/analysis/manual_c` with:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_image_loader.c test_spinwin_image_loader.c \
+  -o test_spinwin_image_loader
+./test_spinwin_image_loader
+~~~
 
 See [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) for the full recovered conversion matrix and the special serpentine error-diffusion paths.
 
