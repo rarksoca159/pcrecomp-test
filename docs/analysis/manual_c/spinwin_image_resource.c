@@ -44,6 +44,7 @@ SpinWinImageResourceResult spinwin_image_resource_destroy(
     free(resource->transparency_mask);
     free(resource->palette);
     free(resource->auxiliary_records);
+    free(resource->allocation_44);
 
     /* The guest clears exactly 0x12 DWORDs (0x48 bytes). */
     memset(resource, 0, sizeof(*resource));
