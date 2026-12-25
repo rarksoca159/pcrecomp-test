@@ -31,6 +31,24 @@ typedef void (*SpinWinGlyphDrawCallback)(
     const SpinWinGlyphDrawRequest *request);
 
 /*
+ * Reconstructs the centered-text wrapper sub_004122A0. It measures the text
+ * with sub_004121B0, interprets the width as a signed x86 DWORD, divides by
+ * two with truncation toward zero, subtracts that half-width from center_x,
+ * then visits the glyphs through spinwin_visit_bitmap_glyph_draws.
+ */
+size_t spinwin_visit_centered_bitmap_glyph_draws(
+    const char *text,
+    const void *surface_record,
+    const uint8_t *glyph_records,
+    uint32_t glyph_count,
+    int32_t character_base,
+    float center_x,
+    float y,
+    int32_t letter_spacing,
+    SpinWinGlyphDrawCallback callback,
+    void *context);
+
+/*
  * Reconstructs glyph selection, placement, and pen advancement in
  * sub_00412200. It emits requests rather than calling DirectDraw; the host
  * renderer performs the actual blit.
