@@ -1,5 +1,7 @@
 #include "spinwin_bonus_prize_pick.h"
 
+#include <stddef.h>
+
 SpinWinBonusPrizeResult spinwin_bonus_prize_pick_step(
     SpinWinBonusPrizeState *state,
     int32_t event,
