@@ -170,6 +170,8 @@ SpinWinImageResourceResult spinwin_image_resource_take_gfx(
             raw_pixels_alias_image_chunk ||
             image->chunks.palette_bank_count !=
                 (size_t)image->chunks.info_fields.palette_bank_count ||
+            image->chunks.palette_bank_count >
+                SIZE_MAX / SPINWIN_GFX_PALETTE_SIZE ||
             image->chunks.palette_size !=
                 image->chunks.palette_bank_count * SPINWIN_GFX_PALETTE_SIZE ||
             image->chunks.palette_rgb == NULL) {
