@@ -6,6 +6,8 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Main window and message loop](SPINWIN_MAIN_LOOP.md) — window creation, `GetMessageA` / `PeekMessageA`, frame cadence, and the WinMain-like function at `0x0040F9D0`.
 - [Keyboard and mouse messages](SPINWIN_INPUT.md) — WNDPROC cases, key-state bytes, mouse buttons, double-click flags, and reference-counted mouse capture.
 - [Per-frame input](SPINWIN_FRAME_INPUT.md) — cursor sampling, frame-side keyboard-state consumption, text translation, and relative-mouse recentering.
+- [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
+- [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
 
 ## Evidence and naming
 
