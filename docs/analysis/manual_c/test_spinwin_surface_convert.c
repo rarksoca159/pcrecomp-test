@@ -183,6 +183,32 @@ static int test_conversion_pitch_padding(void)
     return 0;
 }
 
+static int test_error_diffusion_dispatch(void)
+{
+    const uint8_t source[6] = {
+        0xF7U, 0x8FU, 0x27U, 0xF7U, 0x8FU, 0x27U
+    };
+    uint8_t destination15[8] = {0xCCU, 0xCCU, 0xCCU, 0xCCU,
+                                0xCCU, 0xCCU, 0xCCU, 0xCCU};
+    uint8_t destination16[8] = {0xCCU, 0xCCU, 0xCCU, 0xCCU,
+                                0xCCU, 0xCCU, 0xCCU, 0xCCU};
+
+    CHECK(spinwin_convert_surface_pixels(
+              destination15, 15U, 4U, source, 24U, 2U,
+              2U, 1U, NULL, 1U) == SPINWIN_SURFACE_CONVERT_OK);
+    CHECK(read_u16(destination15) == 0x7A24U);
+    CHECK(read_u16(destination15 + 2U) == 0x7E45U);
+    CHECK(destination15[4] == 0xCCU && destination15[7] == 0xCCU);
+
+    CHECK(spinwin_convert_surface_pixels(
+              destination16, 16U, 4U, source, 24U, 2U,
+              2U, 1U, NULL, 1U) == SPINWIN_SURFACE_CONVERT_OK);
+    CHECK(read_u16(destination16) == 0xF464U);
+    CHECK(read_u16(destination16 + 2U) == 0xFC65U);
+    CHECK(destination16[4] == 0xCCU && destination16[7] == 0xCCU);
+    return 0;
+}
+
 static int test_status_and_zero_size(void)
 {
     uint8_t destination[8] = {0xA5U};
@@ -196,8 +222,7 @@ static int test_status_and_zero_size(void)
           SPINWIN_SURFACE_CONVERT_OK);
     CHECK(spinwin_convert_surface_pixels(destination, 15U, 1U, source, 24U, 1U,
                                          1U, 1U, NULL, 1U) ==
-          SPINWIN_SURFACE_CONVERT_ERROR_DIFFUSION_REQUIRED);
-    CHECK(destination[0] == 0x5AU);
+          SPINWIN_SURFACE_CONVERT_OK);
     CHECK(spinwin_convert_surface_pixels(destination, 8U, 1U, source, 24U, 1U,
                                          1U, 1U, NULL, 0U) ==
           SPINWIN_SURFACE_CONVERT_UNSUPPORTED_FORMAT);
@@ -217,6 +242,7 @@ int main(void)
     CHECK(test_24_and_32_bit_conversions() == 0);
     CHECK(test_pitch_padding_and_same_format() == 0);
     CHECK(test_conversion_pitch_padding() == 0);
+    CHECK(test_error_diffusion_dispatch() == 0);
     CHECK(test_status_and_zero_size() == 0);
     puts("SpinWin surface-conversion tests: PASS");
     return 0;
