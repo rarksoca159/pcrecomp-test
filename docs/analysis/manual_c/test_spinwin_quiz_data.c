@@ -50,9 +50,9 @@ static int test_question_table(void)
     CHECK(strcmp(questions[0].question,
                  "Which planet in our solar system is the hottest?") == 0);
     CHECK(strcmp(questions[0].answers[0], "Venus") == 0);
-    CHECK(strcmp(questions[37].question,
+    CHECK(strcmp(questions[38].question,
                  "Where were hieroglyphs used?") == 0);
-    CHECK(strcmp(questions[37].answers[2], "") == 0);
+    CHECK(strcmp(questions[38].answers[2], "") == 0);
     CHECK(strcmp(questions[61].question,
                  "Bile is secreted by the...") == 0);
     CHECK(strcmp(questions[61].answers[0], "Liver") == 0);
