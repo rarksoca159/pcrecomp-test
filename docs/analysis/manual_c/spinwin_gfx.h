@@ -1,0 +1,71 @@
+#ifndef SPINWIN_GFX_H
+#define SPINWIN_GFX_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SPINWIN_GFX_INFO_SIZE 32U
+#define SPINWIN_GFX_PALETTE_SIZE 0x300U
+#define SPINWIN_GFX_AUX_RECT_SIZE 0x28U
+#define SPINWIN_GFX_AUX_RECT_DWORDS 10U
+
+typedef enum SpinWinGfxResult {
+    SPINWIN_GFX_OK = 0,
+    SPINWIN_GFX_INVALID_ARGUMENT = 1,
+    SPINWIN_GFX_NOT_SUPPORTED = 2,
+    SPINWIN_GFX_TRUNCATED = 3,
+    SPINWIN_GFX_MISSING_DATA = 4,
+    SPINWIN_GFX_INVALID_CHUNK = 5,
+    SPINWIN_GFX_OUT_OF_MEMORY = 6
+} SpinWinGfxResult;
+
+typedef struct SpinWinGfxAuxiliaryRect {
+    uint32_t fields[SPINWIN_GFX_AUX_RECT_DWORDS];
+} SpinWinGfxAuxiliaryRect;
+
+typedef struct SpinWinGfxResource {
+    uint8_t info[SPINWIN_GFX_INFO_SIZE]; /* Raw 8-DWORD INFO payload. */
+    uint8_t *image_data;                 /* Raw IMGE payload. */
+    size_t image_size;
+    uint8_t *palette_rgb;                /* One or more consecutive 768-byte banks. */
+    size_t palette_size;
+    size_t palette_bank_count;
+    SpinWinGfxAuxiliaryRect *auxiliary_rects;
+    size_t auxiliary_rect_count;
+    int has_info;
+    int has_image;
+    int has_end_marker;
+} SpinWinGfxResource;
+
+/* The PE reads its magic DWORD in little-endian mode (numeric 0x47465831). */
+int spinwin_probe_gfx(const uint8_t *file_data, size_t file_size);
+
+/*
+ * Partial readable reconstruction of sub_0040BF10.
+ *
+ * Parses the little-endian GFX chunk stream after the four-byte magic:
+ * INFO is 32 bytes, IMGE is a byte buffer, each CMAP contributes 768 bytes,
+ * CTBL begins with a record count followed by 0x28-byte / ten-DWORD records,
+ * and ENDF terminates the stream. Unknown chunks are skipped by their
+ * declared length. This function only parses the data containers; it does
+ * not perform the original 8-bpp palette expansion or construct a complete
+ * 0x48-byte guest resource object.
+ *
+ * Additional length, allocation, duplicate-chunk, and count validation is
+ * applied for safe host-side use.
+ */
+SpinWinGfxResult spinwin_load_gfx_chunks(const uint8_t *file_data,
+                                         size_t file_size,
+                                         SpinWinGfxResource *resource);
+
+void spinwin_gfx_destroy(SpinWinGfxResource *resource);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
