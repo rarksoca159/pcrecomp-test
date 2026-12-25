@@ -50,7 +50,18 @@ A named-resource object has size `0x48) bytes. Two fields point to surface recor
 | `+0x1C` | First DirectDraw surface-record pointer |
 | `+0x34` | Optional second DirectDraw surface-record pointer |
 
-`sub_0040C910` recreates these records when the first one is missing. It uses the current bit depth at `0x008ECCB0) and per-object dimension/format fields, obtains a record through `sub_0040DBB0`, stores it at `+0x1C), and performs the related surface setup. If the object's field at `+0x30) is nonzero and `+0x34) is null, it creates a second surface record as well.
+`sub_0040C910` is the resource's missing-surface setup path. Its exact branch and side effects are:
+
+1. If resource `+0x1C` is already non-null, return immediately. It does not try to fill a missing secondary record in this case.
+2. Otherwise, pack RGB magenta (`255,0,255`) for the current display depth at `0x008ECCB0`.
+3. If source depth `+0x0C` is exactly 16 bpp, instead pack magenta as RGB565 and convert that single pixel to the current display depth through `sub_004110D0`. The helper calls `sub_004102B0` for a 1x1 conversion with source and destination pitches of one pixel, the resource palette pointer, and conversion option zero. Its local output starts at zero.
+4. Call `sub_0040DBB0(width,height)`, store the returned record at `+0x1C`, and pass the record and packed key to `sub_0040DDA0`. That wrapper sets a DirectDraw source-blit color key (`DDCKEY_SRCBLT = 8`) with equal low/high bounds; it ignores the HRESULT.
+5. If resource `+0x30` is nonzero and `+0x34` is null, create a second surface record of the same dimensions, store it at `+0x34`, and apply the same source key.
+6. Call `sub_0040C790` to upload the resource.
+
+The meaning of `+0x30` is not established beyond this observed nonzero gate for creating the optional second surface. The primary creation result is not checked before the second-surface condition or upload call; `sub_0040C790` independently handles whichever surface record pointers are non-null. If a primary surface already existed at function entry, none of these actions occur because of the early return.
+
+The readable C wrapper is `spinwin_ensure_resource_surfaces`. Its creation callback represents `sub_0040DBB0` (the 64-slot record search and COM `CreateSurface` call); the C wrapper reconstructs the higher-level resource setup, color-key calculation, optional-secondary condition, and final upload dispatch.
 
 `sub_0040CB50` scans all 256 registered objects and calls `sub_0040C910` for each object whose `+0x1C) record pointer is null. The mode-transition routine calls this after rebuilding the DirectDraw display path.
 
@@ -64,6 +75,18 @@ This gives a grounded lifecycle:
 4. After new surfaces are created, the scan rebuilds missing primary records, and may also recreate the second record.
 
 The 256-entry registry and 64-record surface pool are separate capacity limits.
+
+### Registry-wide upload pass: sub_0040C8E0
+
+This pass walks the same 256 pointer slots from `0x008EC77C` to `0x008ECB7C`, in ascending order and in four-byte steps. For each slot it:
+
+1. Skips a null resource pointer.
+2. Reads the resource's `+0x1C` primary surface-record pointer and skips the resource when it is null.
+3. Calls `sub_0040C790` when the primary record exists.
+
+The callee handles the optional `+0x34` secondary surface. A resource with only a secondary record and no primary record is not passed to the upload routine. This is an upload/update scan; it does not create or release the DirectDraw surfaces.
+
+The standalone reconstruction is `spinwin_upload_registered_resources`. It preserves the scan order and primary-record eligibility test, while adding host-side counters for attempted and diagnostically failed adapter calls. The test stubs the individual upload routine and verifies dispatch selection across the full 256-entry registry.
 
 ### Registry-wide upload pass: sub_0040C8E0
 
