@@ -48,7 +48,7 @@ static int test_big_endian_numeric_reads(void)
     CHECK(dword == UINT32_C(0x464F524D));
     CHECK(spinwin_memory_stream_read_u16(&stream, &word) ==
           SPINWIN_MEMORY_STREAM_OK);
-    CHECK(word == 0x1234U && stream.offset == sizeof(data));
+    CHECK(word == 0x1234U && stream.offset == 6U);
     return 0;
 }
 
