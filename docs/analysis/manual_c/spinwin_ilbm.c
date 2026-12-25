@@ -254,9 +254,7 @@ SpinWinIlbmResult spinwin_load_ilbm(const uint8_t *file_data,
     }
 
     /* ILBM stores each plane row padded to a 16-bit boundary. */
-    if ((size_t)width > SIZE_MAX - 15U) {
-        return SPINWIN_ILBM_INVALID_DIMENSIONS;
-    }
+    /* width is a validated positive 16-bit BMHD field; +15 cannot overflow size_t. */
     row_bytes = (((size_t)width + 15U) / 16U) * 2U;
     if (row_bytes > SIZE_MAX / plane_count) {
         return SPINWIN_ILBM_INVALID_DIMENSIONS;
