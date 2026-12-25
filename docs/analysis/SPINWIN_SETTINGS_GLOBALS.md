@@ -70,6 +70,12 @@ This raw DWORD is loaded from and written to the third raw-word position in the 
 
 This proves that it is a saved in-progress/resume marker. The program checks only zero versus nonzero in the resume decision; the exact meaning of every possible nonzero value is not established, so this is not reduced to a C `bool`.
 
+## Current `GameNN` board-resource index: `0x008EAD1C`
+
+When the screen/state selector `0x008EAC50` is 3 (the board/game screen path), the resource-name parser at `0x00407E60` first assigns `-1`, then reads the characters at offsets 4 and 5 of the current resource name and converts the two digits to an integer. For a name such as `Game01`, the result is 1; values `Game01` through `Game12` therefore produce indices 1 through 12.
+
+The board renderer at `0x0040A6D8` compares this global against 1 through 12 and draws the corresponding loaded game-resource handle. The executable contains the twelve matching asset names `Graphics/Game01.gfx` through `Graphics/Game12.gfx`. This field is consequently the current board/game-graphic resource index, not the broader game-mode selector at `0x008EA718`. A name too short to contain the two digits leaves the fallback value `-1`.
+
 ## Saved display pixel depth: `0x008ECCB0`
 
 This integer is the active display/surface pixel depth in **bits per pixel**. DirectDraw setup obtains the surface pixel format and copies its `dwRGBBitCount` field into this global at `0x0040D8F0`. A format/mask normalization path selects the corresponding depth value, and fallback paths assign 16 or 15 bits per pixel.
