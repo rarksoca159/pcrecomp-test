@@ -32,6 +32,9 @@ on:
       - "docs/analysis/manual_c/spinwin_bonus_prize_pick.c"
       - "docs/analysis/manual_c/spinwin_bonus_prize_pick.h"
       - "docs/analysis/manual_c/test_spinwin_bonus_prize_pick.c"
+      - "docs/analysis/manual_c/spinwin_double_prize.c"
+      - "docs/analysis/manual_c/spinwin_double_prize.h"
+      - "docs/analysis/manual_c/test_spinwin_double_prize.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -145,3 +148,14 @@ jobs:
       - name: Run Game10 Bonus Prize Pick tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_bonus_prize_pick
+
+      - name: Compile Game11 2x Prize module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_double_prize.c test_spinwin_double_prize.c \
+            -o test_spinwin_double_prize
+
+      - name: Run Game11 2x Prize tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_double_prize
