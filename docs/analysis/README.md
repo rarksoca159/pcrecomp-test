@@ -1,0 +1,14 @@
+# Spin & Win manual decompilation notes
+
+These are analysis-only reconstructions from the supplied `SpinWin.exe` and the matching instruction-level recomp output. They are not original source code, are not produced by Ghidra, and are not part of the Android build.
+
+- [Entry-point startup](SPINWIN_ENTRYPOINT.md) — PE identity, CRT startup wrapper at `0x00415264`, and the handoff to the game-facing routine.
+- [Main window and message loop](SPINWIN_MAIN_LOOP.md) — window creation, `GetMessageA` / `PeekMessageA`, frame cadence, and the WinMain-like function at `0x0040F9D0`.
+- [Keyboard and mouse messages](SPINWIN_INPUT.md) — WNDPROC cases, key-state bytes, mouse buttons, double-click flags, and reference-counted mouse capture.
+- [Per-frame input](SPINWIN_FRAME_INPUT.md) — cursor sampling, frame-side keyboard-state consumption, text translation, and relative-mouse recentering.
+
+## Evidence and naming
+
+An address name such as `sub_0040F000` is the recovered function's address-based name, not a guessed original symbol. Descriptive aliases such as `g_app_active_8ED558` are analysis labels based on the observed read/write behavior. Where a global's complete meaning is not yet proven, the notes keep the address visible.
+
+The branch's `android/app/src/main/cpp/reconstructed/c/recomp_0000_split/` files remain the instruction-level runtime build inputs. These notes are intended to guide a future normal-C/C++ reimplementation without changing that known-working path prematurely.
