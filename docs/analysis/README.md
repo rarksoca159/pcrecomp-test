@@ -13,7 +13,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior and the DirectDraw display-path decision. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, the DirectDraw display-path decision, and resource-surface cleanup. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
