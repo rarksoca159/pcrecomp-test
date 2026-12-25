@@ -39,7 +39,7 @@ The important observed behavior is:
 - The ordinary path returns the number of bytes supplied by ReadFile.
 - A separate mode-dependent path uses the pending byte at record +5, examines CR (0x0D) and LF (0x0A), recognizes Ctrl+Z (0x1A) as a text EOF marker, and can call the seek routine to put a byte back. Thus the read result can be a translated count rather than the raw OS byte count.
 
-The generated trace contains the CR/LF and Ctrl+Z branches, but the complete byte-by-byte behavior of every text-mode edge case has not yet been turned into an independently tested C mirror. The b/t suffix flags described in the file-mode parser note are therefore still relevant to deciding whether the whole-file raw-byte adapter matches the original image path exactly.
+The generated trace contains CR/LF and Ctrl+Z branches for text-mode streams. The image readers open the shared file path using the exact binary mode string `"rb"` at VA `0x004236AC`, so those text translations are not part of this image-reading path. The raw-byte whole-file adapter therefore matches the file-content semantics of binary mode, though it still does not reproduce the original buffered-stream state and refill/consume behavior.
 
 ## Seek: sub_00418052
 
@@ -75,4 +75,4 @@ spinwin_win32_file_read_all currently opens one Win32 handle, queries its size, 
 - text-mode CR/LF and Ctrl+Z translation;
 - the original stream error and pending-character state across separate reads.
 
-For image assets, a binary mode is the expected behavior, but the exact suffix of the common mode string at 0x004236AC remains unavailable without the executable's literal data bytes. Until that suffix is verified, the whole-file adapter is a practical raw-image bridge, not a claim of full CRT stream equivalence.
+The image assets are opened with the verified `"rb"` mode string at VA `0x004236AC`. Raw-byte loading is therefore consistent with the original's binary mode. The whole-file adapter remains a host-side simplification because it does not recreate descriptor allocation, buffered read/refill behavior, or all CRT error-state transitions.
