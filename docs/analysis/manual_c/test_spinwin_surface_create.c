@@ -36,6 +36,8 @@ typedef struct FakeCreateBackend {
     int convert_calls;
 } FakeCreateBackend;
 
+static FakeCreateBackend *g_fake;
+
 static SpinWinSurfaceRecord *fake_create_surface(void *context,
                                                   uint32_t width,
                                                   uint32_t height)
@@ -111,8 +113,6 @@ SpinWinSurfaceConvertResult spinwin_convert_surface_pixels(
     }
     return SPINWIN_SURFACE_CONVERT_UNSUPPORTED_FORMAT;
 }
-
-static FakeCreateBackend *g_fake;
 
 SpinWinSurfaceUploadResult spinwin_upload_resource_surfaces(
     const SpinWinSurfaceUploadResource *resource,
