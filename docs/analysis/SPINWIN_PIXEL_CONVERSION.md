@@ -81,29 +81,44 @@ The decoded source buffer contains RGB triplets. The ordinary, non-dithered conv
 - 16 bpp: RGB565, using the formula above.
 - 32 bpp: BGR0 bytes, with the fourth byte set to zero.
 
-A nonzero conversion option takes a separate path only for 24-bpp input converted to 15 or 16 bpp. Destination 15 calls `sub_00410890`; destination 16 calls `sub_00410CB0`. These are fixed-point scanline error-diffusion routines with alternating row direction. They allocate two working lines sized `(width * 3 + 6) * 4` bytes each and clamp accumulated channel values to `0..0xFF0`. Their exact neighbor-update weights and boundary handling are still not fully assigned, so this path is intentionally not approximated with an assumed Floyd–Steinberg implementation.
+A nonzero conversion option takes a separate path only for 24-bpp input converted to 15 or 16 bpp. Destination 15 calls `sub_00410890`; destination 16 calls `sub_00410CB0`. Both are now reconstructed in `spinwin_error_diffusion.c`.
+
+The routines allocate two working scanlines, each containing three 32-bit channel values per pixel plus one sentinel pixel on either side: `(width * 3 + 6) * 4` bytes. Source RGB channels are expanded to 4-bit fractional fixed-point values by shifting left four bits. Before quantization each channel is clamped to `0..0xFF0`.
+
+The exact diffusion kernel is:
+
+| Target relative to the pixel just quantized | Weight |
+|---|---:|
+| Next pixel in the current scan direction | 5/16 |
+| Next row, opposite the scan direction | 3/16 |
+| Same column in the next row | 5/16 |
+| Next row, in the scan direction | 3/16 |
+
+The weights sum to 16. Even-numbered rows scan left-to-right; odd-numbered rows scan right-to-left, and the kernel mirrors with the direction. The sentinel cells absorb diagonal contributions that fall outside the image. RGB555 masks all three fixed-point channels with `0xF80`; RGB565 uses `0xF80` for red/blue and `0xFC0` for green. Each discarded fraction is shifted right four bits before distribution.
+
+This is not Floyd–Steinberg: the recovered kernel is 5/16, 3/16, 5/16, 3/16. The exact user-facing meaning of the nonzero resource option at object offset `+0x18` remains unknown.
 
 The 32-bpp-to-24-bpp path copies source bytes 0, 1, and 2 and skips byte 3. It does not reinterpret those three bytes as RGB; this path is a byte-preserving BGRX-to-BGR copy.
 
 ## 4. Readable C reconstruction
 
-`spinwin_convert_surface_pixels` reconstructs every non-error-diffusion branch in the matrix, including the equal-depth path. It uses separate source/destination pixel pitches, validates row extents and arithmetic, writes little-endian 16-bit words explicitly, and preserves row padding. Its result enum is a diagnostic API for this standalone helper; it is not a return value recovered from the original void guest function.
+`spinwin_convert_surface_pixels` reconstructs every ordinary format branch in the matrix, including the equal-depth path and the option-controlled 24-to-15/16 error-diffusion paths. It uses separate source/destination pixel pitches, validates row extents and arithmetic, writes little-endian 16-bit words explicitly, and preserves row padding. Its result enum is a diagnostic API for this standalone helper; it is not a return value recovered from the original void guest function.
 
-For the special 24-to-15/16 conversion-option path, the helper returns `SPINWIN_SURFACE_CONVERT_ERROR_DIFFUSION_REQUIRED` without writing pixels. The original guest calls the two diffusion routines there; the standalone module does not yet implement them.
+The companion `spinwin_error_diffuse_rgb24_to_15_or_16` helper reconstructs `sub_00410890` and `sub_00410CB0`, including the 5/16, 3/16, 5/16, 3/16 serpentine kernel and distinct RGB555/RGB565 green masks.
 
-Build and run its test from `docs/analysis/manual_c`:
+Build and run the combined dispatcher test from `docs/analysis/manual_c`:
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_surface_convert.c spinwin_copy_rows.c \
-  test_spinwin_surface_convert.c -o test_spinwin_surface_convert
+  spinwin_error_diffusion.c test_spinwin_surface_convert.c \
+  -o test_spinwin_surface_convert
 ./test_spinwin_surface_convert
 ```
 
-The test covers the indexed palette conversions, 15/16-bpp conversion formulas, RGB24 conversions, 32-to-24 byte copy, independent row pitches, untouched padding, invalid inputs, and the explicit error-diffusion-required status. A sanitizer build also passes locally. These tests validate the isolated manual C reconstruction, not equivalence of the full game.
+The combined test covers the indexed palette conversions, 15/16-bpp conversion formulas, RGB24 conversions, 32-to-24 byte copy, dithered RGB24-to-RGB555/RGB565 dispatch, independent row pitches, untouched padding, and invalid inputs. The dedicated error-diffusion test also checks exact output words, row-direction alternation, and row padding. Strict C11 and sanitizer builds pass locally. These tests validate the isolated manual C reconstruction, not equivalence of the full game.
 
 ## 5. Remaining work
 
-- Reconstruct `sub_00410890` and `sub_00410CB0` as readable C, including exact error-diffusion weights and edge handling.
 - Trace the resource option at object offset `+0x18` back to its loader or caller before assigning it a user-facing name.
 - The full `sub_0040C790` surface pipeline remains a combination of Lock, conversion/copy, auxiliary-rectangle mirroring, Unlock, and cleanup; it is not yet rewritten as one complete C function.
