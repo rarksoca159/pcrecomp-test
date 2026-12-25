@@ -23,7 +23,7 @@ static void fill_settings(SpinWinSettings *settings)
     settings->current_score_credits = 50000;
     settings->spins_remaining = 20;
     settings->fortune_spin_count = 3U;
-    settings->unknown_008EAD40 = UINT32_C(0xAABBCCDD);
+    settings->fresh_game_init_count = UINT32_C(0xAABBCCDD);
     settings->high_score_insert_rank = -1;
     settings->unknown_0041F5AC = 123456;
     settings->wheel_advance_distance = 15U;
@@ -43,7 +43,7 @@ static void fill_settings(SpinWinSettings *settings)
     settings->wheel_rotation_fraction = 0.125F;
     settings->wheel_spin_progress = 0.25F;
     settings->wheel_spin_offset = 0.0625F;
-    settings->unknown_008EA7C0 = UINT32_C(0x10203040);
+    settings->double_prize_multiplier_owned = UINT32_C(0x10203040);
     settings->saved_game_resume_marker = 1U;
     settings->fullscreen_windowed_selector = UINT32_MAX;
     settings->display_pixel_depth = 16;
@@ -85,7 +85,7 @@ static int test_round_trip_and_size(void)
     CHECK(decoded.screen_state == source.screen_state);
     CHECK(decoded.selected_game_mode == source.selected_game_mode);
     CHECK(decoded.ui_action_result == -1);
-    CHECK(decoded.unknown_008EAD40 == source.unknown_008EAD40);
+    CHECK(decoded.fresh_game_init_count == source.fresh_game_init_count);
     CHECK(decoded.unknown_0041F5AC == source.unknown_0041F5AC);
     CHECK(decoded.wheel_rotation_fraction == source.wheel_rotation_fraction);
     CHECK(decoded.wheel_spin_offset == source.wheel_spin_offset);
