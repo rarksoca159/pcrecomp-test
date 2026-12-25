@@ -119,7 +119,7 @@ The Game11 callback at 0x00407480 checks the saved raw DWORD at 0x008EA7C0. If i
 
 ## Readable C extraction
 
-The table-driven mapping is implemented in spinwin_prize_dispatch.h and spinwin_prize_dispatch.c, with tests in test_spinwin_prize_dispatch.c.
+The table-driven mapping is implemented in [spinwin_prize_dispatch.h](manual_c/spinwin_prize_dispatch.h) and [spinwin_prize_dispatch.c](manual_c/spinwin_prize_dispatch.c), with tests in [test_spinwin_prize_dispatch.c](manual_c/test_spinwin_prize_dispatch.c).
 
 The C function accepts a mode (0–4), a normalized sector (0–27), and returns the actual 0–15 result code, resource basename, and whether the original result handler writes the transient selector. It does not perform resource loading or execute callback side effects. Those remain separate host integration work.
 
