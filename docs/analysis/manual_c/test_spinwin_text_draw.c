@@ -126,6 +126,25 @@ static void test_custom_character_base_and_negative_spacing(void)
     assert(log.requests[0].destination_y == 8U);
 }
 
+static void test_centered_wrapper_uses_measured_half_width(void)
+{
+    uint8_t records[128U * SPINWIN_GLYPH_RECORD_SIZE] = {0U};
+    int surface_token = 33;
+    DrawLog log = {{{0}}, 0U};
+
+    set_glyph_field(records, 'A', 0x18U, 6U);
+    set_glyph_field(records, 'B', 0x18U, 7U);
+
+    /* Width=13, signed half-width=6; centered origin is 100.5 - 6 = 94.5. */
+    assert(spinwin_visit_centered_bitmap_glyph_draws(
+        "AB", &surface_token, records, 128U, 0x20,
+        100.5F, 20.75F, 0, capture_draw, &log) == 2U);
+    assert(log.count == 2U);
+    assert(log.requests[0].destination_x == 94U);
+    assert(log.requests[1].destination_x == 100U);
+    assert(log.requests[0].destination_y == 20U);
+}
+
 static void test_invalid_inputs_are_rejected(void)
 {
     uint8_t records[128U * SPINWIN_GLYPH_RECORD_SIZE] = {0U};
@@ -151,6 +170,7 @@ int main(void)
     test_glyph_rectangles_offsets_and_pen_advance();
     test_unmapped_characters_do_not_draw_or_advance();
     test_custom_character_base_and_negative_spacing();
+    test_centered_wrapper_uses_measured_half_width();
     test_invalid_inputs_are_rejected();
     puts("SpinWin glyph-draw tests: PASS");
     return 0;
