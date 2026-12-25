@@ -18,6 +18,11 @@ static int test_take_bmp(void)
     uint8_t *pixels = (uint8_t *)malloc(6U);
 
     CHECK(pixels != NULL);
+    resource.allocation_00 = malloc(sizeof("player.bmp"));
+    CHECK(resource.allocation_00 != NULL);
+    memcpy(resource.allocation_00, "player.bmp", sizeof("player.bmp"));
+    resource.opaque_14 = 0xAABBCCDDU;
+    resource.conversion_option = 9U;
     pixels[0] = 1U; pixels[1] = 2U; pixels[2] = 3U;
     pixels[3] = 4U; pixels[4] = 5U; pixels[5] = 6U;
     bitmap.width = 2U;
@@ -33,6 +38,9 @@ static int test_take_bmp(void)
     CHECK(resource.width == 2U && resource.height == 1U);
     CHECK(resource.bits_per_pixel == 24U && resource.bytes_per_pixel == 3U);
     CHECK(resource.pixels == pixels && resource.pixels[5] == 6U);
+    CHECK(strcmp((const char *)resource.allocation_00, "player.bmp") == 0);
+    CHECK(resource.opaque_14 == 0xAABBCCDDU);
+    CHECK(resource.conversion_option == 9U);
     CHECK(spinwin_image_resource_destroy(&resource, NULL, NULL) ==
           SPINWIN_IMAGE_RESOURCE_OK);
     return 0;
