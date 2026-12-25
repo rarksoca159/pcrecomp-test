@@ -28,8 +28,9 @@ typedef enum SpinWinImageResourceDispatchResult {
 
 /*
  * Read/release pair for the registry-compatible callback below. read_file
- * must return an owned, writable allocation through file_data; release_file
- * is called exactly once after a successful read, including decode failures.
+ * must return an owned, writable, nonnull allocation through file_data when
+ * it reports success. release_file is called exactly once for that allocation,
+ * including when decoding fails.
  */
 typedef int (*SpinWinImageResourceReadFileFn)(
     void *context,
@@ -64,6 +65,20 @@ SpinWinImageResourceDispatchResult spinwin_load_image_resource_data(
     size_t file_size,
     SpinWinImageResourceFormat *format_out);
 
+/*
+ * Read one resource through the supplied file backend and preserve the
+ * detailed read/decode/transfer result.
+ */
+SpinWinImageResourceDispatchResult spinwin_load_image_resource_path(
+    SpinWinImageResource *resource,
+    const char *path,
+    const SpinWinImageResourceFileBackend *backend,
+    SpinWinImageResourceFormat *format_out);
+
+/*
+ * Boolean adapter for SpinWinImageResourceLoadFn. Uses the detailed path API
+ * above and returns nonzero only when reading, decoding, and transfer succeed.
+ */
 /*
  * Direct callback adapter for SpinWinImageResourceLoadFn. context must point
  * to a SpinWinImageResourceFileBackend; path is the registered resource name.
