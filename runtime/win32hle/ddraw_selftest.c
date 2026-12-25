@@ -50,6 +50,108 @@ static uint32_t uniqueness(uint32_t s) {
 }
 static uint32_t refs(uint32_t obj) { return MEM32(obj + 4); }
 
+static uint32_t *make_rect(int left, int top, int right, int bottom) {
+    uint32_t *r = (uint32_t *)hle_alloc(16);
+    r[0] = (uint32_t)left, r[1] = (uint32_t)top;
+    r[2] = (uint32_t)right, r[3] = (uint32_t)bottom;
+    return r;
+}
+
+static uint16_t *pixel16(surf_t *s, int x, int y) {
+    return (uint16_t *)(s->px + (size_t)y * (size_t)s->pitch + (size_t)x * 2U);
+}
+
+/* Exercise the real IDirectDrawSurface::BltFast shim and its software blit. */
+static void test_bltfast_copy_and_source_colour_key(void) {
+    uint32_t dst = surface(5, 3, 0), src = surface(3, 2, 0);
+    surf_t *d = hle_dd_surf(dst), *s = hle_dd_surf(src);
+    uint32_t *source_rect = make_rect(1, 0, 3, 2);
+    uint32_t args[6] = { dst, 2, 1, src, A(source_rect), 0 };
+    uint32_t generation = d->gen;
+
+    for (int y = 0; y < s->h; ++y)
+        for (int x = 0; x < s->w; ++x)
+            *pixel16(s, x, y) = (uint16_t)(1 + y * s->w + x);
+    memset(d->px, 0xAA, (size_t)d->pitch * (size_t)d->h);
+
+    ok("BltFast returns DD_OK for a software copy",
+       call("IDirectDrawSurface::BltFast", 6, args) == 0);
+    ok("BltFast copies the requested source rectangle",
+       *pixel16(d, 2, 1) == 2 && *pixel16(d, 3, 1) == 3 &&
+       *pixel16(d, 2, 2) == 5 && *pixel16(d, 3, 2) == 6);
+    ok("BltFast leaves pixels outside the destination rectangle alone",
+       *pixel16(d, 1, 1) == 0xAAAA && *pixel16(d, 4, 2) == 0xAAAA);
+    ok("BltFast marks the destination surface changed", d->gen == generation + 1);
+
+    /* The 16-bit source key is inclusive; a keyed texel leaves the destination. */
+    uint32_t key_src = surface(3, 1, 0), key_dst = surface(3, 1, 0);
+    surf_t *ks = hle_dd_surf(key_src), *kd = hle_dd_surf(key_dst);
+    uint32_t *key = (uint32_t *)hle_alloc(8);
+    uint32_t *key_rect = make_rect(0, 0, 3, 1);
+    uint32_t set_key[3] = { key_src, 0x8, A(key) };
+    uint32_t key_args[6] = { key_dst, 0, 0, key_src, A(key_rect), 0x1 };
+    key[0] = key[1] = 0xF81F;
+    *pixel16(ks, 0, 0) = 0x1234;
+    *pixel16(ks, 1, 0) = 0xF81F;
+    *pixel16(ks, 2, 0) = 0x5678;
+    for (int x = 0; x < 3; ++x) *pixel16(kd, x, 0) = 0xAAAA;
+
+    ok("SetColorKey configures the BltFast source key",
+       call("IDirectDrawSurface::SetColorKey", 3, set_key) == 0);
+    ok("BltFast succeeds with DDBLTFAST_SRCCOLORKEY",
+       call("IDirectDrawSurface::BltFast", 6, key_args) == 0);
+    ok("BltFast skips the inclusive source-colour-key value",
+       *pixel16(kd, 0, 0) == 0x1234 &&
+       *pixel16(kd, 1, 0) == 0xAAAA &&
+       *pixel16(kd, 2, 0) == 0x5678);
+}
+
+static void test_bltfast_overlapping_self_copy_and_validation(void) {
+    uint32_t same = surface(4, 1, 0);
+    surf_t *s = hle_dd_surf(same);
+    uint32_t *rect = make_rect(0, 0, 3, 1);
+    uint32_t args[6] = { same, 1, 0, same, A(rect), 0 };
+
+    for (int x = 0; x < 4; ++x) *pixel16(s, x, 0) = (uint16_t)(x + 1);
+    ok("BltFast accepts an overlapping self-copy",
+       call("IDirectDrawSurface::BltFast", 6, args) == 0);
+    ok("BltFast snapshots source pixels before an overlapping self-copy",
+       *pixel16(s, 0, 0) == 1 && *pixel16(s, 1, 0) == 1 &&
+       *pixel16(s, 2, 0) == 2 && *pixel16(s, 3, 0) == 3);
+
+    uint32_t tiny = surface(2, 1, 0), target = surface(4, 1, 0);
+    surf_t *t = hle_dd_surf(target);
+    uint32_t *bad_rect = make_rect(0, 0, 3, 1);
+    uint32_t bad_args[6] = { target, 0, 0, tiny, A(bad_rect), 0 };
+    *pixel16(t, 0, 0) = 0x7777;
+    ok("BltFast rejects a source rectangle outside its surface",
+       call("IDirectDrawSurface::BltFast", 6, bad_args) == 0x80070057u);
+    ok("BltFast leaves the destination unchanged after rejection",
+       *pixel16(t, 0, 0) == 0x7777);
+}
+
+/* sf_Blt shares blit(): this verifies the nearest-neighbour scaled path. */
+static void test_blt_uses_nearest_neighbour_scaling(void) {
+    uint32_t dst = surface(4, 2, 0), src = surface(2, 1, 0);
+    surf_t *d = hle_dd_surf(dst), *s = hle_dd_surf(src);
+    uint32_t *destination_rect = make_rect(0, 0, 4, 2);
+    uint32_t *source_rect = make_rect(0, 0, 2, 1);
+    uint32_t args[6] = {
+        dst, A(destination_rect), src, A(source_rect), 0, 0
+    };
+
+    *pixel16(s, 0, 0) = 0x1111;
+    *pixel16(s, 1, 0) = 0x2222;
+    memset(d->px, 0, (size_t)d->pitch * (size_t)d->h);
+
+    ok("Blt accepts a source-to-destination size change",
+       call("IDirectDrawSurface::Blt", 6, args) == 0);
+    ok("Blt scales by nearest neighbour",
+       *pixel16(d, 0, 0) == 0x1111 && *pixel16(d, 1, 0) == 0x1111 &&
+       *pixel16(d, 2, 0) == 0x2222 && *pixel16(d, 3, 0) == 0x2222 &&
+       *pixel16(d, 0, 1) == 0x1111 && *pixel16(d, 3, 1) == 0x2222);
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -114,6 +216,10 @@ int main(void) {
     ok("a 4x4 cache after SetSurfaceDesc", st.tex->argb_w == 4 && st.tex->argb_h == 4);
     ok("its last texel is the new red", st.tex->argb[15] == 0xFFFF0000u);
     ok("its first the new blue", st.tex->argb[0] == 0xFF0000FFu);
+
+    test_bltfast_copy_and_source_colour_key();
+    test_bltfast_overlapping_self_copy_and_validation();
+    test_blt_uses_nearest_neighbour_scaling();
 
     if (!fails) printf("ok\n");
     return fails != 0;
