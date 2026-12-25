@@ -21,6 +21,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Game02 Golden Star](SPINWIN_GOLDEN_STAR.md) — hidden target selection, two door-state arrays, one-door-per-update reveals, and the 100-credit-per-covered-door reward.
 - [Game03 Scratch Cards](SPINWIN_SCRATCH_CARDS.md) — 16-card value setup, the 128-swap shuffle, permanent reveal behavior, ascending-index pair matching, five prize tiers, and result timing.
 - [Game12 Matching Doors](SPINWIN_MATCHING_DOORS.md) — 16 paired values, 128 random swaps, mismatch recovery, the special +2 pair, and the three-option spin/credit rewards.
+- [Game09 Spin Reward](SPINWIN_SPIN_REWARD.md) — exact +1/+2/−1 selector outcomes, shared counter updates, the negative clamp, and the event-1 completion gate.
 - [Game04 Horse Race movement and prizes](SPINWIN_HORSE_RACE.md) — four-horse progress/speed updates, random speed changes, global slowdown rule, finish ordering, and 4,000/750/250/0-credit prizes.
 - [Question Quiz data and interaction](SPINWIN_QUIZ_DATA.md) — all 62 embedded questions, random selection, 32-swap answer order, clicked-answer correctness check, and 2,000-credit award.
 - [Four Spades board generation](SPINWIN_FOUR_SPADES.md) — the 4×4 tile initialization, reserved spade value, and random row/column placement.
