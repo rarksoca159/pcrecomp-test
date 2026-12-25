@@ -36,7 +36,7 @@ SpinWinGoldenStarPickResult spinwin_golden_star_pick(
     uint32_t door_index)
 {
     if (state == NULL) {
-        return SPINWIN_GOLDEN_STAR_PICK_INVALID;
+        return SPINWIN_GOLDEN_STAR_PICK_INVALID_ARGUMENT;
     }
 
     if (door_index >= SPINWIN_GOLDEN_STAR_DOORS) {
