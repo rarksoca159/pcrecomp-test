@@ -70,6 +70,10 @@ This raw DWORD is loaded from and written to the third raw-word position in the 
 
 This proves that it is a saved in-progress/resume marker. The program checks only zero versus nonzero in the resume decision; the exact meaning of every possible nonzero value is not established, so this is not reduced to a C `bool`.
 
+## Three-choice menu selection index: `0x008EAF50`
+
+The menu renderer reads this global and uses its value plus 7 as the text-record index for one of the displayed menu labels (routine `0x00409A00`). In the click/selection path, the game increments the value and wraps it to zero when it reaches 3 (routine `0x00409C1E` onward). This establishes a three-entry cyclic menu selection index. The labels/meaning of the three choices are not assigned here because this field's rendering and cycling alone do not establish their text.
+
 ## Current `GameNN` board-resource index: `0x008EAD1C`
 
 When the screen/state selector `0x008EAC50` is 3 (the board/game screen path), the resource-name parser at `0x00407E60` first assigns `-1`, then reads the characters at offsets 4 and 5 of the current resource name and converts the two digits to an integer. For a name such as `Game01`, the result is 1; values `Game01` through `Game12` therefore produce indices 1 through 12.
