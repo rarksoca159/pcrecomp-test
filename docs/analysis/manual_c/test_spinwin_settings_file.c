@@ -137,6 +137,24 @@ static int test_string_bounds(void)
     return 0;
 }
 
+static int test_oversized_input_name_rejected(void)
+{
+    SpinWinSettings source;
+    SpinWinSettings decoded;
+    uint8_t buffer[2048];
+    size_t written = 0U;
+
+    fill_settings(&source);
+    CHECK(spinwin_settings_encode(&source, buffer, sizeof(buffer), &written) ==
+          SPINWIN_SETTINGS_OK);
+
+    /* The first name starts after the 316-byte pre-leaderboard prefix. */
+    memset(buffer + 316U, 'A', SPINWIN_SETTINGS_NAME_CAPACITY);
+    CHECK(spinwin_settings_decode(buffer, written, &decoded, NULL) ==
+          SPINWIN_SETTINGS_NAME_TOO_LONG);
+    return 0;
+}
+
 static int test_destination_bounds(void)
 {
     SpinWinSettings source;
@@ -153,6 +171,7 @@ int main(void)
     CHECK(test_round_trip_and_size() == 0);
     CHECK(test_truncated_input_does_not_mutate_output() == 0);
     CHECK(test_string_bounds() == 0);
+    CHECK(test_oversized_input_name_rejected() == 0);
     CHECK(test_destination_bounds() == 0);
     puts("SpinWin settings-file tests: PASS");
     return 0;
