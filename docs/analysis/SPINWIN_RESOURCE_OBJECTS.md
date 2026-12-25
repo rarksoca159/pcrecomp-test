@@ -11,7 +11,7 @@ The executable uses two separate structures that must not be conflated.
 The registry begins at `0x008EC77C` and the loops stop at `0x008ECB7C), incrementing by four bytes. This gives exactly 256 pointer slots.
 
 - `sub_0040C3B0` scans the table and compares the string pointer at object offset `+0x00` with a requested name. A match returns the existing object.
-- `sub_0040C510` rejects null/empty names, reuses a matching object when found, or allocates a new `0x48)-byte object in the first empty registry slot. It duplicates the name into offset `+0x00` and stores its additional argument at `+0x18`.
+- `sub_0040C510` rejects null/empty names, reuses a matching object when found, or allocates a new `0x48)-byte object in the first empty registry slot. It duplicates the name into offset `+0x00` and stores its pixel-conversion option at `+0x18`.
 - The table therefore behaves as a fixed-capacity named-resource registry. The complete semantic types of every object field are not recovered yet.
 
 The 256-entry count follows directly from the address interval:
@@ -21,12 +21,12 @@ The 256-entry count follows directly from the address interval:
 ### Name lookup and registration: sub_0040C3B0 / sub_0040C510
 
 - `sub_0040C3B0` walks the 256 slots in ascending order. For each populated slot it reads the NUL-terminated string pointer at resource `+0x00), compares it with the requested name using the helper at `0x0041C450), and returns the matching resource pointer when the comparison result is zero. The host reconstruction uses `strcmp`; the helper's standalone implementation is not recovered in the current readable-C set.
-- `sub_0040C510` rejects a null name or a name whose first byte is NUL. If lookup finds an existing object, it updates the DWORD at `+0x18) from its second argument and returns the same object. It does not reload an existing object's file.
-- If the name is new, the function finds the first empty slot, allocates a 0x48-byte resource object, duplicates the requested name into `+0x00), stores the second argument at `+0x18), and inserts the object into the registry before trying to load the file.
+- `sub_0040C510` rejects a null name or a name whose first byte is NUL. If lookup finds an existing object, it updates the pixel-conversion option at `+0x18) from its second argument and returns the same object. It does not reload an existing object's file.
+- If the name is new, the function finds the first empty slot, allocates a 0x48-byte resource object, duplicates the requested name into `+0x00), stores the pixel-conversion option at `+0x18), and inserts the object into the registry before trying to load the file.
 - The global DWORD at `0x008ECB7C) controls the resource-refresh cycle. When it is nonzero, the existing-object path clears `+0x14) and the new-object path returns without calling `sub_0040C490). When the flag is zero, a newly registered object is loaded immediately through `sub_0040C490(name, resource)`. If that load fails, the object has already been inserted and is not rolled back here.
 - If all 256 slots are occupied, the original reports an error and enters its fatal cleanup path instead of allocating an object.
 
-The meanings of the DWORD passed into `+0x18) are not fully assigned. The field at `+0x14) is now understood as the refresh mark: `sub_0040CBD0` writes `0xFFFFFFFF` to it on every current resource, while a call to `sub_0040C510` during the refresh clears it to zero for each resource still in use.
+The DWORD at `+0x18) is the pixel-conversion option forwarded unchanged by `sub_0040C790` to `sub_004102B0` for both primary and secondary surface uploads. Its individual nonzero mode values are not fully assigned. The field at `+0x14) is the refresh mark: `sub_0040CBD0` writes `0xFFFFFFFF` to it on every current resource, while a call to `sub_0040C510` during the refresh clears it to zero for each resource still in use.
 
 ### Resource mark-and-sweep refresh: sub_0040CBD0 / sub_0040CC00
 
