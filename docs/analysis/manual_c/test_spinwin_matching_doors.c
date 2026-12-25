@@ -20,23 +20,6 @@ static void zero_random_values(
     }
 }
 
-static int match_pair(
-    SpinWinMatchingDoorsState *state,
-    uint32_t first,
-    uint32_t second,
-    uint32_t *extra_spins)
-{
-    CHECK(spinwin_matching_doors_pick(state, first) ==
-          SPINWIN_MATCHING_DOORS_PICK_FIRST);
-    CHECK(spinwin_matching_doors_pick(state, second) ==
-          SPINWIN_MATCHING_DOORS_PICK_MATCH_PENDING);
-    CHECK(spinwin_matching_doors_resolve_pair(state, extra_spins) ==
-          ((state->matched_pairs + 1U == SPINWIN_MATCHING_DOORS_PAIRS) ?
-           SPINWIN_MATCHING_DOORS_RESOLVE_GAME_COMPLETED :
-           SPINWIN_MATCHING_DOORS_RESOLVE_MATCH_KEPT));
-    return 0;
-}
-
 static int test_initial_deck_and_shuffle(void)
 {
     double random_units[SPINWIN_MATCHING_DOORS_RANDOM_COUNT];
