@@ -6,12 +6,13 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Main window and message loop](SPINWIN_MAIN_LOOP.md) — window creation, `GetMessageA` / `PeekMessageA`, frame cadence, and the WinMain-like function at `0x0040F9D0`.
 - [Keyboard and mouse messages](SPINWIN_INPUT.md) — WNDPROC cases, key-state bytes, mouse buttons, double-click flags, and reference-counted mouse capture.
 - [Per-frame input](SPINWIN_FRAME_INPUT.md) — cursor sampling, frame-side keyboard-state consumption, text translation, and relative-mouse recentering.
+- [DirectDraw display setup](SPINWIN_DISPLAY_SETUP.md) — desktop color-depth branch, exclusive fullscreen flip chain, windowed off-screen surface, and HWND clipper.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — a standalone, testable C reconstruction of the object hit-test, key-state transitions, key-press query, and clip-bound helper. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior and the DirectDraw display-path decision. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
