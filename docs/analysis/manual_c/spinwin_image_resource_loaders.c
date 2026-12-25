@@ -146,6 +146,11 @@ SpinWinImageResourceResult spinwin_image_resource_take_gfx(
     if (!image->chunks.has_info || !image->chunks.has_image ||
         !image->chunks.has_end_marker ||
         image->chunks.auxiliary_rect_count > UINT32_MAX ||
+        image->width != image->chunks.info_fields.width ||
+        image->height != image->chunks.info_fields.height ||
+        image->source_bits_per_pixel !=
+            image->chunks.info_fields.bits_per_pixel ||
+        image->metadata_2c != image->chunks.info_fields.metadata_2c ||
         (image->chunks.palette_rgb == NULL &&
          image->chunks.palette_size != 0U) ||
         (image->chunks.auxiliary_rects == NULL &&
@@ -154,10 +159,20 @@ SpinWinImageResourceResult spinwin_image_resource_take_gfx(
         return SPINWIN_IMAGE_RESOURCE_INVALID_SOURCE;
     }
 
+    if (image->source_bits_per_pixel <= 8U &&
+        image->chunks.info_fields.palette_bank_count == 0U) {
+        return SPINWIN_IMAGE_RESOURCE_INVALID_SOURCE;
+    }
+
     if (image->source_bits_per_pixel == 8U) {
         if (image->bits_per_pixel != 24U ||
             image->bytes_per_pixel != 3U ||
-            raw_pixels_alias_image_chunk) {
+            raw_pixels_alias_image_chunk ||
+            image->chunks.palette_bank_count !=
+                (size_t)image->chunks.info_fields.palette_bank_count ||
+            image->chunks.palette_size !=
+                image->chunks.palette_bank_count * SPINWIN_GFX_PALETTE_SIZE ||
+            image->chunks.palette_rgb == NULL) {
             return SPINWIN_IMAGE_RESOURCE_INVALID_SOURCE;
         }
     } else {
