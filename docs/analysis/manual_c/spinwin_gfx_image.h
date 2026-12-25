@@ -8,12 +8,12 @@ extern "C" {
 #endif
 
 /*
- * Analysis-only result for the original GFX 8-bpp -> RGB24 path.
+ * Analysis-only result for the original GFX image-loading paths.
  *
- * chunks owns the parsed indexed IMGE data, CMAP palette banks, and CTBL
- * records. pixels owns the expanded RGB24 image. source_bits_per_pixel keeps
- * the original INFO value while bits_per_pixel / bytes_per_pixel describe
- * the returned pixels.
+ * For source 8-bpp images, pixels owns an expanded RGB24 buffer while chunks
+ * retains the parsed indexed IMGE data, CMAP banks, and CTBL records. For
+ * every other source depth, pixels aliases chunks.image_data and the original
+ * IMGE bytes are returned without conversion.
  */
 typedef struct SpinWinGfxLoadedImage {
     SpinWinGfxResource chunks;
@@ -28,15 +28,19 @@ typedef struct SpinWinGfxLoadedImage {
 } SpinWinGfxLoadedImage;
 
 /*
- * Composes the chunk parser and CTBL/CMAP rectangle expander.
+ * Composes the chunk parser with the recovered source-depth handling.
  *
- * This function currently reconstructs the executable's 8-bpp conversion
- * path only. It requires nonzero dimensions, a nonzero INFO palette-bank
- * count, exactly that many CMAP chunks, and enough indexed bytes for the
- * INFO width * height. Other source depths return SPINWIN_GFX_NOT_SUPPORTED.
+ * - 8-bpp: requires a nonzero INFO palette-bank count and exactly that many
+ *   parsed CMAP chunks, then expands CTBL rectangles to RGB24.
+ * - Other depths: preserve the raw IMGE payload; bits_per_pixel remains the
+ *   INFO value and bytes_per_pixel is (bits_per_pixel + 7) / 8. For source
+ *   depths <= 8, the original loader also requires a nonzero INFO palette
+ *   count before it accepts the resource.
  *
- * On failure, the output is reset and owns no allocations. On success, call
- * spinwin_gfx_loaded_image_destroy when finished with the result.
+ * The parser's chunks member owns the source bytes. On non-8-bpp results,
+ * pixels is a non-owning alias of chunks.image_data. On 8-bpp results,
+ * pixels owns a separate RGB24 buffer. The destructor handles both cases.
+ * On failure, the output is reset and owns no allocations.
  */
 SpinWinGfxResult spinwin_load_gfx_image(const uint8_t *file_data,
                                         size_t file_size,
