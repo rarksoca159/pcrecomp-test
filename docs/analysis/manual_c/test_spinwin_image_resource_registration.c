@@ -1,6 +1,7 @@
 #include "spinwin_image_resource_registry.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(condition) do { \
@@ -146,7 +147,7 @@ static int test_load_failure_keeps_registered_entry(void)
 static int test_invalid_arguments_and_missing_loader(void)
 {
     SpinWinImageResourceRegistry registry = {0};
-    SpinWinImageResource *resource = (SpinWinImageResource *)1;
+    SpinWinImageResource *resource = NULL;
     int created = 1;
 
     CHECK(spinwin_register_image_resource(
@@ -178,7 +179,6 @@ static int test_first_free_slot_and_full_registry(void)
 {
     SpinWinImageResourceRegistry registry = {0};
     SpinWinImageResource *resource = NULL;
-    LoaderState loader = {0U, 1, NULL, 1U};
     char names[SPINWIN_IMAGE_RESOURCE_REGISTRY_CAPACITY][16];
     int created = 0;
 
