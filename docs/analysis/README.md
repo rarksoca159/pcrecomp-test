@@ -24,6 +24,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Game09 Spin Reward](SPINWIN_SPIN_REWARD.md) — exact +1/+2/−1 selector outcomes, shared counter updates, the negative clamp, and the event-1 completion gate.
 - [Game10 Bonus Prize Pick](SPINWIN_BONUS_PRIZE_PICK.md) — four credit awards, their original text and UI refresh pointers, and the event-1 label trigger.
 - [Game11 2× Prize Multiplier](SPINWIN_DOUBLE_PRIZE.md) — first-time ownership, already-owned behavior, the positive-only Fortune spin decrement, and the update-event label gate.
+- [2× Prize multiplier countdown](SPINWIN_DOUBLE_PRIZE_TIMER.md) — countdown gating, 64-step ownership-flag phase, and the one-time doubling transition at 320.
 - [Game04 Horse Race movement and prizes](SPINWIN_HORSE_RACE.md) — four-horse progress/speed updates, random speed changes, global slowdown rule, finish ordering, and 4,000/750/250/0-credit prizes.
 - [Question Quiz data and interaction](SPINWIN_QUIZ_DATA.md) — all 62 embedded questions, random selection, 32-swap answer order, clicked-answer correctness check, and 2,000-credit award.
 - [Four Spades board generation](SPINWIN_FOUR_SPADES.md) — the 4×4 tile initialization, reserved spade value, and random row/column placement.
