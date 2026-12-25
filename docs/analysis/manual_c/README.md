@@ -32,7 +32,16 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, and mouse-capture reference counting. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, and the 14/15/32-bpp display-path cases. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+
+Build the display-plan test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_display_plan.c test_spinwin_display_plan.c \
+  -o test_spinwin_display_plan
+./test_spinwin_display_plan
+~~~
 
 ## Important limits
 
