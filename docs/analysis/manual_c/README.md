@@ -27,6 +27,8 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_visit_bitmap_glyph_draws` | `sub_00412200` | Emits callback draw requests with the glyph source rectangle, truncated destination position, and per-glyph pen advance. |
 | `spinwin_visit_centered_bitmap_glyph_draws` | `sub_004122A0` | Measures text, subtracts signed half-width from center X, then emits glyph draw requests. |
 | `spinwin_clip_blit_rect` | clipping portion of `sub_0040E0E0` | Clips destination rectangles to inclusive bounds and offsets the source rectangle to match. |
+| `spinwin_visit_clipped_bitmap_glyph_draws` | `sub_00412200` + `sub_0040E0E0` | Combines glyph placement with source-preserving clipping, forwarding only visible requests. |
+| `spinwin_visit_clipped_centered_bitmap_glyph_draws` | `sub_004122A0` + `sub_0040E0E0` | Combines text centering, glyph placement, and viewport clipping. |
 
 ## Build the small local test
 
@@ -44,7 +46,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, RGB24-to-15/16 conversion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, and source-preserving DirectDraw rectangle clipping. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, RGB24-to-15/16 conversion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, source-preserving DirectDraw rectangle clipping, and the combined clipped text pipeline. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
@@ -119,6 +121,17 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_text_draw.c test_spinwin_text_draw.c \
   -o test_spinwin_text_draw
 ./test_spinwin_text_draw
+~~~
+
+
+Build the combined centered-and-clipped text-pipeline test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_blit_clip.c spinwin_text_metrics.c spinwin_text_draw.c \
+  spinwin_text_pipeline.c test_spinwin_text_pipeline.c \
+  -o test_spinwin_text_pipeline
+./test_spinwin_text_pipeline
 ~~~
 
 ## Important limits
