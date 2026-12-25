@@ -4,6 +4,17 @@
 #include <stdio.h>
 #include <string.h>
 
+static void test_rgb_color_packing(void)
+{
+    assert(spinwin_pack_rgb_for_depth(0xFFU, 0x00U, 0xFFU, 15U) == 0x7C1FU);
+    assert(spinwin_pack_rgb_for_depth(0xFFU, 0x00U, 0xFFU, 16U) == 0xF81FU);
+    assert(spinwin_pack_rgb_for_depth(0x12U, 0x34U, 0x56U, 24U) == 0x123456U);
+    assert(spinwin_pack_rgb_for_depth(0x12U, 0x34U, 0x56U, 32U) == 0x123456U);
+    assert(spinwin_pack_rgb_for_depth(0x12U, 0x34U, 0x56U, 8U) == 0x80U);
+    assert(spinwin_pack_rgb_for_depth(0x12U, 0x34U, 0x56U, 7U) == 0U);
+    assert(spinwin_pack_rgb_for_depth(0x12U, 0x34U, 0x56U, 33U) == 0U);
+}
+
 static void test_mirror_16_bit_rows_with_padding(void)
 {
     uint16_t pixels[2][6] = {
@@ -114,6 +125,7 @@ static void test_invalid_inputs_are_rejected(void)
 
 int main(void)
 {
+    test_rgb_color_packing();
     test_mirror_16_bit_rows_with_padding();
     test_mirror_24_bit_pixels();
     test_mirror_32_bit_pixels();
