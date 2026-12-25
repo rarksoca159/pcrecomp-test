@@ -70,6 +70,23 @@ The 12-byte `SECURITY_ATTRIBUTES` contains a null security descriptor and `bInhe
 
 The analysis-only adapter packages these values in `spinwin_win32_file_open_options_for_read()`. Its test checks access, sharing, disposition, attributes, template handle, security-attribute length, and handle inheritance. The adapter remains configurable for other modes.
 
+## Recognized suffix characters
+
+The parser also recognizes additional suffix characters. The uppercase and lowercase forms are distinct:
+
+| Character | Parser-state change | Win32 effect or known role |
+|---|---|---|
+| `D` | Sets mode bit `0x40` | Adds `FILE_FLAG_DELETE_ON_CLOSE` (`0x04000000`) |
+| `R` | Sets mode bit `0x10` | Adds `FILE_FLAG_RANDOM_ACCESS` (`0x10000000`) |
+| `S` | Sets mode bit `0x20` | Adds `FILE_FLAG_SEQUENTIAL_SCAN` (`0x08000000`) |
+| `T` | Sets mode bit `0x1000` | Adds `FILE_ATTRIBUTE_TEMPORARY` (`0x100`) |
+| `b` | Sets mode bit `0x4000` in the high byte | Binary-stream mode flag |
+| `t` | Sets mode bit `0x8000` in the high byte | Text-stream mode flag |
+| `c` | Clears bit `0x4000` in the separate stream-state word | Stream-state option; downstream meaning not fully assigned |
+| `n` | Sets bit `0x4000` in the separate stream-state word | Mutually exclusive with `c`; downstream meaning not fully assigned |
+
+The parser keeps `b` and `t` mutually exclusive. It also prevents duplicate `+`, `D`, and `T` modifiers, treats `R` and `S` as mutually exclusive, and treats `c` and `n` as mutually exclusive. The `D`, `R`, `S`, and uppercase `T` mode bits are translated by `sub_0041A756` into the Win32 attribute/flag values shown above; the lowercase `b` and `t` flags remain in the CRT stream-mode state rather than changing the read-mode access/share/disposition mapping.
+
 ## Remaining data-section uncertainty
 
 The literal bytes beginning at `0x004236AC` are not embedded in `functions.json`, `pe-analysis.json`, or the checked-in split C source. The caller and parser establish the pointer and its role, and the file path is the read-mode path, but the exact suffix characters (for example, the distinction between `r` and `rb`) cannot be stated from the current checked-in evidence. The parser's suffix branches are visible in `sub_0041648C`; recovering the precise common string requires the original executable's data bytes.
