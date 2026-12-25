@@ -14,7 +14,8 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_update_clip_bounds` | `sub_0040D310` | Applies negative-edge filtering and client-bound clamping. |
 | `spinwin_key_down` / `spinwin_key_up` | WNDPROC at `sub_0040F660` | Writes the new-key/new-release states and keyboard-changed flag; Escape can request shutdown. |
 | `spinwin_capture_acquire` / `spinwin_capture_release` | `sub_0040D2C0` / `sub_0040D2F0` | Preserves the original reference-counted SetCapture/ReleaseCapture behavior. |
-| `spinwin_left_*` / `spinwin_right_*` | WNDPROC at `sub_0040F660` | Writes left/right pressed and double-click state values.
+| `spinwin_left_*` / `spinwin_right_*` | WNDPROC at `sub_0040F660` | Writes left/right pressed and double-click state values. |
+| `spinwin_choose_display_plan` | part of `sub_0040D750` | Reconstructs the desktop BITSPIXEL threshold, 16-bit fullscreen fallback, and surface/clipper setup constants. |
 
 ## Build the small local test
 
