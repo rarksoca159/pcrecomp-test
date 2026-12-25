@@ -97,7 +97,9 @@ The standalone reconstruction is `spinwin_upload_registered_resources`. It prese
 
 The remaining object fields at `+0x20), `+0x24), `+0x28), `+0x40), and `+0x44) are observed as separately released allocations, but their detailed meanings are not assigned here.
 
-The common host-side logical field map is represented by `SpinWinImageResource` in `manual_c/spinwin_image_resource.h`. It is deliberately not a packed guest overlay: host pointers retain native width, while comments map each known field to its guest offset. `spinwin_image_resource_destroy` models the member cleanup in `sub_0040C400`; its release callback stands in for the COM `Release` call in `sub_0040DC60`. The outer 0x48-byte allocation is still owned by the registry caller, matching `sub_0040CB20`.
+The common host-side logical field map is represented by `SpinWinImageResource` in `manual_c/spinwin_image_resource.h`. It is deliberately not a packed guest overlay: host pointers retain native width, while comments map each known field to its guest offset. `spinwin_image_resource_destroy` models the member cleanup in `sub_0040C400`; its release callback stands in for the COM `Release` call in `sub_0040DC60`. The outer 0x48-byte guest allocation is separately owned by the registry caller, matching `sub_0040CB20`.
+
+The registry-level reconstruction is `spinwin_destroy_image_resource_registry` in `manual_c/spinwin_image_resource_registry.c`. It scans all 256 slots in ascending order, calls the member destructor, frees the outer host resource object, and clears its slot. Before mutation, it checks that every required surface-release callback is available and that no object pointer appears twice in the registry. The wrapper's registry is a host-side array of native pointers, not the original 32-bit 1024-byte pointer table.
 
 The decoder adapters in `spinwin_image_resource_loaders.c` now move BMP, ILBM, and GFX outputs into this common resource shape. BMP supplies top-down RGB24 pixels; ILBM supplies chunky palette indices, plane count, and a heap copy of its 768-byte palette; GFX supplies either expanded RGB24 or its original raw-depth IMGE bytes, plus any palette and auxiliary records. The source decoder result is cleared after a successful transfer so there is one owner for every allocation.
 
@@ -117,6 +119,21 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ~~~
 
 This models only the record-release path. It does not recreate the original allocator, resource loader, or Android renderer.
+
+Build the member and registry destructor tests from `docs/analysis/manual_c`:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_image_resource.c test_spinwin_image_resource.c \
+  -o test_spinwin_image_resource
+./test_spinwin_image_resource
+
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_image_resource.c spinwin_image_resource_registry.c \
+  test_spinwin_image_resource_registry.c \
+  -o test_spinwin_image_resource_registry
+./test_spinwin_image_resource_registry
+~~~
 
 The missing-surface creation wrapper is reconstructed separately as `spinwin_ensure_resource_surfaces` in `spinwin_surface_create.c`. The callback models the lower-level `sub_0040DBB0` call; the wrapper itself preserves the early-return condition, magenta key conversion, source-key setup, optional-secondary condition, and final `sub_0040C790` dispatch.
 
