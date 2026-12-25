@@ -162,6 +162,27 @@ static int test_pitch_padding_and_same_format(void)
     return 0;
 }
 
+static int test_conversion_pitch_padding(void)
+{
+    const uint8_t source[18] = {
+        0xF3U, 0x86U, 0x1FU, 0x12U, 0xF8U, 0xE7U, 0xAAU, 0xAAU, 0xAAU,
+        0x21U, 0x42U, 0x63U, 0x84U, 0xA5U, 0xC6U, 0xBBU, 0xBBU, 0xBBU
+    };
+    uint8_t destination[16];
+
+    memset(destination, 0xCC, sizeof(destination));
+    CHECK(spinwin_convert_surface_pixels(destination, 16U, 4U,
+                                         source, 24U, 3U,
+                                         2U, 2U, NULL, 0U) ==
+          SPINWIN_SURFACE_CONVERT_OK);
+    CHECK(memcmp(destination, (uint8_t[]){0x23U, 0xF4U, 0xDCU, 0x17U}, 4U) == 0);
+    CHECK(destination[4] == 0xCCU && destination[7] == 0xCCU);
+    CHECK(memcmp(destination + 8U,
+                 (uint8_t[]){0x0CU, 0x22U, 0x38U, 0x85U}, 4U) == 0);
+    CHECK(destination[12] == 0xCCU && destination[15] == 0xCCU);
+    return 0;
+}
+
 static int test_status_and_zero_size(void)
 {
     uint8_t destination[8] = {0xA5U};
@@ -195,6 +216,7 @@ int main(void)
     CHECK(test_15_and_16_bit_conversions() == 0);
     CHECK(test_24_and_32_bit_conversions() == 0);
     CHECK(test_pitch_padding_and_same_format() == 0);
+    CHECK(test_conversion_pitch_padding() == 0);
     CHECK(test_status_and_zero_size() == 0);
     puts("SpinWin surface-conversion tests: PASS");
     return 0;
