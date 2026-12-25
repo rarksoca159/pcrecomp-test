@@ -41,9 +41,14 @@ static size_t make_gfx(uint8_t *file, int include_table, int include_end)
     memset(file, 0, 2048U);
     memset(info, 0, sizeof(info));
     memset(palette, 0, sizeof(palette));
-    for (size_t i = 0U; i < sizeof(info); ++i) {
-        info[i] = (uint8_t)(0x10U + i);
-    }
+    put_u32_le(info + 0U, 2U);             /* width */
+    put_u32_le(info + 4U, 2U);             /* height */
+    put_u32_le(info + 8U, 8U);             /* source bpp */
+    put_u32_le(info + 12U, 0xA1B2C3D4U);   /* resource +0x2C metadata */
+    put_u32_le(info + 16U, 0x55667788U);   /* consumed, discarded */
+    put_u32_le(info + 20U, 1U);            /* palette-bank count */
+    put_u32_le(info + 24U, 0x10203040U);   /* skipped */
+    put_u32_le(info + 28U, 0x50607080U);   /* skipped */
     for (size_t i = 0U; i < sizeof(palette); ++i) {
         palette[i] = (uint8_t)i;
     }
@@ -82,6 +87,20 @@ static int test_probe_and_basic_chunks(void)
     CHECK(spinwin_load_gfx_chunks(file, size, &resource) == SPINWIN_GFX_OK);
     CHECK(resource.has_info == 1 && resource.has_image == 1);
     CHECK(resource.has_end_marker == 1);
+    CHECK(resource.info_fields.width == 2U);
+    CHECK(resource.info_fields.height == 2U);
+    CHECK(resource.info_fields.bits_per_pixel == 8U);
+    CHECK(resource.info_fields.metadata_2c == 0xA1B2C3D4U);
+    CHECK(resource.info_fields.discarded_dword_4 == 0x55667788U);
+    CHECK(resource.info_fields.palette_bank_count == 1U);
+    CHECK(resource.info_fields.skipped_dword_6 == 0x10203040U);
+    CHECK(resource.info_fields.skipped_dword_7 == 0x50607080U);
+    CHECK(memcmp(resource.info,
+                 (uint8_t[]){2U,0U,0U,0U, 2U,0U,0U,0U,
+                             8U,0U,0U,0U, 0xD4U,0xC3U,0xB2U,0xA1U,
+                             0x88U,0x77U,0x66U,0x55U, 1U,0U,0U,0U,
+                             0x40U,0x30U,0x20U,0x10U,
+                             0x80U,0x70U,0x60U,0x50U}, 32U) == 0);
     CHECK(resource.image_size == 4U);
     CHECK(memcmp(resource.image_data, (uint8_t[]){0U,1U,2U,3U}, 4U) == 0);
     CHECK(resource.palette_bank_count == 1U);
@@ -111,6 +130,7 @@ static int test_multiple_palette_banks_and_unknown_chunk(void)
 
     memset(file, 0, sizeof(file));
     memset(palette1, 0x77, sizeof(palette1));
+    put_u32_le(info + 20U, 2U); /* Two CMAP banks in this sample. */
     put_u32_le(file, UINT32_C(0x47465831));
     offset = put_chunk(file, offset, UINT32_C(0x494E464F),
                        info, sizeof(info));
@@ -125,6 +145,7 @@ static int test_multiple_palette_banks_and_unknown_chunk(void)
     offset = put_chunk(file, offset, UINT32_C(0x454E4446), NULL, 0U);
 
     CHECK(spinwin_load_gfx_chunks(file, offset, &resource) == SPINWIN_GFX_OK);
+    CHECK(resource.info_fields.palette_bank_count == 2U);
     CHECK(resource.palette_bank_count == 2U);
     CHECK(resource.palette_size == 2U * SPINWIN_GFX_PALETTE_SIZE);
     CHECK(resource.palette_rgb[SPINWIN_GFX_PALETTE_SIZE] == 0x77U);
