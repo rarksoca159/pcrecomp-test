@@ -40,11 +40,13 @@ static int test_cleanup_order_and_zeroing(void)
     resource.transparency_mask = (uint8_t *)malloc(4U);
     resource.palette = (uint8_t *)malloc(32U);
     resource.auxiliary_records = malloc(40U);
+    resource.allocation_44 = malloc(24U);
     CHECK(resource.allocation_00 != NULL);
     CHECK(resource.pixels != NULL);
     CHECK(resource.transparency_mask != NULL);
     CHECK(resource.palette != NULL);
     CHECK(resource.auxiliary_records != NULL);
+    CHECK(resource.allocation_44 != NULL);
 
     primary.opaque_00 = &primary_token;
     primary.surface_interface_10 = &primary_token;
@@ -81,6 +83,7 @@ static int test_cleanup_order_and_zeroing(void)
     CHECK(resource.secondary_surface == NULL);
     CHECK(resource.auxiliary_record_count == 0U);
     CHECK(resource.auxiliary_records == NULL);
+    CHECK(resource.allocation_44 == NULL);
     return 0;
 }
 
