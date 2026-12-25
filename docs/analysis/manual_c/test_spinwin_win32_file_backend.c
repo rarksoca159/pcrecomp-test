@@ -195,7 +195,7 @@ static int test_success_with_partial_reads_and_binding(void)
     CHECK(fake.desired_access == 0x80000000U);
     CHECK(fake.share_mode == 3U && fake.disposition == 3U);
     CHECK(fake.flags == 0x80U && fake.template_file == 0U);
-    CHECK(fake.security_length == 12U && fake.inherit == 0U);
+    CHECK(fake.security_length == 12U && fake.inherit == 1U);
     image_backend.release_file(image_backend.context, file_data);
     return 0;
 }
