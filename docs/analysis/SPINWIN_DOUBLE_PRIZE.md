@@ -36,5 +36,6 @@ On callback event 1, the function checks `0x008ED618`. Only the exact value `400
 The standalone C implementation models the persistent ownership flag, the already-owned marker write, the positive-only Fortune spin decrement, and the event-1 label gate. It returns the original message address and the global address passed to the common pre-branch helper rather than invoking the game's display/helper functions. Sound, text rendering, hit-testing, and animation are not implemented.
 
 The separate multiplier countdown/flag transition is in [the focused `sub_004043A0` extraction](SPINWIN_DOUBLE_PRIZE_TIMER.md). It explains how the display-phase flag toggles and when the pending value is doubled.
+The remaining frame/payout lifecycle of that same callback is reconstructed in [the complete 2× Prize animation and payout note](SPINWIN_DOUBLE_PRIZE_ANIMATION.md).
 
 The module is analysis-only, not linked into the Android runtime, and has not been Android-build or device tested. The callback bytes were cross-checked against the supplied `SpinWin.exe` as well as `recomp_0000_part03.c`.
