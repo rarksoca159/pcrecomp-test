@@ -11,8 +11,12 @@ static uint32_t make_source_color_key(
     uint32_t destination_key;
 
     if (resource->source_bits_per_pixel == 16U) {
-        const uint16_t source_key = (uint16_t)spinwin_pack_rgb_for_depth(
+        const uint32_t packed_source_key = spinwin_pack_rgb_for_depth(
             0xFFU, 0x00U, 0xFFU, 16U);
+        const uint8_t source_key[2] = {
+            (uint8_t)packed_source_key,
+            (uint8_t)(packed_source_key >> 8U)
+        };
 
         /*
          * sub_004110D0 converts this one packed RGB565 pixel by calling
@@ -24,7 +28,7 @@ static uint32_t make_source_color_key(
             (uint8_t *)&destination_key,
             destination_bits_per_pixel,
             1U,
-            (const uint8_t *)&source_key,
+            source_key,
             16U,
             1U,
             1U,
