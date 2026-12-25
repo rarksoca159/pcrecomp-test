@@ -162,13 +162,7 @@ static SpinWinWin32FileBackend make_backend(FakeWin32 *fake)
     api.set_last_error = fake_set_last_error;
     api.context = fake;
 
-    memset(&options, 0, sizeof(options));
-    options.desired_access = 0x80000000U;
-    options.share_mode = 3U;
-    options.creation_disposition = 3U;
-    options.flags_and_attributes = 0x80U;
-    options.inherit_handle = 0U;
-    options.template_file = 0U;
+    options = spinwin_win32_file_open_options_for_read();
 
     (void)spinwin_win32_file_backend_init(&backend, &api, &options);
     return backend;
