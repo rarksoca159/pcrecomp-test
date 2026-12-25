@@ -274,7 +274,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_image_resource
 ~~~
 
-Build the named image-resource lookup/registration test:
+Build the named image-resource lookup/registration and mark-and-sweep refresh test:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
