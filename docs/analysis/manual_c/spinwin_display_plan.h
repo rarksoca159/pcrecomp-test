@@ -17,6 +17,11 @@ typedef enum SpinWinPixelFormatSource {
     SPINWIN_PIXEL_FORMAT_PRIMARY_SURFACE = 1
 } SpinWinPixelFormatSource;
 
+typedef struct SpinWinDisplayToggleRequest {
+    uint32_t new_mode_flag;
+    uint32_t new_bits_per_pixel;
+} SpinWinDisplayToggleRequest;
+
 typedef struct SpinWinDisplayPlan {
     SpinWinDisplayPath path;
     uint32_t cooperative_level_flags;
@@ -41,6 +46,14 @@ typedef struct SpinWinDisplayPlan {
  */
 int spinwin_choose_display_plan(uint32_t desktop_bits_per_pixel,
                                 SpinWinDisplayPlan *plan);
+
+/*
+ * Reconstructs the mode-toggle request selected by the game action path.
+ * The toggle is suppressed when desktop BITSPIXEL is below 15.
+ */
+int spinwin_choose_display_toggle(uint32_t desktop_bits_per_pixel,
+                                  uint32_t current_mode_flag,
+                                  SpinWinDisplayToggleRequest *request);
 
 #ifdef __cplusplus
 }
