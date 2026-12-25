@@ -1,4 +1,5 @@
 #include "spinwin_surface_create.h"
+#include "spinwin_surface_pool.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -245,11 +246,87 @@ static int test_secondary_attempt_continues_after_primary_creation_failure(void)
     return 0;
 }
 
+typedef struct FakePoolCreate {
+    size_t calls;
+    uint32_t interface_base;
+    int32_t returned_pitch;
+    SpinWinCreateSurfaceDesc descs[2];
+} FakePoolCreate;
+
+static uint32_t fake_pool_create_surface(void *context,
+                                         SpinWinCreateSurfaceDesc *desc,
+                                         uint32_t *surface_interface_out)
+{
+    FakePoolCreate *fake = context;
+    const size_t index = fake->calls++;
+
+    if (index >= 2U) {
+        return UINT32_C(0x80004005);
+    }
+    desc->pitch = fake->returned_pitch;
+    fake->descs[index] = *desc;
+    *surface_interface_out = fake->interface_base + (uint32_t)index;
+    return 0U;
+}
+
+static int test_resource_creation_composes_with_the_64_slot_pool(void)
+{
+    FakeCreateBackend fake = {0};
+    FakePoolCreate fake_pool = {0};
+    SpinWinSurfaceRecord pool_records[SPINWIN_SURFACE_POOL_CAPACITY] = {{0}};
+    SpinWinSurfacePoolBackend pool = {
+        pool_records, fake_pool_create_surface, &fake_pool
+    };
+    SpinWinSurfaceCreateBackend backend = make_backend(&fake, 16U);
+    SpinWinSurfaceUploadResource resource = {0};
+    SpinWinSurfaceEnsureOutcome outcome;
+    const uint8_t source_pixels[8U * 6U * 3U] = {0};
+
+    g_fake = &fake;
+    fake_pool.interface_base = UINT32_C(0x500);
+    fake_pool.returned_pitch = 20;
+    resource.width = 8U;
+    resource.height = 6U;
+    resource.source_bits_per_pixel = 24U;
+    resource.source_pixels = source_pixels;
+
+    backend.create_offscreen_surface = spinwin_surface_pool_create_callback;
+    backend.create_context = &pool;
+
+    CHECK(spinwin_ensure_resource_surfaces(&resource, 1U, &backend, &outcome) ==
+          SPINWIN_SURFACE_ENSURE_OK);
+    CHECK(fake_pool.calls == 2U);
+    CHECK(resource.primary_surface == &pool_records[0]);
+    CHECK(resource.secondary_surface == &pool_records[1]);
+    CHECK(pool_records[0].guest_surface_interface == 0x500U);
+    CHECK(pool_records[1].guest_surface_interface == 0x501U);
+    CHECK(pool_records[0].occupied_tag == UINT32_MAX);
+    CHECK(pool_records[1].occupied_tag == UINT32_MAX);
+    CHECK(pool_records[0].reserved[0] == 8U);
+    CHECK(pool_records[0].reserved[1] == 6U);
+    CHECK(pool_records[0].reserved[2] == 28U);
+    CHECK(fake_pool.descs[0].size == 0x6CU);
+    CHECK(fake_pool.descs[0].flags == 0x0FU);
+    CHECK(fake_pool.descs[0].width == 8U &&
+          fake_pool.descs[0].height == 6U);
+    CHECK(fake_pool.descs[0].caps == 0x40U);
+    CHECK(fake.color_key_count == 2U);
+    CHECK(fake.color_key_surface[0] == 0x500U);
+    CHECK(fake.color_key_surface[1] == 0x501U);
+    CHECK(fake.color_key_low[0] == 0xF81FU &&
+          fake.color_key_low[1] == 0xF81FU);
+    CHECK(fake.upload_count == 1U);
+    CHECK(fake.upload_saw_primary == 1 &&
+          fake.upload_saw_secondary == 1);
+    return 0;
+}
+
 int main(void)
 {
     CHECK(test_16_bpp_key_is_converted_to_display_depth() == 0);
     CHECK(test_secondary_creation_and_existing_primary_early_return() == 0);
     CHECK(test_secondary_attempt_continues_after_primary_creation_failure() == 0);
+    CHECK(test_resource_creation_composes_with_the_64_slot_pool() == 0);
     puts("SpinWin surface-create tests: PASS");
     return 0;
 }
