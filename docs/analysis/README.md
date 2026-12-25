@@ -12,8 +12,9 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Win32 file-open mode parser](SPINWIN_FILE_MODE.md) — recovered `r`/`w`/`a` and `+` flags, CRT share selector conversion, `CreateFileA` arguments, and the PE-confirmed `rb` image-read / `wb` settings-write strings.
 - [Win32 descriptor and stream I/O](SPINWIN_STREAM_IO.md) — descriptor-table layout, low-level ReadFile, SetFilePointer error handling, close behavior, and the mode-dependent text translation path.
 - [Settings-file serialization](SPINWIN_SETTINGS_FORMAT.md) — the exact `settings.bin` load/save field order, primitive encodings, 50 string/value records, and file-size accounting.
-- [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, and the prize-wheel sector/rotation animation state.
+- [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, the 2× prize-multiplier flag, fresh-game counter, and the prize-wheel sector/rotation animation state.
 - [Saved grid and matching-card arrays](SPINWIN_SETTINGS_GAME_ARRAYS.md) — the shuffled 16-position matching values, per-position state, and the two 5-by-5 cell arrays.
+- [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.
 - [DirectDraw pixel conversion](SPINWIN_PIXEL_CONVERSION.md) — pitch-aware same-depth copies, the complete format matrix, and the recovered serpentine 24-to-15/16-bpp error-diffusion kernel.
 - [DirectDraw rendering](SPINWIN_RENDERING.md) — Flip/Blt presentation, lost-surface recovery, device teardown, and viewport bounds.
 - [Interaction objects](SPINWIN_OBJECT_INPUT.md) — 32-entry object table, pointer hit-testing, current-target update, and per-frame object processing.
