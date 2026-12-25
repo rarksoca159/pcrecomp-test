@@ -125,6 +125,25 @@ static int test_rejects_unsupported_depth_and_palette_mismatch(void)
     CHECK(spinwin_load_gfx_image(file, file_size, &image) ==
           SPINWIN_GFX_MISSING_DATA);
     CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
+
+    /* Extra CMAP data exceeds the palette allocation declared in INFO. */
+    file_size = make_valid_8bpp_gfx(file);
+    {
+        const size_t ctbl_offset =
+            4U + 8U + SPINWIN_GFX_INFO_SIZE +
+            8U + 4U +
+            8U + SPINWIN_GFX_PALETTE_SIZE;
+        uint8_t extra_palette[SPINWIN_GFX_PALETTE_SIZE] = {0};
+
+        memmove(file + ctbl_offset + 8U + SPINWIN_GFX_PALETTE_SIZE,
+                file + ctbl_offset, file_size - ctbl_offset);
+        put_chunk(file, ctbl_offset, UINT32_C(0x434D4150),
+                  extra_palette, sizeof(extra_palette));
+        file_size += 8U + sizeof(extra_palette);
+    }
+    CHECK(spinwin_load_gfx_image(file, file_size, &image) ==
+          SPINWIN_GFX_INVALID_CHUNK);
+    CHECK(image.pixels == NULL && image.chunks.image_data == NULL);
     return 0;
 }
 
