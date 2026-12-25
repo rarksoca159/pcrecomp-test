@@ -26,7 +26,7 @@ If the result is negative or greater than or equal to the glyph count, the chara
 
 The input byte is sign-extended by the machine code. Bytes with the high bit set are negative and normally fail the glyph-index lower-bound check; this is not a Unicode text renderer.
 
-The menu/game code commonly supplies character base `0x24`, shifting the glyph lookup index by four relative to the base-`0x20` case.
+The menu/game code commonly supplies character base `0x24`, shifting the glyph lookup index by four relative to the base-`0x20` case. The separate 2× Prize progress-timer callsite (`sub_00402810`) supplies character base `0x57` and letter spacing `0`; for example, an uppercase `A` resolves to glyph index 120 (`65 + 87 - 32`). That call reads the live text buffer at `0x008EA82C` and the font object at `0x008EA600`.
 
 ## 2. Per-glyph drawing: sub_00412200
 
@@ -92,7 +92,7 @@ The resulting source RECT uses exclusive right/bottom edges: source origin plus 
 
 The manual C module contains two pieces:
 
-- `spinwin_measure_bitmap_text_width` reconstructs `sub_004121B0`, including signed-byte glyph indexing, skipped out-of-range characters, and per-glyph advances.
+- `spinwin_measure_bitmap_text_width` reconstructs `sub_004121B0`, including signed-byte glyph indexing, skipped out-of-range characters, and per-glyph advances. The 2× Prize frame-callback extraction now invokes this helper directly with the original `0x57` character base and zero spacing instead of taking a precomputed width.
 - `spinwin_visit_bitmap_glyph_draws` reconstructs glyph selection, source rectangles, destination offsets, integer coordinate conversion, and pen advance in `sub_00412200`.
 - `spinwin_visit_centered_bitmap_glyph_draws` reconstructs the width-measurement and half-width offset in `sub_004122A0`.
 - `spinwin_clip_blit_rect` reconstructs the rectangle clipping and source-coordinate adjustment in `sub_0040E0E0`.
