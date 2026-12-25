@@ -1,6 +1,6 @@
 # Spin & Win — named resources and DirectDraw surface lifetime
 
-> Manual reconstruction from SpinWin.exe. This is analysis documentation, not original source or Ghidra output. The accompanying C module is a host-testable model of one cleanup routine, not a complete reconstruction of the resource system.
+> Manual reconstruction from SpinWin.exe. This is analysis documentation, not original source or Ghidra output. The companion C modules are isolated, host-testable reconstructions of selected resource lifecycle paths; they are not a complete replacement for the original resource system.
 
 ## 1. Two distinct tables
 
@@ -113,11 +113,25 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 This models only the record-release path. It does not recreate the original allocator, resource loader, or Android renderer.
 
+The missing-surface creation wrapper is reconstructed separately as `spinwin_ensure_resource_surfaces` in `spinwin_surface_create.c`. The callback models the lower-level `sub_0040DBB0` call; the wrapper itself preserves the early-return condition, magenta key conversion, source-key setup, optional-secondary condition, and final `sub_0040C790` dispatch.
+
+Build its isolated dispatch test with:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_create.c spinwin_surface_access.c spinwin_pixel_ops.c \
+  test_spinwin_surface_create.c -o test_spinwin_surface_create
+./test_spinwin_surface_create
+~~~
+
+This test uses the real RGB packer and color-key wrapper but stubs the one-pixel conversion dispatcher and upload coordinator. It verifies their argument mapping and the resource-setup order; it does not call DirectDraw or prove whole-game equivalence.
+
 The three file-format handlers and the magenta mask / horizontal-mirror helpers are described in [Image loading and pixel operations](SPINWIN_IMAGE_PIPELINE.md).
 
 ## 6. Remaining reverse-engineering work
 
 - The full meaning of the resource-object fields and the two surface variants is not yet established.
-- The surface-creation routine `sub_0040C910` still needs a full readable C reconstruction, including the exact purpose of the flag at resource offset `+0x30` and the special 16-bpp color-key conversion helper `sub_004110D0`.
+- The lower-level surface allocator `sub_0040DBB0` is represented by a callback in the readable wrapper; its 64-slot record selection and COM `CreateSurface` descriptor setup still need a standalone C reconstruction.
+- The exact semantic meaning of the resource field at `+0x30` remains unknown; only its nonzero gate for creating the optional secondary surface is established.
 - The loader dispatch in `sub_0040C490` and its BMP/ILBM/GFX edge cases need separate analysis.
 - The manual C module remains analysis-only and is not part of the Android build.
