@@ -115,6 +115,53 @@ This is a normalized floating-point volume setting for the two looping backgroun
 
 The startup audio path at `0x0040326A` plays both samples and applies this setting to both resulting channels using `FSOUND_SetVolume`. The value is multiplied by 255 and converted to an integer before each call. The ambience slider/update path at `0x00403B47` changes the saved float and updates both channels. The evidence identifies it as the paired background-ambience volume; it is distinct from the SFX master-volume control above.
 
+## Three-outcome UI action result: `0x0041F5A0`
+
+This persisted DWORD is used as a result code by the three-option UI interaction handled around `0x00409BDB`–`0x00409D8B`:
+
+- The cleanup/entry path at `0x004099D7` resets it to `0xFFFFFFFF` (`-1`), meaning no option result is currently recorded.
+- One hit target stores `0` at `0x00409BF2`.
+- Another hit target stores `1` at `0x00409C68`.
+- A third hit target stores `2` at `0x00409D8B`.
+
+The code uses these values to distinguish the selected UI action. The actual user-facing names of all three choices are not established by these stores alone, so this is named an action-result code rather than assigning guessed labels.
+
+## Unidentified bounded integer: `0x0041F5AC`
+
+This is a 32-bit integer serialized with the integer-word helper. On load, values below zero or above 900,000 are replaced with zero (reader code at `0x00401C13`–`0x00401C2C`).
+
+The inspected consumers test whether the value is greater than zero at `0x004081A8`, `0x00409AC5`, and `0x00409EF0`. In the latter two UI paths, zero and positive values take different branches. The executable code references found so far do not expose a normal-play increment/decrement or a descriptive UI label for this field. Its exact meaning remains unresolved; it should not be called money, trial time, or remaining plays without more evidence.
+
+## Wheel sector position: `0x0041F5B0`
+
+This DWORD stores the wheel's current sector index. New-game initialization sets it to 13 at `0x0040336A`. At the end of the spin animation, the routine subtracts the selected advance value (`0x008EA740`) and normalizes the result back into the wheel's 28-position range. The normalized index is then used to select the result entry from the wheel's 28-entry lookup area.
+
+This is a sector index, not the floating-point display angle. The angle used by the drawing code is stored separately at `0x008EAF58`.
+
+## Wheel advance distance: `0x008EA740`
+
+This DWORD is calculated when a spin finishes. The code converts the oscillating float at `0x008EAD44` to an integer, divides it by ten, and adds eight. A special branch changes a calculated value of 28 to 29. The value is then used as the number of wheel positions to subtract from `0x0041F5B0`.
+
+The source of this value is the float oscillator at `0x008EAD44`, which rises or falls by 1.4 per update between zero and 140. That gives the spin result a changing position based on the timing/state of the oscillator; the inspected code does not call a random-number generator at this calculation site. The value is saved, so the exact advance used by the current spin is retained in `settings.bin`.
+
+## Wheel rotation fraction: `0x008EAF58`
+
+This float is the wheel's current rotation position expressed as a fraction of one full turn. The drawing code subtracts the current interpolation offset (`0x008EACE8`), multiplies by (2\pi), then passes the sine and cosine to the wheel-position calculation. The new-game initializer clears it to 0.0.
+
+The value is therefore not stored in degrees or radians: it is a normalized turn fraction, with one full turn represented by 1.0.
+
+## Wheel spin interpolation offset: `0x008EACE8`
+
+This float is a temporary angular displacement, also expressed in turn fractions. During the spin it is computed from the animation-progress value, a sine-based easing expression, and the selected advance distance (`0x008EA740`). The drawing path subtracts it from the base wheel rotation (`0x008EAF58`) before converting the result to radians.
+
+At spin completion the routine subtracts the final offset from the base rotation, stores the resulting rotation back to `0x008EAF58`, and resets this offset to 0.0. It is an animation interpolation value, not a second master rotation.
+
+## Wheel spin animation progress: `0x0041F5BC`
+
+This float is the normalized progress of the wheel-spin animation. Starting a spin sets it to 0.0. The update path adds 0.001 per call while it is below 1.0; when it reaches the end, the completion path snaps the rotation to the final sector and restores the progress field to 1.0.
+
+The spin-angle easing formula uses this value to produce the temporary displacement stored at `0x008EACE8`. The variable is therefore a progress fraction, not elapsed seconds or an audio setting.
+
 ## High-score table layout
 
 The file's 50 name/value records are not an arbitrary list. They are five mode-specific leaderboards, each with ten positions:
