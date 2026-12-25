@@ -15,10 +15,11 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Bitmap-font text rendering](SPINWIN_TEXT_RENDERING.md) — glyph records, signed-byte character lookup, text measurement, per-glyph drawing, centered text, source-preserving clipping, and the composed text pipeline.
 - [DirectDraw BltFast execution](SPINWIN_BLIT_EXECUTION.md) — recovered call arguments, the `DDBLTFAST_SRCCOLORKEY` flag, busy retry, the original `-1` success value, and deferred lost-surface recovery.
 - [DirectDraw HLE and SDL presentation](SPINWIN_DDRAW_HLE.md) — the actual software `BltFast`/`Blt` path, color-key handling, surface pixel storage, and SDL primary-surface presentation.
+- [DirectDraw surface Lock and memory access](SPINWIN_SURFACE_ACCESS.md) — original guest Lock/Unlock/pitch/color-key wrappers, resource upload flow, and the Android HLE surface-memory lifecycle.
 
 ## Readable C experiments
 
-- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning and BltFast execution, resource-surface cleanup, pixel-memory operations, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
+- [Manual C module](manual_c/README.md) — standalone, testable C reconstructions of object/input behavior, DirectDraw display planning, BltFast execution, surface Lock/Unlock and pitch access, resource-surface cleanup, pixel-memory operations, bitmap-font text measurement/drawing, centered placement, clipping, and the composed text pipeline. It is analysis-only and is not linked into the Android build.
 
 ## Evidence and naming
 
