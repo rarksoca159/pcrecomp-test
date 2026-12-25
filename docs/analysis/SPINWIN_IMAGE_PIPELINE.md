@@ -16,7 +16,32 @@ If none of the probes accepts the file, `sub_0040C490` reports `Can't load image
 
 The dispatch is strictly first-match. A successful BMP probe calls only the BMP loader; if that loader returns zero, the dispatcher still returns zero and does not try ILBM or GFX. The same rule applies to the ILBM and GFX branches. Only when all three probes reject the input does the error-formatting callback run, followed by the fatal cleanup callback.
 
-The analysis-only C wrapper is `spinwin_dispatch_image_loader` in `manual_c/spinwin_image_loader.c`. It preserves both arguments passed through the original wrapper: the first is supplied to each probe and loader, while the second is forwarded only to the selected loader. Callback types deliberately keep the first argument opaque because its precise higher-level type is not assigned here. The wrapper does not implement or replace BMP, ILBM, or GFX parsing.
+The analysis-only C wrapper is `spinwin_dispatch_image_loader` in `manual_c/spinwin_image_loader.c`. It preserves both arguments passed through the original wrapper: the first is supplied to each probe and loader, while the second is forwarded only to the selected loader. Callback types deliberately keep the first argument opaque because its precise higher-level type is not assigned here. The integrated adapter is described below; neither wrapper is part of the Android runtime.
+
+### Shared binary stream layer: `sub_0040FB60` / `sub_0040FB80`
+
+The three format readers use a shared stream wrapper rather than calling OS file functions at each read site:
+
+- `sub_0040FB60` stores the caller's byte-order selector at `0x008ED57C` and calls `sub_004147CB` with the filename and mode string.
+- `sub_004147CB` supplies a fixed `0x40` buffer size to `sub_004147AB`. The latter obtains a stream object and routes the filename/mode string through the internal mode parser at `sub_0041648C`, which in turn calls `sub_0041A756`.
+- The format readers pass the mode string at `0x004236AC`; the observed calls use the same binary-read path. BMP and GFX select byte-order mode 0, while ILBM selects mode 1.
+- `sub_0040FB80` closes/releases the selected stream. The file-backed path uses the stream cleanup helper at `sub_00414755`; the special in-memory sentinel path has separate buffer cleanup.
+
+The shared read wrappers are:
+
+| Guest helper | Recovered behavior |
+|---|---|
+| `sub_0040FEF0` | Read one byte; no byte-order conversion |
+| `sub_0040FF30` | Read one 16-bit value; swap bytes in mode 1 |
+| `sub_0040FC50` | Read one 32-bit value; reverse byte order in mode 1 |
+| `sub_0040FD00` | Read a raw x86 DWORD without applying the numeric byte-order mode |
+| `sub_0040FE90` | Read a byte block |
+| `sub_004100F0` / `sub_00410110` / `sub_00410140` | Advance the stream by 1 / 2 / 4 bytes |
+| `sub_00410170` | Advance the stream by a caller-supplied byte count |
+
+The shared read primitive `sub_00414D74` receives destination, element count, element size, and stream object. It uses the stream's buffered state where available and falls back to its lower-level read path when needed. The exact CRT/OS implementation behind the lower-level helpers is not replaced by the manual C code.
+
+The executable also uses the special stream handle `0x00101010` for an in-memory source. That path reads from the buffer at `0x008ED574`, advances the byte cursor at `0x008ED594`, and applies the same endian selector at `0x008ED57C` to numeric reads. The analysis-only module `spinwin_memory_stream.c` reconstructs this memory-backed path, including the raw-DWORD distinction and byte/word/DWORD/block skips. It adds bounds checks and is not used as a replacement for the file-backed stream object.
 
 ### BMP: sub_0040B950 / sub_0040B9F0
 
@@ -98,7 +123,7 @@ The standalone test checks RGB24 expansion, 16-bpp pass-through with and without
 
 The common-resource transfer adapters are in `manual_c/spinwin_image_resource_loaders.c`. `spinwin_image_resource_take_bmp`, `spinwin_image_resource_take_ilbm`, and `spinwin_image_resource_take_gfx` consume successful decoder results and move their owned buffers into the corresponding common fields: pixels at `+0x20), palette at `+0x28), GFX metadata at `+0x2C), and auxiliary records at `+0x38)/`+0x40`. ILBM copies its inline decoded palette into the heap-owned palette block expected by the common resource. GFX 8-bpp transfers the expanded RGB24 buffer and frees the temporary indexed IMGE allocation; other depths transfer the original IMGE allocation itself. These adapters require only that the image-owned payload fields be empty; they preserve an already-registered resource's name at `+0x00`, refresh mark at `+0x14`, and conversion option at `+0x18`. They leave the source result and destination unchanged on validation failure.
 
-The integrated readable loader is `spinwin_load_image_resource_data` in `manual_c/spinwin_image_resource_dispatch.c`. It connects the BMP24, ILBM, and GFX probes to their real decoders and the corresponding transfer adapters, preserving the original probe order and no-fallback behavior after a format has been selected. `spinwin_load_image_resource_path` wraps it in an injectable read/release file backend, while `spinwin_image_resource_load_callback` has the exact callback shape needed by `spinwin_register_image_resource` and `spinwin_finish_image_resource_refresh`. The host file backend remains a platform boundary: this code does not assume a particular filesystem or Android asset API. These are analysis-only modules; the Android runtime still uses the generated recomp path.
+The integrated readable loader is `spinwin_load_image_resource_data` in `manual_c/spinwin_image_resource_dispatch.c`. It connects the BMP24, ILBM, and GFX probes to their real decoders and the corresponding transfer adapters, preserving the original probe order and no-fallback behavior after a format has been selected. `spinwin_load_image_resource_path` wraps it in an injectable read/release file backend, while `spinwin_image_resource_load_callback` has the exact callback shape needed by `spinwin_register_image_resource` and `spinwin_finish_image_resource_refresh`. The host file backend remains a platform boundary: this code does not assume a particular filesystem or Android asset API. The original opens a buffered stream and performs typed reads through the helpers above; the host adapter reads the entire file into memory before invoking the bounded decoders, so it reproduces format dispatch and decoded-resource ownership rather than the original incremental I/O pattern. These are analysis-only modules; the Android runtime still uses the generated recomp path.
 
 ## 2. Common image-resource fields used by these routines
 
