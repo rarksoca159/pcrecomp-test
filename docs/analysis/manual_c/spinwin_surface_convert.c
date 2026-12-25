@@ -1,6 +1,7 @@
 #include "spinwin_surface_convert.h"
 
 #include "spinwin_copy_rows.h"
+#include "spinwin_error_diffusion.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -166,7 +167,12 @@ SpinWinSurfaceConvertResult spinwin_convert_surface_pixels(
     if (conversion_option != 0U && source_bits_per_pixel == 24U &&
         (destination_bits_per_pixel == 15U ||
          destination_bits_per_pixel == 16U)) {
-        return SPINWIN_SURFACE_CONVERT_ERROR_DIFFUSION_REQUIRED;
+        return spinwin_error_diffuse_rgb24_to_15_or_16(
+                   destination, destination_pitch_pixels, source,
+                   source_pitch_pixels, width, height,
+                   destination_bits_per_pixel)
+                   ? SPINWIN_SURFACE_CONVERT_OK
+                   : SPINWIN_SURFACE_CONVERT_PROCESSING_FAILED;
     }
 
     if (!supported_conversion(source_bits_per_pixel,
