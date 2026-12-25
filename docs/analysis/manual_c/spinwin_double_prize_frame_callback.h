@@ -3,6 +3,7 @@
 
 #include "spinwin_double_prize_animation.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -22,6 +23,12 @@ typedef struct SpinWinDoublePrizeFrameCallbackState {
     float progress_8ea758;
 } SpinWinDoublePrizeFrameCallbackState;
 
+typedef struct SpinWinDoublePrizeFontInput {
+    const char *text;
+    const uint8_t *glyph_records;
+    size_t glyph_count;
+} SpinWinDoublePrizeFontInput;
+
 typedef struct SpinWinDoublePrizeFrameCallbackResult {
     SpinWinDoublePrizeFrameCallbackKind kind;
     SpinWinDoublePrizeAnimationResult animation_result;
@@ -40,11 +47,11 @@ typedef struct SpinWinDoublePrizeFrameCallbackResult {
  * Extracts event 0 and event 1 from sub_004045C0.
  *
  * Event 0 clears the first callback argument's DWORD at offset +4.
- * Event 1 calls sub_004043A0 first, then sub_00402810. The two helper
- * results are explicit inputs so the module does not depend on the guest
- * object system. text_context_8eadd0 is tested only for nonzero, exactly as
- * the original helper does. measured_text_width is the return value of
- * sub_004121B0 for the live text buffer and font context.
+ * Event 1 calls sub_004043A0 first, then sub_00402810. The independent font
+ * inputs model the live string buffer and the glyph table reached through
+ * font/context object 0x008EA600. When the timer's measurement gate is set,
+ * this function calls spinwin_measure_bitmap_text_width using character
+ * base 0x57 and letter spacing 0, matching the original sub_00402810 call.
  *
  * Event 2 is the callback's rendering branch; it is identified but not
  * reproduced by this state-only module. Other event codes are no-ops.
@@ -57,7 +64,7 @@ spinwin_double_prize_frame_callback_step(
     uint32_t context_helper_result,
     uint32_t counting_helper_result,
     uint32_t text_context_8eadd0,
-    uint32_t measured_text_width);
+    const SpinWinDoublePrizeFontInput *font_input);
 
 #ifdef __cplusplus
 }
