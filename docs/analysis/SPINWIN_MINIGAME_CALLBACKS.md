@@ -52,7 +52,7 @@ The callback's event-0 initialization path displays the following instruction me
 
 **Game06 — Cherry Triple.** The callback initializes a 30-symbol, 10-row × 3-reel strip and performs 128 random swaps, always swapping two rows in the same reel column. It also tracks five plays and displays the remaining-play messages. The strip initialization and shuffle are reconstructed in [the Cherry Triple analysis](SPINWIN_CHERRY_TRIPLE.md) and the C module; the match/payout rules remain unfinished.
 
-For Game07 — Dice Game — the complete die-roll and payout transitions still require individual study.
+**Game07 — Dice Game.** The callback uses three independently started dice. Each die's phase advances by its speed, wraps at 6, and its speed decays by 0.995 until the strict-positive speed falls below 0.01. The face is `trunc(phase + 1)`, and the reward is `100 × face × (die index + 1)`, for a maximum of 3,600 credits. This numeric core is reconstructed in [the Dice Game analysis](SPINWIN_DICE_GAME.md) and the C module; hit-testing, graphics and audio remain outside the extraction.
 
 ## Game09–Game12: special result handlers
 
