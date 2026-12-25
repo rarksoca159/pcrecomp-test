@@ -58,7 +58,6 @@ void spinwin_double_prize_animation_init(
     state->timer.active_gate_8eace0 = UINT32_MAX;
     state->timer.delay_8eac38 = initial_delay;
     state->timer.countdown_8ea7a8 = 0;
-    state->current_credits_8eac4c = 0U;
     state->frame_counter_8eaf54 = 0;
     state->completion_delay_8eae80 = 0;
     state->refresh_guard_8ea74c = 1U;
