@@ -145,7 +145,7 @@ SpinWinImageResourceResult spinwin_image_resource_take_gfx(
 
     if (!image->chunks.has_info || !image->chunks.has_image ||
         !image->chunks.has_end_marker ||
-        image->auxiliary_record_count > UINT32_MAX ||
+        image->chunks.auxiliary_rect_count > UINT32_MAX ||
         (image->chunks.palette_rgb == NULL &&
          image->chunks.palette_size != 0U) ||
         (image->chunks.auxiliary_rects == NULL &&
