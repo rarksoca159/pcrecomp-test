@@ -65,6 +65,18 @@ This gives a grounded lifecycle:
 
 The 256-entry registry and 64-record surface pool are separate capacity limits.
 
+### Registry-wide upload pass: sub_0040C8E0
+
+This pass walks the same 256 pointer slots from `0x008EC77C` to `0x008ECB7C`, in ascending order and in four-byte steps. For each slot it:
+
+1. Skips a null resource pointer.
+2. Reads the resource's `+0x1C` primary surface-record pointer and skips the resource when it is null.
+3. Calls `sub_0040C790` when the primary record exists.
+
+The callee handles the optional `+0x34` secondary surface. A resource with only a secondary record and no primary record is not passed to the upload routine. This is an upload/update scan; it does not create or release the DirectDraw surfaces.
+
+The standalone reconstruction is `spinwin_upload_registered_resources`. It preserves the scan order and primary-record eligibility test, while adding host-side counters for attempted and diagnostically failed adapter calls. The test stubs the individual upload routine and verifies dispatch selection across the full 256-entry registry.
+
 ## 4. Object destruction: sub_0040C400 and sub_0040CB20
 
 `sub_0040C400` destroys one 0x48-byte resource object. It releases the records referenced by `+0x1C) and `+0x34), releases several other heap-owned fields (including the name pointer at `+0x00)), and zeroes all 18 DWORDs in the object.
@@ -95,5 +107,6 @@ The three file-format handlers and the magenta mask / horizontal-mirror helpers 
 ## 6. Remaining reverse-engineering work
 
 - The full meaning of the resource-object fields and the two surface variants is not yet established.
-- The format-conversion/update path in `sub_0040C790) and the loader dispatch in `sub_0040C490) need separate analysis.
+- The surface-creation routine `sub_0040C910` still needs a full readable C reconstruction, including the exact purpose of the flag at resource offset `+0x30` and the special 16-bpp color-key conversion helper `sub_004110D0`.
+- The loader dispatch in `sub_0040C490` and its BMP/ILBM/GFX edge cases need separate analysis.
 - The manual C module remains analysis-only and is not part of the Android build.
