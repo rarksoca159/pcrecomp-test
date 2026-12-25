@@ -331,8 +331,8 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 Build the Game02 Golden Star test from this directory:
 
 ~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_golden_star.c test_spinwin_golden_star.c \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_golden_star.c test_spinwin_golden_star.c \
   -o test_spinwin_golden_star
 ./test_spinwin_golden_star
 ~~~
