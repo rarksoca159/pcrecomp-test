@@ -131,6 +131,74 @@ static void test_bltfast_overlapping_self_copy_and_validation(void) {
 }
 
 /* sf_Blt shares blit(): this verifies the nearest-neighbour scaled path. */
+
+static void test_lock_unlock_and_surface_desc_rebind(void) {
+    uint32_t handle = surface(3, 2, 0);
+    surf_t *state = hle_dd_surf(handle);
+    uint8_t *lock_desc = (uint8_t *)hle_alloc(124);
+    uint32_t *rect = make_rect(1, 1, 2, 2);
+    uint32_t lock_args[5] = { handle, A(rect), A(lock_desc), 0, 0 };
+    uint8_t *original_pixels = state->px;
+    uint8_t *owned_pixels = state->own_px;
+    uint32_t generation = state->gen;
+    uint32_t *lock_words = (uint32_t *)lock_desc;
+
+    lock_words[0] = 124;
+    ok("Lock returns DD_OK", call("IDirectDrawSurface::Lock", 5, lock_args) == 0);
+    ok("Lock reports descriptor dimensions and pitch",
+       lock_words[2] == 2U && lock_words[3] == 3U && lock_words[4] == 8U);
+    ok("Lock returns the requested rectangle's first pixel",
+       lock_words[9] == A(original_pixels + state->pitch + 2));
+    ok("Lock increments lock count and surface generation",
+       state->locks == 1 && state->gen == generation + 1U);
+    *(uint16_t *)hle_ptr(lock_words[9]) = 0xBEEFU;
+
+    uint32_t unlock_args[2] = { handle, 0 };
+    ok("Unlock returns DD_OK", call("IDirectDrawSurface::Unlock", 2, unlock_args) == 0);
+    ok("Unlock drops lock count and marks pixels changed",
+       state->locks == 0 && state->gen == generation + 2U);
+    ok("Writes through the locked pointer persist",
+       *pixel16(state, 1, 1) == 0xBEEFU);
+
+    /* SetSurfaceDesc can rebind the surface to memory owned by the guest. */
+    uint8_t *external_pixels = (uint8_t *)hle_alloc(24);
+    uint8_t *set_desc = (uint8_t *)hle_alloc(124);
+    uint32_t *set_words = (uint32_t *)set_desc;
+    uint32_t set_args[3] = { handle, A(set_desc), 0 };
+    set_words[0] = 124;
+    set_words[1] = 0x2U | 0x4U | 0x8U | 0x800U; /* HEIGHT WIDTH PITCH LPSURFACE */
+    set_words[2] = 2U;
+    set_words[3] = 4U;
+    set_words[4] = 12U;
+    set_words[9] = A(external_pixels);
+
+    generation = state->gen;
+    ok("SetSurfaceDesc returns DD_OK",
+       call("IDirectDrawSurface3::SetSurfaceDesc", 3, set_args) == 0);
+    ok("SetSurfaceDesc rebinds game-owned pixels and metadata",
+       state->px == external_pixels && state->w == 4 &&
+       state->h == 2 && state->pitch == 12);
+    ok("SetSurfaceDesc keeps the HLE-owned allocation for final cleanup",
+       state->own_px == owned_pixels);
+    ok("SetSurfaceDesc increments the surface generation",
+       state->gen == generation + 1U);
+
+    /* The second Lock must use the replacement pointer and new pitch. */
+    uint8_t *second_desc = (uint8_t *)hle_alloc(124);
+    uint32_t *second_words = (uint32_t *)second_desc;
+    uint32_t *second_rect = make_rect(2, 1, 3, 2);
+    uint32_t second_lock[5] = {
+        handle, A(second_rect), A(second_desc), 0, 0
+    };
+    second_words[0] = 124;
+    ok("Lock after SetSurfaceDesc returns DD_OK",
+       call("IDirectDrawSurface::Lock", 5, second_lock) == 0);
+    ok("Lock after SetSurfaceDesc uses the new pitch and pixel base",
+       second_words[4] == 12U &&
+       second_words[9] == A(external_pixels + 12U + 4U));
+    call("IDirectDrawSurface::Unlock", 2, unlock_args);
+}
+
 static void test_blt_uses_nearest_neighbour_scaling(void) {
     uint32_t dst = surface(4, 2, 0), src = surface(2, 1, 0);
     surf_t *d = hle_dd_surf(dst), *s = hle_dd_surf(src);
@@ -220,6 +288,7 @@ int main(void) {
     test_bltfast_copy_and_source_colour_key();
     test_bltfast_overlapping_self_copy_and_validation();
     test_blt_uses_nearest_neighbour_scaling();
+    test_lock_unlock_and_surface_desc_rebind();
 
     if (!fails) printf("ok\n");
     return fails != 0;
