@@ -64,7 +64,7 @@ That helper:
 1. Clips the destination rectangle against the inclusive game bounds at `0x008ECCC0` / `0x008ECE78` horizontally and `0x008ECF1C` / `0x008ECF40` vertically.
 2. When clipping the left or top edge, moves the source rectangle origin by the same amount. When clipping the right or bottom edge, reduces its width or height.
 3. Gets the actual DirectDraw source surface interface from offset `+0x10` of the supplied surface record.
-4. Calls the destination surface stored at `0x008ECE80` through vtable offset `+0x1C`, which is `IDirectDrawSurface::BltFast`, with flag `1` (`DDBLTFAST_WAIT`).
+4. Calls the destination surface stored at `0x008ECE80` through vtable offset `+0x1C`, which is `IDirectDrawSurface::BltFast`, with flag `1` (`DDBLTFAST_SRCCOLORKEY`). The standard `DDBLTFAST_WAIT` flag is `0x10`; the original PE does not pass it.
 5. Retries the busy-surface result `0x8876021C`. On surface-lost `0x887601C2`, it calls `sub_0040DDD0` to run the surface-restore path.
 
 The destination surface at `0x008ECE80` is mode-dependent: it is the attached backbuffer in fullscreen mode and the off-screen drawing surface in windowed mode. The same DirectDraw surface path is used for glyphs and other clipped image draws.
@@ -97,10 +97,10 @@ The manual C module contains two pieces:
 - `spinwin_visit_centered_bitmap_glyph_draws` reconstructs the width-measurement and half-width offset in `sub_004122A0`.
 - `spinwin_clip_blit_rect` reconstructs the rectangle clipping and source-coordinate adjustment in `sub_0040E0E0`.
 - `spinwin_visit_clipped_bitmap_glyph_draws` and `spinwin_visit_clipped_centered_bitmap_glyph_draws` compose glyph layout, centering, and clipping, forwarding only visible clipped glyph requests to the renderer callback.
-- `spinwin_execute_bltfast` reconstructs the DirectDraw call/result loop, including the `DDBLTFAST_WAIT` flag, busy-result retry, deferred lost-surface request, and `-1` success return.
+- `spinwin_execute_bltfast` reconstructs the DirectDraw call/result loop, including the original `DDBLTFAST_SRCCOLORKEY` flag, busy-result retry, deferred lost-surface request, and `-1` success return.
 - `spinwin_bltfast_glyph_draw_callback` adapts the existing clipped glyph requests to the host-supplied BltFast backend.
 
-The pipeline helpers emit draw requests through a callback after applying the recovered clipping geometry. `spinwin_bltfast_glyph_draw_callback` is a host adapter for those already-clipped requests: it reads the source interface token at record `+0x10`, creates the exclusive-edge source RECT, invokes the supplied BltFast backend with `DDBLTFAST_WAIT`, retries the busy result, and requests deferred surface restoration on surface loss. The host still supplies the actual COM/HLE call and the callback that sets the restore-pending flag.
+The pipeline helpers emit draw requests through a callback after applying the recovered clipping geometry. `spinwin_bltfast_glyph_draw_callback` is a host adapter for those already-clipped requests: it reads the source interface token at record `+0x10`, creates the exclusive-edge source RECT, invokes the supplied BltFast backend with `DDBLTFAST_SRCCOLORKEY`, retries the busy result, and requests deferred surface restoration on surface loss. The host still supplies the actual COM/HLE call and the callback that sets the restore-pending flag. The current software HLE returns `DD_OK` synchronously for valid blits; see [DirectDraw HLE and SDL presentation](SPINWIN_DDRAW_HLE.md).
 
 Build the text helper tests from `docs/analysis/manual_c`:
 
