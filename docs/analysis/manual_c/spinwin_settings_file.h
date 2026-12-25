@@ -28,7 +28,7 @@ typedef struct SpinWinSettings {
     int32_t current_score_credits;          /* 0x008EAC4C */
     int32_t spins_remaining;                /* 0x0041F5A4 */
     uint32_t fortune_spin_count;            /* 0x008EAD34 */
-    uint32_t unknown_008EAD40;              /* 0x008EAD40 */
+    uint32_t fresh_game_init_count;              /* 0x008EAD40 */
     int32_t high_score_insert_rank;         /* 0x0041F5A8 */
     int32_t unknown_0041F5AC;               /* 0x0041F5AC */
     uint32_t wheel_advance_distance;        /* 0x008EA740 */
@@ -44,7 +44,7 @@ typedef struct SpinWinSettings {
     float wheel_spin_progress;              /* 0x0041F5BC */
     float wheel_spin_offset;                /* 0x008EACE8 */
 
-    uint32_t unknown_008EA7C0;               /* raw DWORD */
+    uint32_t double_prize_multiplier_owned;               /* raw DWORD */
     uint32_t saved_game_resume_marker;       /* 0x008EAD10, raw DWORD */
     uint32_t fullscreen_windowed_selector;   /* 0x008ED55C, raw DWORD */
     int32_t display_pixel_depth;              /* 0x008ECCB0 */
