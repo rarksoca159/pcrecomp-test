@@ -70,8 +70,14 @@ static int fake_read_file(void *context,
 {
     FakeFile *fake = (FakeFile *)context;
 
-    if (fake->fail_read || strcmp(path, "assets/player.bmp") != 0 ||
-        file_data == NULL || file_size == NULL) {
+    if (file_data == NULL || file_size == NULL) {
+        return 0;
+    }
+    if (fake->fail_read) {
+        *file_data = (uint8_t *)malloc(1U);
+        return 0;
+    }
+    if (strcmp(path, "assets/player.bmp") != 0) {
         return 0;
     }
 
@@ -181,7 +187,7 @@ static int test_file_read_failure_is_reported(void)
     CHECK(spinwin_load_image_resource_path(
               &resource, "assets/player.bmp", &backend, NULL) ==
           SPINWIN_IMAGE_RESOURCE_DISPATCH_FILE_READ_FAILED);
-    CHECK(fake.read_count == 0U && fake.release_count == 0U);
+    CHECK(fake.read_count == 0U && fake.release_count == 1U);
     return 0;
 }
 
