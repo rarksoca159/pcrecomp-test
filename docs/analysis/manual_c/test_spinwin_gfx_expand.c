@@ -10,10 +10,10 @@
     } \
 } while (0)
 
-static void test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void)
+static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void)
 {
     SpinWinGfxResource resource = {0};
-    SpinWinGfxAuxiliaryRect rects[2] = {{{0}}};
+    SpinWinGfxAuxiliaryRect rects[2] = {{0}};
     uint8_t indexed[12] = {
         1U, 2U, 3U, 4U,
         5U, 6U, 7U, 8U,
@@ -67,12 +67,13 @@ static void test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(voi
 
     spinwin_gfx_rgb24_destroy(&output);
     CHECK(output.pixels == NULL && output.width == 0U);
+    return 0;
 }
 
-static void test_nonpositive_rectangles_are_skipped(void)
+static int test_nonpositive_rectangles_are_skipped(void)
 {
     SpinWinGfxResource resource = {0};
-    SpinWinGfxAuxiliaryRect rect = {{{0}}};
+    SpinWinGfxAuxiliaryRect rect = {{0}};
     uint8_t indexed[1] = {7U};
     uint8_t palette[SPINWIN_GFX_PALETTE_SIZE];
     SpinWinGfxRgb24Image output;
@@ -92,6 +93,7 @@ static void test_nonpositive_rectangles_are_skipped(void)
     CHECK(output.pixels[0] == 0U && output.pixels[1] == 0U &&
           output.pixels[2] == 0U);
     spinwin_gfx_rgb24_destroy(&output);
+    return 0;
 }
 
 static int test_invalid_rectangles_and_missing_palette_are_rejected(void)
@@ -125,8 +127,8 @@ static int test_invalid_rectangles_and_missing_palette_are_rejected(void)
 
 int main(void)
 {
-    test_expands_only_the_ctbl_rectangles_with_selected_palette_bank();
-    test_nonpositive_rectangles_are_skipped();
+    CHECK(test_expands_only_the_ctbl_rectangles_with_selected_palette_bank() == 0);
+    CHECK(test_nonpositive_rectangles_are_skipped() == 0);
     CHECK(test_invalid_rectangles_and_missing_palette_are_rejected() == 0);
     puts("SpinWin GFX rectangle-expansion tests: PASS");
     return 0;
