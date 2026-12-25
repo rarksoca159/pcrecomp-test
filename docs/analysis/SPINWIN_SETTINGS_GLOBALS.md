@@ -80,6 +80,15 @@ When the screen/state selector `0x008EAC50` is 3 (the board/game screen path), t
 
 The board renderer at `0x0040A6D8` compares this global against 1 through 12 and draws the corresponding loaded game-resource handle. The executable contains the twelve matching asset names `Graphics/Game01.gfx` through `Graphics/Game12.gfx`. This field is consequently the current board/game-graphic resource index, not the broader game-mode selector at `0x008EA718`. A name too short to contain the two digits leaves the fallback value `-1`.
 
+## Fullscreen/windowed display selector: `0x008ED55C`
+
+This raw DWORD selects the display presentation path. The display-mode transition routine `0x0040F520` stores its second argument in this global:
+
+- A nonzero value takes the DirectDraw display-mode setup path (`sub_0040D3A0`) and hides the system cursor using `ShowCursor(FALSE)`.
+- A zero value takes the windowed setup path (`sub_0040D750`), queries the window rectangle, and restores the system cursor using `ShowCursor(TRUE)`.
+
+The startup display-selection caller at `0x00403C78` also pairs the two modes with different depths: the nonzero/fullscreen path requests 16 bits per pixel, while the zero/windowed path requests 24 bits per pixel. Therefore this field is a persisted fullscreen/windowed selector, not a display pixel-depth value. The executable checks it as zero versus nonzero; the missing-settings/display fallback writes `0xFFFFFFFF`, so it is safest to preserve the raw integer rather than converting it to a one-byte C boolean.
+
 ## Saved display pixel depth: `0x008ECCB0`
 
 This integer is the active display/surface pixel depth in **bits per pixel**. DirectDraw setup obtains the surface pixel format and copies its `dwRGBBitCount` field into this global at `0x0040D8F0`. A format/mask normalization path selects the corresponding depth value, and fallback paths assign 16 or 15 bits per pixel.
