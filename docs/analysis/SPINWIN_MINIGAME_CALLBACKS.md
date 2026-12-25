@@ -1,0 +1,66 @@
+# Spin & Win — Game01–Game12 callback catalog
+
+> These are the callbacks registered for the `GameNN` resource objects. The short labels below are analysis conveniences, not original executable symbols or necessarily the game's official mini-game titles. Instruction text is copied from the executable's data section.
+
+## Resource-to-callback map
+
+| Resource | Callback VA | Analysis label | Callback role |
+|---|---:|---|---|
+| Game01 | `0x00404C90` | Bonus Ladder | Mini-game |
+| Game02 | `0x00404F80` | Golden Star | Mini-game |
+| Game03 | `0x00405290` | Scratch Cards | Mini-game |
+| Game04 | `0x00405930` | Horse Race | Mini-game |
+| Game05 | `0x00406180` | Question Quiz | Mini-game |
+| Game06 | `0x004064A0` | Cherry Triple | Mini-game |
+| Game07 | `0x00406BA0` | Dice Game | Mini-game |
+| Game08 | `0x00406F20` | Four Spades | Mini-game |
+| Game09 | `0x00407270` | Spin Reward | Spin-count reward handler |
+| Game10 | `0x00407370` | Bonus Prize Pick | Credit-prize handler |
+| Game11 | `0x00407480` | 2× Prize Multiplier | Persistent multiplier handler |
+| Game12 | `0x004075A0` | Matching Doors | Matching/bonus-spin game |
+
+The setup routine registers these callbacks with their corresponding resource objects. The wheel's 16-way result dispatch selects a resource (and sometimes writes the transient result selector) but does not itself execute the resource's click/gameplay callback. See [the prize-result dispatch analysis](SPINWIN_PRIZE_RESULT_DISPATCH.md).
+
+## Game01–Game08: mini-game callbacks
+
+The callback's event-0 initialization path displays the following instruction messages. The original string VA is shown so the UI copy can be checked against the binary.
+
+| Resource | Message VA | Embedded instructions and stated prize |
+|---|---:|---|
+| Game01 | `0x00423A54` | “Climb the bonus ladder.” Click the left mouse button when a green lamp lights to win the amount and proceed up the ladder. Stated top prize: 3,100 credits. |
+| Game02 | `0x00423AF0` | Pick a number from 1–16 to find the Golden Star. The stated prize is 100 credits per door left on the board. |
+| Game03 | `0x00423B84` | Scratch boxes and find two numbers of the same kind. Stated prizes: 10, 250, 1,250, 2,500, and 5,000 credits. |
+| Game04 | `0x00423C20` | Place a bet on a horse. Stated payouts: 4,000 credits for first place, 750 for second, and 250 for third. |
+| Game05 | `0x00423CA8` | Answer the question correctly to win 2,000 credits. |
+| Game06 | `0x00423D2C` | Cherry Triple; five plays; click the score table to start. |
+| Game07 | `0x00423D88` | Click a question mark to roll a die. Stated top prize: 3,600 credits. |
+| Game08 | `0x00423DD0` | Find four spades arranged horizontally or vertically. The stated prize is 150 credits per unlit button left on the board. |
+
+### Extra mechanics established from the callback code
+
+**Game01 — Bonus Ladder.** The event-1 update advances through five lamp/step states. Once the lamp timing reaches the winning branch, the callback adds the selected rung amount to the bonus-credit global `0x008EAD08`. The observed increments include 100, 250, 500, and 750 credits; the fifth rung adds 1,500 credits and triggers the completion path. The instruction's 3,100-credit top prize is the total ladder amount, not a single 3,100-credit addition.
+
+**Game02 — Golden Star.** Initialization chooses a target position from the 16-position board. A click reveals a position; the callback compares it with the saved target position. Correct selection enters the win/stop branch; wrong selections are marked and the remaining covered positions are tracked. The UI text defines the reward in terms of how many doors remain.
+
+**Game03 — Scratch Cards.** The callback stores the first selected matching value and the second selected position, then dispatches by the matched number type. The five successful reward branches add exactly 10, 250, 1,250, 2,500, or 5,000 credits to `0x008EAD08`. The code's result switch is at `0x004055E3`, with its five reward branches beginning at `0x004055EA`.
+
+**Game04 — Horse Race.** The callback maintains horse/race animation state, accepts a selected horse bet, and handles the finishing positions. The instruction message explicitly defines the three payout tiers (4,000 / 750 / 250). This is a horse-selection/betting game, not the wheel's sector animation.
+
+For Game05–Game08, the exact instruction strings and callback entry points are proven, but this pass does not claim a complete semantic reconstruction of every question, reel/line, die, or card-state transition. Their remaining event-1 paths still require individual study before changing their mechanics.
+
+## Game09–Game12: special result handlers
+
+These resource callbacks are not all ordinary standalone games:
+
+- **Game09 — spin reward** (`0x00407270`). It reads the transient selector at `0x008EA734`. Values 0 and 1 award one or two extra spins; value 2 removes a spin. For Fortune mode the matching Fortune spin-count value is adjusted too, with the callback preventing it from remaining negative.
+- **Game10 — bonus prize pick** (`0x00407370`). It reads the same transient selector and adds 100, 250, 500, or 750 credits to the current credit/score global. The Game10 resource is registered, but it is not one of the 16 direct result-code destinations in the wheel's jump table.
+- **Game11 — 2× prize multiplier** (`0x00407480`). It checks the persistent flag at `0x008EA7C0). If the flag is zero, the player receives the multiplier for the next game; if already owned, the callback displays the “already own” message and applies the Fortune-mode spin penalty.
+- **Game12 — matching doors** (`0x004075A0`). It runs a 16-position matching interaction using the matching-value array at `0x008EA75C` and the per-position state array at `0x008EAF08`. Its two embedded instruction strings differ by game mode: modes 2 and 4 show “Flip two doors and see if they match”; other modes also mention winning credits or finding +2 icons for extra spins.
+
+The transient selector at `0x008EA734` is deliberately not a saved setting. The wheel-result handler writes it only on the result codes proven in [the dispatch table](SPINWIN_PRIZE_RESULT_DISPATCH.md). Do not overwrite it unconditionally when converting the jump table into C.
+
+## Readable C catalog
+
+[spinwin_activity_catalog.h](manual_c/spinwin_activity_catalog.h) and [spinwin_activity_catalog.c](manual_c/spinwin_activity_catalog.c) provide a small analysis-only metadata lookup for all 12 resource callbacks. It preserves the original callback VA, resource basename, the exact embedded instruction text where present, and whether the wheel result table selects that resource directly. Its test is [test_spinwin_activity_catalog.c](manual_c/test_spinwin_activity_catalog.c).
+
+This catalog identifies callback entry points and presentation text; it does not replace the callbacks themselves. The instruction-level Android runtime has not been modified.
