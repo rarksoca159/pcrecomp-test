@@ -199,13 +199,13 @@ SpinWinMatchingDoorsOptionUpdate spinwin_matching_doors_update_option(
     *awarded_spins = 0U;
     *awarded_credits = 0U;
 
-    if (state->selected_option < 0 || state->option_timer == 0U ||
-        state->option_reward_applied != 0U) {
+    if (state->selected_option < 0 || state->option_timer == 0U) {
         return SPINWIN_MATCHING_DOORS_OPTION_IDLE;
     }
 
     --state->option_timer;
-    if (state->option_timer != 0x100U) {
+    if (state->option_timer != 0x100U ||
+        state->option_reward_applied != 0U) {
         return SPINWIN_MATCHING_DOORS_OPTION_COUNTING;
     }
 
