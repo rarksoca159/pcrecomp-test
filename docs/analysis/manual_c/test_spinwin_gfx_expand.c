@@ -13,7 +13,7 @@
 static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void)
 {
     SpinWinGfxResource resource = {0};
-    SpinWinGfxAuxiliaryRect rects[2] = {{0}};
+    SpinWinGfxAuxiliaryRect rects[2];
     uint8_t indexed[12] = {
         1U, 2U, 3U, 4U,
         5U, 6U, 7U, 8U,
@@ -22,6 +22,7 @@ static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void
     uint8_t palette[2U * SPINWIN_GFX_PALETTE_SIZE];
     SpinWinGfxRgb24Image output;
 
+    memset(rects, 0, sizeof(rects));
     memset(palette, 0, sizeof(palette));
     for (size_t i = 0U; i < 512U; ++i) {
         palette[i * 3U] = (uint8_t)i;
@@ -73,11 +74,12 @@ static int test_expands_only_the_ctbl_rectangles_with_selected_palette_bank(void
 static int test_nonpositive_rectangles_are_skipped(void)
 {
     SpinWinGfxResource resource = {0};
-    SpinWinGfxAuxiliaryRect rect = {{0}};
+    SpinWinGfxAuxiliaryRect rect;
     uint8_t indexed[1] = {7U};
     uint8_t palette[SPINWIN_GFX_PALETTE_SIZE];
     SpinWinGfxRgb24Image output;
 
+    memset(&rect, 0, sizeof(rect));
     memset(palette, 0x44, sizeof(palette));
     rect.fields[2] = 0U;
     rect.fields[3] = 1U;
@@ -103,6 +105,8 @@ static int test_invalid_rectangles_and_missing_palette_are_rejected(void)
     uint8_t indexed[4] = {0U, 1U, 2U, 3U};
     uint8_t palette[SPINWIN_GFX_PALETTE_SIZE] = {0};
     SpinWinGfxRgb24Image output;
+
+    memset(&rect, 0, sizeof(rect));
 
     rect.fields[0] = 3U; /* x=3, width=2 exceeds image width 4. */
     rect.fields[2] = 2U;
