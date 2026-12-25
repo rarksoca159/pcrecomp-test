@@ -4,7 +4,7 @@
 #include <string.h>
 
 static void release_surface_record(SpinWinImageSurfaceRecord *record,
-                                   SpinWinReleaseSurfaceFn release_surface,
+                                   SpinWinImageReleaseSurfaceFn release_surface,
                                    void *context)
 {
     if (record == NULL) {
@@ -18,7 +18,7 @@ static void release_surface_record(SpinWinImageSurfaceRecord *record,
 
 SpinWinImageResourceResult spinwin_image_resource_destroy(
     SpinWinImageResource *resource,
-    SpinWinReleaseSurfaceFn release_surface,
+    SpinWinImageReleaseSurfaceFn release_surface,
     void *context)
 {
     if (resource == NULL) {
