@@ -9,7 +9,6 @@
 #include <string.h>
 
 typedef struct SpinWinDispatchContext {
-    SpinWinImageResource *resource;
     const uint8_t *file_data;
     size_t file_size;
     SpinWinImageResourceFormat selected_format;
@@ -169,7 +168,6 @@ SpinWinImageResourceDispatchResult spinwin_load_image_resource_data(
         return SPINWIN_IMAGE_RESOURCE_DISPATCH_INVALID_ARGUMENT;
     }
 
-    dispatch.resource = resource;
     dispatch.file_data = file_data;
     dispatch.file_size = file_size;
     dispatch.result = SPINWIN_IMAGE_RESOURCE_DISPATCH_NOT_SUPPORTED;
@@ -193,30 +191,44 @@ SpinWinImageResourceDispatchResult spinwin_load_image_resource_data(
     return dispatch.result;
 }
 
-int spinwin_image_resource_load_callback(
+SpinWinImageResourceDispatchResult spinwin_load_image_resource_path(
     SpinWinImageResource *resource,
     const char *path,
-    void *context)
+    const SpinWinImageResourceFileBackend *backend,
+    SpinWinImageResourceFormat *format_out)
 {
-    SpinWinImageResourceFileBackend *backend =
-        (SpinWinImageResourceFileBackend *)context;
     uint8_t *file_data = NULL;
     size_t file_size = 0U;
     SpinWinImageResourceDispatchResult result;
 
+    if (format_out != NULL) {
+        *format_out = SPINWIN_IMAGE_RESOURCE_FORMAT_UNKNOWN;
+    }
     if (resource == NULL || path == NULL || backend == NULL ||
         backend->read_file == NULL || backend->release_file == NULL) {
-        return 0;
+        return SPINWIN_IMAGE_RESOURCE_DISPATCH_INVALID_ARGUMENT;
     }
 
     if (backend->read_file(backend->context, path, &file_data,
                            &file_size) == 0 ||
         file_data == NULL) {
-        return 0;
+        return SPINWIN_IMAGE_RESOURCE_DISPATCH_FILE_READ_FAILED;
     }
 
     result = spinwin_load_image_resource_data(
-        resource, file_data, file_size, NULL);
+        resource, file_data, file_size, format_out);
     backend->release_file(backend->context, file_data);
-    return result == SPINWIN_IMAGE_RESOURCE_DISPATCH_OK;
+    return result;
+}
+
+int spinwin_image_resource_load_callback(
+    SpinWinImageResource *resource,
+    const char *path,
+    void *context)
+{
+    const SpinWinImageResourceFileBackend *backend =
+        (const SpinWinImageResourceFileBackend *)context;
+
+    return spinwin_load_image_resource_path(resource, path, backend, NULL) ==
+           SPINWIN_IMAGE_RESOURCE_DISPATCH_OK;
 }
