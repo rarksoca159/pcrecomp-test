@@ -135,6 +135,8 @@ This raw DWORD controls the prize multiplier earned from the 2× icon. The resul
 
 The field is initialized to zero for a fresh game at `0x00403324`. A separate animation/update path at `0x004043A0` writes zero or `-1` according to its transition phase. The meaningful persisted state is therefore zero (no active 2× prize multiplier) versus nonzero (the multiplier is already owned). It remains a 32-bit raw field in the file for compatibility with the original layout.
 
+The separate countdown field used by that animation path is `0x008EA7A8`. The leading branch of `sub_004043A0` decrements a positive value, toggles `0x008EA7C0` according to a 64-step phase while the decremented count remains above 320, and doubles the pending DWORD at `0x008EAD08` when the countdown reaches 320. The focused reconstruction and its scope limits are documented in [the 2× Prize countdown note](SPINWIN_DOUBLE_PRIZE_TIMER.md).
+
 ## Fresh-game initialization counter: `0x008EAD40`
 
 This DWORD is read from the settings file and incremented by one in the fresh-game initialization path at `0x004032C9`–`0x004032DB`. That increment occurs only in the zero-argument branch of `sub_004031C0`; the settings-reader path calls the same routine with `-1` and does not increment it. The value is then written back by the normal settings save routine.
