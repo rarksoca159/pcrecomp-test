@@ -14,7 +14,7 @@ static int resource_is_empty(const SpinWinImageResource *resource)
            resource->bits_per_pixel == 0U &&
            resource->bytes_per_pixel == 0U &&
            resource->opaque_14 == 0U &&
-           resource->opaque_18 == 0U &&
+           resource->conversion_option == 0U &&
            resource->primary_surface == NULL &&
            resource->pixels == NULL &&
            resource->transparency_mask == NULL &&
