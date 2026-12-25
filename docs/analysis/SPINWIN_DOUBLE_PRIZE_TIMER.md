@@ -33,6 +33,8 @@ The module performs the same unsigned 32-bit wrap for the doubling and returns `
 
 ## C extraction boundary
 
-This is not a complete reconstruction of `sub_004043A0`. The original function continues into unrelated UI/animation work when `0x008EA7A8` is nonpositive. This C module models only the leading gate/delay and positive multiplier-countdown branch, including the ownership-flag phase and the one-time doubling point. It does not execute the game’s common helper, update other animation globals, or draw UI.
+The focused timer module models only the leading gate/delay and positive multiplier-countdown branch. The remainder of `sub_004043A0`, including its frame milestones, credit payout, and completion path, is now covered by [the complete animation/payout reconstruction](SPINWIN_DOUBLE_PRIZE_ANIMATION.md).
+
+The timer module itself still returns the original common-helper request to its caller and does not draw UI.
 
 The code is analysis-only and not linked into the Android runtime. No Android build or device test was performed.
