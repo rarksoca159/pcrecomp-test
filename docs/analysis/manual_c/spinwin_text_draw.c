@@ -1,4 +1,5 @@
 #include "spinwin_text_draw.h"
+#include "spinwin_text_metrics.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -97,4 +98,36 @@ size_t spinwin_visit_bitmap_glyph_draws(
     }
 
     return emitted;
+}
+
+size_t spinwin_visit_centered_bitmap_glyph_draws(
+    const char *text,
+    const void *surface_record,
+    const uint8_t *glyph_records,
+    uint32_t glyph_count,
+    int32_t character_base,
+    float center_x,
+    float y,
+    int32_t letter_spacing,
+    SpinWinGlyphDrawCallback callback,
+    void *context)
+{
+    uint32_t width_bits;
+    int32_t signed_width;
+    int32_t half_width;
+    float start_x;
+
+    if (text == NULL || (glyph_count != 0U && glyph_records == NULL)) {
+        return 0U;
+    }
+
+    width_bits = spinwin_measure_bitmap_text_width(
+        text, glyph_records, glyph_count, character_base, letter_spacing);
+    signed_width = signed_from_u32_bits(width_bits);
+    half_width = signed_width / 2; /* C11 signed division truncates toward zero. */
+    start_x = center_x - (float)half_width;
+
+    return spinwin_visit_bitmap_glyph_draws(
+        text, surface_record, glyph_records, glyph_count, character_base,
+        start_x, y, letter_spacing, callback, context);
 }
