@@ -71,26 +71,26 @@ Readable shape:
 /* Inferred role: refresh the current pointer target when no transition is pending. */
 void update_interaction_target(void)
 {
-    void *pending_object = g_pending_object_8EC754;
-    uint32_t previous_state = g_pointer_state_8EC768;
-    uint32_t previous_left_state = g_left_state_8ED554;
-    uint32_t previous_right_state = g_right_state_8ECB84;
-    void *previous_object = g_current_object_8EC490;
+    uint32_t pending_word = g_word_8EC754;
+    uint32_t previous_word_8EC768 = g_word_8EC768;
+    uint32_t left_state = g_left_state_8ED554;
+    uint32_t previous_word_8EC490 = g_word_8EC490;
+    uint32_t right_state = g_right_state_8ECB84;
 
-    g_previous_state_8EC410 = previous_state;
-    g_previous_object_8EC6D0 = previous_object;
-    g_pointer_state_8EC768 = previous_left_state;
-    g_current_object_8EC490 = (void *)(uintptr_t)previous_right_state;
+    g_word_8EC410 = previous_word_8EC768;
+    g_word_8EC6D0 = previous_word_8EC490;
+    g_word_8EC768 = left_state;
+    g_word_8EC490 = right_state;
 
-    if (pending_object != NULL) {
-        g_current_target_8EC48C = pending_object;
+    if (pending_word != 0) {
+        g_current_target_8EC48C = (void *)(uintptr_t)pending_word;
         return;
     }
 
-    if (previous_state != 0 ||
-        previous_left_state != 0 ||
-        previous_object != NULL ||
-        previous_right_state != 0) {
+    if (previous_word_8EC768 != 0 ||
+        left_state != 0 ||
+        previous_word_8EC490 != 0 ||
+        right_state != 0) {
         return;
     }
 
