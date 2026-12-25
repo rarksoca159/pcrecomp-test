@@ -8,8 +8,7 @@ static uint32_t make_source_color_key(
     const SpinWinSurfaceUploadResource *resource,
     unsigned destination_bits_per_pixel)
 {
-    uint32_t destination_key = spinwin_pack_rgb_for_depth(
-        0xFFU, 0x00U, 0xFFU, destination_bits_per_pixel);
+    uint32_t destination_key;
 
     if (resource->source_bits_per_pixel == 16U) {
         const uint16_t source_key = (uint16_t)spinwin_pack_rgb_for_depth(
@@ -20,6 +19,7 @@ static uint32_t make_source_color_key(
          * sub_004102B0 with width=height=source_pitch=destination_pitch=1
          * and conversion_option=0. Its local output is zero-initialized.
          */
+        destination_key = 0U;
         (void)spinwin_convert_surface_pixels(
             (uint8_t *)&destination_key,
             destination_bits_per_pixel,
@@ -31,6 +31,9 @@ static uint32_t make_source_color_key(
             1U,
             resource->palette_rgb,
             0U);
+    } else {
+        destination_key = spinwin_pack_rgb_for_depth(
+            0xFFU, 0x00U, 0xFFU, destination_bits_per_pixel);
     }
 
     return destination_key;
