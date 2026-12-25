@@ -88,18 +88,6 @@ The callee handles the optional `+0x34` secondary surface. A resource with only 
 
 The standalone reconstruction is `spinwin_upload_registered_resources`. It preserves the scan order and primary-record eligibility test, while adding host-side counters for attempted and diagnostically failed adapter calls. The test stubs the individual upload routine and verifies dispatch selection across the full 256-entry registry.
 
-### Registry-wide upload pass: sub_0040C8E0
-
-This pass walks the same 256 pointer slots from `0x008EC77C` to `0x008ECB7C`, in ascending order and in four-byte steps. For each slot it:
-
-1. Skips a null resource pointer.
-2. Reads the resource's `+0x1C` primary surface-record pointer and skips the resource when it is null.
-3. Calls `sub_0040C790` when the primary record exists.
-
-The callee handles the optional `+0x34` secondary surface. A resource with only a secondary record and no primary record is not passed to the upload routine. This is an upload/update scan; it does not create or release the DirectDraw surfaces.
-
-The standalone reconstruction is `spinwin_upload_registered_resources`. It preserves the scan order and primary-record eligibility test, while adding host-side counters for attempted and diagnostically failed adapter calls. The test stubs the individual upload routine and verifies dispatch selection across the full 256-entry registry.
-
 ## 4. Object destruction: sub_0040C400 and sub_0040CB20
 
 `sub_0040C400` destroys one 0x48-byte resource object. It releases the records referenced by `+0x1C) and `+0x34), releases several other heap-owned fields (including the name pointer at `+0x00)), and zeroes all 18 DWORDs in the object.
