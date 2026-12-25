@@ -40,15 +40,15 @@ SpinWinGoldenStarPickResult spinwin_golden_star_pick(
     }
 
     if (door_index >= SPINWIN_GOLDEN_STAR_DOORS) {
-        return SPINWIN_GOLDEN_STAR_PICK_INVALID;
+        return SPINWIN_GOLDEN_STAR_PICK_OUT_OF_RANGE;
     }
 
     if (state->won != 0U || state->finished != 0U) {
-        return SPINWIN_GOLDEN_STAR_PICK_INVALID;
+        return SPINWIN_GOLDEN_STAR_PICK_ALREADY_RESOLVED;
     }
 
     if (state->picked[door_index] != 0U) {
-        return SPINWIN_GOLDEN_STAR_PICK_INVALID;
+        return SPINWIN_GOLDEN_STAR_PICK_ALREADY_REVEALED;
     }
 
     state->picked[door_index] = 1U;
