@@ -36,6 +36,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_upload_resource_surfaces` | `sub_0040C790` | Reconstructs both full-surface Lock/convert/Unlock paths, source/destination pitch arguments, the +0x18 conversion option, and flagged auxiliary-rectangle mirroring on the secondary surface. |
 | `spinwin_upload_registered_resources` | `sub_0040C8E0` | Scans the 256-entry named-resource registry in order and invokes the upload coordinator only for objects with a non-null +0x1C primary surface. |
 | `spinwin_ensure_resource_surfaces` | `sub_0040C910` / `sub_004110D0` | Creates missing primary and optional secondary surfaces, computes the magenta source key, converts 16-bpp keys through the one-pixel dispatcher path, and calls the upload coordinator. |
+| `spinwin_create_offscreen_surface` | `sub_0040DBB0` | Scans the 64-entry record pool, builds the 0x6C-byte DDSURFACEDESC for an off-screen surface, calls a CreateSurface adapter, and stores the returned interface/metadata on success. |
 
 ## Build the small local test
 
@@ -53,7 +54,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_win32_input
 ```
 
-The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, the full surface-conversion matrix, serpentine RGB24-to-15/16 error diffusion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, source-preserving DirectDraw rectangle clipping, the combined clipped text pipeline, BltFast argument packing, source-colour-key flag propagation, busy retries, deferred surface-restore requests, and the original `-1` success convention. Surface-access tests cover Lock RECT construction and busy retries, descriptor lpSurface, pitch-in-pixels calculation, Unlock(NULL), and source colour-key arguments. Surface-upload tests cover the primary and secondary Lock/convert/Unlock paths, continuation after a primary Lock failure, auxiliary flag filtering, horizontal mirroring, row padding, and unmapped guest addresses. The registry test checks ascending traversal across all 256 slots, skips null and secondary-only entries, and verifies the per-resource upload call sequence. The surface-create test stubs the one-pixel converter and upload coordinator to check the exact conversion dimensions/pitches, primary-present early return, secondary-surface condition, color-key arguments, and continued secondary attempt after primary-creation failure. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
+The tests cover overlapping-object priority, half-open rectangle edges, key-state transitions, key-press gating, clip-bound clamping, the Escape action condition, left/right button state, mouse-capture reference counting, the 14/15/32-bpp display-path cases, the display-toggle direction / low-color suppression cases, release ordering / record clearing across the 256-entry resource registry, RGB packing, horizontal mirroring at supported pixel depths, 8/16/24-bpp magenta-mask generation, same-format pitch-aware row copying, the full surface-conversion matrix, serpentine RGB24-to-15/16 error diffusion, bitmap-font metrics with signed characters and letter spacing, glyph draw placement / advance requests, centered-text placement, source-preserving DirectDraw rectangle clipping, the combined clipped text pipeline, BltFast argument packing, source-colour-key flag propagation, busy retries, deferred surface-restore requests, and the original `-1` success convention. Surface-access tests cover Lock RECT construction and busy retries, descriptor lpSurface, pitch-in-pixels calculation, Unlock(NULL), and source colour-key arguments. Surface-upload tests cover the primary and secondary Lock/convert/Unlock paths, continuation after a primary Lock failure, auxiliary flag filtering, horizontal mirroring, row padding, and unmapped guest addresses. The registry test checks ascending traversal across all 256 slots, skips null and secondary-only entries, and verifies the per-resource upload call sequence. The surface-create test stubs the one-pixel converter and upload coordinator to check the exact conversion dimensions/pitches, primary-present early return, secondary-surface condition, color-key arguments, and continued secondary attempt after primary-creation failure. The surface-pool test checks the descriptor size/flags/caps, first-free-slot order, stored pitch metadata, CreateSurface failure, and full-pool behavior. They validate these isolated reconstructions only; they do not verify equivalence of the entire game or Android runtime.
 
 Build the display-plan test from this directory:
 
@@ -201,6 +202,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_surface_create.c spinwin_surface_access.c spinwin_pixel_ops.c \
   test_spinwin_surface_create.c -o test_spinwin_surface_create
 ./test_spinwin_surface_create
+~~~
+
+Build the 64-slot surface-pool test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_pool.c test_spinwin_surface_pool.c \
+  -o test_spinwin_surface_pool
+./test_spinwin_surface_pool
 ~~~
 
 ## Important limits
