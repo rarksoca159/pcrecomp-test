@@ -45,6 +45,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_cherry_triple_init_strip` / `spinwin_cherry_triple_shuffle` / `spinwin_cherry_triple_get_symbol` / `spinwin_cherry_triple_evaluate_payout` | Game06 callback `0x004064A0` | Reconstructs the 30-symbol 10×3 strip, the original 128 same-reel row-pair swaps, and the complete 3-symbol payout table (2,500 / 1,500 / 1,000 / 500 / 0 credits). Reel animation and UI/audio effects remain separate. |
 | `spinwin_dice_start_speed` / `spinwin_dice_step` / `spinwin_dice_face_award` | Game07 callback `0x00406BA0` | Reconstructs three independently started die phases, speed initialization, 6-unit phase wrap, 0.995 slowdown, strict-positive `<0.01` stop condition, face conversion, and weighted 100×face×die-index reward. It does not implement UI hit testing, drawing, or sound. |
 | `spinwin_bonus_ladder_init` / `spinwin_bonus_ladder_advance_frame` / `spinwin_bonus_ladder_is_lamp_green` / `spinwin_bonus_ladder_click` | Game01 callback `0x00404C90` | Reconstructs the 0.99 initial lamp phase, 0.004 base phase step, phase wrapping, strict green-window test, five rung awards (100/250/500/750/1,500), and faster phase stepping after each successful rung. Three PE data constants remain explicit inputs. |
+| `spinwin_golden_star_init` / `spinwin_golden_star_pick` / `spinwin_golden_star_update` | Game02 callback `0x00404F80` | Reconstructs random target indexing, the separate player-picked and post-win reveal arrays, wrong/correct picks, and one 100-credit award per remaining covered door. The PE scale constant at `0x0041D2D8` remains an explicit input. |
 | `spinwin_scratch_cards_init` / `spinwin_scratch_cards_reveal` / `spinwin_scratch_cards_update` / `spinwin_scratch_cards_prize_for_value` | Game03 callback `0x00405290` | Reconstructs the 16-card value deck, four initial overrides, 128 random pair swaps, permanent scratch/reveal state, ascending-index matching, all five 10/250/1,250/2,500/5,000-credit prizes, and the 150/381 result-update milestones. Rendering and scratch animation remain separate. |
 | `spinwin_horse_race_init` / `spinwin_horse_race_select` / `spinwin_horse_race_step` / `spinwin_horse_race_award_for_place` | Game04 callback `0x00405930` | Reconstructs the four-horse clocks, progress-before-speed-update order, random speed walk and clamps, lower-progress correction, global all-horse slowdown above +100, finish order, and 4,000/750/250/0-credit place awards. Race drawing, selection hit testing, and audio remain separate. |
 | `spinwin_wheel_compute_advance` / `spinwin_wheel_compute_interpolation_offset` / `spinwin_wheel_step_progress` / `spinwin_wheel_finish_spin` / `spinwin_wheel_update_oscillator` | Numeric core of `sub_004029B0` | Reconstructs the truncated oscillator-to-step mapping, 28→29 exception, sine easing, 0.001 progress, modulo-28 final sector, and 0..140 oscillator bounce. It does not reproduce UI/audio/prize-dispatch state transitions. |
@@ -325,6 +326,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_dice_game.c test_spinwin_dice_game.c -lm \
   -o test_spinwin_dice_game
 ./test_spinwin_dice_game
+~~~
+
+Build the Game02 Golden Star test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+  spinwin_golden_star.c test_spinwin_golden_star.c \\
+  -o test_spinwin_golden_star
+./test_spinwin_golden_star
 ~~~
 
 Build the Game04 Horse Race test from this directory:
