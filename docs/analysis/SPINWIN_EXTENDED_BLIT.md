@@ -29,7 +29,7 @@ The helper reads the current horizontal wrap dimension from global `0x008ECBA8` 
 | `0x02` | When Y is negative, add the vertical wrap dimension once. |
 | `0x04` | When Y is at or beyond the vertical wrap dimension, subtract it once. |
 
-The vertical checks are separate and sequential. With both bits set, the negative-Y correction happens first, then the positive-edge check. These are single corrections, not modulo operations: a coordinate more than one screen period away is not repeatedly normalized.
+The vertical checks and vertical-edge split are entered only when either bit `0x02` or `0x04` is set. The checks are separate and sequential. With both bits set, the negative-Y correction happens first, then the positive-edge check. These are single corrections, not modulo operations: a coordinate more than one screen period away is not repeatedly normalized.
 
 After position correction, the helper checks the destination end coordinate. A split occurs only when `X + width > wrap_width` or `Y + height > wrap_height`; ending exactly on the boundary does not split. The source rectangle is divided at the same point so that the pieces remain contiguous.
 
