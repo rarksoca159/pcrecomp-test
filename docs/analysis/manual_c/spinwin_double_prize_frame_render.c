@@ -225,8 +225,8 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
             input->info_popup_slot_occupied_8ead8c);
     } else if (plan.controls[2].clicked != 0U) {
         plan.popup_request = spinwin_double_prize_popup_open_request(
-            SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL,
-            input->title_popup_slot_occupied_8eac5c);
+            SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL,
+            input->notice_popup_slot_occupied_8eac5c);
     }
 
     if (plan.controls[3].clicked != 0U) {
