@@ -100,7 +100,7 @@ typedef struct SpinWinDoublePrizeFrameRenderInput {
     uint32_t input_reset_callback_present_8ecef4;
     uint32_t prices_message_busy_8ea7b0;
     uint8_t info_popup_slot_occupied_8ead8c;
-    uint8_t title_popup_slot_occupied_8eac5c;
+    uint8_t notice_popup_slot_occupied_8eac5c;
 
     const uint8_t *font_glyph_records;
     size_t font_glyph_count;
