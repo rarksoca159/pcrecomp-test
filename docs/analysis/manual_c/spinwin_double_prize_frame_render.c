@@ -219,6 +219,16 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
     if (plan.controls[3].hovered != 0U) {
         append_glyph(&plan, 0x2E, 560.0F, 385.0F, 0.0F, 0.0F);
     }
+    if (plan.controls[1].clicked != 0U) {
+        plan.popup_request = spinwin_double_prize_popup_open_request(
+            SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL,
+            input->info_popup_slot_occupied_8ead8c);
+    } else if (plan.controls[2].clicked != 0U) {
+        plan.popup_request = spinwin_double_prize_popup_open_request(
+            SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL,
+            input->title_popup_slot_occupied_8eac5c);
+    }
+
     if (plan.controls[3].clicked != 0U) {
         SpinWinDoublePrizeSpecialInput special_input;
         memset(&special_input, 0, sizeof(special_input));
