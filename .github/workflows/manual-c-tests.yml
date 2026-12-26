@@ -120,6 +120,7 @@ on:
       - "docs/analysis/manual_c/spinwin_audio_sample_catalog.h"
       - "docs/analysis/manual_c/test_spinwin_audio_sample_catalog.c"
       - "docs/analysis/SPINWIN_AUDIO_SAMPLE_CATALOG.md"
+      - "docs/analysis/SPINWIN_AUDIO_TRIGGER_MAP.md"
       - "docs/analysis/README.md"
       - "docs/analysis/manual_c/README.md"
       - ".github/workflows/manual-c-tests.yml"

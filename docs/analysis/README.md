@@ -19,6 +19,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [High-score auxiliary sound and text-state control](SPINWIN_HIGHSCORE_SOUND_CONTROL.md) — the gated click action, ordered FMOD sample cleanup, audio close, and nullable text-helper marker write.
 - [FMOD initialization guard lifecycle](SPINWIN_AUDIO_INIT_GUARD.md) — the `0x004259D8` version/init/failure/success state transitions, 62 sample loads, and both cleanup call sites.
 - [FMOD sample-load catalog](SPINWIN_AUDIO_SAMPLE_CATALOG.md) — all 62 sample filenames, handle destinations, load flags, and cross-check against cleanup.
+- [Audio trigger and event map](SPINWIN_AUDIO_TRIGGER_MAP.md) — the verified game/UI events and state gates that trigger playback, grouped by subsystem.
 - [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, the 2× prize-multiplier flag, fresh-game counter, and the prize-wheel sector/rotation animation state.
 - [Saved grid and matching-card arrays](SPINWIN_SETTINGS_GAME_ARRAYS.md) — the shuffled 16-position matching values, per-position state, and the two 5-by-5 cell arrays.
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.

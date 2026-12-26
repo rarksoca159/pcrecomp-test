@@ -81,6 +81,8 @@ These bit names and values match the FMOD 3.x `FSOUND_MODES` definitions; for en
 | 61 | `0x00401735` | `0x0041F090` | `0x008EA590` | `Audio/Wrong2.ogg` | `0x130` |
 | 62 | `0x0040174F` | `0x0041F07C` | `0x008EA560` | `Audio/X2Bonus.ogg` | `0x130` |
 
+For event-level explanations of these references, see [SPINWIN_AUDIO_TRIGGER_MAP.md](SPINWIN_AUDIO_TRIGGER_MAP.md).
+
 ## Playback call-site cross-reference
 
 The common helper at `0x00401010` calls `FSOUND_PlaySound(-1, sample)`. The entries below are the instruction addresses that read each sample-handle global before passing it to that helper. The 62 assets have 151 such read sites in total. The `Audio/X2Bonus.ogg` branches at `0x00407BAC` and `0x00407BF6` converge on one shared wrapper call at `0x00407C45`, so there are 151 handle-read sites but 150 unique call instructions.
