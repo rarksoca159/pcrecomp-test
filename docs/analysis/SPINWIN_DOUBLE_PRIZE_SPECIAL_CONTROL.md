@@ -151,7 +151,7 @@ Both popup event callbacks (`sub_00403DF0` and `sub_00403FC0`) pass `this + 0x38
 
 The frame-delta value is prepared by `sub_00413830`: it computes a timer difference divided by four, keeps ordinary values in the range 1..32, and resets the timestamp when the clock wraps or the measured delta exceeds 32. `sub_00403480` consumes the already-prepared integer; the manual C helper accepts it as an explicit input instead of recreating the platform timer.
 
-`sub_0040B570` is the unregister operation. It scans the 32 DWORD slots beginning at `0x008EC6D4`, clears every slot equal to the object, then scans forward and moves each later non-null pointer into the earliest preceding empty slot. This preserves the order of the remaining objects. It finally writes zero to object field `+0x04`.
+`sub_0040B570` is the unregister operation. It scans the 32 DWORD slots beginning at `0x008EC6D4`, clears every slot equal to the object, then makes one forward pass. When a slot is empty and the immediately following slot is non-null, it moves that one pointer left. This preserves pointer order; in malformed snapshots containing multiple separated holes, the single pass can leave a gap rather than repeatedly compacting the array. It finally writes zero to object field `+0x04`.
 
 The manager `sub_0040B880` takes a 32-pointer snapshot from that registry and dispatches the object's callback only when both the pointer and its `+0x04` registration field are nonzero. Therefore clearing the registry entry and `+0x04` stops future frame dispatch. It does not free the object's storage: the two popup objects are static structures at `0x008EAD88` and `0x008EAC58`, and their opener functions use the `+0x04` field (`0x008EAD8C` / `0x008EAC5C`) as the occupied/registered check.
 
