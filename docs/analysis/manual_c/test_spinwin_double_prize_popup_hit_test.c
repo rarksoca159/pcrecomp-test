@@ -179,7 +179,7 @@ static void test_notice_global_dismiss_event_and_composed_callback(void)
     SpinWinDoublePrizePopupHitTestInput hit = make_hit_input(
         SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL);
     SpinWinDoublePrizePopupCallbackInput state = make_state_input(
-        SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
+        SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL);
     SpinWinDoublePrizePopupCallbackResult result;
 
     hit.cursor_x = hit.object_x + 20;
