@@ -7,6 +7,9 @@ on:
     paths:
       - "runtime/win32hle/ddraw_bridge.c"
       - "runtime/win32hle/ddraw_bridge.h"
+      - "runtime/win32hle/spinwin_surface_pool_entry.c"
+      - "docs/analysis/manual_c/spinwin_surface_pool.c"
+      - "docs/analysis/manual_c/spinwin_directdraw_create_surface.c"
       - "runtime/win32hle/ddraw.c"
       - "runtime/win32hle/ddraw_selftest.c"
       - "runtime/win32hle/win32hle.h"
@@ -38,8 +41,11 @@ jobs:
         run: |
           CORE=$(ls *.c | grep -v _selftest.c)
           SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
+          MANUAL_C=../../docs/analysis/manual_c
           cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
-            -I../recomp32 -I. $CORE ddraw_selftest.c \
+            -I../recomp32 -I. -I$MANUAL_C $CORE ddraw_selftest.c \
+            $MANUAL_C/spinwin_surface_pool.c \
+            $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
 
       - name: Run DirectDraw HLE selftest

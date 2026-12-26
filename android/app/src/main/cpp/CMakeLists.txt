@@ -78,6 +78,7 @@ target_compile_options(spinwin_reconstructed PRIVATE
 )
 
 # Compile the portable Win32 HLE host used by the reconstructed PE.
+set(SPINWIN_MANUAL_C_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../docs/analysis/manual_c)
 set(SPINWIN_HLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../runtime/win32hle)
 add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/host_lite.c
@@ -97,6 +98,9 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/winmm.c
     ${SPINWIN_HLE_DIR}/ddraw.c
     ${SPINWIN_HLE_DIR}/ddraw_bridge.c
+    ${SPINWIN_HLE_DIR}/spinwin_surface_pool_entry.c
+    ${SPINWIN_MANUAL_C_DIR}/spinwin_surface_pool.c
+    ${SPINWIN_MANUAL_C_DIR}/spinwin_directdraw_create_surface.c
     ${SPINWIN_HLE_DIR}/d3d.c
     ${SPINWIN_HLE_DIR}/d3d_raster.c
     ${SPINWIN_HLE_DIR}/screen.c
@@ -113,6 +117,7 @@ add_library(spinwin_win32hle OBJECT
 )
 target_include_directories(spinwin_win32hle PRIVATE
     ${SPINWIN_HLE_DIR}
+    ${SPINWIN_MANUAL_C_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../runtime/recomp32
     ${SPINWIN_TTF_INCLUDE_DIR}

@@ -68,7 +68,7 @@ SpinWinSurfacePoolBackend pool = {
 };
 ~~~
 
-The runtime DirectDraw self-test now exercises this concrete path against the real software HLE shims. It checks surface creation, pitch write-back, resulting surface dimensions, invalid vtable slots, and propagation of a CreateSurface failure. The manual-C pool itself is still not linked into the Android game executable; this change provides and tests its concrete runtime callback boundary.
+The runtime DirectDraw self-test exercises the bridge against the real software HLE shims. The Android HLE target now also links the manual-C pool and its CreateSurface adapter. `runtime/win32hle/spinwin_surface_pool_entry.c` replaces the generated `sub_0040DBB0` body while preserving its guest cdecl stack contract and return value. It aliases the live guest record table at `0x008ED050`, reads the DirectDraw interface at `0x008ECBA0`, and creates surfaces through the host-to-HLE bridge. The runtime self-test covers first-slot creation, skipping an occupied slot, pitch-plus-width metadata, failure without slot occupation, and the full 64-slot case.
 
 ## Strict-C11 validation
 

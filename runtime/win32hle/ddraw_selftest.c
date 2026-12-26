@@ -270,6 +270,120 @@ static void test_host_create_surface_bridge(void)
        hr == UINT32_C(0x80070057) && surface_interface == 0U);
 }
 
+extern void sub_0040DBB0(void);
+
+static uint32_t run_surface_pool_entry(uint32_t *guest_stack,
+                                       uint32_t width,
+                                       uint32_t height)
+{
+    const uint32_t stack_va = hle_va(guest_stack);
+
+    guest_stack[0] = UINT32_C(0xDEADC0DE);
+    guest_stack[1] = width;
+    guest_stack[2] = height;
+    g_esp = stack_va;
+    sub_0040DBB0();
+    ok("sub_0040DBB0 preserves its cdecl argument cleanup",
+       g_esp == stack_va + 4U);
+    return g_eax;
+}
+
+static void test_guest_surface_pool_entry(void)
+{
+    const uint32_t pool_va = UINT32_C(0x008ED050);
+    const uint32_t ddraw_global_va = UINT32_C(0x008ECBA0);
+    const uint32_t pool_bytes = 64U * 0x14U;
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000),
+                                         UINT32_C(0x2000));
+    uint32_t *guest_stack;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t first, second, failed;
+    uint8_t *pixels = NULL;
+    int width = 0, height = 0, pitch = 0, bpp = 0;
+
+    ok("reserve the original guest DirectDraw globals and surface pool",
+       base == UINT32_C(0x008EC000));
+    if (base == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(12U);
+    ok("allocate a guest stack frame for the original cdecl call",
+       guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(base, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    memset(hle_ptr(pool_va), 0, pool_bytes);
+    MEM32(ddraw_global_va) = g_dd;
+
+    first = run_surface_pool_entry(guest_stack, 17U, 9U);
+    ok("live entry returns the first guest pool record",
+       first == pool_va);
+    ok("first record stores occupied, width, height and pitch-plus-width",
+       MEM32(pool_va) == UINT32_MAX &&
+       MEM32(pool_va + 4U) == 17U &&
+       MEM32(pool_va + 8U) == 9U &&
+       MEM32(pool_va + 0x0CU) == 53U);
+    ok("first record contains a created HLE surface token",
+       MEM32(pool_va + 0x10U) != 0U);
+    ok("first token addresses the 17x9 software DirectDraw surface",
+       hle_dd_surface_pixels(MEM32(pool_va + 0x10U), &pixels,
+                             &width, &height, &pitch, &bpp) &&
+       width == 17 && height == 9 && pitch == 36 && bpp == 16);
+
+    second = run_surface_pool_entry(guest_stack, 3U, 2U);
+    ok("live entry skips the occupied first record",
+       second == pool_va + 0x14U &&
+       MEM32(pool_va + 0x14U) == UINT32_MAX &&
+       MEM32(pool_va + 0x18U) == 3U &&
+       MEM32(pool_va + 0x1CU) == 2U &&
+       MEM32(pool_va + 0x20U) == 11U &&
+       MEM32(pool_va + 0x24U) != 0U);
+
+    failed = run_surface_pool_entry(guest_stack, 0U, 2U);
+    ok("failed CreateSurface returns NULL without occupying the next slot",
+       failed == 0U &&
+       MEM32(pool_va + 0x28U) == 0U &&
+       MEM32(pool_va + 0x38U) == 0U);
+
+    if (MEM32(pool_va + 0x10U) != 0U) {
+        const uint32_t release_args[1] = { MEM32(pool_va + 0x10U) };
+        (void)call("IDirectDrawSurface::Release", 1, release_args);
+    }
+    if (MEM32(pool_va + 0x24U) != 0U) {
+        const uint32_t release_args[1] = { MEM32(pool_va + 0x24U) };
+        (void)call("IDirectDrawSurface::Release", 1, release_args);
+    }
+
+    memset(hle_ptr(pool_va), 0, pool_bytes);
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(pool_va + i * 0x14U) = UINT32_MAX;
+    failed = run_surface_pool_entry(guest_stack, 1U, 1U);
+    ok("a full 64-slot guest pool returns NULL",
+       failed == 0U && MEM32(pool_va) == UINT32_MAX &&
+       MEM32(pool_va + 63U * 0x14U) == UINT32_MAX);
+    memset(hle_ptr(pool_va), 0, pool_bytes);
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -284,6 +398,7 @@ int main(void) {
     g_dd4 = *out;
 
     test_host_create_surface_bridge();
+    test_guest_surface_pool_entry();
 
     /* uniqueness values are each surface's own */
     uint32_t s1 = surface(2, 2, 0), s2 = surface(2, 2, 0);
