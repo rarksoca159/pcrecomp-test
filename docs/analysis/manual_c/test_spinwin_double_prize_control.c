@@ -1,0 +1,202 @@
+#include "spinwin_double_prize_control.h"
+
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+static void fill_scores(int32_t scores[SPINWIN_DOUBLE_PRIZE_LEADERBOARD_SIZE],
+                        int32_t value)
+{
+    size_t i;
+    for (i = 0U; i < SPINWIN_DOUBLE_PRIZE_LEADERBOARD_SIZE; ++i) {
+        scores[i] = value;
+    }
+}
+
+static void test_modes_zero_through_three_require_strictly_higher_score(void)
+{
+    int32_t scores[SPINWIN_DOUBLE_PRIZE_LEADERBOARD_SIZE];
+    int32_t mode;
+
+    fill_scores(scores, 100);
+    for (mode = 0; mode < 4; ++mode) {
+        assert(spinwin_double_prize_result_qualifies_as_record(
+            mode, 99, scores) == 0);
+        assert(spinwin_double_prize_result_qualifies_as_record(
+            mode, 100, scores) == 0);
+        assert(spinwin_double_prize_result_qualifies_as_record(
+            mode, 101, scores) == -1);
+    }
+}
+
+static void test_mode_four_requires_strictly_lower_score(void)
+{
+    int32_t scores[SPINWIN_DOUBLE_PRIZE_LEADERBOARD_SIZE];
+
+    fill_scores(scores, 100);
+    assert(spinwin_double_prize_result_qualifies_as_record(4, 101, scores) == 0);
+    assert(spinwin_double_prize_result_qualifies_as_record(4, 100, scores) == 0);
+    assert(spinwin_double_prize_result_qualifies_as_record(4, 99, scores) == -1);
+}
+
+static void test_any_of_ten_saved_values_can_qualify(void)
+{
+    int32_t scores[SPINWIN_DOUBLE_PRIZE_LEADERBOARD_SIZE];
+
+    fill_scores(scores, 100);
+    scores[9] = 40;
+    assert(spinwin_double_prize_result_qualifies_as_record(0, 41, scores) == -1);
+
+    fill_scores(scores, 100);
+    scores[0] = 900;
+    assert(spinwin_double_prize_result_qualifies_as_record(4, 899, scores) == -1);
+}
+
+static void test_signed_dword_comparisons_and_invalid_modes(void)
+{
+    int32_t scores[SPINWIN_DOUBLE_PRIZE_LEADERBOARD_SIZE];
+
+    fill_scores(scores, -20);
+    assert(spinwin_double_prize_result_qualifies_as_record(2, -19, scores) == -1);
+    assert(spinwin_double_prize_result_qualifies_as_record(2, -21, scores) == 0);
+
+    fill_scores(scores, 20);
+    assert(spinwin_double_prize_result_qualifies_as_record(4, 19, scores) == -1);
+    assert(spinwin_double_prize_result_qualifies_as_record(4, 21, scores) == 0);
+    assert(spinwin_double_prize_result_qualifies_as_record(-1, 100, scores) == 0);
+    assert(spinwin_double_prize_result_qualifies_as_record(5, 100, scores) == 0);
+    assert(spinwin_double_prize_result_qualifies_as_record(0, 100, NULL) == 0);
+}
+
+static SpinWinDoublePrizeSpecialInput make_input(void)
+{
+    SpinWinDoublePrizeSpecialInput input;
+    memset(&input, 0, sizeof(input));
+    input.wheel_mode = 0;
+    input.result_value = 50;
+    fill_scores(input.leaderboard_scores, 100);
+    return input;
+}
+
+static void test_nonzero_status_calls_00404340_first(void)
+{
+    SpinWinDoublePrizeSpecialInput input = make_input();
+    SpinWinDoublePrizeSpecialResult result;
+
+    input.status_41f5a4 = 1;
+    input.alternate_path_flag_8eae7c = 1U;
+    input.input_reset_active_8ed564 = 1U;
+
+    result = spinwin_double_prize_resolve_special_control(&input);
+    assert(result.action == SPINWIN_DOUBLE_PRIZE_SPECIAL_CALL_00404340);
+    assert(result.clears_input_state == 0U);
+    assert(result.deletes_record_objects == 0U);
+}
+
+static void test_alternate_flag_resets_input_only_when_gate_is_active(void)
+{
+    SpinWinDoublePrizeSpecialInput input = make_input();
+    SpinWinDoublePrizeSpecialResult result;
+
+    input.alternate_path_flag_8eae7c = 1U;
+    result = spinwin_double_prize_resolve_special_control(&input);
+    assert(result.action == SPINWIN_DOUBLE_PRIZE_SPECIAL_INPUT_RESET_GATE_CLOSED);
+    assert(result.clears_input_state == 0U);
+
+    input.input_reset_active_8ed564 = 1U;
+    input.input_reset_callback_present_8ecef4 = 1U;
+    result = spinwin_double_prize_resolve_special_control(&input);
+    assert(result.action == SPINWIN_DOUBLE_PRIZE_SPECIAL_INPUT_RESET_CALLBACK);
+    assert(result.callback_argument == -1);
+    assert(result.clears_input_dispatch_gate == 1U);
+    assert(result.clears_input_state == 1U);
+    assert(result.notifies_input_callback == 1U);
+
+    input.input_reset_callback_present_8ecef4 = 0U;
+    result = spinwin_double_prize_resolve_special_control(&input);
+    assert(result.clears_input_state == 1U);
+    assert(result.notifies_input_callback == 0U);
+}
+
+static void test_nonrecord_result_deletes_only_single_pointer(void)
+{
+    SpinWinDoublePrizeSpecialInput input = make_input();
+    SpinWinDoublePrizeSpecialResult result;
+
+    result = spinwin_double_prize_resolve_special_control(&input);
+    assert(result.action == SPINWIN_DOUBLE_PRIZE_SPECIAL_DELETE_ONE_OBJECT);
+    assert(result.qualifies_as_record == 0U);
+    assert(result.deletes_single_object_8ea590 == 1U);
+    assert(result.deletes_record_objects == 0U);
+    assert(result.released_object_count == 0U);
+}
+
+static void test_new_record_releases_four_objects_and_starts_prices_banner(void)
+{
+    SpinWinDoublePrizeSpecialInput input = make_input();
+    SpinWinDoublePrizeSpecialResult result;
+    static const uint32_t expected[4] = {
+        UINT32_C(0x008EAD24),
+        UINT32_C(0x008EACFC),
+        UINT32_C(0x008EAD04),
+        UINT32_C(0x008EAC40)
+    };
+
+    input.result_value = 101;
+    result = spinwin_double_prize_resolve_special_control(&input);
+    assert(result.action == SPINWIN_DOUBLE_PRIZE_SPECIAL_RECORD_CLEANUP);
+    assert(result.qualifies_as_record == 1U);
+    assert(result.deletes_record_objects == 1U);
+    assert(result.released_object_count == 4U);
+    assert(memcmp(result.released_object_global_addresses,
+                  expected, sizeof(expected)) == 0);
+    assert(result.writes_8ead28_minus_one == 1U);
+    assert(result.writes_8ea738_minus_one == 1U);
+    assert(result.starts_prices_message == 1U);
+    assert(result.prices_message_text_address ==
+           SPINWIN_DOUBLE_PRIZE_PRICES_TEXT_ADDRESS);
+    assert(result.resets_prices_message_timer == 1U);
+    assert(result.writes_8ea7b0_minus_one == 1U);
+    assert(result.clears_8eb1b8_and_8eb1bc == 1U);
+}
+
+static void test_new_record_cleanup_runs_even_if_prices_banner_is_busy(void)
+{
+    SpinWinDoublePrizeSpecialInput input = make_input();
+    SpinWinDoublePrizeSpecialResult result;
+
+    input.result_value = 101;
+    input.prices_message_busy_8ea7b0 = 1U;
+    result = spinwin_double_prize_resolve_special_control(&input);
+
+    assert(result.deletes_record_objects == 1U);
+    assert(result.writes_8ead28_minus_one == 1U);
+    assert(result.writes_8ea738_minus_one == 1U);
+    assert(result.starts_prices_message == 0U);
+    assert(result.resets_prices_message_timer == 0U);
+}
+
+static void test_null_input_is_rejected(void)
+{
+    SpinWinDoublePrizeSpecialResult result =
+        spinwin_double_prize_resolve_special_control(NULL);
+    assert(result.action == SPINWIN_DOUBLE_PRIZE_SPECIAL_INVALID_INPUT);
+}
+
+int main(void)
+{
+    test_modes_zero_through_three_require_strictly_higher_score();
+    test_mode_four_requires_strictly_lower_score();
+    test_any_of_ten_saved_values_can_qualify();
+    test_signed_dword_comparisons_and_invalid_modes();
+    test_nonzero_status_calls_00404340_first();
+    test_alternate_flag_resets_input_only_when_gate_is_active();
+    test_nonrecord_result_deletes_only_single_pointer();
+    test_new_record_releases_four_objects_and_starts_prices_banner();
+    test_new_record_cleanup_runs_even_if_prices_banner_is_busy();
+    test_null_input_is_rejected();
+
+    puts("SpinWin 2x Prize special-control tests: PASS");
+    return 0;
+}
