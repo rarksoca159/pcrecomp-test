@@ -141,6 +141,14 @@ on:
       - "docs/analysis/manual_c/spinwin_sprite_draw.c"
       - "docs/analysis/manual_c/spinwin_sprite_draw.h"
       - "docs/analysis/manual_c/test_spinwin_sprite_draw.c"
+      - "docs/analysis/manual_c/spinwin_blit_clip.c"
+      - "docs/analysis/manual_c/spinwin_blit_clip.h"
+      - "docs/analysis/manual_c/test_spinwin_blit_clip.c"
+      - "docs/analysis/manual_c/spinwin_bltfast.c"
+      - "docs/analysis/manual_c/spinwin_bltfast.h"
+      - "docs/analysis/manual_c/test_spinwin_bltfast.c"
+      - "docs/analysis/manual_c/test_spinwin_direct_blit.c"
+      - "docs/analysis/SPINWIN_BLIT_EXECUTION.md"
       - "docs/analysis/manual_c/spinwin_extended_blit.c"
       - "docs/analysis/manual_c/spinwin_extended_blit.h"
       - "docs/analysis/manual_c/test_spinwin_extended_blit.c"
@@ -644,3 +652,37 @@ jobs:
       - name: Run extended DirectDraw blit planner tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_extended_blit
+
+      - name: Compile viewport blit-clipping tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_blit_clip.c test_spinwin_blit_clip.c \
+            -o test_spinwin_blit_clip
+
+      - name: Run viewport blit-clipping tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_blit_clip
+
+      - name: Compile BltFast adapter tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_bltfast.c test_spinwin_bltfast.c \
+            -o test_spinwin_bltfast
+
+      - name: Run BltFast adapter tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_bltfast
+
+      - name: Compile complete sub_0040E0E0 tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_blit_clip.c spinwin_bltfast.c \
+            test_spinwin_direct_blit.c \
+            -o test_spinwin_direct_blit
+
+      - name: Run complete sub_0040E0E0 tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_direct_blit
