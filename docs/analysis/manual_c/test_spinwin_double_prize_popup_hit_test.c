@@ -231,7 +231,7 @@ int main(void)
     test_inactive_object_suppresses_all_hover_tests();
     test_all_three_title_rows_use_original_rectangles();
     test_full_panel_bounds_and_outside_dismiss_edge();
-    test_info_global_dismiss_event_and_composed_callback();
+    test_notice_global_dismiss_event_and_composed_callback();
     test_invalid_and_mismatched_inputs_are_rejected();
     puts("Spin & Win Double Prize popup hit-test tests: PASS");
     return 0;
