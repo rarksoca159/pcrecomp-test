@@ -391,6 +391,9 @@ static void test_single_surface_pool_record_release_entry(void)
     const uint32_t pool_va = UINT32_C(0x008ED050);
     const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
     uint32_t *guest_stack;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
     uint32_t token;
     uint8_t *pixels = NULL;
     int width = 0, height = 0, pitch = 0, bpp = 0;
@@ -402,6 +405,11 @@ static void test_single_surface_pool_record_release_entry(void)
     if (guest_stack == NULL) { hle_vm_release(base, UINT32_C(0x2000)); return; }
 
     mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
     memset(hle_ptr(pool_va), 0, 64U * 0x14U);
     token = surface(13, 7, 0);
     ok("one-record release test creates its source surface",
@@ -428,6 +436,11 @@ static void test_single_surface_pool_record_release_entry(void)
            !hle_dd_surface_pixels(token, &pixels, &width, &height, &pitch, &bpp));
     }
     memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
     mach_leave();
     hle_free(guest_stack);
     hle_vm_release(base, UINT32_C(0x2000));
@@ -438,6 +451,9 @@ static void test_surface_pool_release_entry_scans_all_64_records(void)
     const uint32_t pool_va = UINT32_C(0x008ED050);
     const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
     uint32_t *guest_stack;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
     uint32_t first, last, skipped, old_esi;
     uint8_t *pixels = NULL;
     int width = 0, height = 0, pitch = 0, bpp = 0;
@@ -449,6 +465,11 @@ static void test_surface_pool_release_entry_scans_all_64_records(void)
     if (guest_stack == NULL) { hle_vm_release(base, UINT32_C(0x2000)); return; }
 
     mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
     memset(hle_ptr(pool_va), 0, 64U * 0x14U);
     first = surface(5, 3, 0);
     last = surface(9, 4, 0);
@@ -497,6 +518,11 @@ static void test_surface_pool_release_entry_scans_all_64_records(void)
        !hle_dd_surface_pixels(last, &pixels, &width, &height, &pitch, &bpp));
 
     memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
     mach_leave();
     hle_free(guest_stack);
     hle_vm_release(base, UINT32_C(0x2000));
