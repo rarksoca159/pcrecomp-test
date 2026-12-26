@@ -26,7 +26,7 @@ The original call passes these key arguments:
 | Sprite index | game mode + 65 |
 | Remaining draw flags/arguments | zero |
 
-The X position therefore moves from off-screen left toward X=4 as progress approaches 1.0. For example, progress 0.0 would place the sprite at -196 (but no draw is requested); progress 0.5 places it at -96; and progress 1.0 places it at 4. The actual sub_00413120 renderer still checks its resource object, frame range and surface state before issuing the lower-level blit.
+The X argument passed into sub_00413120 moves from -196 at progress 0.0 (no draw) through -96 at progress 0.5 to 4 at progress 1.0. This is not necessarily the final bitmap top-left: the renderer adds the selected frame's anchor and subtracts the current global drawing origin. The exact frame lookup and primary-surface coordinate formula are documented in SPINWIN_SPRITE_DRAW.md.
 
 ## Pointer gating and hit regions
 

@@ -35,6 +35,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_audio_screen_dispatch_plan` / `spinwin_audio_trial_order_control_plan` / `spinwin_audio_trial_control_plan` | Screen dispatcher `sub_0040A600` and Trial callback `sub_00408020` | Reconstructs Title/Prices/Trial channel changes, Trial order-link text action, and the different Title-return versus FMOD-close branches. | See [SPINWIN_AUDIO_SCREEN_LIFECYCLE.md](../SPINWIN_AUDIO_SCREEN_LIFECYCLE.md) for the exact screen selector and callback conditions. |
 | `spinwin_screen_resolve_name` / `spinwin_screen_entry_plan` / `spinwin_screen_loading_step_plan` / frame planners | `sub_00407E60`, `sub_0040A500`, `sub_0040A600`, `sub_00407F60`, `sub_0040A890`, and the callback tail of `sub_0040A910` | Reconstructs the five named screen selectors, unvalidated GameNN board-index arithmetic, nine GFX file/handle mappings, ordered entry resets and object requests, the separate Spin gate, the one-shot Loading/FMOD attempt marker, and both frame-dispatch phases. | See [SPINWIN_SCREEN_STATE_MACHINE.md](../SPINWIN_SCREEN_STATE_MACHINE.md) for the exact state mapping and documented limits.
 | `spinwin_shared_screen_hover_step` | Shared preliminary block in `sub_0040A910` | Reconstructs the mode+65 sprite request, progress-to-X formula, draw-before-update ordering, root-object hover gate, two exact half-open pointer regions, and original 0.1 increment/hold/decrement behavior including x87 unordered branches. | See [SPINWIN_SCREEN_HOVER_ANIMATION.md](../SPINWIN_SCREEN_HOVER_ANIMATION.md) for the verified coordinates and state rules.
+| `spinwin_sprite_draw_primary_surface_plan` | Ordinary surface branch of `sub_00413120` and `sub_0040E0E0` | Reconstructs signed frame-index validation, `resource + 0x40 + index * 0x28` lookup, primary-surface gate, x87 truncation, frame-anchor/global-origin position math, and the four unmodified rectangle words passed to the DirectDraw helper. | See [SPINWIN_SPRITE_DRAW.md](../SPINWIN_SPRITE_DRAW.md) for exact fields, formulas, and optional-path limits.
 | `spinwin_input_update_step` | `sub_0040F000` | Reconstructs cursor polling/conversion, the normal 256-key state transition, text-entry Return/Escape/Backspace priority, buffer length and printable-byte filtering, and the callback requests. |
 | `spinwin_release_registered_surfaces` | `sub_0040CB80` / `sub_0040DC60` | Releases each named resource object's two surface-record references across the 256-entry registry, preserving release order and clearing record/object fields. |
 | `spinwin_pack_rgb_for_depth` | `sub_00410200` | Packs RGB into 15-bpp RGB555, 16-bpp RGB565, or 24/32-bpp `0xRRGGBB`, preserving the helper's fallback values. |
@@ -811,4 +812,15 @@ Build and run the strict-C11 tests from this directory:
       spinwin_screen_hover_animation.c test_spinwin_screen_hover_animation.c -lm \
       -o test_spinwin_screen_hover_animation
     ./test_spinwin_screen_hover_animation
+
+## Sprite-frame selection and primary-surface draw
+
+The sprite draw planner reconstructs the normal sub_00413120 path through its call to sub_0040E0E0. It returns the validated frame, destination coordinates and source-rectangle arguments; the DirectDraw helper remains a separate layer.
+
+Build and run the strict-C11 tests from this directory:
+
+    cc -std=c11 -Wall -Wextra -Werror -pedantic \
+      spinwin_sprite_draw.c test_spinwin_sprite_draw.c -lm \
+      -o test_spinwin_sprite_draw
+    ./test_spinwin_sprite_draw
 
