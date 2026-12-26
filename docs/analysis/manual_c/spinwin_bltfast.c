@@ -43,6 +43,47 @@ static int make_source_rect(const SpinWinBlitRect *blit,
     return 1;
 }
 
+
+int32_t spinwin_direct_blit(
+    const SpinWinClipBounds *bounds,
+    const SpinWinBlitRect *requested_rect,
+    const SpinWinSurfaceRecord *source_record,
+    const SpinWinBltFastBackend *backend,
+    SpinWinDirectBlitOutcome *outcome)
+{
+    SpinWinDirectBlitOutcome local_outcome = {0};
+    SpinWinBlitRect clipped_rect;
+    int32_t clip_result;
+    int32_t blit_result;
+
+    if (requested_rect == NULL) {
+        local_outcome.clip_result = -1;
+        if (outcome != NULL) {
+            *outcome = local_outcome;
+        }
+        return 0;
+    }
+
+    clipped_rect = *requested_rect;
+    clip_result = spinwin_clip_blit_rect(bounds, &clipped_rect);
+    local_outcome.clip_result = clip_result;
+    if (clip_result != 1) {
+        if (outcome != NULL) {
+            *outcome = local_outcome;
+        }
+        return 0;
+    }
+
+    local_outcome.clipped_rect = clipped_rect;
+    blit_result = spinwin_execute_bltfast(
+        &clipped_rect, source_record, backend, &local_outcome.bltfast);
+
+    if (outcome != NULL) {
+        *outcome = local_outcome;
+    }
+    return blit_result;
+}
+
 int32_t spinwin_execute_bltfast(
     const SpinWinBlitRect *clipped_rect,
     const SpinWinSurfaceRecord *source_record,
