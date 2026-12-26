@@ -132,6 +132,8 @@ These routines release the display objects rather than presenting a frame.
 - If the surface at `0x008ECF18` exists, calls vtable offset `+0x08` (`Release`), then clears both surface slots `0x008ECF18` and `0x008ECE80`.
 - Calls vtable offset `+0x08` on the DirectDraw object and clears `0x008ECBA0`.
 
+The readable C counterparts for both teardown paths are `spinwin_teardown_display_mode` and `spinwin_shutdown_directdraw` in `manual_c/spinwin_display_teardown.c`. The callback-based tests preserve the different release orders and the front-surface/clipper gates. See [DirectDraw display teardown](SPINWIN_DISPLAY_TEARDOWN.md).
+
 ### `sub_0040DA70`
 
 This is the broader teardown path. When the DirectDraw object exists, it releases the surface at `0x008ECE80` if present, then the surface at `0x008ECF18` if present. Before releasing the latter it calls vtable offset `+0x70` with a null clipper. For `IDirectDrawSurface`, this is `SetClipper(NULL)`, which detaches the clipper before release. It then releases the DirectDraw object and clears its pointer.

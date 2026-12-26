@@ -713,3 +713,13 @@ jobs:
       - name: Run DirectDraw surface-restore tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_surface_restore
+      - name: Compile DirectDraw display-teardown tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_display_teardown.c test_spinwin_display_teardown.c \
+            -o test_spinwin_display_teardown
+
+      - name: Run DirectDraw display-teardown tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_display_teardown

@@ -50,6 +50,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_visit_centered_bitmap_glyph_draws` | `sub_004122A0` | Measures text, subtracts signed half-width from center X, then emits glyph draw requests. |
 | `spinwin_clip_blit_rect` | clipping portion of `sub_0040E0E0` | Clips destination rectangles to inclusive bounds and offsets the source rectangle to match. |
 | `spinwin_direct_blit` | complete `sub_0040E0E0` | Composes inclusive viewport clipping, source-rectangle construction, the destination/source DirectDraw surface selection, BltFast arguments, busy retry, and deferred surface-loss request. |
+| `spinwin_teardown_display_mode` / `spinwin_shutdown_directdraw` | `sub_0040D700` / `sub_0040DA70` | Reconstructs display-mode restoration, ordered surface and clipper cleanup, DirectDraw release, and the original asymmetric null-pointer gates. |
 | `spinwin_restore_surfaces` | `sub_0040DDE0` | Restores the two display-surface pointers and the marked surfaces in the 64-record pool, then clears the deferred restore flag. |
 | `spinwin_sprite_render` | `sub_00413120` → `sub_0040E5E0` / `sub_0040E0E0` | Integrates frame/surface selection, anchor and scale math, direct versus wrap-aware dispatch, one-to-four source-preserving pieces, per-piece clipping, and BltFast result handling. |
 | `spinwin_visit_clipped_bitmap_glyph_draws` | `sub_00412200` + `sub_0040E0E0` | Combines glyph placement with source-preserving clipping, forwarding only visible requests. |
@@ -874,3 +875,18 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ```
 
 See [SPINWIN_SURFACE_RESTORE.md](../SPINWIN_SURFACE_RESTORE.md) for the instruction-level evidence and five focused tests.
+
+## DirectDraw display teardown
+
+`spinwin_teardown_display_mode` and `spinwin_shutdown_directdraw` reconstruct `sub_0040D700` and `sub_0040DA70`. The first restores the desktop mode before its conditional surface release; the second releases the `0x008ECE80` surface first and detaches the clipper from `0x008ECF18` before releasing that surface.
+
+Build and run the strict-C11 tests:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+  spinwin_display_teardown.c test_spinwin_display_teardown.c \\
+  -o test_spinwin_display_teardown
+./test_spinwin_display_teardown
+```
+
+See [SPINWIN_DISPLAY_TEARDOWN.md](../SPINWIN_DISPLAY_TEARDOWN.md) for the instruction-level call sequence and eight tests.
