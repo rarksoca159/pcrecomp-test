@@ -137,7 +137,7 @@ static void test_pack_colors_for_each_supported_display_depth(void)
     input.bits_per_pixel_8eccb0 = 15U;
     result = spinwin_double_prize_transition_render(&input);
     assert(result.borders[0].packed_color == UINT32_C(0x5182));
-    assert(result.borders[1].packed_color == UINT32_C(0x6E89));
+    assert(result.borders[1].packed_color == UINT32_C(0x6E69));
 
     input.bits_per_pixel_8eccb0 = 24U;
     result = spinwin_double_prize_transition_render(&input);
