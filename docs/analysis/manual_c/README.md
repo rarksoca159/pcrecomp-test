@@ -913,9 +913,9 @@ See [SPINWIN_SURFACE_POOL_RELEASE.md](../SPINWIN_SURFACE_POOL_RELEASE.md) for th
 `spinwin_directdraw_create_surface_adapter` is a drop-in callback for the 64-slot pool allocator. It forwards the DirectDraw interface token, CreateSurface vtable offset, 0x6C-byte descriptor, selected record +0x10 output field, and null outer object. The HRESULT is returned unchanged.
 
 ~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_surface_pool.c spinwin_directdraw_create_surface.c \\
-  test_spinwin_directdraw_create_surface.c \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_pool.c spinwin_directdraw_create_surface.c \
+  test_spinwin_directdraw_create_surface.c \
   -o test_spinwin_directdraw_create_surface
 ./test_spinwin_directdraw_create_surface
 ~~~
