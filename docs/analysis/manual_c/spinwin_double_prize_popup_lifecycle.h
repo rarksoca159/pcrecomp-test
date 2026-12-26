@@ -55,9 +55,10 @@ typedef struct SpinWinDoublePrizePopupLifecycleResult {
 
 /*
  * Reconstructs the transition/update portion of sub_00403480 as reached by
- * info and title callbacks sub_00403DF0 / sub_00403FC0.
+ * info, notice and title callbacks sub_004038D0 / sub_00403DF0 / sub_00403FC0.
  *
- * Both popup callbacks pass object +0x38 as the progress pointer. A negative
+ * The glyph-0x46 info panel passes object +0x40; the glyph-0x51 notice and
+ * glyph-0x47 title-row panels pass object +0x38. A negative
  * (or unordered/NaN) progress subtracts frame_delta_917780 * 0.02f. When the
  * result is strictly below -1.0f, it is clamped to -1.0f and sub_0040B570
  * unregisters the object. Exactly -1.0f does not unregister until a later
