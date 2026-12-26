@@ -45,6 +45,12 @@ Two direct callers were found:
 
 Neither the cleanup helper nor these call sites reset `0x004259D8`. Therefore, after successful initialization, cleanup leaves the flag nonzero. A subsequent call to `sub_00401080` will be skipped by its entry guard, while a subsequent call to `sub_00401770` will still pass its nonzero guard and issue the free/close sequence again. Whether those two cleanup paths can occur consecutively in normal game flow is a caller-state question; the static code does not make the cleanup helper itself idempotent.
 
+## The 62 sample-load calls
+
+The successful initialization path issues 62 calls through the `FSOUND_Sample_Load@20` import thunk. Their full load order, filename string addresses, destination handle globals, and mode flags are transcribed in [SPINWIN_AUDIO_SAMPLE_CATALOG.md](SPINWIN_AUDIO_SAMPLE_CATALOG.md). All calls pass sample index `-2` (`FSOUND_UNMANAGED`), offset 0, and length 0. Mode `0x130` occurs 54 times, `0x132` occurs seven times, and `0x150` occurs once.
+
+The high-score control's played handle `0x008EA5CC` maps to `Audio/FlipCard.ogg`. The set of loaded handle globals matches the 62 addresses freed by `sub_00401770`, although their orders differ.
+
 ## Readable C model and tests
 
 `spinwin_audio_init_guard_step` models the `FSOUND_GetVersion` call, guard decision, version check, full memory-system setup arguments, init arguments, status message, guard write, and the 62-sample-load request as ordered events. It intentionally does not recreate individual sample filenames or invoke any external API.

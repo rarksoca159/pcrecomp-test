@@ -116,6 +116,10 @@ on:
       - "docs/analysis/manual_c/spinwin_audio_init_guard.h"
       - "docs/analysis/manual_c/test_spinwin_audio_init_guard.c"
       - "docs/analysis/SPINWIN_AUDIO_INIT_GUARD.md"
+      - "docs/analysis/manual_c/spinwin_audio_sample_catalog.c"
+      - "docs/analysis/manual_c/spinwin_audio_sample_catalog.h"
+      - "docs/analysis/manual_c/test_spinwin_audio_sample_catalog.c"
+      - "docs/analysis/SPINWIN_AUDIO_SAMPLE_CATALOG.md"
       - "docs/analysis/README.md"
       - "docs/analysis/manual_c/README.md"
       - ".github/workflows/manual-c-tests.yml"
@@ -523,3 +527,14 @@ jobs:
       - name: Run FMOD initialization-guard tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_audio_init_guard
+
+      - name: Compile FMOD sample catalog tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_audio_sample_catalog.c test_spinwin_audio_sample_catalog.c \
+            -o test_spinwin_audio_sample_catalog
+
+      - name: Run FMOD sample catalog tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_audio_sample_catalog
