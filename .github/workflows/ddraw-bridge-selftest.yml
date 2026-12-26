@@ -55,6 +55,7 @@ jobs:
             -I../recomp32 -I. -I$MANUAL_C $CORE ddraw_selftest.c \
             $MANUAL_C/spinwin_surface_pool.c \
             $MANUAL_C/spinwin_surface_pool_release.c \
+            $MANUAL_C/spinwin_surface_restore.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
 
