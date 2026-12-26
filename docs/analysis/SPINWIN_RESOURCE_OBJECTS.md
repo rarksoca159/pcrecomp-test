@@ -49,7 +49,7 @@ A separate table starts at `0x008ED050), ends at `0x008ED550), and has a `0x14)-
 - If CreateSurface fails, it returns null without marking the record. On success it stores width at record `+0x04`, height at `+0x08`, the returned `lPitch + width` (32-bit addition) at `+0x0C`, and `0xFFFFFFFF` at `+0x00`. The returned record address is the function result.
 - The readable reconstruction is `spinwin_create_offscreen_surface` in `spinwin_surface_pool.c`. Its callback represents the DirectDraw vtable call; the helper owns first-free-slot selection, descriptor construction, success metadata, and the 64-entry capacity rule.
 
-These 64 records are the entries used by `sub_0040DDE0` for surface Restore and `sub_0040DC80` for surface Release. They are not the 256 object-pointer registry.
+These 64 records are the entries used by `sub_0040DDE0` for surface Restore and `sub_0040DC80` for surface Release. The per-record Release helper is shared with the resource-object cleanup path, but the full-pool walk is a separate operation. They are not the 256 object-pointer registry.
 
 ## 2. Surface record release: sub_0040DC60
 
@@ -61,6 +61,8 @@ The helper receives a pointer to a 0x14-byte record:
 4. Clears the record marker at offset `+0x00).
 
 `sub_0040DC80` walks all 64 records at `0x008ED050), stepping by `0x14), and calls this helper for each record with a nonzero marker.
+
+The pool-wide teardown counterpart is `sub_0040DC80`, which scans the same 64-record range and calls `sub_0040DC60` whenever the marker at `+0x00` is nonzero. The helper releases the interface at `+0x10`, then clears only `+0x10` and `+0x00`. Its readable C reconstruction is `spinwin_release_surface_pool` in `manual_c/spinwin_surface_pool_release.c`; see [DirectDraw surface-pool release](SPINWIN_SURFACE_POOL_RELEASE.md).
 
 The matching restore pass in `sub_0040DDE0` iterates the same 64-record range. It calls the surface `Restore` method through vtable offset `+0x6C` when the record is marked and the interface pointer exists.
 

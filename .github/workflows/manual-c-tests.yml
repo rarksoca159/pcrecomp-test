@@ -723,3 +723,13 @@ jobs:
       - name: Run DirectDraw display-teardown tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_display_teardown
+      - name: Compile DirectDraw surface-pool release tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_surface_pool_release.c test_spinwin_surface_pool_release.c \
+            -o test_spinwin_surface_pool_release
+
+      - name: Run DirectDraw surface-pool release tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_surface_pool_release
