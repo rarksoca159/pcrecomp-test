@@ -304,7 +304,7 @@ static void test_guest_surface_pool_entry(void)
     int width = 0, height = 0, pitch = 0, bpp = 0;
 
     ok("reserve the original guest DirectDraw globals and surface pool",
-       base == UINT32_C(0x008EC000));
+       base == UINT32_C(0x008E0000));
     if (base == 0U) return;
 
     guest_stack = (uint32_t *)hle_alloc(12U);
