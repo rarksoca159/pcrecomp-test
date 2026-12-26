@@ -733,3 +733,14 @@ jobs:
       - name: Run DirectDraw surface-pool release tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_surface_pool_release
+      - name: Compile DirectDraw CreateSurface adapter tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_surface_pool.c spinwin_directdraw_create_surface.c \
+            test_spinwin_directdraw_create_surface.c \
+            -o test_spinwin_directdraw_create_surface
+
+      - name: Run DirectDraw CreateSurface adapter tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_directdraw_create_surface
