@@ -65,6 +65,9 @@ on:
       - "docs/analysis/manual_c/spinwin_ui_manager.c"
       - "docs/analysis/manual_c/spinwin_ui_manager.h"
       - "docs/analysis/manual_c/test_spinwin_ui_manager.c"
+      - "docs/analysis/manual_c/spinwin_ui_constructor_catalog.c"
+      - "docs/analysis/manual_c/spinwin_ui_constructor_catalog.h"
+      - "docs/analysis/manual_c/test_spinwin_ui_constructor_catalog.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -298,6 +301,18 @@ jobs:
       - name: Run UI object manager tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_ui_manager
+
+      - name: Compile UI constructor catalog tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_ui_constructor_catalog.c \
+            test_spinwin_ui_constructor_catalog.c \
+            -o test_spinwin_ui_constructor_catalog
+
+      - name: Run UI constructor catalog tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_ui_constructor_catalog
 
       - name: Compile 2x Prize event-2 frame-render planner with strict C11
         working-directory: docs/analysis/manual_c
