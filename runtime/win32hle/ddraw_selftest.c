@@ -1028,7 +1028,7 @@ static void test_masked_backbuffer_blit_entry(void)
         MEM32(stack_va + 8U) = 3U;
         MEM32(stack_va + 0x18U) = 3U;
         MEM32(stack_va + 0x1CU) = 2U;
-        MEM32(stack_va + 0x20U) = 5U;              /* horizontal + vertical wrap branch */
+        MEM32(stack_va + 0x20U) = 1U;
         g_esp = stack_va;
         sub_0040E210();
         ok("secondary-surface mode traverses mask pixels right-to-left",
@@ -1146,7 +1146,7 @@ static void test_extended_blit_entry_wraps_real_backbuffer(void)
         MEM32(stack_va + 0x14U) = 0U;
         MEM32(stack_va + 0x18U) = 4U;
         MEM32(stack_va + 0x1CU) = 3U;
-        MEM32(stack_va + 0x20U) = 1U;
+        MEM32(stack_va + 0x20U) = 5U;              /* horizontal + positive-Y wrap */
 
         memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
         g_ecx = UINT32_C(0xA1A2A3A4);
