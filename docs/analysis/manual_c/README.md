@@ -824,3 +824,17 @@ Build and run the strict-C11 tests from this directory:
       -o test_spinwin_sprite_draw
     ./test_spinwin_sprite_draw
 
+
+
+## Extended DirectDraw blitter
+
+`spinwin_extended_blit_plan` reconstructs `sub_0040E5E0`: the independent horizontal and vertical wrap flags, one-period coordinate corrections, and the source-preserving decomposition into up to four calls to `sub_0040E0E0`. The model preserves the original call order, including the bottom-before-top order for a vertical-only split.
+
+Build and run the strict-C11 tests from this directory:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_extended_blit.c test_spinwin_extended_blit.c \
+  -o test_spinwin_extended_blit
+./test_spinwin_extended_blit
+```
