@@ -83,3 +83,18 @@ The first object's event callback, sub_00403DF0, draws glyph 0x51 as its panel/b
 The second object's event callback, sub_00403FC0, draws glyph 0x47 as its panel/base. It can draw glyph 0x4D from the 0x008EAD30 state and has a similar close hit region. It also contains three additional menu rows at object-relative rectangles (62,45,185,20), (62,73,185,20), and (62,101,185,20), rendered with glyphs 0x4A, 0x4B and 0x4C on hover. Some of these paths release the same four result objects and call sub_004023E0 with the "Title" string at 0x00423A0C; other paths release 0x008EA590 and/or clear 0x008EAD30. The exact mode/float gates are retained in the original callback rather than inferred as user-facing labels.
 
 The new spinwin_double_prize_popup_open_request helper records the correct object storage, occupancy slot, callback VA and rectangle for each opener. The event-2 render planner now emits this structured popup request after button 1 or 2 is clicked, and marks creation as suppressed when the matching occupancy slot is already filled. The C planner still does not instantiate the guest object or execute its event callback.
+
+
+## Popup callback details
+
+sub_00403D60 creates the first panel at (166,153) with size 309×174 if 0x008EAD8C is empty. Its event callback is sub_00403DF0. It draws base glyph 0x51, uses a close hit region (280,12,18,17) with 0x50/0x4F hover states, and can fade/close through sub_00403830 on the close-button click, a left-click, or Escape (0x1B). The callback also updates its resource and cursor state.
+
+sub_00403F30 creates the second panel at (166,149) with size 309×182 if 0x008EAC5C is empty. Its event callback is sub_00403FC0. It draws base glyph 0x47 and optional glyph 0x4D when 0x008EAD30 is nonzero. It uses the same close-region shape and contains three menu rows:
+
+| Row | Object-relative rectangle | Hover glyph | Click behavior observed |
+|---:|---|---:|---|
+| 1 | (62,45,185,20) | 0x4A | Depending on 0x008EAC50 and 0x0041F5BC, either releases the four result objects, sets 0x008EAD28 and 0x008EAD10 to -1, and starts the "Title" message, or releases 0x008EA590 and sets 0x008EAD30 to -1. |
+| 2 | (62,73,185,20) | 0x4B | Releases the four result objects, sets 0x008EAD28 to -1 and 0x008EAD30/0x008EAD10 to zero, starts the "Title" message, and fades the panel. |
+| 3 | (62,101,185,20) | 0x4C | Fades/closes the panel and clears 0x008EAD30. |
+
+The "Title" message string is at 0x00423A0C and is routed through the same sub_004023E0 message helper as the fourth-control "Prices" message. These row callbacks remain within the original guest callback; the popup request helper only models object creation metadata.
