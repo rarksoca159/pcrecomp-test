@@ -596,3 +596,17 @@ Build and run this test from this directory:
 cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_popup_close.c test_spinwin_double_prize_popup_close.c -o test_spinwin_double_prize_popup_close
 ./test_spinwin_double_prize_popup_close
 ~~~
+
+
+## Double Prize popup lifecycle
+
+`spinwin_double_prize_popup_lifecycle_step` models the progress update in `sub_00403480` and the unregister path in `sub_0040B570`. Both Double Prize popup event callbacks use object `+0x38` for progress. The helper applies `0.02 * frame_delta_917780`, clamps opening progress at `1.0`, and unregisters closing objects only after progress becomes strictly less than `-1.0`.
+
+The unregister model removes all matching object pointers from the 32-entry registry at `0x008EC6D4`, fills holes by stable left-compaction, and reports the zero write to object `+0x04`. It does not free guest object memory.
+
+Build and run this test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_control.c spinwin_double_prize_popup_close.c spinwin_double_prize_popup_lifecycle.c test_spinwin_double_prize_popup_lifecycle.c -o test_spinwin_double_prize_popup_lifecycle
+./test_spinwin_double_prize_popup_lifecycle
+~~~
