@@ -158,10 +158,18 @@ static void test_control_hit_regions_are_half_open_and_actions_are_requests(void
     assert(plan.controls[1].hovered == 1U);
     assert(plan.controls[1].clicked == 1U);
     assert(plan.controls[1].action == SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403D60);
+    assert(plan.popup_request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
+    assert(plan.popup_request.creation_requested == 1U);
+    assert(plan.popup_request.x == 166 && plan.popup_request.y == 153);
     assert(plan.glyphs[32].glyph_index == 0x2C);
     assert(plan.glyphs[32].x == 560.0F && plan.glyphs[32].y == 330.0F);
     assert(plan.controls[2].hovered == 0U);
     assert(plan.controls[0].hovered == 0U);
+
+    input.info_popup_slot_occupied_8ead8c = 1U;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.popup_request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
+    assert(plan.popup_request.creation_requested == 0U);
 
     input.cursor_x_8ecb88 = 629; /* right edge is exclusive */
     input.cursor_y_8ecb8c = 355;
