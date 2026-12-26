@@ -100,6 +100,10 @@ on:
       - "docs/analysis/manual_c/spinwin_leaderboard_display.h"
       - "docs/analysis/manual_c/test_spinwin_leaderboard_display.c"
       - "docs/analysis/SPINWIN_LEADERBOARD_DISPLAY.md"
+      - "docs/analysis/manual_c/spinwin_highscore_mode.c"
+      - "docs/analysis/manual_c/spinwin_highscore_mode.h"
+      - "docs/analysis/manual_c/test_spinwin_highscore_mode.c"
+      - "docs/analysis/SPINWIN_HIGHSCORE_MODE.md"
       - "docs/analysis/README.md"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
@@ -461,3 +465,14 @@ jobs:
       - name: Run leaderboard display-plan tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_leaderboard_display
+
+      - name: Compile high-score mode selector tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+            spinwin_highscore_mode.c test_spinwin_highscore_mode.c \\
+            -o test_spinwin_highscore_mode
+
+      - name: Run high-score mode selector tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_highscore_mode
