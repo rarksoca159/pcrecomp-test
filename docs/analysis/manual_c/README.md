@@ -398,10 +398,10 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 Build the 2× Prize frame callback test, including its direct bitmap-font width calculation:
 
 ~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_double_prize_timer.c spinwin_double_prize_animation.c \\
-  spinwin_text_metrics.c spinwin_double_prize_frame_callback.c \\
-  test_spinwin_double_prize_frame_callback.c \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_double_prize_timer.c spinwin_double_prize_animation.c \
+  spinwin_text_metrics.c spinwin_double_prize_frame_callback.c \
+  test_spinwin_double_prize_frame_callback.c \
   -o test_spinwin_double_prize_frame_callback
 ./test_spinwin_double_prize_frame_callback
 ~~~
@@ -753,8 +753,8 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 Build and run the high-score mode-selector tests with strict C11:
 
 ~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_highscore_mode.c test_spinwin_highscore_mode.c \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_highscore_mode.c test_spinwin_highscore_mode.c \
   -o test_spinwin_highscore_mode
 ./test_spinwin_highscore_mode
 ~~~
