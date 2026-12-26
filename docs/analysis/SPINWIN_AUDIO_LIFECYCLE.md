@@ -38,6 +38,8 @@ A critical separation: this routine does not stop and recreate the ambience, int
 
 ## Screen-transition audio lifecycle
 
+For the full selector-to-callback map and Trial-screen button branches, see [SPINWIN_AUDIO_SCREEN_LIFECYCLE.md](SPINWIN_AUDIO_SCREEN_LIFECYCLE.md).
+
 ### Return to the Title/intro handler
 
 The screen dispatcher sub_0040A600 calls sub_004099A0 on its selector-4 path. The helper executes this order:
@@ -49,9 +51,9 @@ The screen dispatcher sub_0040A600 calls sub_004099A0 on its selector-4 path. Th
 
 This is an explicit replacement sequence: ambience stops before the intro sample is started.
 
-### Trial-screen entry and Trophy loop
+### Prices-screen entry and Trophy loop
 
-The dispatcher calls sub_00408310 on its selector-5 path. Its audio prelude is:
+The dispatcher calls sub_00408310 on its selector-5 Prices-screen path. Its audio prelude is:
 
 1. Stop the retained Intro channel (0x008EAD00) at 0x00408344.
 2. Start TrophyLoop.ogg at 0x00408350.
