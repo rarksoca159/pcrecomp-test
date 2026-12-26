@@ -57,7 +57,7 @@ SpinWinDoublePrizePopupHitTestResult spinwin_double_prize_popup_hit_test(
 
     memset(&result, 0, sizeof(result));
     if (input == NULL ||
-        (input->kind != SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL &&
+        (input->kind != SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL &&
          input->kind != SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL)) {
         return result;
     }
