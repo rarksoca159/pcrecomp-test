@@ -208,7 +208,7 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
     set_control(&plan, input, 2U, 560, 357, 59, 20,
                 SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403F30);
     set_control(&plan, input, 3U, 560, 385, 59, 20,
-                SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH_UNMODELED);
+                SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH);
 
     if (plan.controls[1].hovered != 0U) {
         append_glyph(&plan, 0x2C, 560.0F, 330.0F, 0.0F, 0.0F);
@@ -218,6 +218,25 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
     }
     if (plan.controls[3].hovered != 0U) {
         append_glyph(&plan, 0x2E, 560.0F, 385.0F, 0.0F, 0.0F);
+    }
+    if (plan.controls[3].clicked != 0U) {
+        SpinWinDoublePrizeSpecialInput special_input;
+        memset(&special_input, 0, sizeof(special_input));
+        special_input.wheel_mode = input->wheel_mode_8ea718;
+        special_input.result_value = input->spins_remaining_8ead34;
+        memcpy(special_input.leaderboard_scores, input->leaderboard_scores,
+               sizeof(special_input.leaderboard_scores));
+        special_input.status_41f5a4 = input->status_value_41f5a4;
+        special_input.alternate_path_flag_8eae7c =
+            input->alternate_path_flag_8eae7c;
+        special_input.input_reset_active_8ed564 =
+            input->input_reset_active_8ed564;
+        special_input.input_reset_callback_present_8ecef4 =
+            input->input_reset_callback_present_8ecef4;
+        special_input.prices_message_busy_8ea7b0 =
+            input->prices_message_busy_8ea7b0;
+        plan.fourth_control_result =
+            spinwin_double_prize_resolve_special_control(&special_input);
     }
     if (plan.controls[0].clicked != 0U) {
         plan.selection_flag_8eb1c4_written = 1U;
