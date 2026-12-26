@@ -81,6 +81,10 @@ on:
       - "docs/analysis/manual_c/spinwin_input_reset.h"
       - "docs/analysis/manual_c/test_spinwin_input_reset.c"
       - "docs/analysis/SPINWIN_INPUT_RESET.md"
+      - "docs/analysis/manual_c/spinwin_input_update.c"
+      - "docs/analysis/manual_c/spinwin_input_update.h"
+      - "docs/analysis/manual_c/test_spinwin_input_update.c"
+      - "docs/analysis/SPINWIN_INPUT_UPDATE.md"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -384,3 +388,15 @@ jobs:
       - name: Run keyboard input reset tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_input_reset
+
+      - name: Compile full keyboard input update tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_input_reset.c spinwin_input_update.c \
+            test_spinwin_input_update.c \
+            -o test_spinwin_input_update
+
+      - name: Run full keyboard input update tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_input_update
