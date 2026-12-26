@@ -65,7 +65,7 @@ static void test_flag_zero_copy_and_left_clip(void)
     SpinWinDirectBlitOutcome outcome;
 
     fake.result_count = 1U;
-    fake.results[0] = SPINWIN_DD_OK;
+    fake.results[0] = 0U;
     assert(spinwin_direct_blit_with_flags(
         &bounds, &request, &source, &backend, 0U, &outcome) == -1);
     assert(outcome.clip_result == 1);
@@ -92,7 +92,7 @@ static void test_zero_sized_rectangle_reaches_bltfast(void)
     SpinWinDirectBlitOutcome outcome;
 
     fake.result_count = 1U;
-    fake.results[0] = SPINWIN_DD_OK;
+    fake.results[0] = 0U;
     assert(spinwin_direct_blit_with_flags(
         &bounds, &request, &source, &backend, 0U, &outcome) == -1);
     assert(fake.calls == 1U);
@@ -112,7 +112,7 @@ static void test_busy_retry_and_surface_lost_restore(void)
     fake.result_count = 3U;
     fake.results[0] = SPINWIN_DDERR_WASSTILLDRAWING;
     fake.results[1] = SPINWIN_DDERR_WASSTILLDRAWING;
-    fake.results[2] = SPINWIN_DD_OK;
+    fake.results[2] = 0U;
     assert(spinwin_direct_blit_with_flags(
         &bounds, &request, &source, &backend, 0U, &outcome) == -1);
     assert(fake.calls == 3U && outcome.bltfast.attempts == 3U);
