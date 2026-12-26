@@ -18,6 +18,7 @@
 #include "d3d_raster.h"
 #include "ddraw_bridge.h"
 #include "spinwin_surface_restore.h"
+#include "spinwin_rect_fill.h"
 
 static int fails;
 static void ok(const char *what, int cond) { if (!cond) { printf("FAIL %s\n", what); fails++; } }
@@ -28,6 +29,7 @@ const recomp_dispatch_entry_t recomp_dispatch_table[1];
 const uint32_t recomp_dispatch_count = 0;
 
 void sub_0040DDE0(void);
+void sub_0040DE30(void);
 
 static uint32_t g_dd;
 static uint32_t g_dd4;
@@ -630,6 +632,128 @@ static void test_surface_restore_entry_uses_live_hle_surfaces(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
+
+static void test_rect_fill_entry_clips_and_fills_real_backbuffer(void)
+{
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t backbuffer;
+    surf_t *fb;
+    uint32_t *args;
+
+    ok("reserve guest display bounds for rectangle fill",
+       base == UINT32_C(0x008E0000));
+    if (base == 0U) return;
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    ok("allocate guest stack for rectangle fill", guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(base, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    backbuffer = surface(8, 6, 0);
+    fb = hle_dd_surf(backbuffer);
+    ok("create the 8x6 backbuffer surface", fb != NULL);
+    if (fb == NULL) {
+        g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+        g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+        g_edi = saved_edi; g_ebp = saved_ebp;
+        g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+        g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+        mach_leave();
+        hle_free(guest_stack);
+        hle_vm_release(base, UINT32_C(0x2000));
+        return;
+    }
+    for (int y = 0; y < fb->h; ++y)
+        for (int x = 0; x < fb->w; ++x)
+            *pixel16(fb, x, y) = UINT16_C(0xAAAA);
+
+    MEM32(UINT32_C(0x008ECE80)) = backbuffer;
+    MEM32(UINT32_C(0x008ECCC0)) = 0U;
+    MEM32(UINT32_C(0x008ECE78)) = 7U;
+    MEM32(UINT32_C(0x008ECF1C)) = 0U;
+    MEM32(UINT32_C(0x008ECF40)) = 5U;
+    MEM32(UINT32_C(0x008ED550)) = 0U;
+
+    g_esi = UINT32_C(0x11112222);
+    g_edi = UINT32_C(0x33334444);
+    g_ebx = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+
+    args = guest_stack + 128;
+    {
+        const uint32_t stack_va = hle_va(args);
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        MEM32(stack_va + 4U) = (uint32_t)-2;
+        MEM32(stack_va + 8U) = 1U;
+        MEM32(stack_va + 0x0CU) = 5U;
+        MEM32(stack_va + 0x10U) = 3U;
+        MEM32(stack_va + 0x14U) = UINT32_C(0x1234);
+        g_esp = stack_va;
+        sub_0040DE30();
+        ok("rectangle fill returns true and preserves callee-saved registers",
+           g_eax == UINT32_MAX && g_esp == stack_va + 4U &&
+           g_esi == UINT32_C(0x11112222) &&
+           g_edi == UINT32_C(0x33334444) &&
+           g_ebx == UINT32_C(0x55556666) &&
+           g_ebp == UINT32_C(0x77778888));
+    }
+
+    ok("rectangle fill clips negative x and paints exactly the visible area",
+       *pixel16(fb, 0, 1) == UINT16_C(0x1234) &&
+       *pixel16(fb, 1, 1) == UINT16_C(0x1234) &&
+       *pixel16(fb, 2, 3) == UINT16_C(0x1234) &&
+       *pixel16(fb, 3, 1) == UINT16_C(0xAAAA) &&
+       *pixel16(fb, 0, 0) == UINT16_C(0xAAAA) &&
+       *pixel16(fb, 2, 4) == UINT16_C(0xAAAA));
+
+    MEM32(hle_va(args) + 4U) = 10U;
+    MEM32(hle_va(args) + 8U) = 1U;
+    MEM32(hle_va(args) + 0x0CU) = 3U;
+    MEM32(hle_va(args) + 0x10U) = 2U;
+    MEM32(hle_va(args) + 0x14U) = UINT32_C(0x5678);
+    g_esp = hle_va(args);
+    sub_0040DE30();
+    ok("fully clipped rectangle returns false without changing pixels",
+       g_eax == 0U && *pixel16(fb, 0, 1) == UINT16_C(0x1234));
+
+    MEM32(hle_va(args) + 4U) = 7U;
+    MEM32(hle_va(args) + 8U) = 5U;
+    MEM32(hle_va(args) + 0x0CU) = 2U;
+    MEM32(hle_va(args) + 0x10U) = 2U;
+    MEM32(hle_va(args) + 0x14U) = UINT32_C(0x7777);
+    g_esp = hle_va(args);
+    sub_0040DE30();
+    ok("right and bottom clipping includes the final visible pixel",
+       g_eax == UINT32_MAX && *pixel16(fb, 7, 5) == UINT16_C(0x7777));
+
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    MEM32(UINT32_C(0x008ECCC0)) = 0U;
+    MEM32(UINT32_C(0x008ECE78)) = 0U;
+    MEM32(UINT32_C(0x008ECF1C)) = 0U;
+    MEM32(UINT32_C(0x008ECF40)) = 0U;
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -646,6 +770,7 @@ int main(void) {
     test_host_create_surface_bridge();
     test_guest_surface_pool_entry();
     test_surface_restore_entry_uses_live_hle_surfaces();
+    test_rect_fill_entry_clips_and_fills_real_backbuffer();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();
 
