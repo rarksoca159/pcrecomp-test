@@ -203,14 +203,14 @@ static void test_second_menu_button_requests_title_popup(void)
     plan = spinwin_double_prize_frame_render_plan(&input);
     assert(plan.controls[2].clicked == 1U);
     assert(plan.controls[2].action == SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403F30);
-    assert(plan.popup_request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL);
+    assert(plan.popup_request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL);
     assert(plan.popup_request.creation_requested == 1U);
     assert(plan.popup_request.object_storage_global_address == UINT32_C(0x008EAC58));
-    assert(plan.popup_request.callback_entry_address == UINT32_C(0x00403FC0));
+    assert(plan.popup_request.callback_entry_address == UINT32_C(0x00403DF0));
     assert(plan.popup_request.x == 166 && plan.popup_request.y == 149);
     assert(plan.popup_request.width == 309 && plan.popup_request.height == 182);
 
-    input.title_popup_slot_occupied_8eac5c = 1U;
+    input.notice_popup_slot_occupied_8eac5c = 1U;
     plan = spinwin_double_prize_frame_render_plan(&input);
     assert(plan.popup_request.creation_requested == 0U);
 }
