@@ -132,7 +132,7 @@ The `spinwin_double_prize_popup_begin_close` API reports the popup-specific prog
 
 ## Glyph-0x46 info-panel callback: sub_004038D0
 
-The manual C extraction `spinwin_info_panel_callback_step` describes the five controls on the info panel at `0x008EAD88`. The panel uses the progress field at object `+0x40`; its static bounds are `(166,153,309,174)`.
+The manual C extraction `spinwin_info_panel_callback_step` describes the five controls on the info panel at `0x008EAD88`. The panel uses the progress field at object `+0x40`; its static bounds are `(166,153,309,174)`. Its result includes the exact glyph draw origins: base glyph `0x46` at `(object_x-1, object_y-1)`, close glyph `0x4F/0x50` at base `+(280,12)`, display-mode glyph `0x48` at base `+(120,110)`, and accept glyph `0x4E` at base `+(102,139)`. The two slider marker glyphs `0x49` retain their separately calculated positions based on the current slider fractions.
 
 | Control | Object-relative rectangle | Behavior |
 |---|---:|---|
