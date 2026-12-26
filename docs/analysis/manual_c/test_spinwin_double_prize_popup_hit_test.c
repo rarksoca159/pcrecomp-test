@@ -174,10 +174,10 @@ static void test_full_panel_bounds_and_outside_dismiss_edge(void)
     assert(result.outside_panel_left_click == 0U);
 }
 
-static void test_info_global_dismiss_event_and_composed_callback(void)
+static void test_notice_global_dismiss_event_and_composed_callback(void)
 {
     SpinWinDoublePrizePopupHitTestInput hit = make_hit_input(
-        SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
+        SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL);
     SpinWinDoublePrizePopupCallbackInput state = make_state_input(
         SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
     SpinWinDoublePrizePopupCallbackResult result;
