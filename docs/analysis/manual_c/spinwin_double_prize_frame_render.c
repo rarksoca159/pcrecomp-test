@@ -193,6 +193,11 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
 
     set_control(&plan, input, 0U, 467, 325, 86, 86,
                 SPINWIN_DOUBLE_PRIZE_CONTROL_SET_SELECTION_FLAG);
+    if (input->show_toggle_badge_8eb1c0 == 0U) {
+        plan.controls[0].hovered = 0U;
+        plan.controls[0].clicked = 0U;
+        plan.controls[0].action = SPINWIN_DOUBLE_PRIZE_CONTROL_NO_ACTION;
+    }
     set_control(&plan, input, 1U, 560, 330, 59, 20,
                 SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403D60);
     set_control(&plan, input, 2U, 560, 357, 59, 20,
