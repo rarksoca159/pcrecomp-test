@@ -125,6 +125,10 @@ on:
       - "docs/analysis/manual_c/spinwin_audio_channels.h"
       - "docs/analysis/manual_c/test_spinwin_audio_channels.c"
       - "docs/analysis/SPINWIN_AUDIO_CHANNELS.md"
+      - "docs/analysis/manual_c/spinwin_audio_lifecycle.c"
+      - "docs/analysis/manual_c/spinwin_audio_lifecycle.h"
+      - "docs/analysis/manual_c/test_spinwin_audio_lifecycle.c"
+      - "docs/analysis/SPINWIN_AUDIO_LIFECYCLE.md"
       - "docs/analysis/README.md"
       - "docs/analysis/manual_c/README.md"
       - ".github/workflows/manual-c-tests.yml"
@@ -554,3 +558,14 @@ jobs:
       - name: Run FMOD channel-wrapper tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_audio_channels
+
+      - name: Compile FMOD lifecycle tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_audio_lifecycle.c test_spinwin_audio_lifecycle.c \
+            -o test_spinwin_audio_lifecycle
+
+      - name: Run FMOD lifecycle tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_audio_lifecycle

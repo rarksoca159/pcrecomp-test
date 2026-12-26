@@ -17,6 +17,10 @@ For the configured-play wrapper, a negative frequency, volume, or pan argument m
 
 The only verified configured-play call in the event map is the Trial-screen branch at 0x00407FF8: it requests FullBoardJingle.ogg with frequency -1, volume 200, and pan -1. Therefore only per-channel volume is overridden there. The alternate branch plays Success1.ogg through the ordinary one-shot wrapper.
 
+## System mixer output pause
+
+Focus and display-mode paths call FSOUND_SetPaused(-1000, -1) to pause and FSOUND_SetPaused(-1000, 0) to resume. In FMOD 3.x, -1000 is FSOUND_SYSTEMCHANNEL, the special channel for global software-mixing output; FSOUND_ALL is -3. These calls affect the mixer output, not each retained sample channel individually. See [SPINWIN_AUDIO_LIFECYCLE.md](SPINWIN_AUDIO_LIFECYCLE.md) for the exact WndProc and display-transition addresses.
+
 ## Two independent volume controls
 
 The game maintains separate settings:
