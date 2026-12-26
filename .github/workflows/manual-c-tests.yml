@@ -108,6 +108,10 @@ on:
       - "docs/analysis/manual_c/spinwin_highscore_navigation.h"
       - "docs/analysis/manual_c/test_spinwin_highscore_navigation.c"
       - "docs/analysis/SPINWIN_HIGHSCORE_NAVIGATION.md"
+      - "docs/analysis/manual_c/spinwin_highscore_sound_control.c"
+      - "docs/analysis/manual_c/spinwin_highscore_sound_control.h"
+      - "docs/analysis/manual_c/test_spinwin_highscore_sound_control.c"
+      - "docs/analysis/SPINWIN_HIGHSCORE_SOUND_CONTROL.md"
       - "docs/analysis/README.md"
       - "docs/analysis/manual_c/README.md"
       - ".github/workflows/manual-c-tests.yml"
@@ -492,3 +496,15 @@ jobs:
       - name: Run high-score navigation tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_highscore_navigation
+
+      - name: Compile high-score sound-control tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_highscore_sound_control.c \
+            test_spinwin_highscore_sound_control.c \
+            -o test_spinwin_highscore_sound_control
+
+      - name: Run high-score sound-control tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_highscore_sound_control
