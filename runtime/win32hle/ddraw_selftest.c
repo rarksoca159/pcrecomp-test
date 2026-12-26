@@ -16,6 +16,7 @@
 #include "win32hle.h"
 #include "host.h"
 #include "d3d_raster.h"
+#include "ddraw_bridge.h"
 
 static int fails;
 static void ok(const char *what, int cond) { if (!cond) { printf("FAIL %s\n", what); fails++; } }
@@ -25,6 +26,7 @@ static uint32_t call(const char *name, int n, const uint32_t *a) { return hle_ca
 const recomp_dispatch_entry_t recomp_dispatch_table[1];
 const uint32_t recomp_dispatch_count = 0;
 
+static uint32_t g_dd;
 static uint32_t g_dd4;
 
 /* A DDSURFACEDESC2 for an offscreen 16-bit surface, or a 16-bit z-buffer. */
@@ -220,6 +222,54 @@ static void test_blt_uses_nearest_neighbour_scaling(void) {
        *pixel16(d, 0, 1) == 0x1111 && *pixel16(d, 3, 1) == 0x2222);
 }
 
+static void test_host_create_surface_bridge(void)
+{
+    uint32_t descriptor[27] = {0};
+    uint32_t surface_interface = UINT32_C(0xDEADBEEF);
+    uint8_t *pixels = NULL;
+    int width = 0, height = 0, pitch = 0, bpp = 0;
+    uint32_t hr;
+
+    descriptor[0] = 0x6CU;
+    descriptor[1] = 0x0FU;
+    descriptor[2] = 9U;
+    descriptor[3] = 17U;
+    descriptor[26] = 0x40U;
+
+    hr = hle_ddraw_create_surface_invoke(
+        NULL, g_dd, HLE_DDRAW_CREATESURFACE_VTABLE_OFFSET,
+        descriptor, &surface_interface, 0U);
+    ok("host bridge calls the real HLE CreateSurface shim",
+       hr == 0U && surface_interface != 0U);
+    ok("host bridge obtains aligned pitch through GetSurfaceDesc",
+       surface_interface != 0U &&
+       hle_dd_surface_pixels(surface_interface, &pixels,
+                             &width, &height, &pitch, &bpp) &&
+       width == 17 && height == 9 && pitch > 0 &&
+       descriptor[4] == (uint32_t)pitch &&
+       pitch == ((width * (bpp / 8) + 3) & ~3));
+
+    if (surface_interface != 0U) {
+        const uint32_t release_args[1] = { surface_interface };
+        (void)call("IDirectDrawSurface::Release", 1, release_args);
+    }
+
+    surface_interface = UINT32_C(0xDEADBEEF);
+    hr = hle_ddraw_create_surface_invoke(
+        NULL, g_dd, HLE_DDRAW_CREATESURFACE_VTABLE_OFFSET + 4U,
+        descriptor, &surface_interface, 0U);
+    ok("host bridge rejects a different DirectDraw vtable slot",
+       hr == UINT32_C(0x80070057) && surface_interface == 0U);
+
+    descriptor[3] = 0U;
+    surface_interface = UINT32_C(0xDEADBEEF);
+    hr = hle_ddraw_create_surface_invoke(
+        NULL, g_dd, HLE_DDRAW_CREATESURFACE_VTABLE_OFFSET,
+        descriptor, &surface_interface, 0U);
+    ok("host bridge propagates the HLE CreateSurface failure",
+       hr == UINT32_C(0x80070057) && surface_interface == 0U);
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -228,9 +278,12 @@ int main(void) {
     uint8_t *iid = (uint8_t *)hle_alloc(16);             /* IID_IDirectDraw4 */
     const uint8_t dd4[16] = { 0x9A, 0x50, 0x59, 0x9C, 0xBD, 0x39, 0xD1, 0x11, 0x8C, 0x4A, 0x00, 0xC0, 0x4F, 0xD9, 0x30, 0xC5 };
     memcpy(iid, dd4, 16);
+    g_dd = *out;
     uint32_t a1[3] = { *out, A(iid), A(out) };
     ok("IDirectDraw4", call("IDirectDraw::QueryInterface", 3, a1) == 0 && *out);
     g_dd4 = *out;
+
+    test_host_create_surface_bridge();
 
     /* uniqueness values are each surface's own */
     uint32_t s1 = surface(2, 2, 0), s2 = surface(2, 2, 0);
