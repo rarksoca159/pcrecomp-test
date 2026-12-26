@@ -276,7 +276,7 @@ static uint32_t run_surface_pool_entry(uint32_t *guest_stack,
                                        uint32_t width,
                                        uint32_t height)
 {
-    const uint32_t stack_va = hle_va(guest_stack);
+    const uint32_t stack_va = hle_va(guest_stack) + 512U;
 
     guest_stack[0] = UINT32_C(0xDEADC0DE);
     guest_stack[1] = width;
@@ -307,7 +307,7 @@ static void test_guest_surface_pool_entry(void)
        base == UINT32_C(0x008E0000));
     if (base == 0U) return;
 
-    guest_stack = (uint32_t *)hle_alloc(12U);
+    guest_stack = (uint32_t *)hle_alloc(1024U);
     ok("allocate a guest stack frame for the original cdecl call",
        guest_stack != NULL);
     if (guest_stack == NULL) {
