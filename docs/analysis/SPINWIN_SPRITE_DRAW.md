@@ -1,100 +1,108 @@
-# Spin & Win — sprite-frame selection and primary-surface draw
+# Spin & Win — sprite-frame selection and dual-surface draw
 
-This note reconstructs the ordinary primary-surface path of sub_00413120 from the supplied PE32 executable (image base 0x00400000). The accompanying C module produces an ordered draw plan. It does not access guest memory, execute the DirectDraw call, or change the Android runtime.
+This note reconstructs \`sub_00413120\` from the supplied PE32 executable (image base \`0x00400000\`). The accompanying C module produces a host-side draw plan for both surface-selection branches. It does not access guest memory, execute DirectDraw, or change the Android runtime.
 
-## Call shape used by the Spin/Game hover animation
+## Eight-argument call shape
 
-At the beginning of sub_0040A910, selectors 2 (Spin) and 3 (Game) call sub_00413120 with these eight stack arguments:
+\`sub_00413120\` receives two floating-point coordinates, a resource pointer, a frame index, two scale factors, a surface-selection flag, and a blit-mode flag:
 
-| Argument | Value |
+| Argument | Meaning |
 |---:|---|
-| 1 | x = 200.0 * progress - 196.0 |
-| 2 | y = 295.0 |
-| 3 | resource pointer from global 0x008EA600 (Graphics/Sprites.gfx) |
-| 4 | game_mode + 65 |
-| 5 | 0.0 |
-| 6 | 0.0 |
-| 7 | 0 |
-| 8 | 0 |
+| 1 | X position |
+| 2 | Y position |
+| 3 | graphics resource pointer |
+| 4 | signed frame index |
+| 5 | horizontal scale/anchor-adjustment factor |
+| 6 | vertical scale/anchor-adjustment factor |
+| 7 | request the optional secondary surface when nonzero |
+| 8 | blit flags; zero selects the direct blit helper, nonzero selects the extended clipping/wrap helper |
 
-The first two are floating-point coordinates; the resource pointer and frame index follow them. Arguments 5 and 6 are the two anchor-adjustment factors used in the primary path. Argument 7 selects the optional second-surface path only when it is nonzero and the resource has a secondary surface at +0x34. The hover caller passes zero for all four trailing arguments and therefore uses the ordinary primary-surface route.
+The Spin/Game hover-animation caller passes its computed X, Y \`295.0\`, the graphics resource at \`0x008EA600\`, and \`game_mode + 65\`. It passes zero for arguments 5 through 8, so this caller takes the primary-surface, direct-blit route.
 
-## Frame lookup and bounds
+## Resource and frame layout
 
-The resource object fields used by the function are:
+The resource fields used here are:
 
-| Guest resource offset | Meaning in this path |
+| Guest resource offset | Meaning |
 |---:|---|
-| +0x1C | Primary DirectDraw surface-record pointer |
-| +0x34 | Optional second DirectDraw surface-record pointer |
-| +0x38 | Signed frame-record count |
-| +0x40 | Pointer to frame records |
+| \`+0x1C\` | primary DirectDraw surface-record pointer |
+| \`+0x34\` | optional secondary DirectDraw surface-record pointer |
+| \`+0x38\` | signed frame-record count |
+| \`+0x40\` | pointer to 0x28-byte frame records |
 
-The function rejects a negative frame index and an index greater than or equal to the count. It then calculates the selected record address as:
+The routine rejects a negative frame index and an index greater than or equal to the count, then selects:
 
     frame = resource + 0x40 + frame_index * 0x28
 
-The 0x28 stride is confirmed by the address calculation (index * 5 * 8). In the ordinary path, a null primary surface causes an immediate return. The host-side C model also checks null resource/frame pointers to avoid invalid host dereferences; the PE assumes these pointers are valid when the object is otherwise registered.
+The frame record has ten 32-bit words:
 
-## Frame-record words and destination positioning
+| Frame offset | Use established from the blit/position paths |
+|---:|---|
+| \`+0x00\` | source rectangle X |
+| \`+0x04\` | source rectangle Y |
+| \`+0x08\` | source rectangle width; also used in the secondary-surface X transform |
+| \`+0x0C\` | source rectangle height |
+| \`+0x10\` | horizontal anchor offset |
+| \`+0x14\` | vertical anchor offset |
+| \`+0x18\` | frame width used in the position transform |
+| \`+0x1C\` | frame height used in the position transform |
+| \`+0x20\`, \`+0x24\` | not used by this function's draw-planning paths; retained as opaque words |
 
-The ten-DWORD record layout has a proven 0x28-byte stride. The first four DWORDs at +0x00..+0x0C are forwarded unchanged to sub_0040E0E0. Their finer semantic labels are intentionally left address/offset based in the C structure rather than guessed.
+The first four words are forwarded as source-rectangle inputs to the lower blit helper. The 0x28 stride follows directly from the address calculation (\`index * 5 * 8\`).
 
-The following fields are used by the coordinate calculation:
+## Surface selection
 
-- +0x10: horizontal anchor offset.
-- +0x14: vertical anchor offset.
-- +0x18: frame width used by the horizontal anchor adjustment.
-- +0x1C: frame height used by the vertical anchor adjustment.
-- +0x20 and +0x24: not needed by this ordinary primary-surface path; preserved as opaque words in the 40-byte host record.
+The branch at \`0x0041314C\` checks argument 7. A zero value always selects the primary path. A nonzero value checks resource \`+0x34\`; when that pointer is present, the secondary path is selected. If the pointer is null, the function falls back to the primary path.
 
-The conversion helper sub_004142EC sets x87 rounding control to truncate toward zero, performs FISTP, then restores the prior control word. The primary path computes:
+The primary route then requires resource \`+0x1C\`; the secondary route requires the already-selected \`+0x34\` pointer. Consequently, a valid secondary surface can be drawn even when the primary surface is absent.
 
-    x_i = trunc(x)
-    y_i = trunc(y)
+## Coordinate conversion
+
+The helper \`sub_004142EC\` temporarily changes the x87 rounding mode to truncate toward zero, performs \`FISTP\`, and restores the prior control word. The calculations below use \`trunc\` to describe that conversion. The final integer coordinate operations are 32-bit operations.
+
+Let \`x_i = trunc(x)\`, \`y_i = trunc(y)\`, \`ox = global[0x008EDE60]\`, and \`oy = global[0x008EDE54]\`.
+
+### Primary surface (\`resource +0x1C\`)
+
     width_adjust  = trunc((frame_width  - 1) * scale_x + 0.5)
     height_adjust = trunc((frame_height - 1) * scale_y + 0.5)
 
-    destination_x = x_i + anchor_x - global_origin_x - width_adjust
-    destination_y = y_i + anchor_y - global_origin_y - height_adjust
+    destination_x = x_i + anchor_x - ox - width_adjust
+    destination_y = y_i + anchor_y - oy - height_adjust
 
-The origins are read from globals 0x008EDE60 (X) and 0x008EDE54 (Y). The executable performs these coordinate additions/subtractions as 32-bit integer arithmetic; the C model preserves wraparound for the final coordinate operations.
+### Secondary surface (\`resource +0x34\`)
 
-For the actual hover call, both adjustment factors are zero, so:
+The secondary route uses a complemented horizontal scale but the normal vertical scale:
 
-    destination_x = trunc(200.0 * progress - 196.0) + anchor_x - global_origin_x
-    destination_y = 295 + anchor_y - global_origin_y
+    width_adjust  = trunc((frame_width  - 1) * (1 - scale_x) + 0.5)
+    height_adjust = trunc((frame_height - 1) * scale_y + 0.5)
 
-This is why the X value in the preceding hover note is the coordinate passed into the sprite helper, not necessarily the final bitmap top-left after the resource frame's anchor and global origin are applied. The sprite is still drawn before the progress value is updated for the next frame.
+    destination_x = x_i - width_adjust - anchor_x
+                    - source_rect_width - ox + frame_width
+    destination_y = anchor_y - height_adjust - oy + y_i
 
-## Primary surface blit handoff
+Here \`source_rect_width\` is the frame word at \`+0x08\`. The additional width and rectangle-width terms are present in the machine code; they are not inferred from a conventional sprite-origin formula.
 
-Once the frame and primary surface are available, sub_00413120 calls:
+## Direct and extended blit helpers
 
-    sub_0040E0E0(destination_x, destination_y,
-                 resource_primary_surface,
-                 frame_word_00, frame_word_04,
-                 frame_word_08, frame_word_0C)
+Both surface paths forward the selected surface pointer and source rectangle words \`+0x00\`, \`+0x04\`, \`+0x08\`, and \`+0x0C\`.
 
-sub_0040E0E0 is the lower DirectDraw path: it clips the requested rectangle against the current draw bounds, adjusts the source position to preserve alignment, and issues the BltFast operation through the primary display surface. Its implementation and busy/lost-surface handling remain documented separately in SPINWIN_BLIT_EXECUTION.md.
+- When argument 8 is zero, \`sub_00413120\` calls \`sub_0040E0E0\` directly.
+- When argument 8 is nonzero, it calls \`sub_0040E5E0\`, which applies viewport clipping and can split a wrapped rectangle into multiple calls to \`sub_0040E0E0\`.
 
-sub_00413120 does not inspect the lower helper's return value. This C extraction therefore reports the verified blit request and coordinates, not whether the image was actually presented.
-
-## Optional second-surface path
-
-If argument 7 is nonzero and the resource has a non-null +0x34 secondary surface record, sub_00413120 takes a different calculation branch and calls sub_0040E5E0. If argument 7 is zero, or the secondary record is absent, it uses the ordinary +0x1C primary-surface route described above. The secondary/composite route is deliberately not included in the current C planner; it requires its own frame-field and compositing analysis.
+The extended helper tests the low flag bits: \`0x01\` enables horizontal wrap handling, \`0x02\` adjusts a negative Y position by the viewport height, and \`0x04\` adjusts a Y position at or beyond the viewport height. A nonzero value still selects the extended helper even when none of those recognized bits are set. The C planner preserves the complete flag word and reports which helper the executable selects; it does not reproduce the clipping/splitting operations themselves.
 
 ## Readable-C extraction and limits
 
-manual_c/spinwin_sprite_draw.c implements spinwin_sprite_draw_primary_surface_plan. Its input is a safe host-side view of the frame count, 40-byte records, primary-surface availability, floating-point call coordinates and anchor-adjustment factors, and the two current global origins. Its output preserves the selected frame, destination coordinates, and the four rectangle words passed to the lower blit helper.
+\`manual_c/spinwin_sprite_draw.c\` implements \`spinwin_sprite_draw_plan\`. Its input is a safe host-side view of the frame count, 40-byte frame records, availability of both surfaces, the eight call arguments relevant to planning, and the current global drawing origin. Its result reports frame validity, selected surface, destination coordinates, source-rectangle words, and whether the extended blit helper is selected. The prior \`spinwin_sprite_draw_primary_surface_plan\` entry remains as a compatibility wrapper for the primary/direct route.
 
-The C module uses long double intermediates for the x87 conversion expression and truncates toward zero. It safely declines non-finite or out-of-range floating-point coordinates rather than reproducing the PE's invalid-conversion sentinel behavior; normal game coordinates remain in range. It models only the primary surface route, not the optional secondary surface, frame decoding, clipping, DirectDraw execution, or SDL presentation.
+The implementation preserves the PE's 32-bit coordinate wraparound and uses long-double intermediates to model the x87 conversion expressions. It safely declines non-finite or out-of-range floating-point conversions rather than reproducing the PE's invalid-conversion sentinel behavior. It does not emulate viewport clipping, multi-part wrap blits, DirectDraw execution, frame decoding, or SDL presentation.
 
-Build and run its strict-C11 tests from manual_c:
+Build and run the strict-C11 tests from \`manual_c\`:
 
-    cc -std=c11 -Wall -Wextra -Werror -pedantic \
-      spinwin_sprite_draw.c test_spinwin_sprite_draw.c -lm \
+    cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+      spinwin_sprite_draw.c test_spinwin_sprite_draw.c -lm \\
       -o test_spinwin_sprite_draw
     ./test_spinwin_sprite_draw
 
-The test suite contains 13 cases for frame bounds, surface checks, 0x28-byte record layout, forwarded rectangle words, coordinate truncation, anchor/origin math, the hover call's zero-adjustment path, integer wraparound, and host-side invalid-input safety.
+The 19 tests cover frame bounds, both surface selections, fallback when the optional surface is absent, source-rectangle forwarding, primary and secondary coordinate formulas, truncation, global origins, 32-bit wraparound, flag preservation, and host-side invalid-input safety.
