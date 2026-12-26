@@ -33,6 +33,9 @@ static void test_info_and_title_callbacks_pass_distinct_progress_offsets(void)
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_BEGIN);
     assert(result.progress_field_offset ==
            SPINWIN_DOUBLE_PRIZE_TITLE_CLOSE_PROGRESS_OFFSET);
+    assert(SPINWIN_DOUBLE_PRIZE_INFO_CLOSE_PROGRESS_OFFSET ==
+           SPINWIN_DOUBLE_PRIZE_TITLE_CLOSE_PROGRESS_OFFSET);
+    assert(result.progress_field_offset == UINT32_C(0x38));
 }
 
 static void test_null_object_or_progress_pointer_is_ignored(void)
