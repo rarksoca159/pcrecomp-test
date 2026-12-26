@@ -121,7 +121,7 @@ static void test_registry_removal_compacts_holes_in_stable_order(void)
         SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
     SpinWinDoublePrizePopupLifecycleResult result;
 
-    input.current_progress = -0.98F;
+    input.current_progress = -0.99F;
     input.object_registry[0] = OBJECT_A;
     input.object_registry[1] = OBJECT_B;
     input.object_registry[2] = OBJECT_C;
@@ -148,7 +148,7 @@ static void test_registry_removal_at_first_slot_compacts_every_remaining_entry(v
         SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
     SpinWinDoublePrizePopupLifecycleResult result;
 
-    input.current_progress = -0.98F;
+    input.current_progress = -0.99F;
     input.object_registry[0] = OBJECT_C;
     input.object_registry[1] = OBJECT_A;
     input.object_registry[2] = OBJECT_B;
@@ -169,7 +169,7 @@ static void test_all_duplicate_registry_references_are_cleared(void)
         SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL);
     SpinWinDoublePrizePopupLifecycleResult result;
 
-    input.current_progress = -0.98F;
+    input.current_progress = -0.99F;
     input.object_registry[0] = OBJECT_C;
     input.object_registry[1] = OBJECT_A;
     input.object_registry[2] = OBJECT_C;
