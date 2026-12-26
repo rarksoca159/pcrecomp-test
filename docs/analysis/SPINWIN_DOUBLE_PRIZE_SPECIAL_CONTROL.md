@@ -148,6 +148,32 @@ The panel's intro, slider-release, accept, and close sounds all go through `sub_
 
 The C extraction returns render/input/audio/display requests. It does not invoke FMOD, call the display-mode helper, draw glyphs, or mutate guest memory; it remains analysis-only and is not wired into the Android runtime.
 
+
+## Shared popup transition outline: sub_004035E0
+
+All three popup callbacks call `sub_004035E0` with the object and its animation-progress pointer. The glyph-0x46 info panel passes `this + 0x40`; the glyph-0x51 notice and glyph-0x47 title-row panels pass `this + 0x38`.
+
+The helper returns for null pointers or progress `>= 1.0f`. For other values it applies the x87 normalization sequence: negative values are increased by 1.0, then values below zero are clamped to zero; unordered/NaN values follow the negative branch and clamp to zero. It calculates:
+
+`scale = 0.5 * (sin(progress * 3.1415927 + 1.5707964) + 1.0)`
+
+The constants are the binary32 values stored at `0x0041D21C`, `0x0041D218`, and `0x0041D214`. Scaled width/height are truncated toward zero by `sub_004142EC`; the destination center is object origin plus the truncated half-size.
+
+The renderer issues six `sub_0040DF50(x,y,width,height,color)` calls. That helper emits four one-pixel edges through `sub_0040DE30`, which intersects each edge with the current clip rectangle and performs a DirectDraw color-fill Blt. The six outlines are:
+
+| Call | RGB | Offset from center | Dimensions from original-minus-scaled |
+|---:|---:|---:|---:|
+| 1 | (160,100,16) | (0,0) | (+1,+1) |
+| 2 | (216,152,72) | (1,1) | (−1,−1) |
+| 3 | (216,152,72) | (2,2) | (−3,−3) |
+| 4 | (216,152,72) | (3,3) | (−5,−5) |
+| 5 | (160,100,16) | (4,4) | (−7,−7) |
+| 6 | (0,0,0) | (5,5) | (−9,−9) |
+
+The packed colors use `sub_00410200`, already represented by `spinwin_pack_rgb_for_depth`. `sub_0040DE30` also retries `DDERR_WASSTILLDRAWING` and restores the surface on `DDERR_SURFACELOST`; those platform interactions are not part of the transition-render request model.
+
+The new `spinwin_double_prize_transition_render` module returns the normalized progress, easing scale, truncated geometry, and all six outline calls. It is analysis-only and does not issue DirectDraw operations.
+
 ## Popup animation update and registry removal
 
 The glyph-0x46 info callback `sub_004038D0` passes `this + 0x40` to `sub_00403480`. The glyph-0x51 notice callback `sub_00403DF0` and glyph-0x47 title-row callback `sub_00403FC0` pass `this + 0x38`.
