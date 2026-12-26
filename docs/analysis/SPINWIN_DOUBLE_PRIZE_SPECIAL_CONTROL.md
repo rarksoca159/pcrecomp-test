@@ -102,7 +102,7 @@ The helper preserves the original object-active test against 0x008EC48C. The cur
 | Title row 2 | (62, 73, 185, 20) |
 | Title row 3 | (62, 101, 185, 20) |
 
-The click helper sub_0040AC80 accepts a click only when 0x008EC758 is zero, 0x008EC410 is nonzero, and 0x008EC768 is zero. This is distinct from the dismissal edge used by the info panel and title-panel outside-click branch: 0x008EC410 must be zero while 0x008EC768 is nonzero. The notice callback applies that edge globally; the title-row callback applies it only when the full-panel rectangle test is false. The glyph-0x46 info panel callback is not handled by this hit-test helper.
+The click helper sub_0040AC80 accepts a click only when 0x008EC758 is zero, 0x008EC410 is nonzero, and 0x008EC768 is zero. This is distinct from the dismissal edge used by the info panel and title-panel outside-click branch: 0x008EC410 must be zero while 0x008EC768 is nonzero. The notice callback applies that edge globally; the title-row callback applies it only when the full-panel rectangle test is false. The glyph-0x46 panel has its own `spinwin_info_panel_hit_test` / `spinwin_info_panel_callback_step` extraction, because its five control regions and slider interactions differ from the notice/title-row callbacks.
 
 The new helper takes snapshots of those global values and cursor/object fields as inputs. It returns hover/click flags only; the composed helper passes them to the callback planner while leaving Escape and popup state values explicit. It still does not instantiate popup objects, mutate guest globals, perform object cleanup, or call the fade-close routine.
 
@@ -111,7 +111,7 @@ Strict-C11 tests cover each rectangle's half-open edges, all three title rows, i
 
 ## Popup close-animation starter: sub_00403830
 
-`sub_00403830(object, progress_pointer)` is a close-animation starter, not the popup-object destructor. It returns without action if either argument is null. It then compares the float at `progress_pointer` against `0.0f`; negative values and unordered/NaN values return unchanged. For zero (including negative zero) or positive progress, it releases the pointer in global `0x008EA5D4` through `sub_00401010`, then stores the exact float bit pattern `0xBC23D70A` (`-0.01f`) at the progress pointer.
+`sub_00403830(object, progress_pointer)` is a close-animation starter, not the popup-object destructor. It returns without action if either argument is null. It then compares the float at `progress_pointer` against `0.0f`; negative values and unordered/NaN values return unchanged. For zero (including negative zero) or positive progress, it calls `sub_00401010` with the sample handle in global `0x008EA5D4`, then stores the exact float bit pattern `0xBC23D70A` (`-0.01f`) at the progress pointer. The thunk chain shows `sub_00401010` pushes channel `-1` and the sample handle before calling FMOD `FSOUND_PlaySound`; this is playback, not a release/free.
 
 The two callbacks pass different object fields:
 
@@ -121,12 +121,32 @@ The two callbacks pass different object fields:
 | Glyph-0x51 notice panel | `sub_00403DF0` | object `+0x38` |
 | Glyph-0x47 title-row panel | `sub_00403FC0` | object `+0x38` |
 
-The startup initialization table associates global `0x008EA5D4` with the path `Audio/Scratch.ogg`. `sub_00403830` requests release of that handle but does not clear the global pointer. Its negative progress sentinel prevents the same object from releasing it again on subsequent close requests. The function does not free the popup object itself.
+The startup initialization table associates global `0x008EA5D4` with the path `Audio/Scratch.ogg`. `sub_00403830` plays that sample but does not clear the global pointer or free the sample. Its negative progress sentinel prevents the same close sound from playing again on subsequent close requests. The function does not free the popup object itself.
 
 The adjacent drawing helper `sub_004035E0` consumes the same progress field. It returns for values at or above `1.0f`; otherwise it treats negative progress as progress plus `1.0f`, clamps to `[0,1]`, and derives the popup scale with `0.5 * (sin(progress * pi + pi/2) + 1)` before rendering. This is evidence that the `-0.01f` value is an animation-state marker, not a direct object-destruction command.
 
-The `spinwin_double_prize_popup_begin_close` API reports the popup-specific progress-field offset, release request for `0x008EA5D4`, and the `-0.01f` write. It does not perform the release or mutate guest state. Tests cover null pointers, both popup offsets, negative and zero values, NaN, repeat-close behavior, and the exact release/write request.
+The `spinwin_double_prize_popup_begin_close` API reports the popup-specific progress-field offset, playback request for sample handle `0x008EA5D4`, and the `-0.01f` write. It does not play the sound or mutate guest state. Tests cover null pointers, both popup offsets, negative and zero values, NaN, repeat-close behavior, and the exact release/write request.
 
+
+
+
+## Glyph-0x46 info-panel callback: sub_004038D0
+
+The manual C extraction `spinwin_info_panel_callback_step` describes the five controls on the info panel at `0x008EAD88`. The panel uses the progress field at object `+0x40`; its static bounds are `(166,153,309,174)`.
+
+| Control | Object-relative rectangle | Behavior |
+|---|---:|---|
+| Close | `(280,12,18,17)` | Glyph `0x50` on hover, otherwise `0x4F`; release-edge click requests close |
+| SFX slider | `(120,45,169,16)` | Maps pointer X to 0..255, calls `FSOUND_SetSFXMasterVolume`, stores to `0x0041F070` |
+| Music slider | `(120,80,169,16)` | Maps pointer X to 0..255, calls `FSOUND_SetVolume` for handles at `0x008EAC54` and `0x008EACD4` |
+| Display mode | `(120,110,19,19)` | Reads desktop `BITSPIXEL` with `GetDeviceCaps(hdc,12)`; toggles only when return value is signed-greater-than 15 |
+| Accept | `(102,139,93,20)` | Hover draws glyph `0x4E`; release edge plays accept sound and requests close |
+
+Both sliders have separate object state fields (`+0x3C` and `+0x38`) and use the original press, held, and release gates. The slider value is clamped to 0..255 after normalizing cursor X against the local 155-pixel track. The display toggle requests `sub_0040F520(24,0)` when `0x008ED55C` is nonzero, otherwise `sub_0040F520(16,-1)`; the toggle is skipped for desktop depths of 15 bpp or less.
+
+The panel's intro, slider-release, accept, and close sounds all go through `sub_00401010`, which is FMOD `FSOUND_PlaySound(-1, sample)`. The associated sample-handle globals are `0x008EA5DC`, `0x008EA5E4`, `0x008EA5B0`, and `0x008EA5D4`, respectively. They are not freed by those call sites. The close path writes `-0.01f` to object `+0x40`; the intro path clears that progress field to zero.
+
+The C extraction returns render/input/audio/display requests. It does not invoke FMOD, call the display-mode helper, draw glyphs, or mutate guest memory; it remains analysis-only and is not wired into the Android runtime.
 
 ## Popup animation update and registry removal
 
