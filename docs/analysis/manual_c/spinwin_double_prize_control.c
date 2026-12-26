@@ -99,3 +99,39 @@ SpinWinDoublePrizeSpecialResult spinwin_double_prize_resolve_special_control(
 
     return result;
 }
+
+
+SpinWinDoublePrizePopupRequest spinwin_double_prize_popup_open_request(
+    SpinWinDoublePrizePopupKind kind,
+    uint8_t object_slot_already_occupied)
+{
+    SpinWinDoublePrizePopupRequest request;
+
+    memset(&request, 0, sizeof(request));
+    request.kind = kind;
+
+    if (kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL) {
+        request.object_storage_global_address = UINT32_C(0x008EAD88);
+        request.occupied_slot_global_address = UINT32_C(0x008EAD8C);
+        request.callback_entry_address = UINT32_C(0x00403DF0);
+        request.x = 166;
+        request.y = 153;
+        request.width = 309;
+        request.height = 174;
+    } else if (kind == SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL) {
+        request.object_storage_global_address = UINT32_C(0x008EAC58);
+        request.occupied_slot_global_address = UINT32_C(0x008EAC5C);
+        request.callback_entry_address = UINT32_C(0x00403FC0);
+        request.x = 166;
+        request.y = 149;
+        request.width = 309;
+        request.height = 182;
+    } else {
+        request.kind = SPINWIN_DOUBLE_PRIZE_POPUP_NONE;
+        return request;
+    }
+
+    request.creation_requested =
+        (uint8_t)(object_slot_already_occupied == 0U);
+    return request;
+}
