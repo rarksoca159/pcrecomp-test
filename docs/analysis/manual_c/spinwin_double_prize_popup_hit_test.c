@@ -75,7 +75,7 @@ SpinWinDoublePrizePopupHitTestResult spinwin_double_prize_popup_hit_test(
     result.close_region_clicked = (uint8_t)(
         result.close_region_hovered != 0U && can_click);
 
-    if (input->kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL) {
+    if (input->kind == SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL) {
         result.left_click_event = (uint8_t)dismiss_edge;
         return result;
     }
