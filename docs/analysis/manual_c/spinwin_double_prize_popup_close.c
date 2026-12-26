@@ -36,9 +36,9 @@ SpinWinDoublePrizePopupCloseResult spinwin_double_prize_popup_begin_close(
     }
 
     result.action = SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_BEGIN;
-    result.releases_audio_scratch_global = 1U;
-    result.released_global_address =
-        SPINWIN_DOUBLE_PRIZE_CLOSE_AUDIO_GLOBAL_ADDRESS;
+    result.plays_close_sound = 1U;
+    result.sound_sample_global_address =
+        SPINWIN_DOUBLE_PRIZE_CLOSE_SOUND_SAMPLE_GLOBAL_ADDRESS;
     result.writes_close_progress = 1U;
     result.close_progress_value =
         SPINWIN_DOUBLE_PRIZE_CLOSE_PROGRESS_VALUE;
