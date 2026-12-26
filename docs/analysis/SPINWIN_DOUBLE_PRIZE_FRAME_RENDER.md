@@ -69,8 +69,8 @@ The four tested rectangles are:
 | Control | Object-relative rectangle | Hover glyph | Click result represented by C |
 |---|---|---|---|
 | 0 | (467, 325, 86, 86) | none beyond the toggle badge | only hit-tested when the show-toggle flag is nonzero; click sets the 0x008EB1C4 = -1 request flag |
-| 1 | (560, 330, 59, 20) | glyph 0x2C at (560, 330) | request for sub_00403D60 |
-| 2 | (560, 357, 59, 20) | glyph 0x2D at (560, 357) | request for sub_00403F30 |
+| 1 | (560, 330, 59, 20) | glyph 0x2C at (560, 330) | request for sub_00403D60 and its info-panel creation descriptor |
+| 2 | (560, 357, 59, 20) | glyph 0x2D at (560, 357) | request for sub_00403F30 and its title-panel creation descriptor |
 | 3 | (560, 385, 59, 20) | glyph 0x2E at (560, 385) | resolves the status/input-reset/new-record branch documented in [the fourth-control notes](SPINWIN_DOUBLE_PRIZE_SPECIAL_CONTROL.md) |
 
 The left_click_is_active input represents the original click gate (0x008EC758 == 0, 0x008EC410 == 0, and 0x008EC768 != 0). Control 0 is additionally gated by the show-toggle flag; controls 1–3 are not. The C planner reports the callback/action to dispatch; it does not execute it. For control 1 and 2, it also includes a structured popup request with the guest object slot, callback VA, bounds, and occupied-slot suppression.
@@ -93,6 +93,6 @@ The event finishes by calling sub_00402870, which draws the independent progress
 
 The planner reconstructs the background parameters, all sub_00413120 glyph requests (including the mode marker), the rotating-ring math, text formatting/placement, all four hit rectangles, and the first three control callback identifiers. When control 3 is clicked, it calls the separate state resolver for the status/alternate/record branches and exposes its requested object releases and global writes in fourth_control_result. It does not execute the background blit, font renderer, sub_00402870, frees, or guest callbacks.
 
-The event-2 case in spinwin_double_prize_frame_callback_step remains marked RENDER_PATH_UNMODELED because that callback still does not compose or invoke the planner. The fourth control's decision logic is modeled separately, and the first two menu callbacks now return structured popup-creation requests. The host-side object creation, DirectDraw execution, frees, global writes and callback dispatch remain outside this analysis-only C module.
+The event-2 case in spinwin_double_prize_frame_callback_step remains marked RENDER_PATH_UNMODELED because that callback still does not compose or invoke the planner. The first two controls now return structured panel-open requests, and the fourth control returns the separately reconstructed state/cleanup decision. The fourth control's decision logic is modeled separately, and the first two menu callbacks now return structured popup-creation requests. The host-side object creation, DirectDraw execution, frees, global writes and callback dispatch remain outside this analysis-only C module.
 
 All new code is analysis-only and is not linked into the Android build. Strict-C11 tests cover variant glyphs, ticker bounds/reset, ring phase and positions, half-open hit regions, first three callback requests, fourth-control decision integration, text selection/measurement/placement, and toggle phase/state behavior. No Android build or device test was performed.
