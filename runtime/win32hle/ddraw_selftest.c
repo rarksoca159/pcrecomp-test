@@ -975,7 +975,9 @@ static void test_masked_backbuffer_blit_entry(void)
     saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
     saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
 
+    fprintf(stderr, "[maskwrap] before CreateSurface\n");
     backbuffer = surface(8, 6, 0);
+    fprintf(stderr, "[maskwrap] after CreateSurface: %08X\n", backbuffer);
     dst = hle_dd_surf(backbuffer);
     ok("create 16-bit masked-blit backbuffer",
        backbuffer != 0U && dst != NULL);
@@ -1067,6 +1069,7 @@ static void test_masked_backbuffer_blit_entry(void)
     g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
     g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
     mach_leave();
+    fprintf(stderr, "[maskwrap] cleanup complete\n");
 
     hle_free(resource);
     hle_free(mask);
@@ -1256,6 +1259,7 @@ extern void sub_0040E780(void);
 
 static void test_mask_extended_blit_entry_wraps_real_backbuffer(void)
 {
+    fprintf(stderr, "[maskwrap] enter test\n");
     const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
     uint32_t *guest_stack = NULL;
     uint8_t *mask = NULL;
@@ -1338,8 +1342,10 @@ static void test_mask_extended_blit_entry_wraps_real_backbuffer(void)
         g_edi = UINT32_C(0x33334444);
         g_ebx = UINT32_C(0x55556666);
         g_ebp = UINT32_C(0x77778888);
+        fprintf(stderr, "[maskwrap] before four-piece E780\n");
         g_esp = stack_va;
         sub_0040E780();
+        fprintf(stderr, "[maskwrap] after four-piece E780 eax=%08X esp=%08X\n", g_eax, g_esp);
         ok("four-piece masked wrap preserves registers, stack and lock state",
            g_eax == UINT32_MAX && g_esp == stack_va + 4U &&
            g_esi == UINT32_C(0x11112222) &&
@@ -1371,8 +1377,10 @@ static void test_mask_extended_blit_entry_wraps_real_backbuffer(void)
         MEM32(stack_va + 0x1CU) = 1U;
         MEM32(stack_va + 0x20U) = 1U;
         MEM32(stack_va + 0x24U) = 1U; /* horizontal wrap only */
+        fprintf(stderr, "[maskwrap] before mirrored E780\n");
         g_esp = stack_va;
         sub_0040E780();
+        fprintf(stderr, "[maskwrap] after mirrored E780 eax=%08X esp=%08X\n", g_eax, g_esp);
         ok("mirrored horizontal wrap reverses source segments across the seam",
            g_eax == UINT32_MAX && g_esp == stack_va + 4U && dst->locks == 0 &&
            *pixel16(dst, 6, 2) == UINT16_C(0xF79E) &&
@@ -1427,7 +1435,9 @@ int main(void) {
     test_rect_fill_entry_clips_and_fills_real_backbuffer();
     test_clipped_bltfast_entry_points();
     test_extended_blit_entry_wraps_real_backbuffer();
+    fprintf(stderr, "[maskwrap] call E780 selftest\n");
     test_mask_extended_blit_entry_wraps_real_backbuffer();
+    fprintf(stderr, "[maskwrap] return from E780 selftest\n");
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();
