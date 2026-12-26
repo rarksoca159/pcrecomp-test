@@ -30,14 +30,14 @@ The descriptions below distinguish three evidence levels:
 
 The SFX master-volume setting at `0x0041F5B4` is applied through the FMOD master-volume wrapper. The separate background-ambience value at `0x0041F5B8` is applied to the two looping ambience channels. Neither setting is itself one of the 62 sample slots.
 
-## Trial screen entry sound
+## Trial screen and full-board entry sounds
 
 The screen-state dispatcher at `0x0040A600` calls `sub_00407FE0` only when the screen selector `0x008EAC50` equals 1 (the Trial screen). That helper checks raw state `0x008EA72C`:
 
-- If it is zero, it calls the alternate `FSOUND_PlaySoundEx` wrapper at `0x00401020` with the original arguments `(-1, 200, -1, FullBoardJingle)`, then stores the returned channel at `0x008EAF4C`.
-- If it is nonzero, it plays `Success1` through the ordinary `FSOUND_PlaySound(-1, sample)` wrapper and stores that channel at the same address.
+- If it is zero, the helper reads `FullBoardJingle.ogg` at `0x00407FE9` and calls the alternate `FSOUND_PlaySoundEx` wrapper at `0x00401020` with the original stack arguments `(-1, 200, -1, sample)`; it stores the returned channel at `0x008EAF4C`.
+- If it is nonzero, it reads `Success1.ogg` at `0x00408006`, plays it through the ordinary wrapper, and stores that channel at the same address.
 
-So `FullBoardJingle.ogg` is a Trial-screen entry effect in this call path, not a Game12-only sound. The shared helper's alternate branch is documented by raw state rather than a guessed semantic label.
+There is a second, separate FullBoardJingle request at `0x004078E0`: Game12's event-1 completion path reaches it only when all 16 matching-door state entries have been processed. It marks the enclosing object progress as `500` before playing the jingle. Thus the asset is used both for full-board completion and for one Trial-screen entry branch.
 
 ## High-score screen and navigation
 
@@ -48,6 +48,7 @@ So `FullBoardJingle.ogg` is a Trial-screen entry effect in this call path, not a
 | `Click.ogg` | `0x00409D11`, `0x00409DB1` | Successful direct selection of Marathon or Fortune when the selected mode/transition guard requires a mode update. |
 | `Tick.ogg` | `0x00409AF4`, `0x00409F20` | Resume/start branches when the signed raw value at `0x0041F5AC` is positive. These branches initialize the Spin path and stop the current background channel. The meaning of `0x0041F5AC` remains unresolved; it is not relabelled as a license or entitlement flag. |
 | `CountTick.ogg` | `0x00409AD9`, `0x00409EF8` | The alternative resume/start path when `0x0041F5AC` is zero or negative. It stops the channel at `0x008EAD00` and enters the Trial path. |
+| `Wrong2.ogg` | `0x00404A24` | The high-score result-qualification path when `sub_004020B0` rejects the current score/Fortune value for the selected mode. The accepted path instead stops the pending CountLoop channel and continues into the record-entry flow. |
 | `Wrong1.ogg` + `CountTick.ogg` | `0x00409B68`, `0x00409B7A` | The activated alternate/new-game control on the saved-session branch. The code clears the saved-session marker, then requests both feedback samples in that order. |
 | `CountTick.ogg` | `0x0040A0D0` | Activated exit-to-Title control after its hit test and button-state gate pass. It clears the related screen-transition flag and then requests the Title label. |
 | `FlipCard.ogg` | `0x00409F97` | The auxiliary high-score control at local rectangle `(104,398,78,27)`. Once both activation gates pass, the code stops channel `0x008EAD00`, plays FlipCard, calls the guarded 62-sample cleanup helper, and writes the text-state marker. |
@@ -63,7 +64,7 @@ For the full input rectangles and state transitions, see [SPINWIN_HIGHSCORE_NAVI
 | `Spin3.ogg` | `0x00402AA0` | The eligible spin-start branch when neither game-over condition applies. |
 | `Spin1.ogg` | `0x00402CB5` | Spin-start/update sequence after the spin state is committed and the Fortune spin counter is advanced. |
 | `Spin2.ogg` | `0x00402FAB`, `0x00403002` | Two separate spin-animation threshold branches. They compare the wheel's phase accumulator against the original constants and issue the sound when each threshold is crossed. |
-| `X2Bonus.ogg` | `0x00402B37`, `0x00402BB6` | New-record path after the score-qualification helper accepts the current result. The first branch checks the standard-mode score; the second checks the Fortune-mode value. Both stop the previous spin channel before playing the high-score effect. |
+| `X2Bonus.ogg` | `0x00402B37`, `0x00402BB6`; shared Game12 playback instruction `0x00407C45` | New-record path after the score-qualification helper accepts the current result. The first branch checks the standard-mode score; the second checks the Fortune-mode value. Both stop the previous spin channel before playing the high-score effect. |
 | `Tick.ogg` | `0x00404460` | Periodic tick in the 2× prize animation while its animation phase is below the later countdown phase. The raw phase is checked modulo 128 and the tick is issued at the observed phase value 125. |
 | `Success1.ogg` | `0x00404402` | The 2× countdown transition when the decremented countdown reaches exactly `0x140` (320). The same branch doubles the pending bonus-credit value. |
 | `X2Bonus.ogg` | `0x00404494` | The next 2× animation stage at phase `0x22F`, but only when the multiplier flag is nonzero and pending bonus credits are positive. It starts the next countdown interval. |
@@ -104,6 +105,7 @@ The 2× animation's raw counter fields and timing behavior are documented in [SP
 | | `Success1` (`0x004066FB`, `0x00406749`, `0x0040679B`, `0x004067D2`, `0x004067FD`, `0x0040684A`, `0x00406874`, `0x004068AB`, `0x004068C6`, `0x004068EB`) | The payout-resolution branches that award one of the nonzero Cherry Triple prizes. |
 | | `Jingle10a`, `Jingle10b`, `Jingle10c` (`0x00406815`, `0x00406856`, `0x0040688B`, `0x00407397`, `0x004073D5`; `0x004073FF`; `0x00406707`, `0x00406761`, `0x004067A7`, `0x004067E9`, `0x00407433`, `0x00407C3E`) | Reward-tier jingles are reused by Cherry Triple and the Bonus Prize Pick/Matching Doors result controls. The exact award is determined by the branch that leads to each load site, not by the jingle filename alone. |
 | | `Wrong2` (`0x00406906`) | No-prize/result branch. |
+| | `Success2` (`0x00406519`) | Game06 event-1 branch when object field `+0xD4` equals exactly `1`; the field is then reset. Its state meaning is not yet assigned a semantic name. |
 | **Game07 Dice Game** — `0x00406BA0` | `Jingle07` (`0x00406BB0`) | Event-0 initialization. |
 | | `Dice1`, `Dice2`, `Dice3` (`0x00406D7F`, `0x00406DCC`, `0x00406E29`) | Each sound is requested when the corresponding die is started by a valid click on its question-mark region. |
 | | `Success1` (`0x00406C95`) | One of the die-result reward branches adds its calculated credit amount. |
@@ -129,6 +131,7 @@ The 2× animation's raw counter fields and timing behavior are documented in [SP
 | | `MemTableCombo` (`0x00407AA3`) | Two selected door values match. |
 | | `MemTableNo` (`0x00407AB5`) | The two selected values do not match. |
 | | `Wrong1` (`0x00407ACF`) | The mismatch branch when its additional raw counter condition is met. |
+| | `FullBoardJingle` (`0x004078E0`) | Event-1 full-board completion after the callback scans all sixteen positions and confirms they are processed; the object progress field is set to `500` before playback. |
 | | `Success1` (`0x0040771A`, `0x00407860`) | Successful option/reward or full-board follow-up branches. |
 | | `CountDone` (`0x00407768`, `0x00407787`, `0x004077AB`) | The three option-specific credit-reward branches when their countdown reaches the payout point. |
 | | `X2Bonus` (`0x00407BAC`, `0x00407BF6`) | First/second option selection paths. Both read the X2Bonus handle and converge on a shared playback call. |
@@ -145,19 +148,20 @@ The Game12 option amounts are mode-dependent. The sample choice is attached to t
 | `TrophyReceive.ogg` | `0x0040841D`, `0x004084F6`, `0x004085CE`, `0x004086A7`, `0x0040876E`, `0x00408877`, `0x0040A1E0` | Trophy/achievement reward milestones. The trophy routine selects different score or Fortune-spin thresholds for the active game mode; the sound is issued when the current value reaches the applicable tier. The secret-code call at `0x0040A1E0` is the GREEDY code while screen state `0x008EAC50 == 5`. |
 | `HorseApplause.ogg` | `0x004087B1` | Celebration branch at the end of the trophy-reward sequence after the routine has recorded the final threshold result and cleared the current credit accumulator. |
 | `TrophyTrash.ogg` | `0x00409690` | A valid interaction with the trophy-trash target; the callback stores the selected drag/drop state and plays the trash effect. |
+| `CountTick.ogg` | `0x00408129`, `0x0040815C` | In the Trial/trophy overlay callback after its pointer hit test succeeds: state `0` plays the tick, stops channel `0x008EAF4C`, and restores the Title label; states `1` or `2` play the tick, stop that channel, run FMOD cleanup, and write the null-text marker. |
 | `CountTick.ogg` | `0x0040970F` | The follow-up action when the trophy-room target is accepted with the expected empty-selection state: stop the TrophyLoop channel, play CountTick, then restore the Title label. |
 | `Wrong2.ogg` | `0x00409730` | Alternate trophy-room target path when the raw drag/selection state does not match the accepted empty-selection condition. |
 | `MenuClose.ogg` | `0x00409851` | A valid trophy-slot swap/close branch; the global and object-side trophy-slot fields are exchanged before the sound request. |
 | `TrophyPut.ogg` | `0x0040987B` | A trophy is put into the selected trophy slot; the callback updates the slot/selection fields. |
-| `TrophyPick.ogg` | `0x004098CA` | A valid pickup from the trophy display; the selected trophy and related position fields are saved for the drag operation. |
+| `TrophyPick.ogg` | `0x004088AE`, `0x004098CA` | A valid pickup from the trophy display; the selected trophy and related position fields are saved for the drag operation. |
 
 ## Secret keyboard words
 
 The keyboard-history routine keeps a bounded recent-input buffer and compares it against three PE strings. These are real executable branches rather than inferred easter-egg names:
 
-- **GREEDY** (`0x00424588`): only handled on the Prices screen (`0x008EAC50 == 5)); plays TrophyReceive and starts the corresponding trophy/reward presentation state.
-- **ROBME** (`0x00424580`): ignored on Title and Prices screens; otherwise plays Success1 and writes 2 to the ordinary remaining-spin field `0x0041F5A4`.
-- **POINTS** (`0x00424578`): ignored on Title and Prices screens; otherwise plays Success1 and adds 5,000 to credits at `0x008EAC4C`.
+- **GREEDY** (`0x00424588`): only handled on the Prices screen (`0x008EAC50 == 5`); plays TrophyReceive at `0x0040A1E0` and starts the corresponding trophy/reward presentation state.
+- **ROBME** (`0x00424580`): ignored on Title and Prices screens; otherwise plays Success1 at `0x0040A24B` and writes 2 to the ordinary remaining-spin field `0x0041F5A4`.
+- **POINTS** (`0x00424578`): ignored on Title and Prices screens; otherwise plays Success1 at `0x0040A28A` and adds 5,000 to credits at `0x008EAC4C`.
 
 ## Remaining caveats
 
