@@ -45,6 +45,7 @@ void sub_0040E780(void)
     uint32_t entry_esp;
     uint32_t saved_ebx, saved_ebp, saved_esi, saved_edi;
     uint32_t scratch_mark = 0U;
+    uint32_t scratch_base_va = 0U;
     uint32_t call_stack_va = 0U;
     uint32_t *call_stack = NULL;
     uint32_t source_adjustment = 0U;
@@ -96,7 +97,9 @@ void sub_0040E780(void)
             fprintf(stderr, "[maskwrap-hle] plan valid=%d pieces=%zu h=%d v=%d\\n", plan.request_valid, plan.piece_count, plan.horizontal_split, plan.vertical_split);
             if (plan.request_valid && plan.piece_count != 0U) {
                 scratch_mark = hle_scratch_mark();
-                call_stack_va = hle_scratch(9U * sizeof(uint32_t));
+                /* Nested hle_call_guest calls push below ESP; reserve stack. */
+                scratch_base_va = hle_scratch(4096U + 9U * sizeof(uint32_t));
+                call_stack_va = scratch_base_va + 4096U;
                 call_stack = (uint32_t *)hle_ptr(call_stack_va);
                 fprintf(stderr, "[maskwrap-hle] scratch va=%08X ptr=%p\\n", call_stack_va, (void *)call_stack);
                 if (call_stack != NULL && call_stack_va != 0U) {
