@@ -147,6 +147,10 @@ on:
       - "docs/analysis/manual_c/spinwin_bltfast.c"
       - "docs/analysis/manual_c/spinwin_bltfast.h"
       - "docs/analysis/manual_c/test_spinwin_bltfast.c"
+      - "docs/analysis/manual_c/spinwin_sprite_render.c"
+      - "docs/analysis/manual_c/spinwin_sprite_render.h"
+      - "docs/analysis/manual_c/test_spinwin_sprite_render.c"
+      - "docs/analysis/SPINWIN_SPRITE_PIPELINE.md"
       - "docs/analysis/manual_c/test_spinwin_direct_blit.c"
       - "docs/analysis/SPINWIN_BLIT_EXECUTION.md"
       - "docs/analysis/manual_c/spinwin_extended_blit.c"
@@ -686,3 +690,16 @@ jobs:
       - name: Run complete sub_0040E0E0 tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_direct_blit
+
+      - name: Compile complete sprite-drawing pipeline tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_sprite_draw.c spinwin_extended_blit.c \
+            spinwin_blit_clip.c spinwin_bltfast.c \
+            spinwin_sprite_render.c test_spinwin_sprite_render.c -lm \
+            -o test_spinwin_sprite_render
+
+      - name: Run complete sprite-drawing pipeline tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_sprite_render
