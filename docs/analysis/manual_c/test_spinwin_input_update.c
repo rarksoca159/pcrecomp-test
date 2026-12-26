@@ -5,6 +5,7 @@
 #include <string.h>
 
 typedef struct TranslationFixture {
+    SpinWinKeyboardApi api;
     uint8_t character[256];
     unsigned calls;
     unsigned keys[256];
@@ -16,6 +17,62 @@ static uint8_t translate_key(void *context, unsigned virtual_key)
     fixture->keys[fixture->calls] = virtual_key;
     fixture->calls += 1u;
     return fixture->character[virtual_key];
+}
+
+static uintptr_t fixture_get_keyboard_layout(void *context, uint32_t thread_id)
+{
+    (void)context;
+    (void)thread_id;
+    return (uintptr_t)UINT32_C(0x04090409);
+}
+
+static bool fixture_get_keyboard_state(
+    void *context,
+    uint8_t key_state[SPINWIN_KEYBOARD_STATE_SIZE])
+{
+    (void)context;
+    memset(key_state, 0, SPINWIN_KEYBOARD_STATE_SIZE);
+    return true;
+}
+
+static uint32_t fixture_map_virtual_key(
+    void *context,
+    uint32_t virtual_key,
+    uint32_t map_type,
+    uintptr_t keyboard_layout)
+{
+    (void)context;
+    (void)map_type;
+    (void)keyboard_layout;
+    return virtual_key;
+}
+
+static int32_t fixture_to_ascii(
+    void *context,
+    uint32_t virtual_key,
+    uint32_t scan_code,
+    const uint8_t key_state[SPINWIN_KEYBOARD_STATE_SIZE],
+    uint16_t *translated_word,
+    uint32_t flags,
+    uintptr_t keyboard_layout)
+{
+    const uint8_t character = translate_key(context, virtual_key);
+
+    (void)scan_code;
+    (void)key_state;
+    (void)flags;
+    (void)keyboard_layout;
+    *translated_word = character;
+    return character == 0u ? 0 : 1;
+}
+
+static void initialize_translation_api(TranslationFixture *fixture)
+{
+    fixture->api.context = fixture;
+    fixture->api.get_keyboard_layout = fixture_get_keyboard_layout;
+    fixture->api.get_keyboard_state = fixture_get_keyboard_state;
+    fixture->api.map_virtual_key_ex_a = fixture_map_virtual_key;
+    fixture->api.to_ascii_ex = fixture_to_ascii;
 }
 
 static SpinWinInputUpdateInput make_input(void)
@@ -190,8 +247,8 @@ static void test_backspace_removes_one_character_and_returns(void)
     TranslationFixture fixture;
 
     memset(&fixture, 0, sizeof(fixture));
-    input.translate_character = translate_key;
-    input.translator_context = &fixture;
+    initialize_translation_api(&fixture);
+    input.keyboard_api = &fixture.api;
 
     init_state(&state);
     state.text_input_active_8ed564 = 1u;
@@ -240,8 +297,8 @@ static void test_text_translation_appends_printable_bytes_in_key_order(void)
     fixture.character[65] = (uint8_t)'A';
     fixture.character[66] = (uint8_t)'B';
     fixture.character[67] = (uint8_t)'\n';
-    input.translate_character = translate_key;
-    input.translator_context = &fixture;
+    initialize_translation_api(&fixture);
+    input.keyboard_api = &fixture.api;
 
     init_state(&state);
     state.text_input_active_8ed564 = 1u;
@@ -280,8 +337,8 @@ static void test_max_length_skips_translation_and_keeps_nul_space(void)
 
     memset(&fixture, 0, sizeof(fixture));
     fixture.character[65] = (uint8_t)'X';
-    input.translate_character = translate_key;
-    input.translator_context = &fixture;
+    initialize_translation_api(&fixture);
+    input.keyboard_api = &fixture.api;
 
     init_state(&state);
     state.text_input_active_8ed564 = 1u;
@@ -311,8 +368,8 @@ static void test_signed_byte_filter_rejects_high_ascii(void)
 
     memset(&fixture, 0, sizeof(fixture));
     fixture.character[65] = 0xE9u;
-    input.translate_character = translate_key;
-    input.translator_context = &fixture;
+    initialize_translation_api(&fixture);
+    input.keyboard_api = &fixture.api;
 
     init_state(&state);
     state.text_input_active_8ed564 = 1u;
