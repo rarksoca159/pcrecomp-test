@@ -156,6 +156,8 @@ static void test_control_hit_regions_are_half_open_and_actions_are_requests(void
     assert(plan.controls[1].hovered == 1U);
     assert(plan.controls[1].clicked == 1U);
     assert(plan.controls[1].action == SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403D60);
+    assert(plan.glyphs[31].glyph_index == 0x2C);
+    assert(plan.glyphs[31].x == 560.0F && plan.glyphs[31].y == 330.0F);
     assert(plan.controls[2].hovered == 0U);
     assert(plan.controls[0].hovered == 0U);
 
@@ -206,6 +208,37 @@ static void test_text_branch_selection_and_font_metric_placement(void)
     assert(plan.texts[0].x == 226.0F);
 }
 
+static void test_pending_credit_text_blink_gate(void)
+{
+    SpinWinDoublePrizeFrameRenderInput input;
+    SpinWinDoublePrizeFrameRenderPlan plan;
+    uint8_t font_records[GLYPH_COUNT * SPINWIN_GLYPH_RECORD_STRIDE] = {0U};
+
+    init_input(&input, font_records);
+    input.pending_credit_message_8eac3c = 1U;
+    input.pending_credits_8ead08 = 125;
+    input.animation_gate_8eace0 = 1U;
+    input.animation_frame_8eaf54 = 65;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.text_count == 1U); /* pending number hidden, balance retained */
+    assert(strcmp(plan.texts[0].text, "0") == 0);
+
+    input.animation_frame_8eaf54 = 64;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.text_count == 2U);
+    assert(strcmp(plan.texts[0].text, "125") == 0);
+
+    input.animation_frame_8eaf54 = 65;
+    input.animation_gate_8eace0 = 0U;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.text_count == 2U);
+
+    input.animation_gate_8eace0 = 1U;
+    input.animation_frame_8eaf54 = 384;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.text_count == 2U);
+}
+
 static void test_multiplier_badge_and_toggle_phase(void)
 {
     SpinWinDoublePrizeFrameRenderInput input;
@@ -223,6 +256,11 @@ static void test_multiplier_badge_and_toggle_phase(void)
     assert(plan.glyphs[30].glyph_index == 0x2B);
     assert(plan.glyphs[31].glyph_index == 0x2F);
 
+    input.toggle_state_8eacf8 = 5;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.toggle_state_after_render == 5); /* nonzero state is untouched */
+    assert(plan.release_toggle_resource_00425A14 == 0U);
+
     input.toggle_animation_counter_8ed618 = 64U;
     plan = spinwin_double_prize_frame_render_plan(&input);
     assert(plan.toggle_state_after_render == 0);
@@ -237,6 +275,7 @@ int main(void)
     test_ring_phase_rotation_and_glyph_increment();
     test_control_hit_regions_are_half_open_and_actions_are_requests();
     test_text_branch_selection_and_font_metric_placement();
+    test_pending_credit_text_blink_gate();
     test_multiplier_badge_and_toggle_phase();
     puts("SpinWin 2x Prize frame-render tests: PASS");
     return 0;
