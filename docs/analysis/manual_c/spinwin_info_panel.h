@@ -70,9 +70,17 @@ typedef struct SpinWinInfoPanelResult {
     uint8_t hovered[SPINWIN_INFO_PANEL_CONTROL_COUNT];
 
     int32_t base_glyph;
+    int32_t base_glyph_x;
+    int32_t base_glyph_y;
     int32_t close_glyph;
+    int32_t close_glyph_x;
+    int32_t close_glyph_y;
     uint8_t draw_display_mode_glyph_48;
+    int32_t display_mode_glyph_x;
+    int32_t display_mode_glyph_y;
     uint8_t draw_accept_glyph_4e;
+    int32_t accept_glyph_x;
+    int32_t accept_glyph_y;
     uint8_t draw_slider_marker_a;
     uint8_t draw_slider_marker_b;
     int32_t slider_marker_a_x;
@@ -123,7 +131,9 @@ int32_t spinwin_info_panel_hit_test(
 /*
  * Reconstructs the draw and input/state requests of sub_004038D0 without
  * issuing graphics/audio calls, changing guest globals, or switching
- * display modes. Slider A requests FSOUND_SetSFXMasterVolume; slider B
+ * display modes. Glyph coordinates use the object's +0x10/+0x14 origin
+ * minus one pixel, then the exact constant offsets passed to sub_00413120.
+ * Slider A requests FSOUND_SetSFXMasterVolume; slider B
  * requests FSOUND_SetVolume for both stored music handles. Values are
  * 0..255. Playback requests use FSOUND_PlaySound(-1, sample), not frees.
  */
