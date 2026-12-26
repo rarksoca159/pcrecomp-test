@@ -186,10 +186,8 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
         if (input->toggle_state_8eacf8 == 0) {
             plan.toggle_state_after_render = -1;
             plan.release_toggle_resource_00425A14 = 1U;
-        } else {
-            plan.toggle_state_after_render = 0;
         }
-    } else {
+    } else if (input->show_toggle_badge_8eb1c0 != 0U) {
         plan.toggle_state_after_render = 0;
     }
 
@@ -203,7 +201,7 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
                 SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH_UNMODELED);
 
     if (plan.controls[1].hovered != 0U) {
-        append_glyph(&plan, 0x2C, 560.0F, 346.0F, 0.0F, 0.0F);
+        append_glyph(&plan, 0x2C, 560.0F, 330.0F, 0.0F, 0.0F);
     }
     if (plan.controls[2].hovered != 0U) {
         append_glyph(&plan, 0x2D, 560.0F, 357.0F, 0.0F, 0.0F);
@@ -216,9 +214,17 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
     }
 
     if (input->pending_credit_message_8eac3c != 0U) {
-        append_text(&plan, "%d", input->pending_credits_8ead08,
-                    SPINWIN_DOUBLE_PRIZE_TEXT_CENTERED, 230.0F, 363.0F,
-                    12, input);
+        const uint32_t frame_bits = (uint32_t)input->animation_frame_8eaf54;
+        const int hide_pending_text =
+            input->animation_gate_8eace0 != 0U &&
+            input->animation_frame_8eaf54 < 384 &&
+            (frame_bits & UINT32_C(0x7F)) > UINT32_C(0x40);
+
+        if (hide_pending_text == 0) {
+            append_text(&plan, "%d", input->pending_credits_8ead08,
+                        SPINWIN_DOUBLE_PRIZE_TEXT_CENTERED, 230.0F, 363.0F,
+                        12, input);
+        }
     } else if (input->wheel_mode_8ea718 < 4) {
         append_text(&plan,
                     input->status_value_41f5a4 == 1 ? "%d;" : "%d:",
