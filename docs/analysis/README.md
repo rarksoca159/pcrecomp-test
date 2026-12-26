@@ -27,7 +27,8 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [2× Prize multiplier countdown](SPINWIN_DOUBLE_PRIZE_TIMER.md) — countdown gating, 64-step ownership-flag phase, and the one-time doubling transition at 320.
 - [2× Prize animation and payout](SPINWIN_DOUBLE_PRIZE_ANIMATION.md) — the full `sub_004043A0` frame state machine, 3-pass credit transfer, helper conditions, and completion UI requests.
 - [2× Prize frame callback and progress timer](SPINWIN_DOUBLE_PRIZE_FRAME_CALLBACK.md) — event dispatch, the independent 0.4 progress tick, and direct glyph-width measurement through `sub_004121B0`.
-- [2× Prize event-2 frame rendering](SPINWIN_DOUBLE_PRIZE_FRAME_RENDER.md) — ordered background/glyph/text requests, 28-glyph ring geometry, menu hit rectangles, and remaining click-handler boundaries.
+- [2× Prize event-2 frame rendering](SPINWIN_DOUBLE_PRIZE_FRAME_RENDER.md) — ordered background/glyph/text requests, 28-glyph ring geometry, and four menu hit regions.
+- [2× Prize fourth-control decision and new-record path](SPINWIN_DOUBLE_PRIZE_SPECIAL_CONTROL.md) — score qualification, input-reset/status branches, cleanup ordering, and the conditional “Prices” banner.
 - [Game04 Horse Race movement and prizes](SPINWIN_HORSE_RACE.md) — four-horse progress/speed updates, random speed changes, global slowdown rule, finish ordering, and 4,000/750/250/0-credit prizes.
 - [Question Quiz data and interaction](SPINWIN_QUIZ_DATA.md) — all 62 embedded questions, random selection, 32-swap answer order, clicked-answer correctness check, and 2,000-credit award.
 - [Four Spades board generation](SPINWIN_FOUR_SPADES.md) — the 4×4 tile initialization, reserved spade value, and random row/column placement.
