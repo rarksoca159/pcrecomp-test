@@ -49,7 +49,8 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_double_prize_timer_step` | Multiplier countdown slice of `sub_004043A0` | Reconstructs the active gate, delay countdown, positive `0x008EA7A8` timer, 64-step `0x008EA7C0` flag phase, and the one-time unsigned doubling of `0x008EAD08` at countdown 320. Other animation branches remain outside the extraction. |
 | `spinwin_double_prize_animation_init` / `spinwin_double_prize_animation_step` | Initialization `sub_00404370` and full callback `sub_004043A0` | Reconstructs entry gates, embedded multiplier timer, frame milestones, counting/no-credit messages, three-pass pending-credit payout, `sub_0040B690` context-gated extra payout, final handle refresh, and Spin-label delay. UI/object helpers are returned as requests. |
 | `spinwin_double_prize_frame_callback_step` | Frame callback `sub_004045C0` and progress timer `sub_00402810` | Reconstructs event 0 object-field clearing and event 1 animation/progress ordering; calls `spinwin_measure_bitmap_text_width` directly with the original text/font inputs, glyph base `0x57`, and zero spacing. The separate event-2 planner is listed below. |
-| `spinwin_double_prize_frame_render_plan` | Deterministic rendering path in event 2 of `sub_004045C0` | Reconstructs the background blit request, variant glyph layers, 28-glyph rotating ring, ticker, badge, half-open menu hit regions, first three action identifiers, status labels, and right-aligned credit balance. It emits requests; it does not execute DirectDraw or the menu callbacks, and the fourth control's deeper state path remains unmodeled. |
+| `spinwin_double_prize_result_qualifies_as_record` / `spinwin_double_prize_resolve_special_control` | Helper `sub_004020B0` and the fourth event-2 control in `sub_004045C0` | Reconstructs the mode 0–3 strictly-higher / mode 4 strictly-lower ten-score check, status and input-reset branches, no-record release, four-object new-record cleanup, and conditional `Prices` message initialization. It returns action/global-write requests; it does not free guest memory or invoke guest callbacks. |
+| `spinwin_double_prize_frame_render_plan` | Deterministic rendering path in event 2 of `sub_004045C0` | Reconstructs the background blit request, variant glyph layers, 28-glyph rotating ring, ticker, badge, mode marker, four menu hit regions, status labels, and balance text. It also resolves the fourth-control decision through `spinwin_double_prize_resolve_special_control`; DirectDraw and host-side action execution remain separate. |
 | `spinwin_cherry_triple_init_strip` / `spinwin_cherry_triple_shuffle` / `spinwin_cherry_triple_get_symbol` / `spinwin_cherry_triple_evaluate_payout` | Game06 callback `0x004064A0` | Reconstructs the 30-symbol 10×3 strip, the original 128 same-reel row-pair swaps, and the complete 3-symbol payout table (2,500 / 1,500 / 1,000 / 500 / 0 credits). Reel animation and UI/audio effects remain separate. |
 | `spinwin_dice_start_speed` / `spinwin_dice_step` / `spinwin_dice_face_award` | Game07 callback `0x00406BA0` | Reconstructs three independently started die phases, speed initialization, 6-unit phase wrap, 0.995 slowdown, strict-positive `<0.01` stop condition, face conversion, and weighted 100×face×die-index reward. It does not implement UI hit testing, drawing, or sound. |
 | `spinwin_bonus_ladder_init` / `spinwin_bonus_ladder_advance_frame` / `spinwin_bonus_ladder_is_lamp_green` / `spinwin_bonus_ladder_click` | Game01 callback `0x00404C90` | Reconstructs the 0.99 initial lamp phase, 0.004 base phase step, phase wrapping, strict green-window test, five rung awards (100/250/500/750/1,500), and faster phase stepping after each successful rung. Three PE data constants remain explicit inputs. |
@@ -298,7 +299,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_activity_catalog
 ~~~
 
-The Question Quiz, Game04 Horse Race, bitmap-font text-metrics, and 2× Prize frame-callback/render source/tests are covered by [the `decomp` manual-C Actions workflow](../../.github/workflows/manual-c-tests.yml). It compiles and runs each test program with strict C11 whenever a covered module's source/header/test changes on `decomp`, or when manually dispatched.
+The Question Quiz, Game04 Horse Race, bitmap-font text-metrics, and 2× Prize callback/render/control source/tests are covered by [the `decomp` manual-C Actions workflow](../../.github/workflows/manual-c-tests.yml). It compiles and runs each test program with strict C11 whenever a covered module's source/header/test changes on `decomp`, or when manually dispatched.
 
 Build the Question Quiz data test from this directory:
 
@@ -384,11 +385,21 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \\
 ./test_spinwin_double_prize_frame_callback
 ~~~
 
+Build the 2× Prize fourth-control decision and leaderboard test:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_double_prize_control.c test_spinwin_double_prize_control.c \
+  -o test_spinwin_double_prize_control
+./test_spinwin_double_prize_control
+~~~
+
 Build the 2× Prize event-2 frame-render planner test:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_text_metrics.c spinwin_double_prize_frame_render.c \
+  spinwin_double_prize_control.c spinwin_text_metrics.c \
+  spinwin_double_prize_frame_render.c \
   test_spinwin_double_prize_frame_render.c -lm \
   -o test_spinwin_double_prize_frame_render
 ./test_spinwin_double_prize_frame_render
