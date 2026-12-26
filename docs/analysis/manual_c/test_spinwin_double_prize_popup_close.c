@@ -17,7 +17,7 @@ static SpinWinDoublePrizePopupCloseInput make_input(
     return input;
 }
 
-static void test_info_and_title_callbacks_pass_distinct_progress_offsets(void)
+static void test_three_popup_types_use_their_observed_progress_offsets(void)
 {
     SpinWinDoublePrizePopupCloseInput input = make_input(
         SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
@@ -27,17 +27,22 @@ static void test_info_and_title_callbacks_pass_distinct_progress_offsets(void)
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_BEGIN);
     assert(result.progress_field_offset ==
            SPINWIN_DOUBLE_PRIZE_INFO_CLOSE_PROGRESS_OFFSET);
+    assert(result.progress_field_offset == UINT32_C(0x40));
+
+    input.kind = SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL;
+    result = spinwin_double_prize_popup_begin_close(&input);
+    assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_BEGIN);
+    assert(result.progress_field_offset ==
+           SPINWIN_DOUBLE_PRIZE_NOTICE_CLOSE_PROGRESS_OFFSET);
+    assert(result.progress_field_offset == UINT32_C(0x38));
 
     input.kind = SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL;
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_BEGIN);
     assert(result.progress_field_offset ==
            SPINWIN_DOUBLE_PRIZE_TITLE_CLOSE_PROGRESS_OFFSET);
-    assert(SPINWIN_DOUBLE_PRIZE_INFO_CLOSE_PROGRESS_OFFSET ==
-           SPINWIN_DOUBLE_PRIZE_TITLE_CLOSE_PROGRESS_OFFSET);
     assert(result.progress_field_offset == UINT32_C(0x38));
 }
-
 static void test_null_object_or_progress_pointer_is_ignored(void)
 {
     SpinWinDoublePrizePopupCloseInput input = make_input(
@@ -131,7 +136,7 @@ static void test_nan_and_invalid_kind_are_ignored(void)
 
 int main(void)
 {
-    test_info_and_title_callbacks_pass_distinct_progress_offsets();
+    test_three_popup_types_use_their_observed_progress_offsets();
     test_null_object_or_progress_pointer_is_ignored();
     test_negative_progress_is_already_closing();
     test_zero_and_negative_zero_start_close();
