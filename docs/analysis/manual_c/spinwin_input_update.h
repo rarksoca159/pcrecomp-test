@@ -38,6 +38,7 @@ typedef struct SpinWinInputUpdateState {
     uint8_t *text_buffer_8ecf48;
     size_t text_buffer_capacity;
     uint32_t text_callback_address_8ecef4;
+    uint32_t text_finish_on_mouse_move_8ecf2c;
 } SpinWinInputUpdateState;
 
 /*
