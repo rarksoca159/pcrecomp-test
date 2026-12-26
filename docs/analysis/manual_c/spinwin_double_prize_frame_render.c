@@ -198,6 +198,11 @@ SpinWinDoublePrizeFrameRenderPlan spinwin_double_prize_frame_render_plan(
         plan.controls[0].clicked = 0U;
         plan.controls[0].action = SPINWIN_DOUBLE_PRIZE_CONTROL_NO_ACTION;
     }
+
+    /* The mode marker is drawn after the toggle branch and before menu hits. */
+    append_glyph(&plan, input->wheel_mode_8ea718 + 0x30,
+                 3.0F, 452.0F, 0.0F, 0.0F);
+
     set_control(&plan, input, 1U, 560, 330, 59, 20,
                 SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403D60);
     set_control(&plan, input, 2U, 560, 357, 59, 20,
