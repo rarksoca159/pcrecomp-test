@@ -92,6 +92,7 @@ static void test_null_and_inactive_object_behavior(void)
     input.cursor_y = 212;
     input.escape_pressed = 0U;
     input.mouse_state_8ec768 = 1U;
+    input.input_state_8ec410 = 1U;
     result = spinwin_info_panel_callback_step(&input);
     assert(result.hovered[SPINWIN_INFO_PANEL_CONTROL_CLOSE] == 0U);
     assert(result.requests_fade_close_403830 == 0U);
