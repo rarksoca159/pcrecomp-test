@@ -75,6 +75,9 @@ typedef struct SpinWinDoublePrizeFrameRenderInput {
     uint32_t toggle_animation_counter_8ed618;
     int32_t toggle_state_8eacf8;
 
+    uint32_t animation_gate_8eace0;
+    int32_t animation_frame_8eaf54;
+
     /* The 0x0040B6B0 hit helper requires the current input object identity. */
     uint8_t input_object_is_current;
     uint8_t left_click_is_active;
