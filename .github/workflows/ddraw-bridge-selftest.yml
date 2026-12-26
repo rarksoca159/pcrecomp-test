@@ -1,0 +1,47 @@
+name: DirectDraw HLE bridge selftest
+
+on:
+  push:
+    branches:
+      - decomp
+    paths:
+      - "runtime/win32hle/ddraw_bridge.c"
+      - "runtime/win32hle/ddraw_bridge.h"
+      - "runtime/win32hle/ddraw.c"
+      - "runtime/win32hle/ddraw_selftest.c"
+      - "runtime/win32hle/win32hle.h"
+      - "runtime/win32hle/host_lite.c"
+      - "runtime/win32hle/guest_mem.c"
+      - "android/app/src/main/cpp/CMakeLists.txt"
+      - ".github/workflows/ddraw-bridge-selftest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ddraw-bridge-selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out decomp branch
+        uses: actions/checkout@v4
+        with:
+          ref: decomp
+
+      - name: Install SDL2 selftest dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libsdl2-dev libsdl2-ttf-dev
+
+      - name: Build DirectDraw HLE selftest
+        working-directory: runtime/win32hle
+        run: |
+          CORE=$(ls *.c | grep -v _selftest.c)
+          SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
+          cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
+            -I../recomp32 -I. $CORE ddraw_selftest.c \
+            $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
+
+      - name: Run DirectDraw HLE selftest
+        run: |
+          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy /tmp/ddraw-selftest

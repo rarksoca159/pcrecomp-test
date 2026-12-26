@@ -6,9 +6,10 @@ typedef struct Fake {
  const uint32_t *expected_out; size_t calls; int desc_ok,out_ok;
 } Fake;
 static uint32_t invoke(void *ctx,uint32_t self,uint32_t offset,
- SpinWinCreateSurfaceDesc *desc,uint32_t *out,uint32_t outer)
+ void *descriptor,uint32_t *out,uint32_t outer)
 {
  Fake *f=ctx; ++f->calls;
+ SpinWinCreateSurfaceDesc *desc=(SpinWinCreateSurfaceDesc *)descriptor;
  f->desc_ok=desc->size==0x6cU&&desc->flags==0x0fU&&desc->width==20U&&desc->height==30U&&desc->caps==0x40U;
  f->out_ok=out==f->expected_out;
  if(f->hr==0U) desc->pitch=16;

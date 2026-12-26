@@ -1,6 +1,6 @@
 # Spin & Win — DirectDraw CreateSurface adapter boundary
 
-Reconstructed from SpinWin.exe and checked against the repository's Win32 HLE DirectDraw implementation. This is analysis documentation; the new C adapter is not linked into the Android build.
+Reconstructed from SpinWin.exe and checked against the repository's Win32 HLE DirectDraw implementation. The manual-C pool adapter remains analysis-only; its matching host-to-guest bridge is now compiled into the Android Win32 HLE.
 
 ## Original call in sub_0040DBB0
 
@@ -34,52 +34,41 @@ The repository already implements this call in runtime/win32hle/ddraw.c:
 - The vtable registers IDirectDraw::CreateSurface at slot 6, byte offset +0x18.
 - Its descriptor reads use +0x08/+0x0C for height/width and +0x68 for caps. With DDSD_PIXELFORMAT absent, it takes the active display depth.
 
-The HLE CreateSurface shim returns the guest surface token but does not write the resulting lPitch back into the input descriptor. Its IDirectDrawSurface::GetSurfaceDesc shim does return that pitch. The host bridge therefore needs one follow-up GetSurfaceDesc call (or an equivalent pitch query) after successful creation before returning to the pool allocator. The missing connection is the host/guest pointer marshaling adapter needed when the manual C pool uses native host pointers.
+The HLE CreateSurface shim returns the guest surface token but does not write the resulting lPitch back into the input descriptor. Its IDirectDrawSurface::GetSurfaceDesc shim does return that pitch. The host bridge therefore performs one follow-up GetSurfaceDesc call after successful creation before returning to the pool allocator.
 
 ## Readable C adapter
 
 spinwin_directdraw_create_surface_adapter in manual_c/spinwin_directdraw_create_surface.c is a drop-in callback for SpinWinSurfacePoolBackend.create_surface. It pins the DirectDraw this token, byte offset +0x18, and NULL outer argument, and forwards the descriptor and output field pointers through an injectable invocation callback. It returns HRESULT unchanged, so the pool helper marks the record only on DD_OK.
 
-The callback is ABI-neutral. A Win32 backend can invoke the native COM vtable. The existing Win32 HLE can allocate guest-memory copies of the descriptor and output word, then dispatch the named shim:
+The callback uses a \`void *\` descriptor parameter so the concrete HLE function can be assigned directly as \`SpinWinDirectDrawVtableInvokeFn\`.
+
+## Concrete Android Win32 HLE bridge
+
+\`runtime/win32hle/ddraw_bridge.c\` implements \`hle_ddraw_create_surface_invoke\`, with its public declaration in \`ddraw_bridge.h\`. It is compiled into the Android \`spinwin_win32hle\` target.
+
+The bridge:
+1. Validates the DirectDraw interface token, vtable byte offset \`+0x18\`, descriptor size \`0x6C\`, output pointer, and null outer object.
+2. Takes the HLE machine lock and allocates guest-memory copies of the descriptor and output DWORD.
+3. Calls the registered \`IDirectDraw::CreateSurface\` shim through \`hle_call_guest\`.
+4. Calls \`IDirectDrawSurface::GetSurfaceDesc\` on the returned surface and copies the resulting \`lPitch\` back to the host descriptor.
+5. If the pitch query fails, releases the newly created surface before returning the HRESULT. Temporary guest allocations are always freed.
+
+The bridge has the same invocation signature as the manual-C adapter's backend callback. A host can connect the pool as follows:
 
 ~~~c
-/* Illustrative HLE bridge body; include win32hle.h and string.h. */
-static uint32_t invoke_hle_create_surface(
-    void *context, uint32_t this_interface, uint32_t method_offset,
-    SpinWinCreateSurfaceDesc *descriptor,
-    uint32_t *surface_interface_out, uint32_t outer_unknown)
-{
-    (void)context;
-    if (method_offset != 0x18U || outer_unknown != 0U)
-        return 0x80070057U;
-
-    void *guest_desc = hle_alloc(0x6CU);
-    uint32_t *guest_out = (uint32_t *)hle_alloc(4U);
-    if (!guest_desc || !guest_out) {
-        if (guest_desc) hle_free(guest_desc);
-        if (guest_out) hle_free(guest_out);
-        return 0x8007000EU;
-    }
-    memcpy(guest_desc, descriptor, 0x6CU);
-    uint32_t args[4] = { this_interface, hle_va(guest_desc),
-                         hle_va(guest_out), 0U };
-    uint32_t hr = hle_call_guest(
-        hle_resolve("IDirectDraw::CreateSurface"), 4, args);
-    if (hr == 0U) {
-        *surface_interface_out = *guest_out;
-        uint32_t desc_args[2] = { *guest_out, hle_va(guest_desc) };
-        uint32_t desc_hr = hle_call_guest(
-            hle_resolve("IDirectDrawSurface::GetSurfaceDesc"), 2, desc_args);
-        if (desc_hr == 0U)
-            descriptor->pitch = *(uint32_t *)((uint8_t *)guest_desc + 0x10);
-    }
-    hle_free(guest_desc);
-    hle_free(guest_out);
-    return hr;
-}
+SpinWinDirectDrawCreateSurfaceBackend ddraw_backend = {
+    directdraw_interface,
+    hle_ddraw_create_surface_invoke,
+    NULL
+};
+SpinWinSurfacePoolBackend pool = {
+    surface_records,
+    spinwin_directdraw_create_surface_adapter,
+    &ddraw_backend
+};
 ~~~
 
-This demonstrates the bridge shape; the illustrative function is not added to runtime/win32hle or linked into the Android app by this change.
+The runtime DirectDraw self-test now exercises this concrete path against the real software HLE shims. It checks surface creation, pitch write-back, resulting surface dimensions, invalid vtable slots, and propagation of a CreateSurface failure. The manual-C pool itself is still not linked into the Android game executable; this change provides and tests its concrete runtime callback boundary.
 
 ## Strict-C11 validation
 

@@ -9,7 +9,7 @@ extern "C" {
 #define SPINWIN_DDERR_INVALIDPARAMS UINT32_C(0x80070057)
 typedef uint32_t (*SpinWinDirectDrawVtableInvokeFn)(
     void *context, uint32_t this_interface, uint32_t vtable_byte_offset,
-    SpinWinCreateSurfaceDesc *descriptor,
+    void *descriptor,
     uint32_t *surface_interface_out, uint32_t outer_unknown);
 typedef struct SpinWinDirectDrawCreateSurfaceBackend {
     uint32_t directdraw_interface;
