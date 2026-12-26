@@ -112,3 +112,7 @@ The 19 tests cover frame bounds, both surface selections, fallback when the opti
 When the eighth argument to `sub_00413120` is nonzero, the selected surface and source rectangle are passed to `sub_0040E5E0`. Its wrap flags and rectangle-splitting behavior are reconstructed separately in [SPINWIN_EXTENDED_BLIT.md](SPINWIN_EXTENDED_BLIT.md), with a standalone C model and tests.
 
 The primary/direct branch now has an end-to-end host-side reconstruction of `sub_0040E0E0`: `spinwin_direct_blit` combines the inclusive clip bounds, source-origin adjustment, BltFast call, and HRESULT handling. See [SPINWIN_BLIT_EXECUTION.md](SPINWIN_BLIT_EXECUTION.md). This is separate from the `sub_0040E5E0` wrap/splitting path described above.
+
+## Complete call chain
+
+The integrated host-side adapter connecting frame calculation, direct/wrap-aware dispatch, per-piece clipping, and BltFast execution is documented in [SPINWIN_SPRITE_PIPELINE.md](SPINWIN_SPRITE_PIPELINE.md). Its seven end-to-end tests cover both the primary direct path and the secondary wrap/split path.
