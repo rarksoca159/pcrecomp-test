@@ -469,8 +469,8 @@ jobs:
       - name: Compile high-score mode selector tests with strict C11
         working-directory: docs/analysis/manual_c
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-            spinwin_highscore_mode.c test_spinwin_highscore_mode.c \\
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_highscore_mode.c test_spinwin_highscore_mode.c \
             -o test_spinwin_highscore_mode
 
       - name: Run high-score mode selector tests
