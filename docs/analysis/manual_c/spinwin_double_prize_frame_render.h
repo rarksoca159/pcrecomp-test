@@ -99,6 +99,8 @@ typedef struct SpinWinDoublePrizeFrameRenderInput {
     uint32_t input_reset_active_8ed564;
     uint32_t input_reset_callback_present_8ecef4;
     uint32_t prices_message_busy_8ea7b0;
+    uint8_t info_popup_slot_occupied_8ead8c;
+    uint8_t title_popup_slot_occupied_8eac5c;
 
     const uint8_t *font_glyph_records;
     size_t font_glyph_count;
@@ -117,6 +119,7 @@ typedef struct SpinWinDoublePrizeFrameRenderPlan {
     size_t text_count;
     SpinWinDoublePrizeControlResult controls[SPINWIN_DOUBLE_PRIZE_RENDER_MAX_CONTROLS];
     SpinWinDoublePrizeSpecialResult fourth_control_result;
+    SpinWinDoublePrizePopupRequest popup_request;
 
     int32_t frame_variant_after_render;
     int32_t ticker_counter_after_render;
