@@ -109,7 +109,11 @@ static void test_distinct_slider_start_and_release_gates(void)
     assert(result.hovered[SPINWIN_INFO_PANEL_CONTROL_SLIDER_A] == 1U);
     assert(result.next_slider_a_state_3c == -1);
     assert(result.calls_fmod_sfx_master_volume == 1U);
+    assert(result.writes_sfx_master_volume_global_41f070 == 1U);
     assert(result.sfx_master_volume_0_to_255 == 255);
+    assert(result.writes_slider_a_fraction_41f5b4 == 1U);
+    assert(result.next_slider_a_fraction_41f5b4 == 1.0F);
+    assert(result.slider_marker_a_x == 382);
     assert(result.plays_slider_a_sound_8ea5e4 == 0U);
 
     input.slider_a_state_3c = -1;
@@ -136,6 +140,9 @@ static void test_slider_b_clamps_and_updates_both_indicator_objects(void)
     assert(result.next_slider_b_state_38 == -1);
     assert(result.calls_fmod_volume_for_both_music_handles == 1U);
     assert(result.music_volume_0_to_255 == 0);
+    assert(result.writes_slider_b_fraction_41f5b8 == 1U);
+    assert(result.next_slider_b_fraction_41f5b8 == 0.0F);
+    assert(result.slider_marker_b_x == 227);
 
     input.slider_b_state_38 = -1;
     input.input_state_8ec410 = 1U;
