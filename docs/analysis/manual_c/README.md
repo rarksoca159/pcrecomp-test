@@ -27,6 +27,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_build_leaderboard_display_plan` | Tail of `sub_00409A00` (`0x00409FB1`–`0x0040A083`) | Reconstructs all ten score/name draw rows, decimal score formatting, font-metric right alignment, 104 + 28×rank baselines, and the 0x008ED618 inserted-row blink gate. | See [SPINWIN_LEADERBOARD_DISPLAY.md](../SPINWIN_LEADERBOARD_DISPLAY.md) for the exact draw requests and phase rule. |
 | `spinwin_highscore_mode_apply_action` / `spinwin_highscore_mode_description` | Mode-control blocks in `sub_00409A00` (`0x00409B8E`, `0x00409C04`, `0x00409CA4`, `0x00409D3F`) | Reconstructs the three-mode cycle/confirm path, Marathon and Fortune direct choices, five embedded descriptions, mode-transition state writes, and click/audio request counts. | See [SPINWIN_HIGHSCORE_MODE.md](../SPINWIN_HIGHSCORE_MODE.md) for hit rectangles, state rules, and guest string addresses. |
 | `spinwin_highscore_navigation_step` | Start/resume/new-game/exit controls in `sub_00409A00` (`0x00409A8A`, `0x00409B2A`, `0x0040A09A`) | Reconstructs saved-session resume branches, alternate new-game marker clearing, Trial/Spin/Title label requests, sound ordering, exit-flag clearing, and common screen housekeeping. | See [SPINWIN_HIGHSCORE_NAVIGATION.md](../SPINWIN_HIGHSCORE_NAVIGATION.md) for hit rectangles, branch conditions, and guest call/string addresses. |
+| `spinwin_highscore_sound_control_step` | Auxiliary control in `sub_00409A00` (`0x00409F44`–`0x00409FA9`), `sub_00401770`, and `sub_0040F350` | Reconstructs the 78×27 click region, stop/play ordering, 62 guarded sample frees followed by `FSOUND_Close`, and the NULL text-helper marker write. | See [SPINWIN_HIGHSCORE_SOUND_CONTROL.md](../SPINWIN_HIGHSCORE_SOUND_CONTROL.md) for the ordered sample slots and verified helper effects. |
 | `spinwin_input_update_step` | `sub_0040F000` | Reconstructs cursor polling/conversion, the normal 256-key state transition, text-entry Return/Escape/Backspace priority, buffer length and printable-byte filtering, and the callback requests. |
 | `spinwin_release_registered_surfaces` | `sub_0040CB80` / `sub_0040DC60` | Releases each named resource object's two surface-record references across the 256-entry registry, preserving release order and clearing record/object fields. |
 | `spinwin_pack_rgb_for_depth` | `sub_00410200` | Packs RGB into 15-bpp RGB555, 16-bpp RGB565, or 24/32-bpp `0xRRGGBB`, preserving the helper's fallback values. |
@@ -768,4 +769,14 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_highscore_navigation.c test_spinwin_highscore_navigation.c \
   -o test_spinwin_highscore_navigation
 ./test_spinwin_highscore_navigation
+~~~
+
+
+Build and run the high-score sound-control tests with strict C11:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_highscore_sound_control.c test_spinwin_highscore_sound_control.c \
+  -o test_spinwin_highscore_sound_control
+./test_spinwin_highscore_sound_control
 ~~~
