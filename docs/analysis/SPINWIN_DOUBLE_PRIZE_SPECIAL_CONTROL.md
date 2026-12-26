@@ -80,7 +80,7 @@ Both creation helpers call sub_0040B4D0 to initialize/register the object. If it
 
 The first object's event callback, sub_00403DF0, draws glyph 0x51 as its panel/base. It has a close hit region at object-relative (280, 12, 18, 17), with glyph 0x50 on hover and 0x4F otherwise. Its close behavior includes the object fade/close helper sub_00403830; it also reacts to Escape (key 0x1B). The visible code additionally refreshes its associated resource/surface and cursor state.
 
-The second object's event callback, sub_00403FC0, draws glyph 0x47 as its panel/base. It can draw glyph 0x4D from the 0x008EAD30 state and has a similar close hit region. It also contains three additional menu rows at object-relative rectangles (62,45,185,20), (62,73,185,20), and (62,101,185,20), rendered with glyphs 0x4A, 0x4B and 0x4C on hover. Some of these paths release the same four result objects and call sub_004023E0 with the "Title" string at 0x00423A0C; other paths release 0x008EA590 and/or clear 0x008EAD30. The exact mode/float gates are retained in the original callback rather than inferred as user-facing labels.
+The second object's event callback, sub_00403FC0, draws glyph 0x47 as its panel/base. It can draw glyph 0x4D from the 0x008EAD30 state and has a similar close hit region. It also contains three additional menu rows at object-relative rectangles (62,45,185,20), (62,73,185,20), and (62,101,185,20), rendered with glyphs 0x4A, 0x4B and 0x4C on hover. Row 1 has a precise gate: it takes the four-object cleanup and "Title" path only when 0x008EAC50 equals 2 and the float at 0x0041F5BC equals 255.0f. Otherwise it releases only 0x008EA590 and writes -1 to 0x008EAD30. Row 2 always releases the four result objects, sets 0x008EAD28 to -1, clears 0x008EAD30 and 0x008EAD10, starts the "Title" message if its slot is free, and fades the panel. Row 3 only fades the panel and clears 0x008EAD30.
 
 The new spinwin_double_prize_popup_open_request helper records the correct object storage, occupancy slot, callback VA and rectangle for each opener. The event-2 render planner now emits this structured popup request after button 1 or 2 is clicked, and marks creation as suppressed when the matching occupancy slot is already filled. The C planner still does not instantiate the guest object or execute its event callback.
 
@@ -98,3 +98,8 @@ sub_00403F30 creates the second panel at (166,149) with size 309×182 if 0x008EA
 | 3 | (62,101,185,20) | 0x4C | Fades/closes the panel and clears 0x008EAD30. |
 
 The "Title" message string is at 0x00423A0C and is routed through the same sub_004023E0 message helper as the fourth-control "Prices" message. These row callbacks remain within the original guest callback; the popup request helper only models object creation metadata.
+
+
+## Readable popup event-step extraction
+
+spinwin_double_prize_popup_callback_step models the deterministic event-2 results for both popup types. It returns base/hover glyphs, whether sub_00403830 should be called, the single-object or four-object release requests, the selected global writes, and the conditional Title-message request. Hit-test results and input edges remain explicit inputs so the helper does not invent the guest cursor or event system.
