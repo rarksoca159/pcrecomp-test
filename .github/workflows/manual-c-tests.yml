@@ -85,6 +85,9 @@ on:
       - "docs/analysis/manual_c/spinwin_input_update.h"
       - "docs/analysis/manual_c/test_spinwin_input_update.c"
       - "docs/analysis/SPINWIN_INPUT_UPDATE.md"
+      - "docs/analysis/manual_c/spinwin_key_translation.c"
+      - "docs/analysis/manual_c/spinwin_key_translation.h"
+      - "docs/analysis/manual_c/test_spinwin_key_translation.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -393,10 +396,21 @@ jobs:
         working-directory: docs/analysis/manual_c
         run: |
           cc -std=c11 -Wall -Wextra -Werror -pedantic \
-            spinwin_input_reset.c spinwin_input_update.c \
-            test_spinwin_input_update.c \
+            spinwin_input_reset.c spinwin_key_translation.c \
+            spinwin_input_update.c test_spinwin_input_update.c \
             -o test_spinwin_input_update
 
       - name: Run full keyboard input update tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_input_update
+
+      - name: Compile virtual-key to ASCII tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_key_translation.c test_spinwin_key_translation.c \
+            -o test_spinwin_key_translation
+
+      - name: Run virtual-key to ASCII tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_key_translation
