@@ -106,3 +106,7 @@ Build and run the strict-C11 tests from \`manual_c\`:
     ./test_spinwin_sprite_draw
 
 The 19 tests cover frame bounds, both surface selections, fallback when the optional surface is absent, source-rectangle forwarding, primary and secondary coordinate formulas, truncation, global origins, 32-bit wraparound, flag preservation, and host-side invalid-input safety.
+
+## Extended blit route
+
+When the eighth argument to `sub_00413120` is nonzero, the selected surface and source rectangle are passed to `sub_0040E5E0`. Its wrap flags and rectangle-splitting behavior are reconstructed separately in [SPINWIN_EXTENDED_BLIT.md](SPINWIN_EXTENDED_BLIT.md), with a standalone C model and tests.
