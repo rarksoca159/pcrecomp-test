@@ -62,6 +62,9 @@ on:
       - "docs/analysis/manual_c/spinwin_info_panel.c"
       - "docs/analysis/manual_c/spinwin_info_panel.h"
       - "docs/analysis/manual_c/test_spinwin_info_panel.c"
+      - "docs/analysis/manual_c/spinwin_double_prize_transition_render.c"
+      - "docs/analysis/manual_c/spinwin_double_prize_transition_render.h"
+      - "docs/analysis/manual_c/test_spinwin_double_prize_transition_render.c"
       - "docs/analysis/manual_c/spinwin_double_prize_popup_lifecycle.c"
       - "docs/analysis/manual_c/spinwin_double_prize_popup_lifecycle.h"
       - "docs/analysis/manual_c/test_spinwin_double_prize_popup_lifecycle.c"
@@ -289,6 +292,18 @@ jobs:
       - name: Run 2x Prize glyph-0x46 info-panel tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_info_panel
+
+      - name: Compile 2x Prize transition-render tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_pixel_ops.c spinwin_double_prize_transition_render.c \
+            test_spinwin_double_prize_transition_render.c -lm \
+            -o test_spinwin_double_prize_transition_render
+
+      - name: Run 2x Prize transition-render tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_double_prize_transition_render
 
       - name: Compile 2x Prize popup lifecycle tests with strict C11
         working-directory: docs/analysis/manual_c
