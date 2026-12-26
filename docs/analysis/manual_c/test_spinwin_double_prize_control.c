@@ -240,11 +240,11 @@ static void test_information_popup_draw_and_close_paths(void)
     assert(result.calls_fade_close_00403830 == 1U);
 
     input.close_region_clicked = 0U;
-    input.outside_panel_left_click = 1U;
+    input.left_click_event = 1U;
     result = spinwin_double_prize_popup_callback_step(&input);
     assert(result.calls_fade_close_00403830 == 1U);
 
-    input.outside_panel_left_click = 0U;
+    input.left_click_event = 0U;
     input.escape_pressed = 1U;
     result = spinwin_double_prize_popup_callback_step(&input);
     assert(result.calls_fade_close_00403830 == 1U);
