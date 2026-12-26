@@ -16,7 +16,7 @@ The first argument is the callback object and the second argument is the event c
 |---|---|---|
 | 0 | Writes zero to the first argument's DWORD at offset +4, then returns. | Implemented. |
 | 1 | Calls sub_004043A0, then sub_00402810, then returns. | Both state updates are composed in the order observed. |
-| 2 | Runs the large presentation path: object/font lookups, numerous drawing calls, credit/spin text formatting, and a final viewport/presentation helper. | Identified but not implemented in this state-only module. |
+| 2 | Runs the large presentation path: background blit, glyph layers, a 28-item rotating ring, menu hit regions, formatted credit/spin text, and a final progress-overlay helper. | The separate spinwin_double_prize_frame_render_plan reconstructs deterministic draw requests and hit-region/action identifiers. DirectDraw execution and deeper click-side-effect paths remain outside the planner. |
 | Other | Returns without taking one of those branches. | Implemented as an ignored event. |
 
 The event-0 branch is not a global reset. It only clears the callback object's +4 field. The C API represents that exact field as a uint32_t pointer so it does not need to know the surrounding guest object layout.
@@ -49,6 +49,6 @@ The readable C API no longer accepts a precomputed width. It receives the live t
 
 spinwin_double_prize_frame_callback_step handles event 0 and event 1. For event 1 it returns both the nested animation result and the independent progress-timer effects, including the measured string width, exact text/font addresses, glyph base, and spacing argument that the original code passes to sub_004121B0. Its font input is supplied by the host as ordinary text bytes and glyph records. Tests include the base-0x57 mapping, skipped out-of-range glyphs, the 0x118 threshold, and DWORD-wrap behavior.
 
-Event 2 is deliberately marked RENDER_PATH_UNMODELED. It is not a no-op in the original executable: it performs substantial presentation work and also touches presentation state. The C module does not claim to reproduce that path, and it must not be used as a drop-in replacement for the whole callback until event 2 is extracted separately.
+Event 2 remains marked RENDER_PATH_UNMODELED in spinwin_double_prize_frame_callback_step, because that callback does not execute or compose the separate render planner. The companion spinwin_double_prize_frame_render_plan now emits the deterministic draw requests, text placement, and menu hit/action results documented in SPINWIN_DOUBLE_PRIZE_FRAME_RENDER.md. The fourth control's deeper state transitions and the actual DirectDraw/font calls are still outside the planner, so it is not a drop-in implementation of the full event-2 callback.
 
-This module is analysis-only and is not linked into the Android build. Its strict-C11 tests cover event dispatch, object +4 clearing, update ordering, progress advancement while the animation timer is gated, optional text measurement, wrap behavior, guest DWORD arithmetic, and the unimplemented rendering marker. No Android build or device test was performed.
+These modules are analysis-only and are not linked into the Android build. The frame-callback tests cover event dispatch, object +4 clearing, update ordering, progress advancement while the animation timer is gated, font measurement, wrap behavior, and guest DWORD arithmetic. The separate render-planner tests cover variant glyphs, ticker and ring geometry, hit regions/action IDs, text measurement and placement, and toggle state. No Android build or device test was performed.
