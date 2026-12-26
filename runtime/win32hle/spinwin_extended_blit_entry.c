@@ -37,6 +37,8 @@ static void submit_piece(uint32_t *call_stack,
 
 void sub_0040E5E0(void)
 {
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     uint32_t entry_esp;
     uint32_t saved_ecx, saved_ebx, saved_ebp, saved_esi, saved_edi;
     uint32_t call_stack_va = 0U;
