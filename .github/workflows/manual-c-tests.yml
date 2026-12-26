@@ -141,6 +141,10 @@ on:
       - "docs/analysis/manual_c/spinwin_sprite_draw.c"
       - "docs/analysis/manual_c/spinwin_sprite_draw.h"
       - "docs/analysis/manual_c/test_spinwin_sprite_draw.c"
+      - "docs/analysis/manual_c/spinwin_extended_blit.c"
+      - "docs/analysis/manual_c/spinwin_extended_blit.h"
+      - "docs/analysis/manual_c/test_spinwin_extended_blit.c"
+      - "docs/analysis/SPINWIN_EXTENDED_BLIT.md"
       - "docs/analysis/SPINWIN_SPRITE_DRAW.md"
       - "docs/analysis/SPINWIN_SCREEN_HOVER_ANIMATION.md"
       - "docs/analysis/SPINWIN_SCREEN_STATE_MACHINE.md"
@@ -629,3 +633,14 @@ jobs:
       - name: Run sprite-frame draw tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_sprite_draw
+
+      - name: Compile extended DirectDraw blit planner tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_extended_blit.c test_spinwin_extended_blit.c \
+            -o test_spinwin_extended_blit
+
+      - name: Run extended DirectDraw blit planner tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_extended_blit
