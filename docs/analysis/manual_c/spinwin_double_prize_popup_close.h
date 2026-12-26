@@ -9,9 +9,10 @@
 extern "C" {
 #endif
 
-#define SPINWIN_DOUBLE_PRIZE_POPUP_PROGRESS_OFFSET UINT32_C(0x38)
-#define SPINWIN_DOUBLE_PRIZE_INFO_CLOSE_PROGRESS_OFFSET SPINWIN_DOUBLE_PRIZE_POPUP_PROGRESS_OFFSET
-#define SPINWIN_DOUBLE_PRIZE_TITLE_CLOSE_PROGRESS_OFFSET SPINWIN_DOUBLE_PRIZE_POPUP_PROGRESS_OFFSET
+#define SPINWIN_DOUBLE_PRIZE_INFO_CLOSE_PROGRESS_OFFSET UINT32_C(0x40)
+#define SPINWIN_DOUBLE_PRIZE_NOTICE_CLOSE_PROGRESS_OFFSET UINT32_C(0x38)
+#define SPINWIN_DOUBLE_PRIZE_TITLE_CLOSE_PROGRESS_OFFSET UINT32_C(0x38)
+#define SPINWIN_DOUBLE_PRIZE_POPUP_PROGRESS_OFFSET SPINWIN_DOUBLE_PRIZE_NOTICE_CLOSE_PROGRESS_OFFSET
 #define SPINWIN_DOUBLE_PRIZE_CLOSE_AUDIO_GLOBAL_ADDRESS UINT32_C(0x008EA5D4)
 #define SPINWIN_DOUBLE_PRIZE_CLOSE_PROGRESS_VALUE (-0.01F)
 
@@ -48,7 +49,8 @@ typedef struct SpinWinDoublePrizePopupCloseResult {
  * sub_00401010 and writes -0.01f to the progress field. It does not free
  * the popup object and does not clear the 0x008EA5D4 global.
  *
- * Both the info-panel and title-panel callbacks supply object offset +0x38.
+ * The glyph-0x46 info panel supplies +0x40. The glyph-0x51 notice panel and
+ * glyph-0x47 title-row panel both supply +0x38.
  */
 SpinWinDoublePrizePopupCloseResult spinwin_double_prize_popup_begin_close(
     const SpinWinDoublePrizePopupCloseInput *input);
