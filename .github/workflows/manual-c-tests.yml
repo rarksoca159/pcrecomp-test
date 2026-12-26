@@ -301,7 +301,7 @@ jobs:
             test_spinwin_double_prize_transition_render.c -lm \
             -o test_spinwin_double_prize_transition_render
 
-      - name: Run 2x Prize transition-render tests
+      - name: Run 2x Prize transition-render geometry and color tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_double_prize_transition_render
 
