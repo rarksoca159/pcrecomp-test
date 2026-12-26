@@ -3,6 +3,7 @@
 #include "spinwin_mask_extended_blit.h"
 #include "spinwin_mask_blit.h"
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 void sub_0040E210(void);
@@ -30,8 +31,10 @@ static void submit_mask_piece(uint32_t *call_stack,
     call_stack[6] = (uint32_t)piece->width;
     call_stack[7] = (uint32_t)piece->height;
     call_stack[8] = source_adjustment;
+    fprintf(stderr, "[maskwrap-hle] call E210 stack=%08X d=(%d,%d) s=(%d,%d) size=(%d,%d) adj=%u\\n", call_stack_va, piece->destination_x, piece->destination_y, piece->source_x, piece->source_y, piece->width, piece->height, source_adjustment);
     g_esp = call_stack_va;
     sub_0040E210();
+    fprintf(stderr, "[maskwrap-hle] returned E210 eax=%08X esp=%08X\\n", g_eax, g_esp);
     g_esp = saved_esp;
 }
 
@@ -55,6 +58,7 @@ void sub_0040E780(void)
     saved_esi = g_esi;
     saved_edi = g_edi;
 
+    fprintf(stderr, "[maskwrap-hle] enter esp=%08X\\n", entry_esp);
     mach_enter();
     if (hle_vm_accessible(entry_esp, 0x28U) &&
         hle_vm_accessible(SPINWIN_EXTENDED_BLIT_WIDTH_GLOBAL, 4U) &&
@@ -78,6 +82,7 @@ void sub_0040E780(void)
             source_adjustment = MEM32(entry_esp + 0x20U);
             request.flags = MEM8(entry_esp + 0x24U);
 
+            fprintf(stderr, "[maskwrap-hle] args resource=%08X adjust=%u flags=%u\\n", resource_va, source_adjustment, request.flags);
             plan = spinwin_mask_extended_blit_plan(
                 &request,
                 signed_from_u32_bits(
@@ -88,10 +93,12 @@ void sub_0040E780(void)
                     MEM32(resource_va +
                           SPINWIN_MASK_BLIT_SECONDARY_SURFACE_OFFSET) != 0U);
 
+            fprintf(stderr, "[maskwrap-hle] plan valid=%d pieces=%zu h=%d v=%d\\n", plan.request_valid, plan.piece_count, plan.horizontal_split, plan.vertical_split);
             if (plan.request_valid && plan.piece_count != 0U) {
                 scratch_mark = hle_scratch_mark();
                 call_stack_va = hle_scratch(9U * sizeof(uint32_t));
                 call_stack = (uint32_t *)hle_ptr(call_stack_va);
+                fprintf(stderr, "[maskwrap-hle] scratch va=%08X ptr=%p\\n", call_stack_va, (void *)call_stack);
                 if (call_stack != NULL && call_stack_va != 0U) {
                     for (size_t i = 0U; i < plan.piece_count; ++i) {
                         submit_mask_piece(call_stack, call_stack_va,
@@ -99,6 +106,7 @@ void sub_0040E780(void)
                                           source_adjustment);
                     }
                 }
+                fprintf(stderr, "[maskwrap-hle] release scratch\\n");
                 hle_scratch_release(scratch_mark);
             }
         }
