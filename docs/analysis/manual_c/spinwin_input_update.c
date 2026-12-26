@@ -2,7 +2,6 @@
 
 #include <string.h>
 
-#include "spinwin_input_reset.h"
 
 static int32_t spinwin_input_signed_dword(uint32_t value)
 {
@@ -148,9 +147,7 @@ SpinWinInputUpdateResult spinwin_input_update_step(
         }
 
         result.keys_translated += 1u;
-        character = input->translate_character != NULL
-            ? input->translate_character(input->translator_context, key)
-            : 0u;
+        character = spinwin_translate_virtual_key(input->keyboard_api, key);
         signed_character = spinwin_input_signed_byte(character);
         signed_max_character =
             spinwin_input_signed_dword(state->text_max_character_8eceec);
