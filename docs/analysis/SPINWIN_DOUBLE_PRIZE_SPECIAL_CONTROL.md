@@ -146,6 +146,8 @@ Both sliders have separate object state fields (`+0x3C` and `+0x38`) and use the
 
 The panel's intro, slider-release, accept, and close sounds all go through `sub_00401010`, which is FMOD `FSOUND_PlaySound(-1, sample)`. The associated sample-handle globals are `0x008EA5DC`, `0x008EA5E4`, `0x008EA5B0`, and `0x008EA5D4`, respectively. They are not freed by those call sites. The close path writes `-0.01f` to object `+0x40`; the intro path clears that progress field to zero.
 
+The outside-dismissal branch follows `sub_0040B6F0` exactly: that helper returns false both when the info-panel object is not the current object at `0x008EC48C` and when the cursor is outside the object's full-panel rectangle. The caller does not add a second active-object check; when the helper returns false, it requests the close animation if `0x008EC410 == 0` and `0x008EC768 != 0`. This is why an inactive info-panel callback can still request dismissal on that input edge, even when the cursor is geometrically inside its rectangle. This branch does not test `0x008EC758`. The Escape input passed to the C model is the result of `sub_0040EE60(0x1B)`, which is suppressed while either `0x008ECB80` or `0x008ED564` is nonzero; it is not an unfiltered raw-key snapshot.
+
 The C extraction returns render/input/audio/display requests. It does not invoke FMOD, call the display-mode helper, draw glyphs, or mutate guest memory; it remains analysis-only and is not wired into the Android runtime.
 
 
