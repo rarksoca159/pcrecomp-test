@@ -65,3 +65,21 @@ The C extraction returns all four release addresses in order, both -1 writes, an
 Strict-C11 tests cover strict greater/less comparisons, equality, all ten entries, signed values, invalid modes, the two higher-priority branches, input-reset gating, no-record object release, four-object cleanup ordering, global -1 writes, and busy/available Prices-banner behavior.
 
 The new modules are analysis-only and are not linked into the Android build. The host renderer/runtime must still execute the returned frees, global writes, input reset, callback, and message updates. Controls 1 and 2 remain callback requests to sub_00403D60 and sub_00403F30; their own object callbacks are separate from this fourth-control reconstruction.
+
+
+## The other two menu callbacks
+
+The first and second right-side buttons do not directly award prizes. They ask the game to create one of two registered UI objects, but only if its object slot is currently empty:
+
+| Button callback | Occupancy pointer | Object storage | Callback entry | Bounds (x, y, w, h) |
+|---|---:|---:|---:|---:|
+| sub_00403D60 | 0x008EAD8C | 0x008EAD88 | 0x00403DF0 | (166, 153, 309, 174) |
+| sub_00403F30 | 0x008EAC5C | 0x008EAC58 | 0x00403FC0 | (166, 149, 309, 182) |
+
+Both creation helpers call sub_0040B4D0 to initialize/register the object. If its occupancy pointer is already nonzero, the callback returns without creating a duplicate.
+
+The first object's event callback, sub_00403DF0, draws glyph 0x51 as its panel/base. It has a close hit region at object-relative (280, 12, 18, 17), with glyph 0x50 on hover and 0x4F otherwise. Its close behavior includes the object fade/close helper sub_00403830; it also reacts to Escape (key 0x1B). The visible code additionally refreshes its associated resource/surface and cursor state.
+
+The second object's event callback, sub_00403FC0, draws glyph 0x47 as its panel/base. It can draw glyph 0x4D from the 0x008EAD30 state and has a similar close hit region. It also contains three additional menu rows at object-relative rectangles (62,45,185,20), (62,73,185,20), and (62,101,185,20), rendered with glyphs 0x4A, 0x4B and 0x4C on hover. Some of these paths release the same four result objects and call sub_004023E0 with the "Title" string at 0x00423A0C; other paths release 0x008EA590 and/or clear 0x008EAD30. The exact mode/float gates are retained in the original callback rather than inferred as user-facing labels.
+
+The new spinwin_double_prize_popup_open_request helper records the correct object storage, occupancy slot, callback VA and rectangle for each opener. The event-2 render planner now emits this structured popup request after button 1 or 2 is clicked, and marks creation as suppressed when the matching occupancy slot is already filled. The C planner still does not instantiate the guest object or execute its event callback.
