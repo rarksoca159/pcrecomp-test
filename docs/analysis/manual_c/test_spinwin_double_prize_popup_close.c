@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 
 static SpinWinDoublePrizePopupCloseInput make_input(
@@ -113,9 +114,9 @@ static void test_nan_and_invalid_kind_are_ignored(void)
     SpinWinDoublePrizePopupCloseInput input = make_input(
         SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
     SpinWinDoublePrizePopupCloseResult result;
-    volatile float zero = 0.0F;
+    const uint32_t nan_bits = UINT32_C(0x7FC00000);
 
-    input.current_progress = zero / zero;
+    memcpy(&input.current_progress, &nan_bits, sizeof(nan_bits));
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_NO_ACTION);
     assert(result.releases_audio_scratch_global == 0U);
