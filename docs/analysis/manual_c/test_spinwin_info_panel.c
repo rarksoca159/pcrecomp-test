@@ -282,7 +282,7 @@ int main(void)
     test_display_mode_toggle_bits_per_pixel_gate_and_arguments();
     test_close_and_accept_use_release_gate();
     test_outside_click_and_escape_dismissal();
-    test_inactive_object_uses_not-inside_dismissal_path();
+    test_inactive_object_uses_not_inside_dismissal_path();
     test_intro_sound_play_and_progress_reset();
     puts("Spin & Win glyph-0x46 info-panel callback tests: PASS");
     return 0;
