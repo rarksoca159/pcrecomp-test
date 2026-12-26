@@ -123,3 +123,21 @@ The click helper sub_0040AC80 accepts a click only when 0x008EC758 is zero, 0x00
 The new helper takes snapshots of those global values and cursor/object fields as inputs. It returns hover/click flags only; the composed helper passes them to the callback planner while leaving Escape and popup state values explicit. It still does not instantiate popup objects, mutate guest globals, perform object cleanup, or call the fade-close routine.
 
 Strict-C11 tests cover each rectangle's half-open edges, all three title rows, inactive-object suppression, the separate click/dismiss gates, full-panel boundary behavior, and the composed callback-step path.
+
+
+## Popup close-animation starter: sub_00403830
+
+`sub_00403830(object, progress_pointer)` is a close-animation starter, not the popup-object destructor. It returns without action if either argument is null. It then compares the float at `progress_pointer` against `0.0f`; negative values and unordered/NaN values return unchanged. For zero (including negative zero) or positive progress, it releases the pointer in global `0x008EA5D4` through `sub_00401010`, then stores the exact float bit pattern `0xBC23D70A` (`-0.01f`) at the progress pointer.
+
+The two callbacks pass different object fields:
+
+| Popup | Caller | Progress field |
+|---|---:|---:|
+| Info panel | `sub_00403DF0` | object `+0x38` |
+| Title panel | `sub_00403FC0` | object `+0x40` |
+
+The startup initialization table associates global `0x008EA5D4` with the path `Audio/Scratch.ogg`. `sub_00403830` requests release of that handle but does not clear the global pointer. Its negative progress sentinel prevents the same object from releasing it again on subsequent close requests. The function does not free the popup object itself.
+
+The adjacent drawing helper `sub_004035E0` consumes the same progress field. It returns for values at or above `1.0f`; otherwise it treats negative progress as progress plus `1.0f`, clamps to `[0,1]`, and derives the popup scale with `0.5 * (sin(progress * pi + pi/2) + 1)` before rendering. This is evidence that the `-0.01f` value is an animation-state marker, not a direct object-destruction command.
+
+The new `spinwin_double_prize_popup_begin_close` API reports the progress-field offset, release request for `0x008EA5D4`, and the `-0.01f` write. It does not perform the release or mutate guest state. Tests cover null pointers, both popup offsets, negative and zero values, NaN, repeat-close behavior, and the exact release/write request.
