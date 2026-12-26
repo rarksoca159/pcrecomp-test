@@ -235,7 +235,7 @@ static void test_information_popup_draw_and_close_paths(void)
     SpinWinDoublePrizePopupCallbackResult result;
 
     memset(&input, 0, sizeof(input));
-    input.kind = SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL;
+    input.kind = SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL;
     result = spinwin_double_prize_popup_callback_step(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CALLBACK_DRAW_ONLY);
     assert(result.base_glyph == 0x51);
