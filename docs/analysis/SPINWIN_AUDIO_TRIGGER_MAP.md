@@ -30,6 +30,15 @@ The descriptions below distinguish three evidence levels:
 
 The SFX master-volume setting at `0x0041F5B4` is applied through the FMOD master-volume wrapper. The separate background-ambience value at `0x0041F5B8` is applied to the two looping ambience channels. Neither setting is itself one of the 62 sample slots.
 
+## Trial screen entry sound
+
+The screen-state dispatcher at `0x0040A600` calls `sub_00407FE0` only when the screen selector `0x008EAC50` equals 1 (the Trial screen). That helper checks raw state `0x008EA72C`:
+
+- If it is zero, it calls the alternate `FSOUND_PlaySoundEx` wrapper at `0x00401020` with the original arguments `(-1, 200, -1, FullBoardJingle)`, then stores the returned channel at `0x008EAF4C`.
+- If it is nonzero, it plays `Success1` through the ordinary `FSOUND_PlaySound(-1, sample)` wrapper and stores that channel at the same address.
+
+So `FullBoardJingle.ogg` is a Trial-screen entry effect in this call path, not a Game12-only sound. The shared helper's alternate branch is documented by raw state rather than a guessed semantic label.
+
 ## High-score screen and navigation
 
 | Sound | Guest call site(s) | Verified trigger |
@@ -124,7 +133,7 @@ The 2× animation's raw counter fields and timing behavior are documented in [SP
 | | `CountDone` (`0x00407768`, `0x00407787`, `0x004077AB`) | The three option-specific credit-reward branches when their countdown reaches the payout point. |
 | | `X2Bonus` (`0x00407BAC`, `0x00407BF6`) | First/second option selection paths. Both read the X2Bonus handle and converge on a shared playback call. |
 | | `Jingle10c` (`0x00407C3E`) | Third option selection path. |
-| | `FullBoardJingle` / `Success1` (`0x00407FE9`, `0x00408006`) | Shared end-of-board/celebration helper: it selects FullBoardJingle when the raw state at `0x008EA72C` is zero, otherwise it plays Success1. The two outcomes are not equivalent sound aliases. |
+| 
 
 The Game12 option amounts are mode-dependent. The sample choice is attached to the actual option branch; this document does not assume that a similar jingle in another callback means the same credit amount.
 
