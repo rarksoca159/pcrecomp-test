@@ -52,14 +52,14 @@ static void test_null_object_or_progress_pointer_is_ignored(void)
     input.object_pointer_nonnull = 0U;
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_NO_ACTION);
-    assert(result.releases_audio_scratch_global == 0U);
+    assert(result.plays_close_sound == 0U);
     assert(result.writes_close_progress == 0U);
 
     input.object_pointer_nonnull = 1U;
     input.progress_pointer_nonnull = 0U;
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_NO_ACTION);
-    assert(result.releases_audio_scratch_global == 0U);
+    assert(result.plays_close_sound == 0U);
     assert(result.writes_close_progress == 0U);
 }
 
@@ -72,7 +72,7 @@ static void test_negative_progress_is_already_closing(void)
     input.current_progress = -0.01F;
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_NO_ACTION);
-    assert(result.releases_audio_scratch_global == 0U);
+    assert(result.plays_close_sound == 0U);
     assert(result.writes_close_progress == 0U);
 
     input.current_progress = -1.0F;
@@ -95,7 +95,7 @@ static void test_zero_and_negative_zero_start_close(void)
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_BEGIN);
 }
 
-static void test_close_releases_audio_scratch_and_writes_minus_point_zero_one(void)
+static void test_close_plays_scratch_sound_and_writes_minus_point_zero_one(void)
 {
     SpinWinDoublePrizePopupCloseInput input = make_input(
         SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL);
@@ -103,9 +103,9 @@ static void test_close_releases_audio_scratch_and_writes_minus_point_zero_one(vo
 
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_BEGIN);
-    assert(result.releases_audio_scratch_global == 1U);
-    assert(result.released_global_address ==
-           SPINWIN_DOUBLE_PRIZE_CLOSE_AUDIO_GLOBAL_ADDRESS);
+    assert(result.plays_close_sound == 1U);
+    assert(result.sound_sample_global_address ==
+           SPINWIN_DOUBLE_PRIZE_CLOSE_SOUND_SAMPLE_GLOBAL_ADDRESS);
     assert(result.writes_close_progress == 1U);
     assert(result.close_progress_value ==
            SPINWIN_DOUBLE_PRIZE_CLOSE_PROGRESS_VALUE);
@@ -114,7 +114,7 @@ static void test_close_releases_audio_scratch_and_writes_minus_point_zero_one(vo
     input.current_progress = result.close_progress_value;
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_NO_ACTION);
-    assert(result.releases_audio_scratch_global == 0U);
+    assert(result.plays_close_sound == 0U);
 }
 
 static void test_nan_and_invalid_kind_are_ignored(void)
@@ -127,7 +127,7 @@ static void test_nan_and_invalid_kind_are_ignored(void)
     memcpy(&input.current_progress, &nan_bits, sizeof(nan_bits));
     result = spinwin_double_prize_popup_begin_close(&input);
     assert(result.action == SPINWIN_DOUBLE_PRIZE_POPUP_CLOSE_NO_ACTION);
-    assert(result.releases_audio_scratch_global == 0U);
+    assert(result.plays_close_sound == 0U);
 
     input.kind = SPINWIN_DOUBLE_PRIZE_POPUP_NONE;
     result = spinwin_double_prize_popup_begin_close(&input);
@@ -140,7 +140,7 @@ int main(void)
     test_null_object_or_progress_pointer_is_ignored();
     test_negative_progress_is_already_closing();
     test_zero_and_negative_zero_start_close();
-    test_close_releases_audio_scratch_and_writes_minus_point_zero_one();
+    test_close_plays_scratch_sound_and_writes_minus_point_zero_one();
     test_nan_and_invalid_kind_are_ignored();
     puts("Spin & Win Double Prize popup close tests: PASS");
     return 0;
