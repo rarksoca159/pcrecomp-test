@@ -15,7 +15,7 @@ static SpinWinDoublePrizePopupHitTestInput make_hit_input(
     input.object_y = 200;
     input.object_width = 309;
     input.object_height = kind == SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL
-                              ? 174 : 182;
+                              ? 182 : 151;
     input.input_state_8ec410 = 1U;
     return input;
 }
@@ -32,7 +32,7 @@ static SpinWinDoublePrizePopupCallbackInput make_state_input(
 static void test_close_rectangle_and_half_open_edges(void)
 {
     SpinWinDoublePrizePopupHitTestInput input = make_hit_input(
-        SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
+        SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL);
     SpinWinDoublePrizePopupHitTestResult result;
 
     input.cursor_x = 379;
@@ -146,14 +146,14 @@ static void test_full_panel_bounds_and_outside_dismiss_edge(void)
     SpinWinDoublePrizePopupHitTestResult result;
 
     input.object_x = 166;
-    input.object_y = 149;
+    input.object_y = 165;
     input.object_width = 309;
-    input.object_height = 182;
+    input.object_height = 151;
     input.input_state_8ec410 = 0U;
     input.input_state_8ec768 = 1U;
 
     input.cursor_x = 166;
-    input.cursor_y = 149;
+    input.cursor_y = 165;
     result = spinwin_double_prize_popup_hit_test(&input);
     assert(result.panel_contains_cursor == 1U);
     assert(result.outside_panel_left_click == 0U);
@@ -164,7 +164,7 @@ static void test_full_panel_bounds_and_outside_dismiss_edge(void)
     assert(result.outside_panel_left_click == 1U);
 
     input.cursor_x = 166;
-    input.cursor_y = 331; /* y + height is exclusive */
+    input.cursor_y = 316; /* y + height is exclusive */
     result = spinwin_double_prize_popup_hit_test(&input);
     assert(result.panel_contains_cursor == 0U);
     assert(result.outside_panel_left_click == 1U);
