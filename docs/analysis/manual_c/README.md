@@ -50,6 +50,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_visit_centered_bitmap_glyph_draws` | `sub_004122A0` | Measures text, subtracts signed half-width from center X, then emits glyph draw requests. |
 | `spinwin_clip_blit_rect` | clipping portion of `sub_0040E0E0` | Clips destination rectangles to inclusive bounds and offsets the source rectangle to match. |
 | `spinwin_direct_blit` | complete `sub_0040E0E0` | Composes inclusive viewport clipping, source-rectangle construction, the destination/source DirectDraw surface selection, BltFast arguments, busy retry, and deferred surface-loss request. |
+| `spinwin_sprite_render` | `sub_00413120` → `sub_0040E5E0` / `sub_0040E0E0` | Integrates frame/surface selection, anchor and scale math, direct versus wrap-aware dispatch, one-to-four source-preserving pieces, per-piece clipping, and BltFast result handling. |
 | `spinwin_visit_clipped_bitmap_glyph_draws` | `sub_00412200` + `sub_0040E0E0` | Combines glyph placement with source-preserving clipping, forwarding only visible requests. |
 | `spinwin_visit_clipped_centered_bitmap_glyph_draws` | `sub_004122A0` + `sub_0040E0E0` | Combines text centering, glyph placement, and viewport clipping. |
 | `spinwin_execute_bltfast` / `spinwin_bltfast_glyph_draw_callback` | call/result portion of `sub_0040E0E0` | Calls a host BltFast adapter with the original `DDBLTFAST_SRCCOLORKEY` flag, retries busy results, requests deferred restoration on surface loss, and returns `-1` on success. |
@@ -839,3 +840,20 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   -o test_spinwin_extended_blit
 ./test_spinwin_extended_blit
 ```
+
+
+## Complete sprite drawing pipeline
+
+`spinwin_sprite_render` connects the recovered frame planner, optional wrap splitter, inclusive clipping, and BltFast adapter. A zero blit flag goes directly to one lower-level blit; any nonzero flag selects the wrap-aware helper, which can emit up to four independently clipped pieces. The host result preserves the original piece ordering and records each lower-level result without stopping after a failed piece.
+
+Build and run the integrated strict-C11 test from this directory:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_sprite_draw.c spinwin_extended_blit.c spinwin_blit_clip.c \
+  spinwin_bltfast.c spinwin_sprite_render.c \
+  test_spinwin_sprite_render.c -lm -o test_spinwin_sprite_render
+./test_spinwin_sprite_render
+```
+
+See [SPINWIN_SPRITE_PIPELINE.md](../SPINWIN_SPRITE_PIPELINE.md) for the call chain, input mapping, and seven end-to-end cases.
