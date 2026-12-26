@@ -142,7 +142,7 @@ The manual C extraction `spinwin_info_panel_callback_step` describes the five co
 | Display mode | `(120,110,19,19)` | Reads desktop `BITSPIXEL` with `GetDeviceCaps(hdc,12)`; toggles only when return value is signed-greater-than 15 |
 | Accept | `(102,139,93,20)` | Hover draws glyph `0x4E`; release edge plays accept sound and requests close |
 
-Both sliders have separate object state fields (`+0x3C` and `+0x38`) and use the original press, held, and release gates. The slider value is clamped to 0..255 after normalizing cursor X against the local 155-pixel track. The display toggle requests `sub_0040F520(24,0)` when `0x008ED55C` is nonzero, otherwise `sub_0040F520(16,-1)`; the toggle is skipped for desktop depths of 15 bpp or less.
+Both sliders have separate object state fields (`+0x3C` and `+0x38`) and use the original press, held, and release gates. While held, each writes its clamped normalized fraction to `0x0041F5B4` or `0x0041F5B8`, then truncates fraction × 255 for the FMOD volume call. Marker glyph `0x49` is drawn after those writes using the updated fraction. The display toggle requests `sub_0040F520(24,0)` when `0x008ED55C` is nonzero, otherwise `sub_0040F520(16,-1)`; the toggle is skipped for desktop depths of 15 bpp or less.
 
 The panel's intro, slider-release, accept, and close sounds all go through `sub_00401010`, which is FMOD `FSOUND_PlaySound(-1, sample)`. The associated sample-handle globals are `0x008EA5DC`, `0x008EA5E4`, `0x008EA5B0`, and `0x008EA5D4`, respectively. They are not freed by those call sites. The close path writes `-0.01f` to object `+0x40`; the intro path clears that progress field to zero.
 
