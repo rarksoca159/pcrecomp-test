@@ -134,10 +134,25 @@ The two callbacks pass different object fields:
 | Popup | Caller | Progress field |
 |---|---:|---:|
 | Info panel | `sub_00403DF0` | object `+0x38` |
-| Title panel | `sub_00403FC0` | object `+0x40` |
+| Title panel | `sub_00403FC0` | object `+0x38` |
 
 The startup initialization table associates global `0x008EA5D4` with the path `Audio/Scratch.ogg`. `sub_00403830` requests release of that handle but does not clear the global pointer. Its negative progress sentinel prevents the same object from releasing it again on subsequent close requests. The function does not free the popup object itself.
 
 The adjacent drawing helper `sub_004035E0` consumes the same progress field. It returns for values at or above `1.0f`; otherwise it treats negative progress as progress plus `1.0f`, clamps to `[0,1]`, and derives the popup scale with `0.5 * (sin(progress * pi + pi/2) + 1)` before rendering. This is evidence that the `-0.01f` value is an animation-state marker, not a direct object-destruction command.
 
 The new `spinwin_double_prize_popup_begin_close` API reports the progress-field offset, release request for `0x008EA5D4`, and the `-0.01f` write. It does not perform the release or mutate guest state. Tests cover null pointers, both popup offsets, negative and zero values, NaN, repeat-close behavior, and the exact release/write request.
+
+
+## Popup animation update and registry removal
+
+Both popup event callbacks (`sub_00403DF0` and `sub_00403FC0`) pass `this + 0x38` to `sub_00403480`. The title panel does not use `+0x40`; that offset is used by a different callback near `0x00403905`.
+
+`sub_00403480` uses the frame delta from global `0x00917780` and the float constant at `0x0041D258` (`0.02f`). For nonnegative progress it adds `delta * 0.02f`, clamping values greater than `1.0f` to `1.0f`. For negative or unordered progress it subtracts the same amount. If the updated value is strictly below `-1.0f` (or unordered), it writes exactly `-1.0f` and calls `sub_0040B570` with the popup object. An exact result of `-1.0f` does not unregister until a later update moves it below the threshold.
+
+The frame-delta value is prepared by `sub_00413830`: it computes a timer difference divided by four, keeps ordinary values in the range 1..32, and resets the timestamp when the clock wraps or the measured delta exceeds 32. `sub_00403480` consumes the already-prepared integer; the manual C helper accepts it as an explicit input instead of recreating the platform timer.
+
+`sub_0040B570` is the unregister operation. It scans the 32 DWORD slots beginning at `0x008EC6D4`, clears every slot equal to the object, then scans forward and moves each later non-null pointer into the earliest preceding empty slot. This preserves the order of the remaining objects. It finally writes zero to object field `+0x04`.
+
+The manager `sub_0040B880` takes a 32-pointer snapshot from that registry and dispatches the object's callback only when both the pointer and its `+0x04` registration field are nonzero. Therefore clearing the registry entry and `+0x04` stops future frame dispatch. It does not free the object's storage: the two popup objects are static structures at `0x008EAD88` and `0x008EAC58`, and their opener functions use the `+0x04` field (`0x008EAD8C` / `0x008EAC5C`) as the occupied/registered check.
+
+The readable helper `spinwin_double_prize_popup_lifecycle_step` returns the new progress value and the post-unregister 32-entry registry snapshot. It reports the `+0x04 = 0` write but never mutates guest memory or frees an object. Tests cover the opening/closing rate, strict `-1.0` threshold, NaN/unordered comparisons, duplicate references, and stable registry compaction.
