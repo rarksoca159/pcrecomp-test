@@ -52,6 +52,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_double_prize_animation_init` / `spinwin_double_prize_animation_step` | Initialization `sub_00404370` and full callback `sub_004043A0` | Reconstructs entry gates, embedded multiplier timer, frame milestones, counting/no-credit messages, three-pass pending-credit payout, `sub_0040B690` context-gated extra payout, final handle refresh, and Spin-label delay. UI/object helpers are returned as requests. |
 | `spinwin_double_prize_frame_callback_step` | Frame callback `sub_004045C0` and progress timer `sub_00402810` | Reconstructs event 0 object-field clearing and event 1 animation/progress ordering; calls `spinwin_measure_bitmap_text_width` directly with the original text/font inputs, glyph base `0x57`, and zero spacing. The separate event-2 planner is listed below. |
 | `spinwin_double_prize_result_qualifies_as_record` / `spinwin_double_prize_resolve_special_control` / `spinwin_double_prize_popup_open_request` / `spinwin_double_prize_popup_callback_step` | Helper `sub_004020B0`, fourth event-2 control, and popup callbacks `sub_00403DF0` / `sub_00403FC0` | Reconstructs the mode 0–3 strictly-higher / mode 4 strictly-lower ten-score check, status and input-reset branches, three distinct popup creation descriptors, notice-panel dismissal, title-row hover/close, three row actions, four-object cleanup, and conditional `Prices` / `Title` message requests. It returns action/global-write requests; it does not free guest memory or invoke guest callbacks. |
+| `spinwin_info_panel_control_rect` / `spinwin_info_panel_hit_test` / `spinwin_info_panel_callback_step` | Glyph-0x46 info-panel callback `sub_004038D0` | Reconstructs five hit regions, close/accept and outside/Escape dismissal, both volume sliders, the BITSPIXEL-gated display-depth toggle, marker positions, progress reset, and FMOD playback/volume requests. It returns requests and does not play audio, switch display modes, or mutate guest memory. |
 | `spinwin_double_prize_frame_render_plan` | Deterministic rendering path in event 2 of `sub_004045C0` | Reconstructs the background blit request, variant glyph layers, 28-glyph rotating ring, ticker, badge, mode marker, four menu hit regions, status labels, and balance text. It resolves the fourth-control decision and emits structured popup-creation requests for menu buttons 1 and 2, including already-open suppression; DirectDraw and host-side action execution remain separate. |
 | `spinwin_cherry_triple_init_strip` / `spinwin_cherry_triple_shuffle` / `spinwin_cherry_triple_get_symbol` / `spinwin_cherry_triple_evaluate_payout` | Game06 callback `0x004064A0` | Reconstructs the 30-symbol 10×3 strip, the original 128 same-reel row-pair swaps, and the complete 3-symbol payout table (2,500 / 1,500 / 1,000 / 500 / 0 credits). Reel animation and UI/audio effects remain separate. |
 | `spinwin_dice_start_speed` / `spinwin_dice_step` / `spinwin_dice_face_award` | Game07 callback `0x00406BA0` | Reconstructs three independently started die phases, speed initialization, 6-unit phase wrap, 0.995 slowdown, strict-positive `<0.01` stop condition, face conversion, and weighted 100×face×die-index reward. It does not implement UI hit testing, drawing, or sound. |
@@ -590,13 +591,41 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_control.c spinw
 
 ## Double Prize popup close helper
 
-`spinwin_double_prize_popup_begin_close` reconstructs `sub_00403830`: it checks both pointers and requires a nonnegative animation progress, requests release of the startup-loaded `Audio/Scratch.ogg` handle at global `0x008EA5D4`, and writes the close sentinel `-0.01f`. The glyph-0x46 info panel uses progress offset `+0x40`; the glyph-0x51 notice panel and glyph-0x47 title-row panel use `+0x38`. This helper does not destroy the popup object or clear the audio global.
+`spinwin_double_prize_popup_begin_close` reconstructs `sub_00403830`: it checks both pointers and requires a nonnegative animation progress, calls `sub_00401010` (the `FSOUND_PlaySound(-1, sample)` wrapper) with the sample handle at global `0x008EA5D4` (`Audio/Scratch.ogg`), and writes the close sentinel `-0.01f`. This plays the close sound; it does not release/free the sample or popup object and does not clear the audio global. The glyph-0x46 info panel uses progress offset `+0x40`; the glyph-0x51 notice panel and glyph-0x47 title-row panel use `+0x38`.
 
 Build and run this test from this directory:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_popup_close.c test_spinwin_double_prize_popup_close.c -o test_spinwin_double_prize_popup_close
 ./test_spinwin_double_prize_popup_close
+~~~
+
+ 
+## Double Prize glyph-0x46 info panel
+
+`spinwin_info_panel_callback_step` reconstructs the input and drawing requests in `sub_004038D0` for the static object at `0x008EAD88`. Its close-animation progress is object `+0x40`. The panel is drawn with base glyph `0x46`; its close region uses glyph `0x50` on hover and `0x4F` otherwise.
+
+The five object-relative, half-open hit regions (left/top included, right/bottom excluded) are:
+
+| Control | Rectangle `(x,y,w,h)` |
+|---|---:|
+| Close | `(280,12,18,17)` |
+| SFX volume slider | `(120,45,169,16)` |
+| Music volume slider | `(120,80,169,16)` |
+| Display-depth toggle | `(120,110,19,19)` |
+| Accept/close | `(102,139,93,20)` |
+
+All five hit tests require this object to equal `0x008EC48C`. The two sliders map cursor X to a clamped 0..255 value using the 155-pixel track. Slider A calls the `FSOUND_SetSFXMasterVolume` import and mirrors the value at `0x0041F070`; releasing that slider plays the sample handle stored at `0x008EA5E4`. Slider B calls `FSOUND_SetVolume` for both handles stored at `0x008EAC54` and `0x008EACD4`.
+
+The square toggle calls `GetDC(NULL)` and `GetDeviceCaps(hdc, 12)` (`BITSPIXEL`). It only proceeds when the signed return value is greater than 15. If `0x008ED55C` is nonzero it requests `sub_0040F520(24, 0)`; otherwise it requests `sub_0040F520(16, -1)`. Glyph `0x48` is drawn while that mode flag is nonzero.
+
+When object field `+0x08` is nonzero, `sub_00403810` plays the sample at `0x008EA5DC` and writes zero to progress `+0x40`. The accept control plays the sample at `0x008EA5B0` before requesting `sub_00403830`. The close control, outside-panel press edge, and Escape also request the close starter, which plays the close sample at `0x008EA5D4` and writes `-0.01f`. All four sound calls are `FSOUND_PlaySound(-1, sample)`; they are playback requests, not frees.
+
+The extraction returns drawing, volume, sound, and display-mode requests only. It does not call FMOD, mutate the guest state, render the panel, or switch display modes. Build and run its strict-C11 tests from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_info_panel.c test_spinwin_info_panel.c -o test_spinwin_info_panel
+./test_spinwin_info_panel
 ~~~
 
 
