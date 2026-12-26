@@ -41,6 +41,10 @@ If none of the special keys is pressed, the function scans virtual keys 0..255. 
 
 That translation is now reconstructed by `spinwin_translate_virtual_key` (`sub_0040EF10`). For each eligible key the helper calls, in order, `GetKeyboardLayout(0)`, `GetKeyboardState`, `MapVirtualKeyExA(vk, 0, hkl)`, and `ToAsciiEx(vk, scanCode, keyState, &word, 0, hkl)`. If `GetKeyboardState` fails, it returns zero immediately. A zero scan code does not stop the final call. The `ToAsciiEx` return is checked only for equality with zero; any nonzero value proceeds to the WORD check. Only WORD results from `0x0000` through `0x00FF` are returned in AL. The update then applies its signed-byte maximum check at `0x008ECEEC` and rejects values below ASCII space (`0x20`). Accepted bytes are written at the current length, followed by a NUL, and the length is incremented. Key scanning is in ascending virtual-key order.
 
+## Text-input setup
+
+The input globals used here are initialized by `sub_0040EF80`. See [the complete setup reconstruction](SPINWIN_TEXT_INPUT_SETUP.md) for the original five arguments, NUL scan and the mouse-move option. The portable setup helper writes those fields into the same `SpinWinInputUpdateState` consumed below.
+
 ## C reconstruction boundary
 
 `spinwin_input_update_step` models the cursor result, keyboard-state transitions, special-key priority, text-length guard, and text-buffer writes. The cursor calls remain adapter inputs. Text translation is wired to the separate `spinwin_translate_virtual_key` module, whose four Win32 API calls are injectable function pointers so their exact order, arguments, and failure paths can be tested without requiring Windows.
