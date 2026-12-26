@@ -107,11 +107,12 @@ The frame coordinator calls `sub_0040B940` after `sub_00413670`. This function:
 
 - calls `sub_0040AB80` to update the current pointer target;
 - copies the 32 pointers at `0x008EC6D4` to a local 32-entry snapshot;
-- chooses between `sub_0040EE20` and `sub_0040EE30` based on guest flag `0x008EC30C`;
-- iterates the snapshot and ignores null entries or objects whose field at `+0x04` is null;
-- reads the object's rectangle fields at `+0x10`, `+0x14`, `+0x18`, and `+0x1C`, converts X/Y/width/height to inclusive right/bottom values, and sends those bounds to `sub_0040D310`;
-- compares each object pointer with the active pointer at `0x008EC30C`; on a mismatch, it calls the two state helpers and an object vtable function, then clears the object's field at `+0x08`;
-- calls `sub_0040ABF0` and clears `0x008EC758` before returning.
+- initializes `0x008ECB80` to -1 when `0x008EC30C` is nonzero, otherwise clears it to zero;
+- iterates the snapshot in ascending slot order and skips null entries or objects whose `+0x04` registration field is zero;
+- sends each object's `+0x10/+0x14/+0x18/+0x1C` rectangle to `sub_0040D310`, using inclusive right/bottom coordinates (`x + width - 1`, `y + height - 1`);
+- compares each object with `0x008EC30C`: when they match, it clears `0x008ECB80` before calling the first function in the object's vtable and sets it to -1 after the callback; when they do not match, it calls the vtable function without toggling that global;
+- clears the object's `+0x08` field after its callback, then calls `sub_0040D370` to restore the full-client clip rectangle;
+- calls `sub_0040ABF0` to copy the cursor coordinates to `0x008EC75C/0x008EC760`, then clears `0x008EC758` before returning.
 
 That is enough to identify an object/interaction update pass, but not enough to claim it is a sprite manager, UI widget manager, or gameplay entity manager. Those are plausible interpretations, not established symbols.
 
@@ -167,3 +168,20 @@ This is the first subsystem so far that exposes a concrete, editable game intera
 - the frame loop consumes the state separately from the window-message handlers.
 
 A feature such as changing click priority, adding an interactive object, changing its hit area, or altering keyboard edge behavior should be investigated here. Preserve the table ordering and state-transition behavior until the full consumers are understood.
+
+
+## 6. Object initialization, registration and removal
+
+`sub_0040B480` initializes the base 0x38-byte portion of an object. It writes vtable pointer `0x0041D434` at `+0x00` and clears DWORD fields from `+0x04` through `+0x34`. The first method pointer in that default vtable is `0x0040B840`. `sub_0040B4C0` only restores the vtable pointer.
+
+`sub_0040B4D0(object, x, y, width, height)` writes the rectangle after clamping negative x/y to zero and moving the rectangle back inside the client dimensions when `x + width` or `y + height` reaches or exceeds the client edge. Width and height are retained. If object `+0x04` is zero, it inserts the pointer into the first empty slot in the 32-entry registry, writes -1 to `+0x04` and `+0x08`, then calls `sub_0040B5C0`. If `+0x04` is already nonzero, it updates the rectangle and still calls the ordering helper without inserting a duplicate.
+
+`sub_0040B5C0` scans adjacent registry slots. When the previous slot holds the target object and the next slot is occupied, it swaps the two pointers; repeated iterations move the target to the end of the contiguous occupied region. Because hit testing scans the registry in reverse, this also makes the most recently raised object win overlapping pointer tests.
+
+`sub_0040B570` clears every slot that equals the object pointer, makes one forward pass moving the next occupied pointer left when its preceding slot is empty, then writes zero to object `+0x04`. Normal registry contents are contiguous and unique; with malformed duplicate/gapped data, the literal one-pass loop can leave a gap. It does not free storage or clear the `+0x08` field.
+
+## 7. Readable C reconstruction
+
+The analysis-only module `manual_c/spinwin_ui_manager.c` exposes `spinwin_ui_object_initialize`, `spinwin_ui_object_register`, `spinwin_ui_registry_move_object_to_end`, `spinwin_ui_object_unregister`, and `spinwin_ui_manager_build_dispatch_plan`. The frame-dispatch plan uses a caller-supplied snapshot and logical object descriptors; it reports callback entry addresses, clip bounds, lock-state changes, and guest-field writes without invoking function pointers or modifying guest memory.
+
+Strict-C11 tests cover base initialization, first-free registration, rectangle clamping, reordering, a full registry, unregistration, callback snapshot ordering, registered-field gating, clip reset, focused-object lock changes, cursor snapshot writes, and interaction-gate reset.
