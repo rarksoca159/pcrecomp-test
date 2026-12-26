@@ -42,9 +42,9 @@ Eight original call sites were found in the executable.
 
 - `manual_c/spinwin_blit_clip.c` and `manual_c/spinwin_bltfast.c` provide portable clipping and BltFast result handling.
 - `spinwin_direct_blit_with_flags(..., 0, ...)` reuses the same implementation as the source-color-key path; the existing `spinwin_direct_blit` API retains flag `1`.
-- `runtime/win32hle/spinwin_opaque_bltfast_entry.c` maps the guest arguments, globals and surface record, then calls the HLE BltFast shim with flags `0`.
+- `runtime/win32hle/spinwin_opaque_bltfast_entry.c` provides both live entries: `sub_0040DFB0` passes flags `0`, while `sub_0040E0E0` passes `DDBLTFAST_SRCCOLORKEY` (`1`). Both map the original arguments, globals and surface record and use the same HLE BltFast shim.
 - The generated body was removed from `recomp_0000_part05.c`; the existing declaration and dispatch entry remain.
 - Strict-C11 tests cover flags `0`, clipping, exclusive RECT construction, busy retries, surface loss, fully clipped rectangles and zero-sized rectangles.
-- The DirectDraw HLE selftest calls the live replacement and verifies that a source pixel in the color-key range is still copied.
+- The DirectDraw HLE selftest verifies both behaviors: flags `0` copy a color-key pixel, while flags `1` skip that pixel and preserve the destination.
 
 Android APK and physical-device testing have not been performed.

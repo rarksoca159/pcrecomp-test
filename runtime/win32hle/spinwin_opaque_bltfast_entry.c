@@ -60,7 +60,7 @@ static void mark_restore_pending(void *context)
     MEM32(SPINWIN_RESTORE_PENDING_VA) = UINT32_MAX;
 }
 
-void sub_0040DFB0(void)
+static void run_bltfast_entry(uint32_t entry_va, uint32_t flags)
 {
     uint32_t _cf = 0U;
     uint32_t _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
@@ -75,7 +75,7 @@ void sub_0040DFB0(void)
     SpinWinBltFastBackend backend;
     int32_t result = 0;
 
-    RECOMP_ENTER(0x0040DFB0u);
+    RECOMP_ENTER(entry_va);
     entry_esp = g_esp;
     saved_ebx = g_ebx;
     saved_ebp = g_ebp;
@@ -123,7 +123,7 @@ void sub_0040DFB0(void)
 
                 result = spinwin_direct_blit_with_flags(
                     &bounds, &requested, &source_record,
-                    &backend, 0U, NULL);
+                    &backend, flags, NULL);
             }
         }
     }
@@ -141,4 +141,15 @@ void sub_0040DFB0(void)
     _flag_k = FK_TEST;
     RECOMP_FLAGS_OUT();
     g_esp = entry_esp + 4U;
+}
+
+void sub_0040DFB0(void)
+{
+    run_bltfast_entry(UINT32_C(0x0040DFB0), 0U);
+}
+
+void sub_0040E0E0(void)
+{
+    run_bltfast_entry(UINT32_C(0x0040E0E0),
+                      SPINWIN_DDBLTFAST_SRCCOLORKEY);
 }

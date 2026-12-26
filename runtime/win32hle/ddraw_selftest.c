@@ -32,6 +32,7 @@ const uint32_t recomp_dispatch_count = 0;
 void sub_0040DDE0(void);
 void sub_0040DE30(void);
 void sub_0040DFB0(void);
+void sub_0040E0E0(void);
 
 static uint32_t g_dd;
 static uint32_t g_dd4;
@@ -756,7 +757,7 @@ static void test_rect_fill_entry_clips_and_fills_real_backbuffer(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
-static void test_opaque_clipped_bltfast_entry(void)
+static void test_clipped_bltfast_entry_points(void)
 {
     const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
     uint32_t *guest_stack, *source_record, *color_key, *args;
@@ -868,13 +869,31 @@ static void test_opaque_clipped_bltfast_entry(void)
        *pixel16(dst, 2, 1) == UINT16_C(0x3333) &&
        *pixel16(dst, 3, 1) == UINT16_C(0xAAAA));
 
+    memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+    {
+        const uint32_t stack_va = hle_va(args);
+        g_esp = stack_va;
+        sub_0040E0E0();
+        ok("keyed BltFast clips and preserves callee-saved registers",
+           g_eax == UINT32_MAX && g_esp == stack_va + 4U &&
+           g_esi == UINT32_C(0x11112222) &&
+           g_edi == UINT32_C(0x33334444) &&
+           g_ebx == UINT32_C(0x55556666) &&
+           g_ebp == UINT32_C(0x77778888));
+    }
+    ok("flags=1 skips the inclusive source color-key value",
+       *pixel16(dst, 0, 1) == UINT16_C(0xAAAA) &&
+       *pixel16(dst, 1, 1) == UINT16_C(0x2222) &&
+       *pixel16(dst, 2, 1) == UINT16_C(0x3333) &&
+       *pixel16(dst, 3, 1) == UINT16_C(0xAAAA));
+
     {
         const uint32_t stack_va = hle_va(args);
         MEM32(stack_va + 4U) = 20U;
         g_esp = stack_va;
         sub_0040DFB0();
-        ok("fully clipped opaque BltFast returns false",
-           g_eax == 0U && *pixel16(dst, 0, 1) == UINT16_C(0x1234));
+        ok("fully clipped BltFast returns false without changing pixels",
+           g_eax == 0U && *pixel16(dst, 0, 1) == UINT16_C(0xAAAA));
     }
 
     MEM32(UINT32_C(0x008ECE80)) = 0U;
@@ -913,7 +932,7 @@ int main(void) {
     test_guest_surface_pool_entry();
     test_surface_restore_entry_uses_live_hle_surfaces();
     test_rect_fill_entry_clips_and_fills_real_backbuffer();
-    test_opaque_clipped_bltfast_entry();
+    test_clipped_bltfast_entry_points();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();
 
