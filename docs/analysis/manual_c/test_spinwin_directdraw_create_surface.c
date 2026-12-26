@@ -6,11 +6,12 @@ typedef struct Fake {
  const uint32_t *expected_out; size_t calls; int desc_ok,out_ok;
 } Fake;
 static uint32_t invoke(void *ctx,uint32_t self,uint32_t offset,
- const SpinWinCreateSurfaceDesc *desc,uint32_t *out,uint32_t outer)
+ SpinWinCreateSurfaceDesc *desc,uint32_t *out,uint32_t outer)
 {
  Fake *f=ctx; ++f->calls;
  f->desc_ok=desc->size==0x6cU&&desc->flags==0x0fU&&desc->width==20U&&desc->height==30U&&desc->caps==0x40U;
  f->out_ok=out==f->expected_out;
+ if(f->hr==0U) desc->pitch=16;
  if(self!=f->expected_this||offset!=f->expected_offset||outer!=f->expected_outer) return UINT32_C(0x80004005);
  if(f->hr==0U) *out=f->returned;
  return f->hr;
@@ -29,7 +30,8 @@ static int test_pool_composition_and_exact_call(void)
  CHECK(f.calls==1U&&f.desc_ok&&f.out_ok);
  CHECK(records[0].guest_surface_interface==UINT32_C(0x12345678)&&records[0].occupied_tag==UINT32_MAX);
  CHECK(records[0].reserved[0]==20U&&records[0].reserved[1]==30U);
- CHECK(records[0].reserved[2]==(uint32_t)out.desc.pitch+20U);
+ CHECK(out.desc.pitch==16);
+ CHECK(records[0].reserved[2]==36U);
  return 0;
 }
 static int test_hresult_propagates_and_failed_slot_stays_free(void)

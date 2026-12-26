@@ -34,7 +34,7 @@ The repository already implements this call in runtime/win32hle/ddraw.c:
 - The vtable registers IDirectDraw::CreateSurface at slot 6, byte offset +0x18.
 - Its descriptor reads use +0x08/+0x0C for height/width and +0x68 for caps. With DDSD_PIXELFORMAT absent, it takes the active display depth.
 
-The missing connection is the host/guest pointer marshaling adapter needed when the manual C pool uses native host pointers.
+The HLE CreateSurface shim returns the guest surface token but does not write the resulting lPitch back into the input descriptor. Its IDirectDrawSurface::GetSurfaceDesc shim does return that pitch. The host bridge therefore needs one follow-up GetSurfaceDesc call (or an equivalent pitch query) after successful creation before returning to the pool allocator. The missing connection is the host/guest pointer marshaling adapter needed when the manual C pool uses native host pointers.
 
 ## Readable C adapter
 
@@ -46,7 +46,7 @@ The callback is ABI-neutral. A Win32 backend can invoke the native COM vtable. T
 /* Illustrative HLE bridge body; include win32hle.h and string.h. */
 static uint32_t invoke_hle_create_surface(
     void *context, uint32_t this_interface, uint32_t method_offset,
-    const SpinWinCreateSurfaceDesc *descriptor,
+    SpinWinCreateSurfaceDesc *descriptor,
     uint32_t *surface_interface_out, uint32_t outer_unknown)
 {
     (void)context;
@@ -65,7 +65,14 @@ static uint32_t invoke_hle_create_surface(
                          hle_va(guest_out), 0U };
     uint32_t hr = hle_call_guest(
         hle_resolve("IDirectDraw::CreateSurface"), 4, args);
-    if (hr == 0U) *surface_interface_out = *guest_out;
+    if (hr == 0U) {
+        *surface_interface_out = *guest_out;
+        uint32_t desc_args[2] = { *guest_out, hle_va(guest_desc) };
+        uint32_t desc_hr = hle_call_guest(
+            hle_resolve("IDirectDrawSurface::GetSurfaceDesc"), 2, desc_args);
+        if (desc_hr == 0U)
+            descriptor->pitch = *(uint32_t *)((uint8_t *)guest_desc + 0x10);
+    }
     hle_free(guest_desc);
     hle_free(guest_out);
     return hr;
