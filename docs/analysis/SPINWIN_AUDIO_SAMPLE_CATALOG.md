@@ -81,6 +81,77 @@ These bit names and values match the FMOD 3.x `FSOUND_MODES` definitions; for en
 | 61 | `0x00401735` | `0x0041F090` | `0x008EA590` | `Audio/Wrong2.ogg` | `0x130` |
 | 62 | `0x0040174F` | `0x0041F07C` | `0x008EA560` | `Audio/X2Bonus.ogg` | `0x130` |
 
+## Playback call-site cross-reference
+
+The common helper at `0x00401010` calls `FSOUND_PlaySound(-1, sample)`. The entries below are the instruction addresses that read each sample-handle global before passing it to that helper. The 62 assets have 151 such read sites in total. The `Audio/X2Bonus.ogg` branches at `0x00407BAC` and `0x00407BF6` converge on one shared wrapper call at `0x00407C45`, so there are 151 handle-read sites but 150 unique call instructions.
+
+| Filename | Handle global | Playback read sites |
+|---|---:|---|
+| `Audio/BackAmb1.ogg` | `0x008EA5AC` | `0x0040326A` |
+| `Audio/BackAmb2.ogg` | `0x008EA598` | `0x00403275` |
+| `Audio/ButtonFlash.ogg` | `0x00425A14` | `0x0040486F` |
+| `Audio/Click.ogg` | `0x008EA5E4` | `0x00403A04`, `0x0040511A`, `0x00409BE3`, `0x00409C53`, `0x00409D11`, `0x00409DB1` |
+| `Audio/CountDone.ogg` | `0x008EA5BC` | `0x00404592`, `0x00407768`, `0x00407787`, `0x004077AB` |
+| `Audio/CountLoop.ogg` | `0x008EA5C4` | `0x004044C2` |
+| `Audio/CountTick.ogg` | `0x008EA5B0` | `0x00402373`, `0x00403CE8`, `0x00404503`, `0x00408129`, `0x0040815C`, `0x0040970F`, `0x00409AD9`, `0x00409B7A`, `0x00409EF8`, `0x0040A0D0` |
+| `Audio/Dice1.ogg` | `0x008EA568` | `0x00406D7F` |
+| `Audio/Dice2.ogg` | `0x008EA56C` | `0x00406DCC` |
+| `Audio/Dice3.ogg` | `0x008EA578` | `0x00406E29` |
+| `Audio/Fanfare.ogg` | `0x008EA5D8` | `0x00404E6A`, `0x00405A52` |
+| `Audio/FlipCard.ogg` | `0x008EA5CC` | `0x00407104`, `0x00409F97` |
+| `Audio/FUllBoardJingle.ogg` | `0x008EA5B4` | `0x004078E0`, `0x00407FE9` |
+| `Audio/GameOver.ogg` | `0x008EA5B8` | `0x004029FE`, `0x00402A60` |
+| `Audio/Gun.ogg` | `0x008EA564` | `0x00405D97` |
+| `Audio/HorseApplause.ogg` | `0x008EA59C` | `0x00405A68`, `0x00405AF9`, `0x00405B96`, `0x004087B1` |
+| `Audio/HorseGoal.ogg` | `0x008EA584` | `0x00405A74`, `0x00405B0F`, `0x00405BAD`, `0x00405C1C` |
+| `Audio/HorseLoop1.ogg` | `0x004259CC` | `0x00405DAE` |
+| `Audio/HorseLoop2.ogg` | `0x004259C4` | `0x00405DBA` |
+| `Audio/Intro.ogg` | `0x008EA5C0` | `0x004099B7` |
+| `Audio/Jingle01.ogg` | `0x004259E8` | `0x00404CA2` |
+| `Audio/Jingle02.ogg` | `0x004259F4` | `0x00404F95` |
+| `Audio/Jingle03.ogg` | `0x004259F0` | `0x004052A7` |
+| `Audio/Jingle04.ogg` | `0x00425A00` | `0x0040594D` |
+| `Audio/Jingle05.ogg` | `0x004259FC` | `0x004061BC` |
+| `Audio/Jingle06.ogg` | `0x00425A08` | `0x004064C5` |
+| `Audio/Jingle07.ogg` | `0x00425A04` | `0x00406BB0` |
+| `Audio/Jingle08.ogg` | `0x00425A0C` | `0x00406F3F` |
+| `Audio/Jingle09.ogg` | `0x00425A10` | `0x004072A5`, `0x004072E5` |
+| `Audio/Jingle10a.ogg` | `0x008EA5D0` | `0x00406815`, `0x00406856`, `0x0040688B`, `0x00407397`, `0x004073D5` |
+| `Audio/Jingle10b.ogg` | `0x008EA5F0` | `0x004073FF` |
+| `Audio/Jingle10c.ogg` | `0x008EA5E0` | `0x00406707`, `0x00406761`, `0x004067A7`, `0x004067E9`, `0x00407433`, `0x00407C3E` |
+| `Audio/Jingle11.ogg` | `0x004259F8` | `0x00407488` |
+| `Audio/Ladder1.ogg` | `0x008EA594` | `0x00404D58` |
+| `Audio/Ladder2.ogg` | `0x008EA588` | `0x00404D6F` |
+| `Audio/Ladder3.ogg` | `0x008EA580` | `0x00404D86` |
+| `Audio/Ladder4.ogg` | `0x008EA5F8` | `0x00404D9C` |
+| `Audio/Ladder5.ogg` | `0x008EA5F4` | `0x00404DB4` |
+| `Audio/MemTableCombo.ogg` | `0x008EA574` | `0x004022E6`, `0x00407AA3` |
+| `Audio/MemTableFlip.ogg` | `0x008EA570` | `0x00407ADE` |
+| `Audio/MemTableNo.ogg` | `0x008EA5A0` | `0x00407AB5` |
+| `Audio/MenuClose.ogg` | `0x008EA5DC` | `0x00403810`, `0x00409851` |
+| `Audio/MenuOpen.ogg` | `0x008EA5D4` | `0x00403850` |
+| `Audio/Scratch.ogg` | `0x008EA5A4` | `0x00405589` |
+| `Audio/Slot1.ogg` | `0x008EA5EC` | `0x00406560` |
+| `Audio/Slot2.ogg` | `0x004259B8` | `0x00406577` |
+| `Audio/Slot3.ogg` | `0x004259BC` | `0x0040669F` |
+| `Audio/Spin1.ogg` | `0x004259D0` | `0x00402CB5` |
+| `Audio/Spin2.ogg` | `0x004259D4` | `0x00402FAB`, `0x00403002` |
+| `Audio/Spin3.ogg` | `0x004259E0` | `0x00402AA0` |
+| `Audio/Success1.ogg` | `0x004259B4` | `0x00404402`, `0x00404EA9`, `0x0040503D`, `0x004066FB`, `0x00406749`, `0x0040679B`, `0x004067D2`, `0x004067FD`, `0x0040684A`, `0x00406874`, `0x004068AB`, `0x004068C6`, `0x004068EB`, `0x00406C95`, `0x0040702B`, `0x004075C0`, `0x0040771A`, `0x00407860`, `0x00408006`, `0x0040A24B`, `0x0040A28A` |
+| `Audio/Success2.ogg` | `0x004259B0` | `0x00406519`, `0x00406D01`, `0x0040711A` |
+| `Audio/Success3.ogg` | `0x004259C0` | `0x004050F8`, `0x004054AE`, `0x00406412`, `0x00407086` |
+| `Audio/Tick.ogg` | `0x008EA57C` | `0x00404460`, `0x00405AA6`, `0x00405B39`, `0x00405BD4`, `0x00409AF4`, `0x00409F20` |
+| `Audio/TrophyLoop.ogg` | `0x008EA58C` | `0x00408349` |
+| `Audio/TrophyPick.ogg` | `0x008EA5A8` | `0x004088AE`, `0x004098CA` |
+| `Audio/TrophyPut.ogg` | `0x008EA55C` | `0x0040987B` |
+| `Audio/TrophyReceive.ogg` | `0x008EA5C8` | `0x0040841D`, `0x004084F6`, `0x004085CE`, `0x004086A7`, `0x0040876E`, `0x00408877`, `0x0040A1E0` |
+| `Audio/TrophyTrash.ogg` | `0x004259E4` | `0x00409690` |
+| `Audio/Wrong1.ogg` | `0x008EA5E8` | `0x00404EBD`, `0x00405C28`, `0x0040642E`, `0x00407314`, `0x00407ACF`, `0x00409B68` |
+| `Audio/Wrong2.ogg` | `0x008EA590` | `0x004041B3`, `0x00404A24`, `0x00406906`, `0x00409730` |
+| `Audio/X2Bonus.ogg` | `0x008EA560` | `0x00402B37`, `0x00402BB6`, `0x00404494`, `0x00407BAC`, `0x00407BF6` |
+
+The read-site addresses preserve the guest instruction order and let each sample be followed back into the surrounding game callback. They are not standalone function names; callers and event meaning should be identified from the containing routine's control flow.
+
 ## Cross-check against cleanup
 
 Every one of the 62 destination globals appears exactly once in the cleanup list used by `sub_00401770`; the set of loaded handle globals and the set freed by cleanup are identical. The load order and cleanup order are not identical, so the table preserves the PE load order rather than sorting by global address. The C test compares both sets.
