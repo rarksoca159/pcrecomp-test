@@ -13,8 +13,9 @@ extern "C" {
 
 typedef enum SpinWinDoublePrizePopupKind {
     SPINWIN_DOUBLE_PRIZE_POPUP_NONE = 0,
-    SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL,
-    SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL
+    SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL,   /* 0x008EAD88, glyph 0x46 */
+    SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL, /* 0x008EAC58, glyph 0x51 */
+    SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL  /* 0x008EADD8, glyph 0x47 */
 } SpinWinDoublePrizePopupKind;
 
 typedef struct SpinWinDoublePrizePopupRequest {
@@ -22,6 +23,7 @@ typedef struct SpinWinDoublePrizePopupRequest {
     uint8_t creation_requested;
     uint32_t object_storage_global_address;
     uint32_t occupied_slot_global_address;
+    uint32_t opener_function_address;
     uint32_t callback_entry_address;
     int32_t x;
     int32_t y;
@@ -97,7 +99,7 @@ int32_t spinwin_double_prize_result_qualifies_as_record(
 SpinWinDoublePrizeSpecialResult spinwin_double_prize_resolve_special_control(
     const SpinWinDoublePrizeSpecialInput *input);
 
-/* Describes the object creation performed by sub_00403D60 or sub_00403F30. */
+/* Describes the three static popup openers sub_00403D60, sub_00403F30, and sub_00404340. */
 SpinWinDoublePrizePopupRequest spinwin_double_prize_popup_open_request(
     SpinWinDoublePrizePopupKind kind,
     uint8_t object_slot_already_occupied);
@@ -159,8 +161,9 @@ typedef struct SpinWinDoublePrizePopupCallbackResult {
 
 /*
  * Produces the draw and state-action requests for popup callbacks
- * sub_00403DF0 (information panel) and sub_00403FC0 (title panel).
+ * sub_00403DF0 (notice panel) and sub_00403FC0 (title-row panel).
  *
+ * The glyph-0x46 info panel callback sub_004038D0 is not modeled here.
  * Hit-test results are explicit inputs; the caller must use the original
  * active-object test, half-open rectangles, and mouse edge conditions.
  * No object is freed and no guest global or callback is executed here.
