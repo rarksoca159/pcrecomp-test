@@ -1408,6 +1408,130 @@ static void test_mask_extended_blit_entry_wraps_real_backbuffer(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
+extern void sub_0040E9C0(void);
+
+static void test_frame_flip_entry_dispatches_primary_vtable(void)
+{
+    const uint32_t globals = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t *private_vtable = NULL;
+    uint32_t front = 0U, back = 0U, stack_va = 0U;
+    uint32_t original_vtable = 0U, error_flip_va = 0U;
+    surf_t *front_state = NULL, *back_state = NULL;
+    uint16_t *front_pixels = NULL, *back_pixels = NULL;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t attach_args[2];
+
+    ok("reserve guest globals for frame Flip", globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    ok("allocate frame Flip guest stack", guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(globals, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    front = surface(3, 2, 0);
+    back = surface(3, 2, 0);
+    front_state = hle_dd_surf(front);
+    back_state = hle_dd_surf(back);
+    ok("create primary and attached back surfaces",
+       front != 0U && back != 0U && front_state != NULL && back_state != NULL);
+    if (front_state != NULL && back_state != NULL) {
+        attach_args[0] = front;
+        attach_args[1] = back;
+        ok("attach back surface for Flip",
+           call("IDirectDrawSurface::AddAttachedSurface", 2, attach_args) == 0U);
+
+        *pixel16(front_state, 0, 0) = UINT16_C(0x1234);
+        *pixel16(back_state, 0, 0) = UINT16_C(0xABCD);
+        front_pixels = (uint16_t *)front_state->px;
+        back_pixels = (uint16_t *)back_state->px;
+
+        stack_va = A(guest_stack + 128);
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        MEM32(UINT32_C(0x008ECE80)) = back;
+        MEM32(UINT32_C(0x008ECF18)) = front;
+        g_esp = stack_va;
+        sub_0040E9C0();
+        ok("frame Flip calls vtable slot +0x2C and returns DD_OK",
+           g_eax == 0U && g_esp == stack_va + 4U);
+        ok("successful frame Flip exchanges front/back pixel storage",
+           front_state->px == (uint8_t *)back_pixels &&
+           back_state->px == (uint8_t *)front_pixels &&
+           *pixel16(front_state, 0, 0) == UINT16_C(0xABCD) &&
+           *pixel16(back_state, 0, 0) == UINT16_C(0x1234));
+
+        /* A private vtable copy lets the error path be exercised without
+           altering the shared DirectDraw surface vtable used by other tests. */
+        original_vtable = MEM32(front);
+        private_vtable = (uint32_t *)hle_alloc(12U * sizeof(uint32_t));
+        error_flip_va = hle_resolve("IDirectDrawSurface::GetColorKey");
+        ok("allocate private vtable and resolve an error-returning method",
+           private_vtable != NULL && original_vtable != 0U && error_flip_va != 0U);
+        if (private_vtable != NULL && original_vtable != 0U && error_flip_va != 0U) {
+            memcpy(private_vtable, hle_ptr(original_vtable),
+                   12U * sizeof(uint32_t));
+            private_vtable[11] = error_flip_va;
+            MEM32(front) = A(private_vtable);
+            front_pixels = (uint16_t *)front_state->px;
+            back_pixels = (uint16_t *)back_state->px;
+            g_esp = stack_va;
+            sub_0040E9C0();
+            ok("frame Flip propagates a non-retry HRESULT without swapping surfaces",
+               g_eax == UINT32_C(0x887600D7) &&
+               g_flag_k == FK_CMP && g_esp == stack_va + 4U &&
+               front_state->px == (uint8_t *)front_pixels &&
+               back_state->px == (uint8_t *)back_pixels);
+            MEM32(front) = original_vtable;
+        }
+
+        /* A zero backbuffer global skips the vtable call altogether. */
+        front_pixels = (uint16_t *)front_state->px;
+        back_pixels = (uint16_t *)back_state->px;
+        MEM32(UINT32_C(0x008ECE80)) = 0U;
+        g_esp = stack_va;
+        sub_0040E9C0();
+        ok("frame Flip is a no-op when the backbuffer global is null",
+           g_eax == 0U && g_flag_k == FK_TEST &&
+           g_esp == stack_va + 4U &&
+           front_state->px == (uint8_t *)front_pixels &&
+           back_state->px == (uint8_t *)back_pixels);
+    }
+
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    MEM32(UINT32_C(0x008ECF18)) = 0U;
+    if (front != 0U) {
+        const uint32_t args[1] = { front };
+        (void)call("IDirectDrawSurface::Release", 1, args);
+    }
+    if (back != 0U) {
+        const uint32_t args[1] = { back };
+        (void)call("IDirectDrawSurface::Release", 1, args);
+        (void)call("IDirectDrawSurface::Release", 1, args);
+    }
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    if (private_vtable != NULL) hle_free(private_vtable);
+    hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -1428,6 +1552,7 @@ int main(void) {
     test_clipped_bltfast_entry_points();
     test_extended_blit_entry_wraps_real_backbuffer();
     test_mask_extended_blit_entry_wraps_real_backbuffer();
+    test_frame_flip_entry_dispatches_primary_vtable();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();

@@ -14,6 +14,9 @@ on:
       - "runtime/win32hle/spinwin_opaque_bltfast_entry.c"
       - "runtime/win32hle/spinwin_mask_blit_entry.c"
       - "runtime/win32hle/spinwin_mask_extended_blit_entry.c"
+      - "runtime/win32hle/spinwin_frame_flip_entry.c"
+      - "docs/analysis/manual_c/spinwin_flip_retry.h"
+      - "docs/analysis/manual_c/test_spinwin_flip_retry.c"
       - "runtime/win32hle/spinwin_extended_blit_entry.c"
       - "docs/analysis/manual_c/spinwin_extended_blit.c"
       - "docs/analysis/manual_c/spinwin_mask_extended_blit.c"
@@ -34,6 +37,7 @@ on:
       - "docs/analysis/manual_c/test_spinwin_opaque_blit.c"
       - "docs/analysis/SPINWIN_OPAQUE_BLIT.md"
       - "runtime/win32hle/ddraw_selftest.c"
+      - "android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part06.c"
       - "runtime/win32hle/spinwin_rect_border_entry.c"
       - "docs/analysis/manual_c/spinwin_rect_border.c"
       - "docs/analysis/manual_c/spinwin_rect_border.h"
@@ -178,6 +182,16 @@ jobs:
 
       - name: Run strict-C11 masked extended blit tests
         run: /tmp/spinwin-mask-extended-blit-selftest
+
+      - name: Build strict-C11 frame Flip retry tests
+        run: |
+          MANUAL_C=docs/analysis/manual_c
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I$MANUAL_C \
+            $MANUAL_C/test_spinwin_flip_retry.c \
+            -o /tmp/spinwin-flip-retry-selftest
+
+      - name: Run strict-C11 frame Flip retry tests
+        run: /tmp/spinwin-flip-retry-selftest
 
       - name: Run DirectDraw HLE selftest
         run: |

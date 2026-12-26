@@ -14,48 +14,7 @@ extern const char *hle_name(uint32_t va);
 
 /* Implemented by runtime/win32hle/spinwin_mask_extended_blit_entry.c. */
 
-void sub_0040E9C0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0040E9C0u);
-
-L_0040E9C0:
-    eax = MEM32(0x8ECE80); /* 0x0040E9C0: mov eax, dword ptr [0x8ece80] */
-    /* test eax, eax */ /* 0x0040E9C5: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_Z(_flag_a, _flag_b)) goto L_0040E9E3; /* 0x0040E9C7: je 0x40e9e3 */
-
-L_0040E9C9:
-    eax = MEM32(0x8ECF18); /* 0x0040E9C9: mov eax, dword ptr [0x8ecf18] */
-    PUSH32(esp, 0); /* 0x0040E9CE: push 0 */
-    PUSH32(esp, 0); /* 0x0040E9D0: push 0 */
-    PUSH32(esp, eax); /* 0x0040E9D2: push eax */
-    ecx = MEM32(eax); /* 0x0040E9D3: mov ecx, dword ptr [eax] */
-    RECOMP_ICALL(MEM32(ecx + 0x2C)); /* 0x0040E9D5: call dword ptr [ecx + 0x2c] */
-    RECOMP_FLAGS_IN();
-    /* test eax, eax */ /* 0x0040E9D8: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_Z(_flag_a, _flag_b)) goto L_0040E9E3; /* 0x0040E9DA: je 0x40e9e3 */
-
-L_0040E9DC:
-    /* cmp eax, 0x8876021Cu */ /* 0x0040E9DC: cmp eax, 0x8876021c */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(0x8876021Cu);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_EQ(_flag_a, _flag_b)) goto L_0040E9C9; /* 0x0040E9E1: je 0x40e9c9 */
-
-L_0040E9E3:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0040E9E3: ret  */
-
-}
+/* Implemented by runtime/win32hle/spinwin_frame_flip_entry.c. */
 
 void sub_0040E9F0(void) {
     int _fpu_cmp = 0;
