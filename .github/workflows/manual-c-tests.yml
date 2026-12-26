@@ -93,6 +93,9 @@ on:
       - "docs/analysis/manual_c/spinwin_text_input_setup.h"
       - "docs/analysis/manual_c/test_spinwin_text_input_setup.c"
       - "docs/analysis/SPINWIN_TEXT_INPUT_SETUP.md"
+      - "docs/analysis/manual_c/spinwin_leaderboard.c"
+      - "docs/analysis/manual_c/spinwin_leaderboard.h"
+      - "docs/analysis/manual_c/test_spinwin_leaderboard.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
