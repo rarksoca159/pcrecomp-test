@@ -62,7 +62,15 @@ static void test_static_draw_plan_and_marker_positions(void)
 
     assert(result.valid == 1U);
     assert(result.base_glyph == 0x46);
+    assert(result.base_glyph_x == 99);
+    assert(result.base_glyph_y == 199);
     assert(result.close_glyph == 0x4F);
+    assert(result.close_glyph_x == 379);
+    assert(result.close_glyph_y == 211);
+    assert(result.display_mode_glyph_x == 219);
+    assert(result.display_mode_glyph_y == 309);
+    assert(result.accept_glyph_x == 201);
+    assert(result.accept_glyph_y == 338);
     assert(result.draw_display_mode_glyph_48 == 0U);
     assert(result.draw_slider_marker_a == 1U);
     assert(result.draw_slider_marker_b == 1U);
@@ -76,6 +84,8 @@ static void test_static_draw_plan_and_marker_positions(void)
     input.cursor_y = 212;
     result = spinwin_info_panel_callback_step(&input);
     assert(result.draw_display_mode_glyph_48 == 1U);
+    assert(result.display_mode_glyph_x == 219);
+    assert(result.display_mode_glyph_y == 309);
     assert(result.close_glyph == 0x50);
 }
 
