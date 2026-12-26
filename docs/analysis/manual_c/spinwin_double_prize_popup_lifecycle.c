@@ -36,7 +36,7 @@ static void unregister_object(
     result->unregisters_object = 1U;
     result->writes_object_registered_field_zero = 1U;
     result->object_registered_field_offset =
-        SPINWIN_DOUBLE_PRIZE_UI_OBJECT_REGISTERED_FIELD_OFFSET;
+        SPINWIN_UI_OBJECT_REGISTERED_FIELD_OFFSET;
 }
 
 SpinWinDoublePrizePopupLifecycleResult
