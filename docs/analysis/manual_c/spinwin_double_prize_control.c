@@ -168,7 +168,7 @@ spinwin_double_prize_popup_callback_step(
 
     if (input->kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL) {
         if (input->close_region_clicked != 0U ||
-            input->outside_panel_left_click != 0U ||
+            input->left_click_event != 0U ||
             input->escape_pressed != 0U) {
             result.action = SPINWIN_DOUBLE_PRIZE_POPUP_CALLBACK_CLOSE;
             result.calls_fade_close_00403830 = 1U;
