@@ -31,12 +31,16 @@ static SpinWinDoublePrizePopupLifecycleResult step(
     return spinwin_double_prize_popup_lifecycle_step(input);
 }
 
-static void test_both_popups_use_progress_field_plus_38(void)
+static void test_three_popup_types_use_their_observed_progress_offsets(void)
 {
     SpinWinDoublePrizePopupLifecycleInput input = make_input(
         SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
     SpinWinDoublePrizePopupLifecycleResult result;
 
+    result = step(&input);
+    assert(result.progress_field_offset == UINT32_C(0x40));
+
+    input.kind = SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL;
     result = step(&input);
     assert(result.progress_field_offset == UINT32_C(0x38));
 
@@ -44,7 +48,6 @@ static void test_both_popups_use_progress_field_plus_38(void)
     result = step(&input);
     assert(result.progress_field_offset == UINT32_C(0x38));
 }
-
 static void test_opening_progress_increases_by_delta_times_point_zero_two(void)
 {
     SpinWinDoublePrizePopupLifecycleInput input = make_input(
@@ -226,7 +229,7 @@ static void test_missing_pointer_or_invalid_kind_does_not_mutate_registry(void)
 
 int main(void)
 {
-    test_both_popups_use_progress_field_plus_38();
+    test_three_popup_types_use_their_observed_progress_offsets();
     test_opening_progress_increases_by_delta_times_point_zero_two();
     test_opening_progress_clamps_above_one();
     test_close_sentinel_decreases_until_threshold();
