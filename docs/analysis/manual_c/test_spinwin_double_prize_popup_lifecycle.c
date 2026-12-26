@@ -178,8 +178,8 @@ static void test_all_duplicate_registry_references_are_cleared(void)
     result = step(&input);
     assert(result.removed_matching_registry_entries == 1U);
     assert(result.object_registry_after[0] == OBJECT_A);
-    assert(result.object_registry_after[1] == OBJECT_B);
-    assert(result.object_registry_after[2] == 0U);
+    assert(result.object_registry_after[1] == 0U);
+    assert(result.object_registry_after[2] == OBJECT_B);
     assert(result.object_registry_after[3] == 0U);
 }
 
