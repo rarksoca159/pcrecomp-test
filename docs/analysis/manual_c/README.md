@@ -19,6 +19,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_left_*` / `spinwin_right_*` | WNDPROC at `sub_0040F660` | Writes left/right pressed and double-click state values. |
 | `spinwin_choose_display_plan` | part of `sub_0040D750` | Reconstructs the desktop BITSPIXEL threshold, 16-bit fullscreen fallback, and surface/clipper setup constants. |
 | `spinwin_choose_display_toggle` | part of `sub_00403C6E` / `sub_0040F520` | Reconstructs the fullscreen-to-windowed 24-bpp and windowed-to-fullscreen 16-bpp toggle requests. |
+| `spinwin_plan_display_transition` | `sub_0040F520` | Reconstructs FMOD pause/resume, old-mode teardown, saved window origin, requested global writes, DirectDraw setup selection, the low-color fallback, exact-flag `ShowCursor` gating, and the final resource/input cleanup calls. |
 | `spinwin_release_registered_surfaces` | `sub_0040CB80` / `sub_0040DC60` | Releases each named resource object's two surface-record references across the 256-entry registry, preserving release order and clearing record/object fields. |
 | `spinwin_pack_rgb_for_depth` | `sub_00410200` | Packs RGB into 15-bpp RGB555, 16-bpp RGB565, or 24/32-bpp `0xRRGGBB`, preserving the helper's fallback values. |
 | `spinwin_mirror_rect_horizontal` | `sub_0040C5F0` | Mirrors 15/16-, 24-, or 32-bpp pixel rectangles one row at a time while respecting row stride. |
@@ -117,6 +118,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_display_plan.c test_spinwin_display_plan.c \
   -o test_spinwin_display_plan
 ./test_spinwin_display_plan
+~~~
+
+Build the display-transition test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_display_transition.c test_spinwin_display_transition.c \
+  -o test_spinwin_display_transition
+./test_spinwin_display_transition
 ~~~
 
 
