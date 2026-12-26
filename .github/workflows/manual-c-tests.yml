@@ -703,3 +703,13 @@ jobs:
       - name: Run complete sprite-drawing pipeline tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_sprite_render
+      - name: Compile DirectDraw surface-restore tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_surface_restore.c test_spinwin_surface_restore.c \
+            -o test_spinwin_surface_restore
+
+      - name: Run DirectDraw surface-restore tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_surface_restore

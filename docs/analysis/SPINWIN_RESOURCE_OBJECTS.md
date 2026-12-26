@@ -64,6 +64,8 @@ The helper receives a pointer to a 0x14-byte record:
 
 The matching restore pass in `sub_0040DDE0` iterates the same 64-record range. It calls the surface `Restore` method through vtable offset `+0x6C` when the record is marked and the interface pointer exists.
 
+The standalone reconstruction is `spinwin_restore_surfaces` in `manual_c/spinwin_surface_restore.c`. It preserves the two global-surface calls before the 64-record scan, checks both record fields, ignores all Restore HRESULTs, does not deduplicate repeated interface pointers, and clears the pending flag after the full pass. See [Deferred DirectDraw surface restoration](SPINWIN_SURFACE_RESTORE.md).
+
 ## 3. How named objects use the surface records
 
 A named-resource object has size `0x48) bytes. Two fields point to surface records:

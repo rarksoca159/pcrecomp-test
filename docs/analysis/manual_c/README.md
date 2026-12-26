@@ -50,6 +50,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_visit_centered_bitmap_glyph_draws` | `sub_004122A0` | Measures text, subtracts signed half-width from center X, then emits glyph draw requests. |
 | `spinwin_clip_blit_rect` | clipping portion of `sub_0040E0E0` | Clips destination rectangles to inclusive bounds and offsets the source rectangle to match. |
 | `spinwin_direct_blit` | complete `sub_0040E0E0` | Composes inclusive viewport clipping, source-rectangle construction, the destination/source DirectDraw surface selection, BltFast arguments, busy retry, and deferred surface-loss request. |
+| `spinwin_restore_surfaces` | `sub_0040DDE0` | Restores the two display-surface pointers and the marked surfaces in the 64-record pool, then clears the deferred restore flag. |
 | `spinwin_sprite_render` | `sub_00413120` → `sub_0040E5E0` / `sub_0040E0E0` | Integrates frame/surface selection, anchor and scale math, direct versus wrap-aware dispatch, one-to-four source-preserving pieces, per-piece clipping, and BltFast result handling. |
 | `spinwin_visit_clipped_bitmap_glyph_draws` | `sub_00412200` + `sub_0040E0E0` | Combines glyph placement with source-preserving clipping, forwarding only visible requests. |
 | `spinwin_visit_clipped_centered_bitmap_glyph_draws` | `sub_004122A0` + `sub_0040E0E0` | Combines text centering, glyph placement, and viewport clipping. |
@@ -857,3 +858,19 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ```
 
 See [SPINWIN_SPRITE_PIPELINE.md](../SPINWIN_SPRITE_PIPELINE.md) for the call chain, input mapping, and seven end-to-end cases.
+
+
+## Deferred DirectDraw surface restoration
+
+\`spinwin_restore_surfaces\` reconstructs \`sub_0040DDE0\`. It restores the two standalone surface pointers first, walks all 64 pool records in order, and calls the Restore adapter only when both the occupied marker and interface pointer are nonzero. The guest ignores Restore HRESULTs and clears the pending flag only after the pass.
+
+Build and run the strict-C11 test:
+
+\`\`\`sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+  spinwin_surface_restore.c test_spinwin_surface_restore.c \\
+  -o test_spinwin_surface_restore
+./test_spinwin_surface_restore
+\`\`\`
+
+See [SPINWIN_SURFACE_RESTORE.md](../SPINWIN_SURFACE_RESTORE.md) for the instruction-level evidence and five focused tests.
