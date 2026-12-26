@@ -9,6 +9,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | Manual C function | Original guest function | Evidence |
 |---|---:|---|
 | `spinwin_hit_test` | `sub_0040AB20` | Reverse scans 32 object pointers; rectangle fields at `+0x10`, `+0x14`, `+0x18`, `+0x1C`; returns first hit. |
+| `spinwin_ui_object_initialize` / `spinwin_ui_object_register` / `spinwin_ui_object_unregister` / `spinwin_ui_manager_build_dispatch_plan` | `sub_0040B480` / `sub_0040B4D0` / `sub_0040B570` / `sub_0040B880` | Reconstructs base-object initialization, 32-slot registration and ordering, rectangle clamping, unregister compaction, snapshot callback dispatch, clip bounds, focused-object lock toggles, and per-frame field reset. |
 | `spinwin_advance_key_states` | part of `sub_0040F000` | Key state 1 becomes 2; key state 3 becomes 0. |
 | `spinwin_is_new_key_press` | `sub_0040EE60` | Returns true only for state 1, unless interaction gate or text-input mode is set. |
 | `spinwin_update_clip_bounds` | `sub_0040D310` | Applies negative-edge filtering and client-bound clamping. |
@@ -588,7 +589,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_control.c spinw
 
 ## Double Prize popup close helper
 
-`spinwin_double_prize_popup_begin_close` reconstructs `sub_00403830`: it checks both pointers and requires a nonnegative animation progress, requests release of the startup-loaded `Audio/Scratch.ogg` handle at global `0x008EA5D4`, and writes the close sentinel `-0.01f`. The info popup's progress field is at `+0x38`; the title popup's is at `+0x40`. This helper does not destroy the popup object or clear the audio global.
+`spinwin_double_prize_popup_begin_close` reconstructs `sub_00403830`: it checks both pointers and requires a nonnegative animation progress, requests release of the startup-loaded `Audio/Scratch.ogg` handle at global `0x008EA5D4`, and writes the close sentinel `-0.01f`. Both the info and title popup progress fields are at object offset `+0x38`. This helper does not destroy the popup object or clear the audio global.
 
 Build and run this test from this directory:
 
@@ -609,4 +610,22 @@ Build and run this test from this directory:
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_control.c spinwin_double_prize_popup_close.c spinwin_double_prize_popup_lifecycle.c test_spinwin_double_prize_popup_lifecycle.c -o test_spinwin_double_prize_popup_lifecycle
 ./test_spinwin_double_prize_popup_lifecycle
+~~~
+
+
+## Generic UI object manager
+
+`spinwin_ui_object_initialize` reconstructs the base object header from `sub_0040B480`: vtable pointer `0x0041D434`, zeroed state fields from `+0x04` through `+0x34`, and the default vtable callback entry `0x0040B840`. It is an initializer for caller-provided storage, not a heap allocator.
+
+`spinwin_ui_object_register` models `sub_0040B4D0`: it clamps the object's x/y against the client size, stores the rectangle at `+0x10..+0x1C`, inserts an unregistered object into the first empty slot of the 32-pointer table at `0x008EC6D4`, sets `+0x04` and `+0x08` to -1, and applies `sub_0040B5C0` ordering by moving an already-present object toward the last occupied slot.
+
+`spinwin_ui_object_unregister` models `sub_0040B570`: it removes matching pointers, executes the original one-pass hole-fill loop, and clears `+0x04`. It does not free object storage.
+
+`spinwin_ui_manager_build_dispatch_plan` models `sub_0040B880` / `sub_0040B940`: it walks a caller-supplied 32-pointer snapshot in ascending slot order, skips null or unregistered objects, describes the vtable callback request and per-object clip rectangle, reports the `0x008ECB80` lock-state toggles around the object at `0x008EC30C`, clears object `+0x08`, resets clipping after the callback, snapshots the cursor to `0x008EC75C/0x008EC760`, and clears `0x008EC758`. It returns requests; it does not invoke guest callbacks or mutate guest memory.
+
+Build and run this test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_interaction.c spinwin_ui_manager.c test_spinwin_ui_manager.c -o test_spinwin_ui_manager
+./test_spinwin_ui_manager
 ~~~
