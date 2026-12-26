@@ -53,6 +53,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_double_prize_frame_callback_step` | Frame callback `sub_004045C0` and progress timer `sub_00402810` | Reconstructs event 0 object-field clearing and event 1 animation/progress ordering; calls `spinwin_measure_bitmap_text_width` directly with the original text/font inputs, glyph base `0x57`, and zero spacing. The separate event-2 planner is listed below. |
 | `spinwin_double_prize_result_qualifies_as_record` / `spinwin_double_prize_resolve_special_control` / `spinwin_double_prize_popup_open_request` / `spinwin_double_prize_popup_callback_step` | Helper `sub_004020B0`, fourth event-2 control, and popup callbacks `sub_00403DF0` / `sub_00403FC0` | Reconstructs the mode 0–3 strictly-higher / mode 4 strictly-lower ten-score check, status and input-reset branches, three distinct popup creation descriptors, notice-panel dismissal, title-row hover/close, three row actions, four-object cleanup, and conditional `Prices` / `Title` message requests. It returns action/global-write requests; it does not free guest memory or invoke guest callbacks. |
 | `spinwin_info_panel_control_rect` / `spinwin_info_panel_hit_test` / `spinwin_info_panel_callback_step` | Glyph-0x46 info-panel callback `sub_004038D0` | Reconstructs five hit regions, close/accept and outside/Escape dismissal, both volume sliders, the BITSPIXEL-gated display-depth toggle, marker positions, progress reset, and FMOD playback/volume requests. It returns requests and does not play audio, switch display modes, or mutate guest memory. |
+| `spinwin_double_prize_transition_render` | Shared transition renderer `sub_004035E0` | Reconstructs x87 progress normalization, sine easing, truncated scaled dimensions, centering, and six ordered colored outline requests. Each outline becomes four one-pixel color-fill edges; clipping and DirectDraw execution remain separate. |
 | `spinwin_double_prize_frame_render_plan` | Deterministic rendering path in event 2 of `sub_004045C0` | Reconstructs the background blit request, variant glyph layers, 28-glyph rotating ring, ticker, badge, mode marker, four menu hit regions, status labels, and balance text. It resolves the fourth-control decision and emits structured popup-creation requests for menu buttons 1 and 2, including already-open suppression; DirectDraw and host-side action execution remain separate. |
 | `spinwin_cherry_triple_init_strip` / `spinwin_cherry_triple_shuffle` / `spinwin_cherry_triple_get_symbol` / `spinwin_cherry_triple_evaluate_payout` | Game06 callback `0x004064A0` | Reconstructs the 30-symbol 10×3 strip, the original 128 same-reel row-pair swaps, and the complete 3-symbol payout table (2,500 / 1,500 / 1,000 / 500 / 0 credits). Reel animation and UI/audio effects remain separate. |
 | `spinwin_dice_start_speed` / `spinwin_dice_step` / `spinwin_dice_face_award` | Game07 callback `0x00406BA0` | Reconstructs three independently started die phases, speed initialization, 6-unit phase wrap, 0.995 slowdown, strict-positive `<0.01` stop condition, face conversion, and weighted 100×face×die-index reward. It does not implement UI hit testing, drawing, or sound. |
@@ -628,6 +629,33 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_info_panel.c test_spinwin_in
 ./test_spinwin_info_panel
 ~~~
 
+
+
+## Double Prize popup transition renderer
+
+`spinwin_double_prize_transition_render` reconstructs `sub_004035E0`, shared by the glyph-0x46 info, glyph-0x51 notice, and glyph-0x47 title-row popups. The caller supplies the object's rectangle and its class-specific progress value (`+0x40` for info, `+0x38` for notice/title).
+
+The callback returns without drawing for null object/progress pointers or progress greater than or equal to 1.0. Otherwise it applies the original x87 branches: negative progress is advanced by 1.0; the result is clamped to [0,1], with an unordered/NaN input following the x87 unordered path to zero. It computes `scale = 0.5 * (sin(progress * pi + pi/2) + 1)`, truncates width and height after scaling, and centers the scaled content inside the original object rectangle.
+
+The PE then calls `sub_0040DF50` six times in this exact order. Each is a one-pixel, four-edge outline drawn through `sub_0040DE30`:
+
+| Order | RGB | Origin offset | Width / height |
+|---:|---:|---:|---:|
+| 1 | (160,100,16) | (0,0) | difference + 1 |
+| 2 | (216,152,72) | (1,1) | difference − 1 |
+| 3 | (216,152,72) | (2,2) | difference − 3 |
+| 4 | (216,152,72) | (3,3) | difference − 5 |
+| 5 | (160,100,16) | (4,4) | difference − 7 |
+| 6 | (0,0,0) | (5,5) | difference − 9 |
+
+Here, difference is original width/height minus the scaled width/height. Colors are packed by the existing `spinwin_pack_rgb_for_depth` reconstruction of `sub_00410200`. The outline planner preserves zero or negative intermediate dimensions because the lower helper performs clip-rectangle intersection and skips non-positive clipped fills. Its DirectDraw `Blt(DDBLT_COLORFILL)` calls, lost-surface restoration, and busy retry loop are not executed by this module.
+
+Build and run its strict-C11 test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_pixel_ops.c spinwin_double_prize_transition_render.c test_spinwin_double_prize_transition_render.c -lm -o test_spinwin_double_prize_transition_render
+./test_spinwin_double_prize_transition_render
+~~~
 
 ## Double Prize popup lifecycle
 
