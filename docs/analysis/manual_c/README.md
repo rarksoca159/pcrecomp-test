@@ -49,6 +49,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_visit_bitmap_glyph_draws` | `sub_00412200` | Emits callback draw requests with the glyph source rectangle, truncated destination position, and per-glyph pen advance. |
 | `spinwin_visit_centered_bitmap_glyph_draws` | `sub_004122A0` | Measures text, subtracts signed half-width from center X, then emits glyph draw requests. |
 | `spinwin_clip_blit_rect` | clipping portion of `sub_0040E0E0` | Clips destination rectangles to inclusive bounds and offsets the source rectangle to match. |
+| `spinwin_direct_blit` | complete `sub_0040E0E0` | Composes inclusive viewport clipping, source-rectangle construction, the destination/source DirectDraw surface selection, BltFast arguments, busy retry, and deferred surface-loss request. |
 | `spinwin_visit_clipped_bitmap_glyph_draws` | `sub_00412200` + `sub_0040E0E0` | Combines glyph placement with source-preserving clipping, forwarding only visible requests. |
 | `spinwin_visit_clipped_centered_bitmap_glyph_draws` | `sub_004122A0` + `sub_0040E0E0` | Combines text centering, glyph placement, and viewport clipping. |
 | `spinwin_execute_bltfast` / `spinwin_bltfast_glyph_draw_callback` | call/result portion of `sub_0040E0E0` | Calls a host BltFast adapter with the original `DDBLTFAST_SRCCOLORKEY` flag, retries busy results, requests deferred restoration on surface loss, and returns `-1` on success. |
