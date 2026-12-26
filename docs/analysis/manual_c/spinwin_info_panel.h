@@ -81,6 +81,11 @@ typedef struct SpinWinInfoPanelResult {
 
     int32_t next_slider_a_state_3c;
     int32_t next_slider_b_state_38;
+    uint8_t writes_slider_a_fraction_41f5b4;
+    float next_slider_a_fraction_41f5b4;
+    uint8_t writes_slider_b_fraction_41f5b8;
+    float next_slider_b_fraction_41f5b8;
+    uint8_t writes_sfx_master_volume_global_41f070;
     uint8_t plays_slider_a_sound_8ea5e4;
     uint8_t calls_fmod_sfx_master_volume;
     uint8_t calls_fmod_volume_for_both_music_handles;
