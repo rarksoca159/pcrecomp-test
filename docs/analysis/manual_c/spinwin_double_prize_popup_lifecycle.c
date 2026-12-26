@@ -20,8 +20,10 @@ static void unregister_object(
     }
 
     /*
-     * sub_0040B570 fills each hole from the next occupied slot. Advancing
-     * through the array after every move preserves the original object order.
+     * sub_0040B570 makes one forward pass. If the previous slot is empty
+     * and the current slot is occupied, it moves that one entry left. It
+     * does not restart the pass after a move; malformed snapshots containing
+     * multiple separated holes can therefore retain a gap.
      */
     for (i = 1U; i < SPINWIN_UI_OBJECT_REGISTRY_COUNT; ++i) {
         if (result->object_registry_after[i - 1U] == 0U &&
