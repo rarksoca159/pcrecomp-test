@@ -99,7 +99,9 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/ddraw.c
     ${SPINWIN_HLE_DIR}/ddraw_bridge.c
     ${SPINWIN_HLE_DIR}/spinwin_surface_pool_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_surface_pool_release_entry.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_surface_pool.c
+    ${SPINWIN_MANUAL_C_DIR}/spinwin_surface_pool_release.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_directdraw_create_surface.c
     ${SPINWIN_HLE_DIR}/d3d.c
     ${SPINWIN_HLE_DIR}/d3d_raster.c

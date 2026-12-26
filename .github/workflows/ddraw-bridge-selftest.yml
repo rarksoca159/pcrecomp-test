@@ -8,7 +8,10 @@ on:
       - "runtime/win32hle/ddraw_bridge.c"
       - "runtime/win32hle/ddraw_bridge.h"
       - "runtime/win32hle/spinwin_surface_pool_entry.c"
+      - "runtime/win32hle/spinwin_surface_pool_release_entry.c"
       - "docs/analysis/manual_c/spinwin_surface_pool.c"
+      - "docs/analysis/manual_c/spinwin_surface_pool_release.c"
+      - "docs/analysis/manual_c/spinwin_surface_pool_release.h"
       - "docs/analysis/manual_c/spinwin_directdraw_create_surface.c"
       - "runtime/win32hle/ddraw.c"
       - "runtime/win32hle/ddraw_selftest.c"
@@ -45,6 +48,7 @@ jobs:
           cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
             -I../recomp32 -I. -I$MANUAL_C $CORE ddraw_selftest.c \
             $MANUAL_C/spinwin_surface_pool.c \
+            $MANUAL_C/spinwin_surface_pool_release.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
 

@@ -22,6 +22,12 @@ extern "C" {
  * Returns the number of occupied records released. A null pool or callback
  * is rejected without changing any record.
  */
+/* Reconstructs the unconditional one-record Release helper sub_0040DC60. */
+int spinwin_release_surface_record(
+    SpinWinSurfaceRecord *record,
+    SpinWinReleaseSurfaceFn release_surface,
+    void *context);
+
 size_t spinwin_release_surface_pool(
     SpinWinSurfaceRecord records[SPINWIN_SURFACE_POOL_CAPACITY],
     SpinWinReleaseSurfaceFn release_surface,

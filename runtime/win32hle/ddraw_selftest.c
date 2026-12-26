@@ -271,6 +271,8 @@ static void test_host_create_surface_bridge(void)
 }
 
 extern void sub_0040DBB0(void);
+extern void sub_0040DC60(void);
+extern void sub_0040DC80(void);
 
 static uint32_t run_surface_pool_entry(uint32_t *guest_stack,
                                        uint32_t width,
@@ -384,6 +386,122 @@ static void test_guest_surface_pool_entry(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
+static void test_single_surface_pool_record_release_entry(void)
+{
+    const uint32_t pool_va = UINT32_C(0x008ED050);
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack;
+    uint32_t token;
+    uint8_t *pixels = NULL;
+    int width = 0, height = 0, pitch = 0, bpp = 0;
+
+    ok("reserve guest memory for one-record release entry", base == UINT32_C(0x008E0000));
+    if (base == 0U) return;
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    ok("allocate guest stack for one-record release", guest_stack != NULL);
+    if (guest_stack == NULL) { hle_vm_release(base, UINT32_C(0x2000)); return; }
+
+    mach_enter();
+    memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    token = surface(13, 7, 0);
+    ok("one-record release test creates its source surface",
+       token != 0U && hle_dd_surface_pixels(token, &pixels, &width, &height, &pitch, &bpp));
+    if (token != 0U) {
+        const uint32_t record_va = pool_va + 2U * 0x14U;
+        const uint32_t stack_va = hle_va(guest_stack) + 512U;
+        MEM32(record_va) = UINT32_MAX;
+        MEM32(record_va + 4U) = 13U;
+        MEM32(record_va + 8U) = 7U;
+        MEM32(record_va + 0x0CU) = 39U;
+        MEM32(record_va + 0x10U) = token;
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        MEM32(stack_va + 4U) = record_va;
+        g_esp = stack_va;
+        sub_0040DC60();
+        ok("single-record helper preserves cdecl stack cleanup", g_esp == stack_va + 4U);
+        ok("single-record helper returns the Release reference count", g_eax == 0U);
+        ok("single-record helper clears marker and token but preserves metadata",
+           MEM32(record_va) == 0U && MEM32(record_va + 0x10U) == 0U &&
+           MEM32(record_va + 4U) == 13U && MEM32(record_va + 8U) == 7U &&
+           MEM32(record_va + 0x0CU) == 39U);
+        ok("single-record helper releases the real HLE surface",
+           !hle_dd_surface_pixels(token, &pixels, &width, &height, &pitch, &bpp));
+    }
+    memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    mach_leave();
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
+static void test_surface_pool_release_entry_scans_all_64_records(void)
+{
+    const uint32_t pool_va = UINT32_C(0x008ED050);
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack;
+    uint32_t first, last, skipped, old_esi;
+    uint8_t *pixels = NULL;
+    int width = 0, height = 0, pitch = 0, bpp = 0;
+
+    ok("reserve guest memory for the 64-record release scan", base == UINT32_C(0x008E0000));
+    if (base == 0U) return;
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    ok("allocate guest stack for 64-record release", guest_stack != NULL);
+    if (guest_stack == NULL) { hle_vm_release(base, UINT32_C(0x2000)); return; }
+
+    mach_enter();
+    memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    first = surface(5, 3, 0);
+    last = surface(9, 4, 0);
+    MEM32(pool_va + 1U * 0x14U) = UINT32_MAX;
+    MEM32(pool_va + 1U * 0x14U + 4U) = 5U;
+    MEM32(pool_va + 1U * 0x14U + 8U) = 3U;
+    MEM32(pool_va + 1U * 0x14U + 0x0CU) = 15U;
+    MEM32(pool_va + 1U * 0x14U + 0x10U) = first;
+    MEM32(pool_va + 63U * 0x14U) = 1U;
+    MEM32(pool_va + 63U * 0x14U + 4U) = 9U;
+    MEM32(pool_va + 63U * 0x14U + 8U) = 4U;
+    MEM32(pool_va + 63U * 0x14U + 0x0CU) = 27U;
+    MEM32(pool_va + 63U * 0x14U + 0x10U) = last;
+
+    skipped = UINT32_C(0xDEADBEEF);
+    MEM32(pool_va + 7U * 0x14U + 0x10U) = skipped;
+    old_esi = g_esi;
+    g_esi = UINT32_C(0x12345678);
+    {
+        const uint32_t stack_va = hle_va(guest_stack) + 512U;
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        g_esp = stack_va;
+        sub_0040DC80();
+        ok("64-record scan preserves cdecl stack and ESI",
+           g_esp == stack_va + 4U && g_esi == UINT32_C(0x12345678));
+    }
+    g_esi = old_esi;
+
+    ok("64-record scan clears first occupied record and preserves metadata",
+       MEM32(pool_va + 1U * 0x14U) == 0U &&
+       MEM32(pool_va + 1U * 0x14U + 0x10U) == 0U &&
+       MEM32(pool_va + 1U * 0x14U + 4U) == 5U &&
+       MEM32(pool_va + 1U * 0x14U + 8U) == 3U &&
+       MEM32(pool_va + 1U * 0x14U + 0x0CU) == 15U);
+    ok("64-record scan reaches the last record and preserves its metadata",
+       MEM32(pool_va + 63U * 0x14U) == 0U &&
+       MEM32(pool_va + 63U * 0x14U + 0x10U) == 0U &&
+       MEM32(pool_va + 63U * 0x14U + 4U) == 9U &&
+       MEM32(pool_va + 63U * 0x14U + 8U) == 4U &&
+       MEM32(pool_va + 63U * 0x14U + 0x0CU) == 27U);
+    ok("64-record scan skips unoccupied records even when they have a token",
+       MEM32(pool_va + 7U * 0x14U) == 0U &&
+       MEM32(pool_va + 7U * 0x14U + 0x10U) == skipped);
+    ok("64-record scan releases both real software surfaces",
+       !hle_dd_surface_pixels(first, &pixels, &width, &height, &pitch, &bpp) &&
+       !hle_dd_surface_pixels(last, &pixels, &width, &height, &pitch, &bpp));
+
+    memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    mach_leave();
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -399,6 +517,8 @@ int main(void) {
 
     test_host_create_surface_bridge();
     test_guest_surface_pool_entry();
+    test_single_surface_pool_record_release_entry();
+    test_surface_pool_release_entry_scans_all_64_records();
 
     /* uniqueness values are each surface's own */
     uint32_t s1 = surface(2, 2, 0), s2 = surface(2, 2, 0);

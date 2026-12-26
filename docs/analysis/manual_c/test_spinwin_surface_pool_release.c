@@ -130,6 +130,26 @@ static int test_invalid_arguments_do_not_mutate_pool(void)
     return 0;
 }
 
+static int test_single_record_release_is_unconditional_and_preserves_metadata(void)
+{
+    SpinWinSurfaceRecord record = {
+        0U, { UINT32_C(0xAAAA), UINT32_C(0xBBBB), UINT32_C(0xCCCC) },
+        UINT32_C(0x321)
+    };
+    ReleaseTrace trace = {0};
+
+    CHECK(spinwin_release_surface_record(&record, record_release, &trace) == 1);
+    CHECK(trace.count == 1U && trace.interfaces[0] == UINT32_C(0x321));
+    CHECK(record.occupied_tag == 0U && record.guest_surface_interface == 0U);
+    CHECK(record.reserved[0] == UINT32_C(0xAAAA));
+    CHECK(record.reserved[1] == UINT32_C(0xBBBB));
+    CHECK(record.reserved[2] == UINT32_C(0xCCCC));
+    CHECK(spinwin_release_surface_record(NULL, record_release, &trace) == 0);
+    CHECK(spinwin_release_surface_record(&record, NULL, &trace) == 0);
+    CHECK(trace.count == 1U);
+    return 0;
+}
+
 int main(void)
 {
     int failures = 0;
@@ -139,11 +159,12 @@ int main(void)
     failures += test_occupied_record_calls_release_even_with_null_interface();
     failures += test_record_is_cleared_only_after_release_callback();
     failures += test_invalid_arguments_do_not_mutate_pool();
+    failures += test_single_record_release_is_unconditional_and_preserves_metadata();
 
     if (failures != 0) {
         return 1;
     }
 
-    puts("spinwin_surface_pool_release: 5 tests passed");
+    puts("spinwin_surface_pool_release: 6 tests passed");
     return 0;
 }
