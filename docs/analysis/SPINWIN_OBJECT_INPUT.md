@@ -185,3 +185,30 @@ A feature such as changing click priority, adding an interactive object, changin
 The analysis-only module `manual_c/spinwin_ui_manager.c` exposes `spinwin_ui_object_initialize`, `spinwin_ui_object_register`, `spinwin_ui_registry_move_object_to_end`, `spinwin_ui_object_unregister`, and `spinwin_ui_manager_build_dispatch_plan`. The frame-dispatch plan uses a caller-supplied snapshot and logical object descriptors; it reports callback entry addresses, clip bounds, lock-state changes, and guest-field writes without invoking function pointers or modifying guest memory.
 
 Strict-C11 tests cover base initialization, first-free registration, rectangle clamping, reordering, a full registry, unregistration, callback snapshot ordering, registered-field gating, clip reset, focused-object lock changes, cursor snapshot writes, and interaction-gate reset.
+
+
+## 8. Constructor families and vtables
+
+The common base initializer is `sub_0040B480`. It writes `0x0041D434` to object `+0x00`, then clears DWORDs `+0x04` through `+0x34`. The first entry at vtable `0x0041D434` is `0x0040B840`. Derived constructor bodies call this initializer and replace `+0x00` with their own vtable pointer.
+
+The following class families have a verified constructor body and vtable first-method address. Labels are descriptive IDs, not recovered original class names.
+
+| Static object / family | Constructor wrapper → body | Vtable | Virtual method(s) recorded | Registration/open path |
+|---|---:|---:|---:|---:|
+| `0x008EAD88`, glyph-0x46 info panel | `0x00403870` → `0x004038B0` | `0x0041D25C` | `0x004038D0` | `sub_00403D60`, bounds `(166,153,309,174)` |
+| `0x008EAC58`, glyph-0x51 notice panel | `0x00403D90` → `0x00403DD0` | `0x0041D290` | `0x00403DF0`, `0x00403FC0` | `sub_00403F30`, bounds `(166,149,309,182)` |
+| `0x008EADD8`, glyph-0x47 title-row panel | `0x00403F60` → `0x00403FA0` | `0x0041D294` | `0x00403FC0` | `sub_00404340`, bounds `(166,165,309,151)` |
+| `0x008EC418`, unnamed static family | `0x0040ADD0` → `0x0040ADF0` | `0x0041D428` | `0x0040AE50` | Constructor initializes a secondary member at `+0x44` through `sub_0040CCC0`; zeroes `+0x40` |
+| `0x008EC498`, unnamed static family | `0x0040B170` → `0x0040B190` | `0x0041D42C` | `0x0040B1B0` | Static constructor wrapper |
+| `0x008EC1D0`, unnamed static family | `0x0040B2C0` → `0x0040B2E0` | `0x0041D430` | `0x0040B300` | Static constructor wrapper |
+| Caller-provided base object | — → `0x0040B480` | `0x0041D434` | `0x0040B840` | Shared object base initializer |
+| `0x008EEEA0`, full-client root object | `0x00413E90` → `0x00413EE0` | `0x0041D464` | `0x00413F00` | Registered during startup at `0x00414173` using the current client width and height |
+
+Two popup details matter for callback routing:
+
+- `sub_00403D60` registers `0x008EAD88`. The object's first vtable entry is `0x004038D0`; it is not `0x00403DF0`. This glyph-0x46 callback uses the transition progress field at `+0x40`.
+- `sub_00403F30` registers `0x008EAC58`. The first vtable entry is `0x00403DF0`; a second entry at vtable `+0x04` is `0x00403FC0`. The separate glyph-0x47 title-row object is at `0x008EADD8`, uses vtable `0x0041D294`, and is registered by `sub_00404340`. The notice and title-row callbacks use progress `+0x38`.
+
+`sub_0040B880` invokes the first DWORD in each object's vtable. The additional `0x00403FC0` entry in vtable `0x0041D290` is recorded as a second method address; this catalog does not claim the generic frame loop invokes that second entry.
+
+The analysis-only `manual_c/spinwin_ui_constructor_catalog.c` stores these verified relationships in eight descriptors. Its API supports lookup by family and indexed enumeration. The strict-C11 tests check the three popup families, the non-popup static families, and each vtable entry without touching guest memory.
