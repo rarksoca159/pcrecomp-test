@@ -56,8 +56,9 @@ Each ring glyph uses 0.5 for both glyph size-adjust arguments; all other glyph d
 The toggle badge uses 0x008EB1C0 and the low seven bits of 0x008ED618:
 - if the show flag is zero, glyph 0x2A is drawn at (467, 325);
 - if the show flag is nonzero and (counter & 0x7F) > 64, glyph 0x2B is drawn at (467, 325);
-- when that animated branch sees 0x008EACF8 == 0, it requests release of the pointer slot at 0x00425A14 and writes -1 to the toggle state; otherwise the toggle state is cleared to zero;
-- when the show flag is nonzero but the phase is 64 or below, the toggle state is cleared and no badge glyph is drawn.
+- when that animated branch sees 0x008EACF8 == 0, it requests release of the pointer slot at 0x00425A14 and writes -1 to the toggle state; when the existing state is already nonzero, that branch leaves it unchanged;
+- when the show flag is nonzero but the phase is 64 or below, the toggle state is cleared to zero and no badge glyph is drawn.
+- when the show flag is zero, the branch draws glyph 0x2A and leaves the toggle state untouched.
 
 The hit-test helper sub_0040B6B0 first requires the input object to match the active object at 0x008EC48C. It adds the tested rectangle offsets to the object's X/Y fields at +0x10/+0x14, then checks cursor globals 0x008ECB88/0x008ECB8C using half-open right/bottom edges.
 
@@ -66,7 +67,7 @@ The four tested rectangles are:
 | Control | Object-relative rectangle | Hover glyph | Click result represented by C |
 |---|---|---|---|
 | 0 | (467, 325, 86, 86) | none beyond the toggle badge | sets the 0x008EB1C4 = -1 request flag |
-| 1 | (560, 330, 59, 20) | glyph 0x2C at (560, 346) | request for sub_00403D60 |
+| 1 | (560, 330, 59, 20) | glyph 0x2C at (560, 330) | request for sub_00403D60 |
 | 2 | (560, 357, 59, 20) | glyph 0x2D at (560, 357) | request for sub_00403F30 |
 | 3 | (560, 385, 59, 20) | glyph 0x2E at (560, 385) | special result/state path, still unmodeled |
 
@@ -76,8 +77,8 @@ The left_click_is_active input represents the original click gate (0x008EC758 ==
 
 The callback draws one centered status label, followed by the credit balance:
 
-- If 0x008EAC3C is nonzero, format pending credits from 0x008EAD08 with %d; center at (230, 363) and use character base 12.
-- Otherwise, when 0x008EA718 < 4, format 0x0041F5A4 as "%d;" when that value is 1, or "%d:" otherwise; center at (228, 363) and use character base 12.
+- If 0x008EAC3C is nonzero, the pending-credit label is formatted from 0x008EAD08 with %d, centered at (230, 363), character base 12. It blinks off while 0x008EACE0 is nonzero, 0x008EAF54 is below 384, and (0x008EAF54 & 0x7F) is greater than 64; the balance and multiplier glyph remain visible.
+- Otherwise, when 0x008EA718 < 4, read the status value at 0x0041F5A4 and format it as "%d;" when the value is 1, or "%d:" otherwise; center at (228, 363) and use character base 12.
 - When 0x008EA718 >= 4, format spins remaining from 0x008EAD34 using %d= when the value is 1, or %d< otherwise; center at (228, 363) and use character base 12.
 - If 0x008EA7C0 is nonzero, draw multiplier glyph 0x2F at (214, 390).
 - Format the balance at 0x008EAC4C using %d; measure it with sub_004121B0 using character base 2 and zero spacing, then draw it right-aligned at X 618 - signed_width, Y 286.
