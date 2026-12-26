@@ -50,6 +50,9 @@ on:
       - "docs/analysis/manual_c/spinwin_double_prize_frame_render.c"
       - "docs/analysis/manual_c/spinwin_double_prize_frame_render.h"
       - "docs/analysis/manual_c/test_spinwin_double_prize_frame_render.c"
+      - "docs/analysis/manual_c/spinwin_double_prize_control.c"
+      - "docs/analysis/manual_c/spinwin_double_prize_control.h"
+      - "docs/analysis/manual_c/test_spinwin_double_prize_control.c"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
@@ -222,11 +225,23 @@ jobs:
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_double_prize_frame_callback
 
+      - name: Compile 2x Prize fourth-control module with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_double_prize_control.c test_spinwin_double_prize_control.c \
+            -o test_spinwin_double_prize_control
+
+      - name: Run 2x Prize fourth-control tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_double_prize_control
+
       - name: Compile 2x Prize event-2 frame-render planner with strict C11
         working-directory: docs/analysis/manual_c
         run: |
           cc -std=c11 -Wall -Wextra -Werror -pedantic \
-            spinwin_text_metrics.c spinwin_double_prize_frame_render.c \
+            spinwin_double_prize_control.c spinwin_text_metrics.c \
+            spinwin_double_prize_frame_render.c \
             test_spinwin_double_prize_frame_render.c -lm \
             -o test_spinwin_double_prize_frame_render
 
