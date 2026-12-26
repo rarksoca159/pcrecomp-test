@@ -58,7 +58,7 @@ static void test_default_render_plan_and_ring_geometry(void)
     assert(plan.source_surface_record_address == UINT32_C(0x00ABCDEF));
     assert(plan.source_width == 640);
     assert(plan.source_height == 480);
-    assert(plan.glyph_count == 31U); /* header + ticker + 28 ring + toggle badge */
+    assert(plan.glyph_count == 32U); /* header + ticker + ring + badge + mode marker */
     assert(plan.glyphs[0].glyph_index == 0x11);
     assert(fabsf(plan.glyphs[0].x - 156.25F) < 0.0001F);
     assert(plan.glyphs[0].y == 134.0F);
@@ -72,6 +72,8 @@ static void test_default_render_plan_and_ring_geometry(void)
     assert(fabsf(plan.glyphs[ring_start].x - 228.0F) < 0.001F);
     assert(fabsf(plan.glyphs[ring_start].y - 449.0F) < 0.001F);
     assert(plan.glyphs[30].glyph_index == 0x2A);
+    assert(plan.glyphs[31].glyph_index == 0x30);
+    assert(plan.glyphs[31].x == 3.0F && plan.glyphs[31].y == 452.0F);
 }
 
 static void test_frame_variant_glyphs_and_reset(void)
@@ -156,8 +158,8 @@ static void test_control_hit_regions_are_half_open_and_actions_are_requests(void
     assert(plan.controls[1].hovered == 1U);
     assert(plan.controls[1].clicked == 1U);
     assert(plan.controls[1].action == SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403D60);
-    assert(plan.glyphs[31].glyph_index == 0x2C);
-    assert(plan.glyphs[31].x == 560.0F && plan.glyphs[31].y == 330.0F);
+    assert(plan.glyphs[32].glyph_index == 0x2C);
+    assert(plan.glyphs[32].x == 560.0F && plan.glyphs[32].y == 330.0F);
     assert(plan.controls[2].hovered == 0U);
     assert(plan.controls[0].hovered == 0U);
 
@@ -282,7 +284,7 @@ static void test_multiplier_badge_and_toggle_phase(void)
     assert(plan.release_toggle_resource_00425A14 == 1U);
     assert(plan.toggle_state_after_render == -1);
     assert(plan.glyphs[30].glyph_index == 0x2B);
-    assert(plan.glyphs[31].glyph_index == 0x2F);
+    assert(plan.glyphs[32].glyph_index == 0x2F);
 
     input.toggle_state_8eacf8 = 5;
     plan = spinwin_double_prize_frame_render_plan(&input);
