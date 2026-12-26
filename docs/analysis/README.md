@@ -14,6 +14,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Settings-file serialization](SPINWIN_SETTINGS_FORMAT.md) — the exact `settings.bin` load/save field order, primitive encodings, 50 string/value records, and file-size accounting.
 - [Leaderboard insertion and name-entry callback](SPINWIN_LEADERBOARD.md) — five ten-entry ranking groups, higher-score and lower-Fortune-spin ordering, stable tie placement, and the text-completion callback.
 - [Leaderboard score/name display](SPINWIN_LEADERBOARD_DISPLAY.md) — the ten-row drawing loop, decimal score formatting, right-aligned score text, row spacing, and inserted-row blink rule.
+- [High-score screen mode selector](SPINWIN_HIGHSCORE_MODE.md) — five selectable game modes, the three-mode cycle/confirm interaction, Marathon and Fortune direct selection, transition descriptions, and sound-request behavior.
 - [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, the 2× prize-multiplier flag, fresh-game counter, and the prize-wheel sector/rotation animation state.
 - [Saved grid and matching-card arrays](SPINWIN_SETTINGS_GAME_ARRAYS.md) — the shuffled 16-position matching values, per-position state, and the two 5-by-5 cell arrays.
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.
