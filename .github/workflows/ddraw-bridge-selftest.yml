@@ -11,6 +11,11 @@ on:
       - "runtime/win32hle/spinwin_surface_pool_release_entry.c"
       - "runtime/win32hle/spinwin_surface_restore_entry.c"
       - "runtime/win32hle/spinwin_rect_fill_entry.c"
+      - "runtime/win32hle/spinwin_rect_border_entry.c"
+      - "docs/analysis/manual_c/spinwin_rect_border.c"
+      - "docs/analysis/manual_c/spinwin_rect_border.h"
+      - "docs/analysis/manual_c/test_spinwin_rect_border.c"
+      - "docs/analysis/SPINWIN_RECT_BORDER.md"
       - "docs/analysis/manual_c/spinwin_surface_pool.c"
       - "docs/analysis/manual_c/spinwin_surface_pool_release.c"
       - "docs/analysis/manual_c/spinwin_surface_pool_release.h"
@@ -62,6 +67,7 @@ jobs:
             $MANUAL_C/spinwin_surface_pool_release.c \
             $MANUAL_C/spinwin_surface_restore.c \
             $MANUAL_C/spinwin_rect_fill.c \
+            $MANUAL_C/spinwin_rect_border.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
 
@@ -86,6 +92,17 @@ jobs:
 
       - name: Run strict-C11 rectangle-fill tests
         run: /tmp/spinwin-rect-fill-selftest
+
+      - name: Build strict-C11 rectangle-border tests
+        run: |
+          MANUAL_C=docs/analysis/manual_c
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I$MANUAL_C \
+            $MANUAL_C/spinwin_rect_border.c \
+            $MANUAL_C/test_spinwin_rect_border.c \
+            -o /tmp/spinwin-rect-border-selftest
+
+      - name: Run strict-C11 rectangle-border tests
+        run: /tmp/spinwin-rect-border-selftest
 
       - name: Run DirectDraw HLE selftest
         run: |
