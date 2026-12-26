@@ -1,86 +1,105 @@
 # Spin & Win — DirectDraw BltFast execution
 
-> Manual reconstruction from SpinWin.exe and its instruction-level recomp. The C adapter and tests are analysis-only; they are not wired into the Android build.
+> Manual reconstruction from the supplied `SpinWin.exe` and instruction-level recomp. The readable C modules and tests are analysis-only; they are not wired into the Android build.
 
-## 1. Recovered call in sub_0040E0E0
+## 1. Recovered function: `sub_0040E0E0`
 
-The function receives seven stack arguments in this order:
+The routine receives seven stack arguments in this order:
 
-1. Destination X
-2. Destination Y
-3. Source surface-record pointer
-4. Source X
-5. Source Y
-6. Width
-7. Height
+| Argument | Meaning |
+|---:|---|
+| 1 | destination X |
+| 2 | destination Y |
+| 3 | source surface-record pointer |
+| 4 | source X |
+| 5 | source Y |
+| 6 | width |
+| 7 | height |
 
-It clips the destination rectangle against the inclusive bounds at 0x008ECCC0, 0x008ECE78, 0x008ECF1C, and 0x008ECF40. Left/top clipping advances the source origin by the same amount. Right/bottom clipping reduces the extent. If no positive rectangle remains, the function exits without calling DirectDraw.
+The destination clip rectangle is stored as four inclusive edges:
 
-For a visible rectangle, it:
+| Guest global | Meaning |
+|---:|---|
+| `0x008ECCC0` | left |
+| `0x008ECE78` | right |
+| `0x008ECF1C` | top |
+| `0x008ECF40` | bottom |
 
-- reads the source IDirectDrawSurface interface token from surface_record + 0x10;
-- reads the destination surface from global 0x008ECE80;
-- calls the destination interface's vtable slot +0x1C (IDirectDrawSurface::BltFast);
-- passes destination X/Y, the source surface, a source RECT with exclusive right/bottom edges, and flags 1 (`DDBLTFAST_SRCCOLORKEY`). It does not pass `DDBLTFAST_WAIT` (`0x10`).
+The clipping is applied in this order:
 
-The BltFast result handling is exact and slightly unusual:
+1. **Left:** if destination X is less than the left edge, increase source X by the clipped amount, reduce width by that amount, and set destination X to the left edge. If width is no longer positive, return 0.
+2. **Right:** calculate the inclusive right edge as `destination_x + width - 1`. If it exceeds the clip edge, shorten width to `right_bound - destination_x + 1`. A non-positive result returns 0.
+3. **Top:** if destination Y is less than the top edge, increase source Y by the clipped rows, reduce height, and set destination Y to the top edge. If height is no longer positive, return 0.
+4. **Bottom:** calculate the inclusive bottom edge as `destination_y + height - 1`. If it exceeds the clip edge, shorten height to `bottom_bound - destination_y + 1`. A non-positive result returns 0.
+
+Left/top clipping therefore moves the source origin; right/bottom clipping only reduces the extent. The function builds a DirectDraw source RECT using exclusive right/bottom edges: `right = source_x + width` and `bottom = source_y + height`.
+
+## 2. DirectDraw call and HRESULT behavior
+
+For a visible rectangle, the function:
+
+- reads the source `IDirectDrawSurface` interface from `surface_record + 0x10`;
+- reads the destination surface interface from global `0x008ECE80`;
+- calls the destination interface's vtable slot `+0x1C`, corresponding to `IDirectDrawSurface::BltFast`;
+- passes destination X/Y, the source interface, the exclusive-edge source RECT, and flag `1` (`DDBLTFAST_SRCCOLORKEY`). It does not pass `DDBLTFAST_WAIT` (`0x10`).
 
 | HRESULT | Original behavior | Function return |
 |---|---|---:|
-| 0 (DD_OK) | Finish immediately | -1 |
-| 0x8876021C (DDERR_WASSTILLDRAWING) | Retry the same call, without a retry limit | eventual result |
-| 0x887601C2 (DDERR_SURFACELOST) | Call sub_0040DDD0 to mark restoration pending | 0 |
-| Any other nonzero result | Stop; no retry and no restore request | 0 |
+| `0` (`DD_OK`) | Finish immediately | `-1` |
+| `0x8876021C` (`DDERR_WASSTILLDRAWING`) | Retry the same call, without a retry limit | eventual result |
+| `0x887601C2` (`DDERR_SURFACELOST`) | Call `sub_0040DDD0` to mark restoration pending | `0` |
+| Other nonzero result | Stop; no retry and no restore request | `0` |
 
-The success value is the 32-bit all-ones value (-1), not 1. Fully clipped requests and other early exits also return 0.
+The success value is the 32-bit all-ones value (`-1`), not 1. Fully clipped requests also return 0 without calling DirectDraw.
 
-## 2. Lost-surface request is deferred
+## 3. Lost-surface request is deferred
 
-sub_0040DDD0 consists of one relevant store:
+`sub_0040DDD0` writes:
 
-MEM32(0x008ED550) = 0xFFFFFFFF
+```c
+MEM32(0x008ED550) = 0xFFFFFFFF;
+```
 
-It does not call IDirectDrawSurface::Restore. The main tick later observes the pending flag and calls sub_0040DDE0, which restores the global surfaces and walks the surface-record pool. The adapter therefore exposes a request_surface_restore callback; it must set the pending state, not perform restoration synchronously.
+It does not call `IDirectDrawSurface::Restore`. The main tick later observes the pending flag and calls `sub_0040DDE0`, which restores the global surfaces and walks the surface-record pool. The readable C backend's `request_surface_restore` callback represents this flag-setting request, not immediate restoration.
 
-## 3. Readable C adapter
+## 4. Readable C reconstruction
 
-The module manual_c/spinwin_bltfast.c reconstructs the call/result layer independently from the clipping and glyph-layout helpers.
+The complete operation is now exposed as `spinwin_direct_blit` in `manual_c/spinwin_bltfast.c`. It composes the existing independently tested clipping and BltFast helpers:
 
-- spinwin_execute_bltfast accepts an already-clipped SpinWinBlitRect and the source SpinWinSurfaceRecord. It reads the interface value at record +0x10, creates the exclusive-edge source RECT, calls a host-supplied backend with DDBLTFAST_SRCCOLORKEY (the original flag value 1), preserves the busy retry loop, requests deferred restoration on surface loss, and returns -1 only for DD_OK.
-- spinwin_bltfast_glyph_draw_callback adapts SpinWinGlyphDrawRequest values emitted by the existing clipped text visitors into spinwin_execute_bltfast.
-- SpinWinBltFastGlyphRenderer records draw requests, HRESULT attempts, successes, failures, and restore requests for tests and host-side inspection.
+- `spinwin_clip_blit_rect` performs the four-edge inclusive clipping and preserves the source origin for visible pixels.
+- `spinwin_execute_bltfast` builds the exclusive-edge source RECT, reads the source interface token at record `+0x10`, issues the host-backed BltFast call with flag 1, and models the original HRESULT responses.
+- `spinwin_direct_blit` ties the steps together in the original order and preserves the function's `-1` success / `0` no-draw-or-failure return convention. Its `SpinWinDirectBlitOutcome` exposes the clipping result, clipped rectangle, and BltFast result/attempt count for tests.
 
-The normal HLE implementation described in [DirectDraw HLE and SDL presentation](SPINWIN_DDRAW_HLE.md) handles this call synchronously in software and returns `DD_OK` for a valid blit; it does not normally produce the busy/lost-surface HRESULTs below. The adapter keeps the original game's retry/recovery behavior for alternate backends that can return them.
+The host-side call accepts a snapshot of the four guest clip-bound globals and a backend whose destination-surface token represents `0x008ECE80`. This keeps guest global access and COM/native object mapping outside the portable geometry module.
 
-The backend is intentionally a boundary, not a fake DirectDraw implementation. A Windows/HLE adapter must map the 32-bit destination/source interface tokens to its native surface objects and implement the two callbacks. The source-rectangle and HRESULT behavior remain independent of the host rendering API.
+The glyph draw callback remains available for bitmap-text rendering. Text visitors that already clip their glyph requests can continue to call `spinwin_execute_bltfast` directly; ordinary sprite callers can use `spinwin_direct_blit` to obtain the complete `sub_0040E0E0` behavior.
 
-Example composition with the previously recovered text pipeline:
+## 5. Build and tests
 
-~~~c
-SpinWinBltFastGlyphRenderer renderer;
-spinwin_bltfast_glyph_renderer_init(&renderer, &backend);
+Run these strict-C11 tests from `docs/analysis/manual_c`:
 
-spinwin_visit_clipped_bitmap_glyph_draws(
-    text, font_surface_record, glyph_records, glyph_count,
-    character_base, x, y, letter_spacing, &clip_bounds,
-    spinwin_bltfast_glyph_draw_callback, &renderer);
-~~~
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_blit_clip.c test_spinwin_blit_clip.c \
+  -o test_spinwin_blit_clip
+./test_spinwin_blit_clip
 
-The visitor performs clipping first; the BltFast callback then executes each visible request.
-
-Build the isolated adapter test from docs/analysis/manual_c:
-
-~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_bltfast.c test_spinwin_bltfast.c -o test_spinwin_bltfast
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_bltfast.c test_spinwin_bltfast.c \
+  -o test_spinwin_bltfast
 ./test_spinwin_bltfast
-~~~
 
-The tests verify exact call arguments and the original source-colour-key flag, source-RECT construction, success return value, busy retry, deferred lost-surface request, other-error behavior, glyph callback adaptation, and invalid-rectangle rejection.
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_blit_clip.c spinwin_bltfast.c test_spinwin_direct_blit.c \
+  -o test_spinwin_direct_blit
+./test_spinwin_direct_blit
+```
 
-## 4. Limits
+The complete-function test covers all four clipping edges, combined corner clipping, inclusive boundary equality, fully invisible rectangles, exact BltFast arguments, busy retries, and deferred lost-surface requests.
 
-- This is a platform-neutral call adapter. It does not implement COM vtables, the real HLE software blitter, Android SDL rendering, or device lifecycle.
-- The C helper expects the caller to supply an already-clipped rectangle. Use spinwin_visit_clipped_bitmap_glyph_draws or spinwin_visit_clipped_centered_bitmap_glyph_draws for text, or call the existing spinwin_clip_blit_rect first for other sprites.
-- The original busy retry has no limit. The C helper deliberately preserves that behavior; a backend that returns 0x8876021C forever will also retry forever.
-- The HLE source now has separate integration self-tests for the software copy, source-colour-key, self-overlap, validation, and nearest-neighbour paths. They were added but not executed in this environment because the integrated HLE self-test build requires SDL2 and SDL2_ttf development packages.
-- None of this manual C adapter is linked into the generated recomp or Android build. No APK or device test was performed.
+## 6. Limits
+
+- This is a platform-neutral adapter. It does not implement COM vtables, the real HLE software blitter, Android SDL rendering, or device lifecycle.
+- The existing host clipping primitive uses 64-bit intermediate arithmetic and rejects values that cannot be represented safely. The original x86 instructions perform 32-bit arithmetic; ordinary in-viewport coordinates match, while malformed extreme-overflow inputs are deliberately guarded on the host side.
+- The original busy retry has no limit. The C helper deliberately preserves that behavior; a backend that returns `0x8876021C` forever will also retry forever.
+- None of this manual C code is linked into the generated recomp or Android build. No APK or device test was performed.
