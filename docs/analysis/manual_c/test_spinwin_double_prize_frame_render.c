@@ -174,6 +174,34 @@ static void test_control_hit_regions_are_half_open_and_actions_are_requests(void
            SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH_UNMODELED);
 }
 
+static void test_toggle_control_hit_region_requires_toggle_flag(void)
+{
+    SpinWinDoublePrizeFrameRenderInput input;
+    SpinWinDoublePrizeFrameRenderPlan plan;
+    uint8_t font_records[GLYPH_COUNT * SPINWIN_GLYPH_RECORD_STRIDE] = {0U};
+
+    init_input(&input, font_records);
+    input.input_object_is_current = 1U;
+    input.left_click_is_active = 1U;
+    input.input_object_x = 10;
+    input.input_object_y = 20;
+    input.cursor_x_8ecb88 = 490;
+    input.cursor_y_8ecb8c = 360;
+
+    input.show_toggle_badge_8eb1c0 = 0U;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.controls[0].hovered == 0U);
+    assert(plan.controls[0].clicked == 0U);
+    assert(plan.selection_flag_8eb1c4_written == 0U);
+
+    input.show_toggle_badge_8eb1c0 = 1U;
+    plan = spinwin_double_prize_frame_render_plan(&input);
+    assert(plan.controls[0].hovered == 1U);
+    assert(plan.controls[0].clicked == 1U);
+    assert(plan.controls[0].action == SPINWIN_DOUBLE_PRIZE_CONTROL_SET_SELECTION_FLAG);
+    assert(plan.selection_flag_8eb1c4_written == 1U);
+}
+
 static void test_text_branch_selection_and_font_metric_placement(void)
 {
     SpinWinDoublePrizeFrameRenderInput input;
@@ -274,6 +302,7 @@ int main(void)
     test_ticker_threshold_and_reset();
     test_ring_phase_rotation_and_glyph_increment();
     test_control_hit_regions_are_half_open_and_actions_are_requests();
+    test_toggle_control_hit_region_requires_toggle_flag();
     test_text_branch_selection_and_font_metric_placement();
     test_pending_credit_text_blink_gate();
     test_multiplier_badge_and_toggle_phase();
