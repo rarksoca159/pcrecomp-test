@@ -186,7 +186,8 @@ static void test_popup_open_requests_preserve_object_slots_and_bounds(void)
     assert(request.creation_requested == 1U);
     assert(request.object_storage_global_address == UINT32_C(0x008EAD88));
     assert(request.occupied_slot_global_address == UINT32_C(0x008EAD8C));
-    assert(request.callback_entry_address == UINT32_C(0x00403DF0));
+    assert(request.opener_function_address == UINT32_C(0x00403D60));
+    assert(request.callback_entry_address == UINT32_C(0x004038D0));
     assert(request.x == 166 && request.y == 153);
     assert(request.width == 309 && request.height == 174);
 
@@ -196,20 +197,30 @@ static void test_popup_open_requests_preserve_object_slots_and_bounds(void)
     assert(request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
 
     request = spinwin_double_prize_popup_open_request(
-        SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL, 0U);
+        SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL, 0U);
     assert(request.creation_requested == 1U);
     assert(request.object_storage_global_address == UINT32_C(0x008EAC58));
     assert(request.occupied_slot_global_address == UINT32_C(0x008EAC5C));
-    assert(request.callback_entry_address == UINT32_C(0x00403FC0));
+    assert(request.opener_function_address == UINT32_C(0x00403F30));
+    assert(request.callback_entry_address == UINT32_C(0x00403DF0));
     assert(request.x == 166 && request.y == 149);
     assert(request.width == 309 && request.height == 182);
+
+    request = spinwin_double_prize_popup_open_request(
+        SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL, 0U);
+    assert(request.creation_requested == 1U);
+    assert(request.object_storage_global_address == UINT32_C(0x008EADD8));
+    assert(request.occupied_slot_global_address == UINT32_C(0x008EADDC));
+    assert(request.opener_function_address == UINT32_C(0x00404340));
+    assert(request.callback_entry_address == UINT32_C(0x00403FC0));
+    assert(request.x == 166 && request.y == 165);
+    assert(request.width == 309 && request.height == 151);
 
     request = spinwin_double_prize_popup_open_request(
         SPINWIN_DOUBLE_PRIZE_POPUP_NONE, 0U);
     assert(request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_NONE);
     assert(request.creation_requested == 0U);
 }
-
 static void test_null_input_is_rejected(void)
 {
     SpinWinDoublePrizeSpecialResult result =
