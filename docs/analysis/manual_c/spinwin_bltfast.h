@@ -95,6 +95,18 @@ int32_t spinwin_direct_blit(
     SpinWinDirectBlitOutcome *outcome);
 
 /*
+ * Reuses the same clip and HRESULT policy with caller-selected BltFast flags.
+ * sub_0040DFB0 uses 0; sub_0040E0E0 uses DDBLTFAST_SRCCOLORKEY (1).
+ */
+int32_t spinwin_direct_blit_with_flags(
+    const SpinWinClipBounds *bounds,
+    const SpinWinBlitRect *requested_rect,
+    const SpinWinSurfaceRecord *source_record,
+    const SpinWinBltFastBackend *backend,
+    uint32_t flags,
+    SpinWinDirectBlitOutcome *outcome);
+
+/*
  * Reconstructs the call/result portion of sub_0040E0E0 for an already-clipped
  * destination/source rectangle. The source record's COM interface token is
  * read from +0x10. The source RECT has exclusive right/bottom edges. The
@@ -104,6 +116,13 @@ int32_t spinwin_execute_bltfast(
     const SpinWinBlitRect *clipped_rect,
     const SpinWinSurfaceRecord *source_record,
     const SpinWinBltFastBackend *backend,
+    SpinWinBltFastOutcome *outcome);
+
+int32_t spinwin_execute_bltfast_with_flags(
+    const SpinWinBlitRect *clipped_rect,
+    const SpinWinSurfaceRecord *source_record,
+    const SpinWinBltFastBackend *backend,
+    uint32_t flags,
     SpinWinBltFastOutcome *outcome);
 
 void spinwin_bltfast_glyph_renderer_init(

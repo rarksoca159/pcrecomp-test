@@ -102,11 +102,14 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/spinwin_surface_pool_release_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_surface_restore_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_rect_fill_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_opaque_bltfast_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_rect_border_entry.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_surface_pool.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_surface_pool_release.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_surface_restore.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_rect_fill.c
+    ${SPINWIN_MANUAL_C_DIR}/spinwin_blit_clip.c
+    ${SPINWIN_MANUAL_C_DIR}/spinwin_bltfast.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_rect_border.c
     ${SPINWIN_MANUAL_C_DIR}/spinwin_directdraw_create_surface.c
     ${SPINWIN_HLE_DIR}/d3d.c

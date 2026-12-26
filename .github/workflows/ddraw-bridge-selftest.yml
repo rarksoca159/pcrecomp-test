@@ -11,6 +11,14 @@ on:
       - "runtime/win32hle/spinwin_surface_pool_release_entry.c"
       - "runtime/win32hle/spinwin_surface_restore_entry.c"
       - "runtime/win32hle/spinwin_rect_fill_entry.c"
+      - "runtime/win32hle/spinwin_opaque_bltfast_entry.c"
+      - "docs/analysis/manual_c/spinwin_blit_clip.c"
+      - "docs/analysis/manual_c/spinwin_blit_clip.h"
+      - "docs/analysis/manual_c/spinwin_bltfast.c"
+      - "docs/analysis/manual_c/spinwin_bltfast.h"
+      - "docs/analysis/manual_c/test_spinwin_opaque_blit.c"
+      - "docs/analysis/SPINWIN_OPAQUE_BLIT.md"
+      - "runtime/win32hle/ddraw_selftest.c"
       - "runtime/win32hle/spinwin_rect_border_entry.c"
       - "docs/analysis/manual_c/spinwin_rect_border.c"
       - "docs/analysis/manual_c/spinwin_rect_border.h"
@@ -67,6 +75,8 @@ jobs:
             $MANUAL_C/spinwin_surface_pool_release.c \
             $MANUAL_C/spinwin_surface_restore.c \
             $MANUAL_C/spinwin_rect_fill.c \
+            $MANUAL_C/spinwin_blit_clip.c \
+            $MANUAL_C/spinwin_bltfast.c \
             $MANUAL_C/spinwin_rect_border.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
@@ -103,6 +113,18 @@ jobs:
 
       - name: Run strict-C11 rectangle-border tests
         run: /tmp/spinwin-rect-border-selftest
+
+      - name: Build strict-C11 opaque BltFast tests
+        run: |
+          MANUAL_C=docs/analysis/manual_c
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I$MANUAL_C \
+            $MANUAL_C/spinwin_blit_clip.c \
+            $MANUAL_C/spinwin_bltfast.c \
+            $MANUAL_C/test_spinwin_opaque_blit.c \
+            -o /tmp/spinwin-opaque-blit-selftest
+
+      - name: Run strict-C11 opaque BltFast tests
+        run: /tmp/spinwin-opaque-blit-selftest
 
       - name: Run DirectDraw HLE selftest
         run: |

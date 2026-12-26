@@ -27,9 +27,8 @@ int spinwin_clip_blit_rect(const SpinWinClipBounds *bounds,
         return -1;
     }
 
-    if (rect->width <= 0 || rect->height <= 0) {
-        return 0;
-    }
+    /* The original has no unconditional positive-size check. Degenerate
+       extents reach BltFast unless edge clipping empties them. */
 
     destination_x = rect->destination_x;
     destination_y = rect->destination_y;

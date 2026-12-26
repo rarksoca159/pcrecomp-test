@@ -24,8 +24,7 @@ static int make_source_rect(const SpinWinBlitRect *blit,
     int64_t right;
     int64_t bottom;
 
-    if (blit == NULL || source_rect == NULL ||
-        blit->width <= 0 || blit->height <= 0) {
+    if (blit == NULL || source_rect == NULL) {
         return 0;
     }
 
@@ -49,6 +48,19 @@ int32_t spinwin_direct_blit(
     const SpinWinBlitRect *requested_rect,
     const SpinWinSurfaceRecord *source_record,
     const SpinWinBltFastBackend *backend,
+    SpinWinDirectBlitOutcome *outcome)
+{
+    return spinwin_direct_blit_with_flags(
+        bounds, requested_rect, source_record, backend,
+        SPINWIN_DDBLTFAST_SRCCOLORKEY, outcome);
+}
+
+int32_t spinwin_direct_blit_with_flags(
+    const SpinWinClipBounds *bounds,
+    const SpinWinBlitRect *requested_rect,
+    const SpinWinSurfaceRecord *source_record,
+    const SpinWinBltFastBackend *backend,
+    uint32_t flags,
     SpinWinDirectBlitOutcome *outcome)
 {
     SpinWinDirectBlitOutcome local_outcome = {0};
@@ -75,8 +87,9 @@ int32_t spinwin_direct_blit(
     }
 
     local_outcome.clipped_rect = clipped_rect;
-    blit_result = spinwin_execute_bltfast(
-        &clipped_rect, source_record, backend, &local_outcome.bltfast);
+    blit_result = spinwin_execute_bltfast_with_flags(
+        &clipped_rect, source_record, backend, flags,
+        &local_outcome.bltfast);
 
     if (outcome != NULL) {
         *outcome = local_outcome;
@@ -88,6 +101,18 @@ int32_t spinwin_execute_bltfast(
     const SpinWinBlitRect *clipped_rect,
     const SpinWinSurfaceRecord *source_record,
     const SpinWinBltFastBackend *backend,
+    SpinWinBltFastOutcome *outcome)
+{
+    return spinwin_execute_bltfast_with_flags(
+        clipped_rect, source_record, backend,
+        SPINWIN_DDBLTFAST_SRCCOLORKEY, outcome);
+}
+
+int32_t spinwin_execute_bltfast_with_flags(
+    const SpinWinBlitRect *clipped_rect,
+    const SpinWinSurfaceRecord *source_record,
+    const SpinWinBltFastBackend *backend,
+    uint32_t flags,
     SpinWinBltFastOutcome *outcome)
 {
     SpinWinDirectDrawRect source_rect;
@@ -114,7 +139,7 @@ int32_t spinwin_execute_bltfast(
             (uint32_t)clipped_rect->destination_y,
             source_record->guest_surface_interface,
             &source_rect,
-            SPINWIN_DDBLTFAST_SRCCOLORKEY);
+            flags);
         ++local_outcome.attempts;
         local_outcome.hresult = hresult;
 
