@@ -14,7 +14,7 @@ static SpinWinDoublePrizePopupHitTestInput make_hit_input(
     input.object_x = 100;
     input.object_y = 200;
     input.object_width = 309;
-    input.object_height = kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL
+    input.object_height = kind == SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL
                               ? 174 : 182;
     input.input_state_8ec410 = 1U;
     return input;
