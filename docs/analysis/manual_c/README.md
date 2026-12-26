@@ -21,6 +21,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_choose_display_toggle` | part of `sub_00403C6E` / `sub_0040F520` | Reconstructs the fullscreen-to-windowed 24-bpp and windowed-to-fullscreen 16-bpp toggle requests. |
 | `spinwin_plan_display_transition` | `sub_0040F520` | Reconstructs FMOD pause/resume, old-mode teardown, saved window origin, requested global writes, DirectDraw setup selection, the low-color fallback, exact-flag `ShowCursor` gating, and the final resource/input cleanup calls. |
 | `spinwin_input_reset` | `sub_0040EED0` | Clears the 256-byte virtual-key state table at `0x008ECD74` and nine address-named transient DWORD globals. |
+| `spinwin_input_update_step` | `sub_0040F000` | Reconstructs cursor polling/conversion, the normal 256-key state transition, text-entry Return/Escape/Backspace priority, buffer length and printable-byte filtering, and the callback requests. |
 | `spinwin_release_registered_surfaces` | `sub_0040CB80` / `sub_0040DC60` | Releases each named resource object's two surface-record references across the 256-entry registry, preserving release order and clearing record/object fields. |
 | `spinwin_pack_rgb_for_depth` | `sub_00410200` | Packs RGB into 15-bpp RGB555, 16-bpp RGB565, or 24/32-bpp `0xRRGGBB`, preserving the helper's fallback values. |
 | `spinwin_mirror_rect_horizontal` | `sub_0040C5F0` | Mirrors 15/16-, 24-, or 32-bpp pixel rectangles one row at a time while respecting row stride. |
@@ -711,4 +712,15 @@ Build and run this test from this directory:
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_ui_constructor_catalog.c test_spinwin_ui_constructor_catalog.c -o test_spinwin_ui_constructor_catalog
 ./test_spinwin_ui_constructor_catalog
+~~~
+
+
+Build the full input-update test with strict C11. The keyboard reset is shared with the input-reset module:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_input_reset.c spinwin_input_update.c \
+  test_spinwin_input_update.c \
+  -o test_spinwin_input_update
+./test_spinwin_input_update
 ~~~
