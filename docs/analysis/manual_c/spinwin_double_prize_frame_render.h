@@ -2,6 +2,7 @@
 #define SPINWIN_DOUBLE_PRIZE_FRAME_RENDER_H
 
 #include "spinwin_text_metrics.h"
+#include "spinwin_double_prize_control.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -44,7 +45,7 @@ typedef enum SpinWinDoublePrizeControlAction {
     SPINWIN_DOUBLE_PRIZE_CONTROL_SET_SELECTION_FLAG,
     SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403D60,
     SPINWIN_DOUBLE_PRIZE_CONTROL_CALL_00403F30,
-    SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH_UNMODELED
+    SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH
 } SpinWinDoublePrizeControlAction;
 
 typedef struct SpinWinDoublePrizeControlResult {
@@ -93,6 +94,11 @@ typedef struct SpinWinDoublePrizeFrameRenderInput {
     int32_t spins_remaining_8ead34;
     uint32_t multiplier_owned_8ea7c0;
     int32_t credit_balance_8eac4c;
+    int32_t leaderboard_scores[SPINWIN_DOUBLE_PRIZE_LEADERBOARD_SIZE];
+    uint32_t alternate_path_flag_8eae7c;
+    uint32_t input_reset_active_8ed564;
+    uint32_t input_reset_callback_present_8ecef4;
+    uint32_t prices_message_busy_8ea7b0;
 
     const uint8_t *font_glyph_records;
     size_t font_glyph_count;
@@ -110,6 +116,7 @@ typedef struct SpinWinDoublePrizeFrameRenderPlan {
     SpinWinDoublePrizeTextRequest texts[SPINWIN_DOUBLE_PRIZE_RENDER_MAX_TEXTS];
     size_t text_count;
     SpinWinDoublePrizeControlResult controls[SPINWIN_DOUBLE_PRIZE_RENDER_MAX_CONTROLS];
+    SpinWinDoublePrizeSpecialResult fourth_control_result;
 
     int32_t frame_variant_after_render;
     int32_t ticker_counter_after_render;
