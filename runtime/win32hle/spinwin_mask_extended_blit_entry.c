@@ -1,6 +1,7 @@
 /* Live replacement for SpinWin.exe sub_0040E780. */
 #include "win32hle.h"
 #include "spinwin_mask_extended_blit.h"
+#include "spinwin_mask_blit.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -36,6 +37,8 @@ static void submit_mask_piece(uint32_t *call_stack,
 
 void sub_0040E780(void)
 {
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     uint32_t entry_esp;
     uint32_t saved_ebx, saved_ebp, saved_esi, saved_edi;
     uint32_t scratch_mark = 0U;
