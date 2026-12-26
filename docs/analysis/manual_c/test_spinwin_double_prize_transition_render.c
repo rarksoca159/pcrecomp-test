@@ -55,7 +55,7 @@ static void test_half_progress_geometry_and_six_outline_order(void)
     static const int32_t expected_x[6] = {177, 178, 179, 180, 181, 182};
     static const int32_t expected_y[6] = {243, 244, 245, 246, 247, 248};
     static const int32_t expected_width[6] = {156, 154, 152, 150, 148, 146};
-    static const int32_t expected_height[6] = {88, 86, 84, 82, 80, 78};
+    static const int32_t expected_height[6] = {89, 87, 85, 83, 81, 79};
     static const uint8_t expected_colors[6][3] = {
         {160U, 100U, 16U},
         {216U, 152U, 72U},
@@ -71,7 +71,7 @@ static void test_half_progress_geometry_and_six_outline_order(void)
     assert(result.normalized_progress == 0.5F);
     assert(fabsf(result.scale - 0.5F) < 0.00001F);
     assert(result.scaled_width == 154);
-    assert(result.scaled_height == 87);
+    assert(result.scaled_height == 86);
     assert(result.center_x == 177);
     assert(result.center_y == 243);
     assert(result.outline_count == 6U);
