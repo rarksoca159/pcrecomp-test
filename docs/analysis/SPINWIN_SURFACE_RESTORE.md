@@ -25,12 +25,12 @@ The wrapper validates its host pointers before making any calls. This is defensi
 
 Build the isolated test with strict C11:
 
-\`\`\`sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_surface_restore.c test_spinwin_surface_restore.c \\
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_restore.c test_spinwin_surface_restore.c \
   -o test_spinwin_surface_restore
 ./test_spinwin_surface_restore
-\`\`\`
+```
 
 The five tests cover call order, both record eligibility fields, an ungated direct invocation, duplicate interface tokens, the unconditional full scan/flag clear, and host-side invalid arguments. They do not invoke DirectDraw or validate behavior on Android.
 

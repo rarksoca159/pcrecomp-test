@@ -862,15 +862,15 @@ See [SPINWIN_SPRITE_PIPELINE.md](../SPINWIN_SPRITE_PIPELINE.md) for the call cha
 
 ## Deferred DirectDraw surface restoration
 
-\`spinwin_restore_surfaces\` reconstructs \`sub_0040DDE0\`. It restores the two standalone surface pointers first, walks all 64 pool records in order, and calls the Restore adapter only when both the occupied marker and interface pointer are nonzero. The guest ignores Restore HRESULTs and clears the pending flag only after the pass.
+`spinwin_restore_surfaces` reconstructs `sub_0040DDE0`. It restores the two standalone surface pointers first, walks all 64 pool records in order, and calls the Restore adapter only when both the occupied marker and interface pointer are nonzero. The guest ignores Restore HRESULTs and clears the pending flag only after the pass.
 
 Build and run the strict-C11 test:
 
-\`\`\`sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_surface_restore.c test_spinwin_surface_restore.c \\
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_surface_restore.c test_spinwin_surface_restore.c \
   -o test_spinwin_surface_restore
 ./test_spinwin_surface_restore
-\`\`\`
+```
 
 See [SPINWIN_SURFACE_RESTORE.md](../SPINWIN_SURFACE_RESTORE.md) for the instruction-level evidence and five focused tests.
