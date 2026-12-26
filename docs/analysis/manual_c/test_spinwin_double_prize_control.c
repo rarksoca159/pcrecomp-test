@@ -177,6 +177,39 @@ static void test_new_record_cleanup_runs_even_if_prices_banner_is_busy(void)
     assert(result.resets_prices_message_timer == 0U);
 }
 
+static void test_popup_open_requests_preserve_object_slots_and_bounds(void)
+{
+    SpinWinDoublePrizePopupRequest request;
+
+    request = spinwin_double_prize_popup_open_request(
+        SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL, 0U);
+    assert(request.creation_requested == 1U);
+    assert(request.object_storage_global_address == UINT32_C(0x008EAD88));
+    assert(request.occupied_slot_global_address == UINT32_C(0x008EAD8C));
+    assert(request.callback_entry_address == UINT32_C(0x00403DF0));
+    assert(request.x == 166 && request.y == 153);
+    assert(request.width == 309 && request.height == 174);
+
+    request = spinwin_double_prize_popup_open_request(
+        SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL, 1U);
+    assert(request.creation_requested == 0U);
+    assert(request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL);
+
+    request = spinwin_double_prize_popup_open_request(
+        SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL, 0U);
+    assert(request.creation_requested == 1U);
+    assert(request.object_storage_global_address == UINT32_C(0x008EAC58));
+    assert(request.occupied_slot_global_address == UINT32_C(0x008EAC5C));
+    assert(request.callback_entry_address == UINT32_C(0x00403FC0));
+    assert(request.x == 166 && request.y == 149);
+    assert(request.width == 309 && request.height == 182);
+
+    request = spinwin_double_prize_popup_open_request(
+        SPINWIN_DOUBLE_PRIZE_POPUP_NONE, 0U);
+    assert(request.kind == SPINWIN_DOUBLE_PRIZE_POPUP_NONE);
+    assert(request.creation_requested == 0U);
+}
+
 static void test_null_input_is_rejected(void)
 {
     SpinWinDoublePrizeSpecialResult result =
@@ -195,6 +228,7 @@ int main(void)
     test_nonrecord_result_deletes_only_single_pointer();
     test_new_record_releases_four_objects_and_starts_prices_banner();
     test_new_record_cleanup_runs_even_if_prices_banner_is_busy();
+    test_popup_open_requests_preserve_object_slots_and_bounds();
     test_null_input_is_rejected();
 
     puts("SpinWin 2x Prize special-control tests: PASS");
