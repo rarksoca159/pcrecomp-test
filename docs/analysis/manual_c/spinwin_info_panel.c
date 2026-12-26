@@ -233,10 +233,12 @@ SpinWinInfoPanelResult spinwin_info_panel_callback_step(
         result.requests_fade_close_403830 = 1U;
     }
 
-    /* The outside-click path checks current-object, full-panel, input-state
-       and mouse-state, but does not test the dispatch gate at +0x758. */
-    if (input->object_is_current_8ec48c != 0U &&
-        inside_full_panel(input) == 0 &&
+    /* sub_0040B6F0 returns false when this object is inactive OR when the
+       cursor is outside its full-panel rectangle. The caller then applies
+       the mouse-down dismissal edge without a separate active-object test;
+       it also does not test the dispatch gate at +0x758. */
+    if ((input->object_is_current_8ec48c == 0U ||
+         inside_full_panel(input) == 0) &&
         input->input_state_8ec410 == 0U &&
         input->mouse_state_8ec768 != 0U) {
         result.requests_fade_close_403830 = 1U;
