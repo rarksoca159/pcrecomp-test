@@ -82,6 +82,10 @@ sub_0040F520 performs the transition. It pauses the imported FMOD function _FSOU
 
 It then writes the requested mode flag and bit depth, calls sub_0040D3A0 for fullscreen or sub_0040D750 for windowed, and adjusts ShowCursor only if the fullscreen flag changed: FALSE when entering fullscreen, TRUE when returning to windowed mode. Finally it runs sub_0040CB50 and sub_0040EED0, then calls _FSOUND_SetPaused@8 with (-1000, 0) to resume the same FMOD channel/group selector. The numeric selector is recorded as observed; its symbolic FMOD meaning is not inferred here.
 
+The transition's post-setup cursor test compares the saved old DWORD against the mode flag *after* the setup function returns; it is not merely a comparison of fullscreen/non-fullscreen booleans. Therefore, even when both old and new values are nonzero, different raw values cause a `ShowCursor(FALSE)` call. The function also performs teardown and setup when the old and requested mode flags are equal; only the cursor call is skipped.
+
+There is an important nested branch when `sub_0040F520` requests windowed mode. `sub_0040D750` queries desktop `BITSPIXEL` itself. Below 15, it overwrites `0x008ECCB0` with 16 and `0x008ED55C` with -1, then calls the fullscreen initializer `sub_0040D3A0`. At 15 or above, it stays windowed and replaces `0x008ECCB0` with the off-screen surface's `DDPIXELFORMAT.dwRGBBitCount`. Because the transition compares the old flag after that initializer returns, the low-color fallback can change the cursor decision relative to the initially requested flag.
+
 sub_0040F5D0 is the higher-level cleanup path. It calls sub_0040D290 to apply two saved SystemParametersInfoA settings (raw action IDs 0x3B and 0x33) when the corresponding flag is set, then runs a multi-subsystem cleanup routine at 0x00414190. If the game is still in fullscreen mode it asks sub_0040F520 to return to windowed mode at 24 bpp. It then releases the 64-entry surface-record table through sub_0040DC80 and chooses DirectDraw teardown based on the final mode flag.
 
 The table at 0x008ED050 contains 64 records with a 0x14-byte stride. sub_0040DC80 visits all 64 records; sub_0040DC60 releases the COM pointer at record offset +0x10 and clears that pointer and the record's first DWORD. The related surface-restore loop in sub_0040DDE0 covers the same 64-record range. A separate 256-pointer named-resource registry spans 0x008EC77C through (but not including) 0x008ECB7C, stepping by four bytes. sub_0040CB80 visits all 256 entries during mode changes and releases any surface records referenced by object offsets +0x1C and +0x34. Those fields point to records in the separate 64-slot surface pool; they are not themselves COM interface pointers. See SPINWIN_RESOURCE_OBJECTS.md for the object layout, lookup path, and record ownership.
@@ -90,15 +94,22 @@ This confirms that the executable uses the FMOD import during display transition
 
 ## 6. Readable C experiment
 
-The analysis-only manual C module now includes spinwin_choose_display_plan(). It captures the desktop-depth branch and the observed DirectDraw surface descriptor constants in a normal C structure. It does not call DirectDraw, create windows, or replace the runtime implementation.
+The analysis-only manual C modules now include `spinwin_choose_display_plan()` and `spinwin_plan_display_transition()`. The first captures the desktop-depth branch and observed DirectDraw surface descriptor constants. The second models the call sequence of `sub_0040F520`, including its low-color fallback through `sub_0040D750`, cursor-visibility comparison against the final mode flag, and the FMOD/resource/input cleanup order. Neither helper calls DirectDraw, Windows APIs, or FMOD; both return plans only and do not replace the runtime implementation.
 
-Build its isolated test from docs/analysis/manual_c:
+Build the isolated tests from docs/analysis/manual_c:
 
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
   spinwin_display_plan.c test_spinwin_display_plan.c \
   -o test_spinwin_display_plan
 ./test_spinwin_display_plan
+~~~
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_display_transition.c test_spinwin_display_transition.c \
+  -o test_spinwin_display_transition
+./test_spinwin_display_transition
 ~~~
 
 ## 7. Remaining limits
