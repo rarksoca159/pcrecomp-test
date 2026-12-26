@@ -883,8 +883,8 @@ See [SPINWIN_SURFACE_RESTORE.md](../SPINWIN_SURFACE_RESTORE.md) for the instruct
 Build and run the strict-C11 tests:
 
 ```sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_display_teardown.c test_spinwin_display_teardown.c \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_display_teardown.c test_spinwin_display_teardown.c \
   -o test_spinwin_display_teardown
 ./test_spinwin_display_teardown
 ```

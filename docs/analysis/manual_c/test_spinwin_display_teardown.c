@@ -49,9 +49,9 @@ static int event_is(const TeardownTrace *trace, size_t index,
 static int test_mode_teardown_restores_mode_then_releases_front_and_ddraw(void)
 {
     SpinWinDisplayTeardownState state = {
-        UINT32_C(0xDDA0), UINT32_C(0xSURF2), UINT32_C(0xSURF1), UINT32_C(0xCLIP)
+        UINT32_C(0xDDA0), 0U, 0U, 0U
     };
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     size_t calls = 0U;
 
@@ -78,7 +78,7 @@ static int test_mode_teardown_leaves_secondary_surface_when_front_is_null(void)
     SpinWinDisplayTeardownState state = {
         UINT32_C(0xDDA1), UINT32_C(0x221), 0U, UINT32_C(0x331)
     };
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     size_t calls = 0U;
 
@@ -100,7 +100,7 @@ static int test_mode_teardown_is_noop_without_directdraw(void)
         0U, UINT32_C(0x222), UINT32_C(0x112), UINT32_C(0x332)
     };
     const SpinWinDisplayTeardownState original = state;
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     size_t calls = 99U;
 
@@ -116,7 +116,7 @@ static int test_shutdown_releases_secondary_then_detaches_front_clipper(void)
     SpinWinDisplayTeardownState state = {
         UINT32_C(0xDDA2), UINT32_C(0x222), UINT32_C(0x112), UINT32_C(0x332)
     };
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     size_t calls = 0U;
 
@@ -139,7 +139,7 @@ static int test_shutdown_releases_secondary_even_when_front_is_null(void)
     SpinWinDisplayTeardownState state = {
         UINT32_C(0xDDA3), UINT32_C(0x223), 0U, UINT32_C(0x333)
     };
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     size_t calls = 0U;
 
@@ -159,7 +159,7 @@ static int test_shutdown_detaches_clipper_even_if_clipper_global_is_null(void)
     SpinWinDisplayTeardownState state = {
         UINT32_C(0xDDA4), 0U, UINT32_C(0x114), 0U
     };
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     size_t calls = 0U;
 
@@ -179,7 +179,7 @@ static int test_shutdown_is_noop_without_directdraw(void)
         0U, UINT32_C(0x224), UINT32_C(0x115), UINT32_C(0x334)
     };
     const SpinWinDisplayTeardownState original = state;
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     size_t calls = 99U;
 
@@ -196,7 +196,7 @@ static int test_invalid_arguments_fail_without_mutating_state(void)
         UINT32_C(0xDDA5), UINT32_C(0x225), UINT32_C(0x116), UINT32_C(0x335)
     };
     const SpinWinDisplayTeardownState original = state;
-    TeardownTrace trace = {{{0}}, 0U};
+    TeardownTrace trace = {0};
     SpinWinDisplayTeardownBackend backend = {record_call, &trace};
     SpinWinDisplayTeardownBackend missing_callback = {NULL, NULL};
     size_t calls = 99U;
