@@ -112,6 +112,7 @@ typedef struct SpinWinDoublePrizePopupCallbackInput {
     uint8_t close_region_hovered;
     uint8_t close_region_clicked;
     uint8_t escape_pressed;
+    uint8_t left_click_event;
     uint8_t outside_panel_left_click;
     uint8_t row1_hovered;
     uint8_t row1_clicked;
