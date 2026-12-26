@@ -103,3 +103,23 @@ The "Title" message string is at 0x00423A0C and is routed through the same sub_0
 ## Readable popup event-step extraction
 
 spinwin_double_prize_popup_callback_step models the deterministic event-2 results for both popup types. It returns base/hover glyphs, whether sub_00403830 should be called, the single-object or four-object release requests, the selected global writes, and the conditional Title-message request. Hit-test results and input edges remain explicit inputs so the helper does not invent the guest cursor or event system.
+
+
+## Popup hit-test extraction
+
+The hit-test rules are now reconstructed separately in `spinwin_double_prize_popup_hit_test`, with a composed entry point `spinwin_double_prize_popup_callback_step_from_hit_test` that sends derived hit flags into the previously extracted callback state model.
+
+The helper preserves the original object-active test against 0x008EC48C. The cursor comes from 0x008ECB88 / 0x008ECB8C; object origin and full-panel dimensions come from offsets +0x10, +0x14, +0x18, and +0x1C. The rectangle helper at sub_0040ACB0 uses half-open boundaries, so the left/top edges are included and right/bottom edges are excluded.
+
+| Region | Object-relative rectangle |
+|---|---:|
+| Both panels: close control | (280, 12, 18, 17) |
+| Title row 1 | (62, 45, 185, 20) |
+| Title row 2 | (62, 73, 185, 20) |
+| Title row 3 | (62, 101, 185, 20) |
+
+The click helper sub_0040AC80 accepts a click only when 0x008EC758 is zero, 0x008EC410 is nonzero, and 0x008EC768 is zero. This is distinct from the dismissal edge used by the info panel and title-panel outside-click branch: 0x008EC410 must be zero while 0x008EC768 is nonzero. The info callback applies that edge globally; the title callback applies it only when the full-panel rectangle test is false.
+
+The new helper takes snapshots of those global values and cursor/object fields as inputs. It returns hover/click flags only; the composed helper passes them to the callback planner while leaving Escape and popup state values explicit. It still does not instantiate popup objects, mutate guest globals, perform object cleanup, or call the fade-close routine.
+
+Strict-C11 tests cover each rectangle's half-open edges, all three title rows, inactive-object suppression, the separate click/dismiss gates, full-panel boundary behavior, and the composed callback-step path.
