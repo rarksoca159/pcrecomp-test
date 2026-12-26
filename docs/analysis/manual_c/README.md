@@ -615,7 +615,7 @@ The five object-relative, half-open hit regions (left/top included, right/bottom
 | Display-depth toggle | `(120,110,19,19)` |
 | Accept/close | `(102,139,93,20)` |
 
-All five hit tests require this object to equal `0x008EC48C`. The two sliders map cursor X to a clamped 0..255 value using the 155-pixel track. Slider A calls the `FSOUND_SetSFXMasterVolume` import and mirrors the value at `0x0041F070`; releasing that slider plays the sample handle stored at `0x008EA5E4`. Slider B calls `FSOUND_SetVolume` for both handles stored at `0x008EAC54` and `0x008EACD4`.
+All five hit tests require this object to equal `0x008EC48C`. While a slider is held, cursor X is normalized against the local 155-pixel track and clamped to 0..1; the callback writes the result to `0x0041F5B4` (slider A) or `0x0041F5B8` (slider B). It truncates the normalized fraction multiplied by 255 for the FMOD volume request. Slider A calls the `FSOUND_SetSFXMasterVolume` import and mirrors the value at `0x0041F070`; releasing that slider plays the sample handle stored at `0x008EA5E4`. Slider B calls `FSOUND_SetVolume` for both handles stored at `0x008EAC54` and `0x008EACD4`. The two glyph-`0x49` marker positions are calculated after the input updates, from the next stored fractions.
 
 The square toggle calls `GetDC(NULL)` and `GetDeviceCaps(hdc, 12)` (`BITSPIXEL`). It only proceeds when the signed return value is greater than 15. If `0x008ED55C` is nonzero it requests `sub_0040F520(24, 0)`; otherwise it requests `sub_0040F520(16, -1)`. Glyph `0x48` is drawn while that mode flag is nonzero.
 
