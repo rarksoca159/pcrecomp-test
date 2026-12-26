@@ -77,7 +77,7 @@ The left_click_is_active input represents the original click gate (0x008EC758 ==
 The callback draws one centered status label, followed by the credit balance:
 
 - If 0x008EAC3C is nonzero, format pending credits from 0x008EAD08 with %d; center at (230, 363) and use character base 12.
-- Otherwise, when 0x008EA718 < 4, format 0x008EF5A4 using %d; when the value is 1, or %d: otherwise; center at (228, 363) and use character base 12.
+- Otherwise, when 0x008EA718 < 4, format 0x0041F5A4 as "%d;" when that value is 1, or "%d:" otherwise; center at (228, 363) and use character base 12.
 - When 0x008EA718 >= 4, format spins remaining from 0x008EAD34 using %d= when the value is 1, or %d< otherwise; center at (228, 363) and use character base 12.
 - If 0x008EA7C0 is nonzero, draw multiplier glyph 0x2F at (214, 390).
 - Format the balance at 0x008EAC4C using %d; measure it with sub_004121B0 using character base 2 and zero spacing, then draw it right-aligned at X 618 - signed_width, Y 286.
