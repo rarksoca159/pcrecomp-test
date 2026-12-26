@@ -97,6 +97,19 @@ static int32_t finite_truncate_to_int(float value)
     return (int32_t)value;
 }
 
+static int32_t add_coordinate_offset(int32_t coordinate, int32_t offset)
+{
+    const int64_t sum = (int64_t)coordinate + (int64_t)offset;
+
+    if (sum < (int64_t)INT_MIN) {
+        return INT_MIN;
+    }
+    if (sum > (int64_t)INT_MAX) {
+        return INT_MAX;
+    }
+    return (int32_t)sum;
+}
+
 static int32_t slider_marker_x(int32_t object_x, float fraction)
 {
     const float local = (float)object_x - 1.0F + 128.0F +
@@ -120,7 +133,27 @@ SpinWinInfoPanelResult spinwin_info_panel_callback_step(
 
     result.valid = 1U;
     result.base_glyph = 0x46;
+    result.base_glyph_x = add_coordinate_offset(input->object_x, -1);
+    result.base_glyph_y = add_coordinate_offset(input->object_y, -1);
     result.close_glyph = 0x4F;
+    result.close_glyph_x = add_coordinate_offset(
+        result.base_glyph_x,
+        spinwin_info_panel_control_rect(SPINWIN_INFO_PANEL_CONTROL_CLOSE).x);
+    result.close_glyph_y = add_coordinate_offset(
+        result.base_glyph_y,
+        spinwin_info_panel_control_rect(SPINWIN_INFO_PANEL_CONTROL_CLOSE).y);
+    result.display_mode_glyph_x = add_coordinate_offset(
+        result.base_glyph_x,
+        spinwin_info_panel_control_rect(SPINWIN_INFO_PANEL_CONTROL_DISPLAY_MODE).x);
+    result.display_mode_glyph_y = add_coordinate_offset(
+        result.base_glyph_y,
+        spinwin_info_panel_control_rect(SPINWIN_INFO_PANEL_CONTROL_DISPLAY_MODE).y);
+    result.accept_glyph_x = add_coordinate_offset(
+        result.base_glyph_x,
+        spinwin_info_panel_control_rect(SPINWIN_INFO_PANEL_CONTROL_ACCEPT).x);
+    result.accept_glyph_y = add_coordinate_offset(
+        result.base_glyph_y,
+        spinwin_info_panel_control_rect(SPINWIN_INFO_PANEL_CONTROL_ACCEPT).y);
     result.draw_display_mode_glyph_48 =
         (uint8_t)(input->display_mode_state_8ed55c != 0U);
     result.draw_slider_marker_a = 1U;
