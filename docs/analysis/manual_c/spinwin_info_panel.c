@@ -68,7 +68,7 @@ static int32_t inside_full_panel(const SpinWinInfoPanelInput *input)
                          input->cursor_x, input->cursor_y, panel);
 }
 
-static int32_t slider_value_from_cursor(int32_t cursor_x, int32_t object_x)
+static float slider_fraction_from_cursor(int32_t cursor_x, int32_t object_x)
 {
     float normalized = ((float)cursor_x - ((float)object_x - 1.0F) -
                         (float)SPINWIN_INFO_PANEL_SLIDER_MIN_X) *
@@ -80,7 +80,12 @@ static int32_t slider_value_from_cursor(int32_t cursor_x, int32_t object_x)
         normalized = 1.0F;
     }
 
-    return (int32_t)(normalized *
+    return normalized;
+}
+
+static int32_t slider_value_from_fraction(float fraction)
+{
+    return (int32_t)(fraction *
                      (float)SPINWIN_INFO_PANEL_SLIDER_MAX_VALUE);
 }
 
@@ -120,15 +125,13 @@ SpinWinInfoPanelResult spinwin_info_panel_callback_step(
         (uint8_t)(input->display_mode_state_8ed55c != 0U);
     result.draw_slider_marker_a = 1U;
     result.draw_slider_marker_b = 1U;
-    result.slider_marker_a_x =
-        slider_marker_x(input->object_x, input->slider_a_fraction_41f5b4);
-    result.slider_marker_a_y = input->object_y - 1 + 53;
-    result.slider_marker_b_x =
-        slider_marker_x(input->object_x, input->slider_b_fraction_41f5b8);
-    result.slider_marker_b_y = input->object_y - 1 + 88;
 
     result.next_slider_a_state_3c = input->slider_a_state_3c;
     result.next_slider_b_state_38 = input->slider_b_state_38;
+    result.next_slider_a_fraction_41f5b4 =
+        input->slider_a_fraction_41f5b4;
+    result.next_slider_b_fraction_41f5b8 =
+        input->slider_b_fraction_41f5b8;
 
     for (i = 0U; i < (size_t)SPINWIN_INFO_PANEL_CONTROL_COUNT; ++i) {
         result.hovered[i] = (uint8_t)spinwin_info_panel_hit_test(
@@ -182,9 +185,13 @@ SpinWinInfoPanelResult spinwin_info_panel_callback_step(
             result.plays_slider_a_sound_8ea5e4 = 1U;
         }
         if (result.next_slider_a_state_3c != 0 && mouse_is_down != 0U) {
+            result.next_slider_a_fraction_41f5b4 =
+                slider_fraction_from_cursor(input->cursor_x, input->object_x);
+            result.writes_slider_a_fraction_41f5b4 = 1U;
             result.calls_fmod_sfx_master_volume = 1U;
-            result.sfx_master_volume_0_to_255 =
-                slider_value_from_cursor(input->cursor_x, input->object_x);
+            result.writes_sfx_master_volume_global_41f070 = 1U;
+            result.sfx_master_volume_0_to_255 = slider_value_from_fraction(
+                result.next_slider_a_fraction_41f5b4);
         }
     }
 
@@ -197,9 +204,12 @@ SpinWinInfoPanelResult spinwin_info_panel_callback_step(
             result.next_slider_b_state_38 = 0;
         }
         if (result.next_slider_b_state_38 != 0 && mouse_is_down != 0U) {
+            result.next_slider_b_fraction_41f5b8 =
+                slider_fraction_from_cursor(input->cursor_x, input->object_x);
+            result.writes_slider_b_fraction_41f5b8 = 1U;
             result.calls_fmod_volume_for_both_music_handles = 1U;
-            result.music_volume_0_to_255 =
-                slider_value_from_cursor(input->cursor_x, input->object_x);
+            result.music_volume_0_to_255 = slider_value_from_fraction(
+                result.next_slider_b_fraction_41f5b8);
         }
     }
 
@@ -235,6 +245,14 @@ SpinWinInfoPanelResult spinwin_info_panel_callback_step(
     if (input->escape_pressed != 0U) {
         result.requests_fade_close_403830 = 1U;
     }
+
+    /* Markers are drawn after the slider interaction code in the PE. */
+    result.slider_marker_a_x = slider_marker_x(
+        input->object_x, result.next_slider_a_fraction_41f5b4);
+    result.slider_marker_a_y = input->object_y - 1 + 53;
+    result.slider_marker_b_x = slider_marker_x(
+        input->object_x, result.next_slider_b_fraction_41f5b8);
+    result.slider_marker_b_y = input->object_y - 1 + 88;
 
     return result;
 }
