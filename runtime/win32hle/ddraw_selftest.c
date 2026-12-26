@@ -278,9 +278,9 @@ static uint32_t run_surface_pool_entry(uint32_t *guest_stack,
 {
     const uint32_t stack_va = hle_va(guest_stack) + 512U;
 
-    guest_stack[0] = UINT32_C(0xDEADC0DE);
-    guest_stack[1] = width;
-    guest_stack[2] = height;
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+    MEM32(stack_va + 4U) = width;
+    MEM32(stack_va + 8U) = height;
     g_esp = stack_va;
     sub_0040DBB0();
     ok("sub_0040DBB0 preserves its cdecl argument cleanup",
