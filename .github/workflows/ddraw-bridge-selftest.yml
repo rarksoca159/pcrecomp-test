@@ -9,9 +9,13 @@ on:
       - "runtime/win32hle/ddraw_bridge.h"
       - "runtime/win32hle/spinwin_surface_pool_entry.c"
       - "runtime/win32hle/spinwin_surface_pool_release_entry.c"
+      - "runtime/win32hle/spinwin_surface_restore_entry.c"
       - "docs/analysis/manual_c/spinwin_surface_pool.c"
       - "docs/analysis/manual_c/spinwin_surface_pool_release.c"
       - "docs/analysis/manual_c/spinwin_surface_pool_release.h"
+      - "docs/analysis/manual_c/spinwin_surface_restore.c"
+      - "docs/analysis/manual_c/spinwin_surface_restore.h"
+      - "docs/analysis/manual_c/test_spinwin_surface_restore.c"
       - "docs/analysis/manual_c/spinwin_directdraw_create_surface.c"
       - "runtime/win32hle/ddraw.c"
       - "runtime/win32hle/ddraw_selftest.c"
@@ -19,6 +23,8 @@ on:
       - "runtime/win32hle/host_lite.c"
       - "runtime/win32hle/guest_mem.c"
       - "android/app/src/main/cpp/CMakeLists.txt"
+      - "android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part05.c"
+      - "docs/analysis/SPINWIN_SURFACE_RESTORE.md"
       - ".github/workflows/ddraw-bridge-selftest.yml"
   workflow_dispatch:
 
@@ -51,6 +57,17 @@ jobs:
             $MANUAL_C/spinwin_surface_pool_release.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
+
+      - name: Build strict-C11 surface restore tests
+        run: |
+          MANUAL_C=docs/analysis/manual_c
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I$MANUAL_C \
+            $MANUAL_C/spinwin_surface_restore.c \
+            $MANUAL_C/test_spinwin_surface_restore.c \
+            -o /tmp/spinwin-surface-restore-selftest
+
+      - name: Run strict-C11 surface restore tests
+        run: /tmp/spinwin-surface-restore-selftest
 
       - name: Run DirectDraw HLE selftest
         run: |

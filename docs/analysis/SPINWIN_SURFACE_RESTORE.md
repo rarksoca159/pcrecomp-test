@@ -1,6 +1,6 @@
 # Spin & Win — deferred DirectDraw surface restoration
 
-> Reconstructed from the supplied SpinWin.exe. This is analysis documentation, not original source or Ghidra output. The companion C module is standalone and is not linked into the Android build.
+> Reconstructed from the supplied SpinWin.exe. This is analysis documentation, not original source or Ghidra output. The portable reconstruction is linked into the Android runtime through a small HLE adapter.
 
 ## sub_0040DDE0 control flow
 
@@ -32,6 +32,6 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_surface_restore
 ```
 
-The five tests cover call order, both record eligibility fields, an ungated direct invocation, duplicate interface tokens, the unconditional full scan/flag clear, and host-side invalid arguments. They do not invoke DirectDraw or validate behavior on Android.
+The five strict-C11 tests cover call order, both record eligibility fields, an ungated direct invocation, duplicate interface tokens, the unconditional full scan/flag clear, and host-side invalid arguments. The live adapter in runtime/win32hle/spinwin_surface_restore_entry.c maps the two global tokens and the 64-record guest table, dispatches IDirectDrawSurface::Restore through HLE, writes back the cleared pending DWORD, preserves the callee-saved guest registers, and reproduces the final loop-comparison flags. The DirectDraw bridge selftest exercises this adapter with real software surfaces; the standalone tests remain the precise order/eligibility oracle.
 
 See Named resources and DirectDraw surface lifetime (SPINWIN_RESOURCE_OBJECTS.md) for the relationship between the 256-entry resource registry and the independent 64-record pool.

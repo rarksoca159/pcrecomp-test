@@ -17,6 +17,7 @@
 #include "host.h"
 #include "d3d_raster.h"
 #include "ddraw_bridge.h"
+#include "spinwin_surface_restore.h"
 
 static int fails;
 static void ok(const char *what, int cond) { if (!cond) { printf("FAIL %s\n", what); fails++; } }
@@ -528,6 +529,105 @@ static void test_surface_pool_release_entry_scans_all_64_records(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
+
+static void test_surface_restore_entry_uses_live_hle_surfaces(void)
+{
+    const uint32_t pool_va = UINT32_C(0x008ED050);
+    const uint32_t pending_va = UINT32_C(0x008ED550);
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t display_a, display_b, pool_first, pool_last, skipped;
+    uint32_t old_esi;
+    uint8_t *pixels = NULL;
+    int width = 0, height = 0, pitch = 0, bpp = 0;
+
+    ok("reserve guest globals for the restore pass",
+       base == UINT32_C(0x008E0000));
+    if (base == 0U) return;
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    ok("allocate guest stack for the restore pass", guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(base, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    display_a = surface(11, 7, 0);
+    display_b = surface(9, 5, 0);
+    pool_first = surface(7, 4, 0);
+    pool_last = surface(13, 6, 0);
+    skipped = surface(3, 2, 0);
+
+    MEM32(UINT32_C(0x008ECF18)) = display_a;
+    MEM32(UINT32_C(0x008ECE80)) = display_b;
+
+    MEM32(pool_va) = UINT32_MAX;
+    MEM32(pool_va + 0x10U) = pool_first;
+    MEM32(pool_va + 0x14U) = 0U;
+    MEM32(pool_va + 0x14U + 0x10U) = skipped;
+    MEM32(pool_va + 2U * 0x14U) = 1U;
+    MEM32(pool_va + 2U * 0x14U + 0x10U) = 0U;
+    MEM32(pool_va + 63U * 0x14U) = 1U;
+    MEM32(pool_va + 63U * 0x14U + 0x10U) = pool_last;
+    MEM32(pending_va) = UINT32_MAX;
+
+    ok("Restore COM method resolves through DirectDraw HLE",
+       hle_resolve("IDirectDrawSurface::Restore") != 0U);
+
+    old_esi = g_esi;
+    g_esi = UINT32_C(0x13572468);
+    {
+        const uint32_t stack_va = hle_va(guest_stack) + 512U;
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        g_esp = stack_va;
+        sub_0040DDE0();
+        ok("restore pass uses cdecl stack cleanup and preserves ESI",
+           g_esp == stack_va + 4U && g_esi == UINT32_C(0x13572468));
+    }
+    g_esi = old_esi;
+
+    ok("restore pass clears pending only after completing the scan",
+       MEM32(pending_va) == 0U);
+    ok("final eligible pool record supplies the Restore HRESULT to EAX",
+       g_eax == 0U);
+    ok("restore pass leaves final loop comparison flags",
+       g_flag_k == FK_CMP &&
+       g_flag_a == UINT32_C(0x008ED560) &&
+       g_flag_b == UINT32_C(0x008ED560) &&
+       g_flag_cf == 0U);
+    ok("standalone display surfaces remain valid after Restore",
+       hle_dd_surface_pixels(display_a, &pixels, &width, &height, &pitch, &bpp) &&
+       hle_dd_surface_pixels(display_b, &pixels, &width, &height, &pitch, &bpp));
+    ok("eligible pool surfaces remain valid after Restore",
+       hle_dd_surface_pixels(pool_first, &pixels, &width, &height, &pitch, &bpp) &&
+       hle_dd_surface_pixels(pool_last, &pixels, &width, &height, &pitch, &bpp));
+    ok("ineligible record's nonzero token is left intact",
+       MEM32(pool_va + 0x14U) == 0U &&
+       MEM32(pool_va + 0x14U + 0x10U) == skipped);
+
+    MEM32(UINT32_C(0x008ECF18)) = 0U;
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    memset(hle_ptr(pool_va), 0, 64U * 0x14U);
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -543,6 +643,7 @@ int main(void) {
 
     test_host_create_surface_bridge();
     test_guest_surface_pool_entry();
+    test_surface_restore_entry_uses_live_hle_surfaces();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();
 
