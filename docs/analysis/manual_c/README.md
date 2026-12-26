@@ -572,3 +572,15 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 - The functions take normal host pointers and arrays. They do not directly dereference guest virtual addresses or replace the runtime memory model.
 - The code uses widened arithmetic for rectangle edges to avoid C signed-overflow undefined behavior. The original x86 code wraps 32-bit arithmetic; the two should be compared with normal in-game dimensions before integrating.
 - `SpinWinClipBounds` preserves values that the original function does not overwrite when given negative inputs.
+
+
+## Double Prize popup hit testing
+
+The `spinwin_double_prize_popup_hit_test` module computes the info/title close-box and title-row hover/click flags from cursor coordinates, the active-object pointer check, and the original input gates. `spinwin_double_prize_popup_callback_step_from_hit_test` feeds those derived flags into the existing callback state model. It does not read guest memory or execute frees/global writes itself.
+
+Build and run this test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_control.c spinwin_double_prize_popup_hit_test.c test_spinwin_double_prize_popup_hit_test.c -o test_spinwin_double_prize_popup_hit_test
+./test_spinwin_double_prize_popup_hit_test
+~~~
