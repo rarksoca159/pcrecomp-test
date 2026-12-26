@@ -101,7 +101,7 @@ The function increments 0x008EA7B4, calls shared update sub_0040A180, then dispa
 
 ### Secondary phase — callback tail of sub_0040A910
 
-Before the selector-specific tail, sub_0040A910 has shared Spin/Game-only work for selectors 2 and 3. It updates the float at 0x008EAD3C and performs the related draw/hit-test checks. The current C planner deliberately does not claim to reconstruct that preliminary animation/input block; it models only the later selector-specific callback tail:
+Before the selector-specific tail, sub_0040A910 has shared Spin/Game-only work for selectors 2 and 3. The separate shared Spin/Game hover-animation extraction now reconstructs its 0x008EAD3C progress update, mode-specific sprite draw request, both pointer regions and root-object hover gate. The screen-state planner below continues to model the later selector-specific callback tail:
 
 | Selector | Callback tail |
 |---:|---|
@@ -118,7 +118,7 @@ The primary and secondary functions are called from separate points in the main 
 
 manual_c/spinwin_screen_state_machine.c exposes separate planners for name resolution, resource-file lookup, screen entry, deferred Loading work, and the two frame phases. Plans are ordered events with original guest addresses, raw arguments, and global destinations. This makes the call sequence testable without treating unknown helper routines as understood implementations.
 
-The string comparator is modeled for ASCII case folding; locale-specific behavior outside ASCII is not reproduced. Guest addresses are retained as constants. sub_00402390, sub_004023B0, sub_00402440, sub_004024B0, and the screen callbacks remain address-labelled requests in this module. The secondary phase's common Spin/Game animation and input block is outside this extraction. No Android runtime files are changed or linked to this analysis module.
+The string comparator is modeled for ASCII case folding; locale-specific behavior outside ASCII is not reproduced. Guest addresses are retained as constants. sub_00402390, sub_004023B0, sub_00402440, sub_004024B0, and the screen callbacks remain address-labelled requests in this module. The shared Spin/Game block is extracted separately by spinwin_shared_screen_hover_step; that module returns the sub_00413120 sprite draw request rather than executing it. No Android runtime files are changed or linked to these analysis modules.
 
 Build and run the strict-C11 tests from manual_c:
 
