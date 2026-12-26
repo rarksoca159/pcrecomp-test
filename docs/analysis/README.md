@@ -17,6 +17,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [High-score screen mode selector](SPINWIN_HIGHSCORE_MODE.md) — five selectable game modes, the three-mode cycle/confirm interaction, Marathon and Fortune direct selection, transition descriptions, and sound-request behavior.
 - [High-score start, resume, and exit controls](SPINWIN_HIGHSCORE_NAVIGATION.md) — saved-session resume branches, alternate new-game selection, sound and screen-label requests, and exit-to-Title handling.
 - [High-score auxiliary sound and text-state control](SPINWIN_HIGHSCORE_SOUND_CONTROL.md) — the gated click action, ordered FMOD sample cleanup, audio close, and nullable text-helper marker write.
+- [FMOD initialization guard lifecycle](SPINWIN_AUDIO_INIT_GUARD.md) — the `0x004259D8` version/init/failure/success state transitions, 62 sample loads, and both cleanup call sites.
 - [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, the 2× prize-multiplier flag, fresh-game counter, and the prize-wheel sector/rotation animation state.
 - [Saved grid and matching-card arrays](SPINWIN_SETTINGS_GAME_ARRAYS.md) — the shuffled 16-position matching values, per-position state, and the two 5-by-5 cell arrays.
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.

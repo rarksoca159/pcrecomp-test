@@ -54,7 +54,7 @@ The helper first reads `0x004259D8`. If it is zero, it returns without freeing t
 | 20 | `0x008EA5C0` | 41 | `0x008EA5A0` | 62 | `0x008EA560` |
 | 21 | `0x004259E8` | 42 | `0x008EA5DC` | | |
 
-The slot `0x008EA5CC` used for playback is also item 12 in the subsequent free list. Thus, with the cleanup guard set, the code requests playback and then frees that sample as part of the same control action. The guard's purpose is not named here; only its observed nonzero/zero behavior is established.
+The slot `0x008EA5CC` used for playback is also item 12 in the subsequent free list. Thus, with the cleanup guard set, the code requests playback and then frees that sample as part of the same control action. `0x004259D8` is established by `sub_00401080` as the FMOD initialization guard: it is set to `0xFFFFFFFF` only after successful `FSOUND_Init`, and its two failure paths leave/write zero. `sub_00401770` does not clear it after freeing and closing audio. See [SPINWIN_AUDIO_INIT_GUARD.md](SPINWIN_AUDIO_INIT_GUARD.md) for the version gate, setter, failure branches, and both cleanup call sites.
 
 ## Nullable text update (`sub_0040F350`)
 

@@ -112,6 +112,10 @@ on:
       - "docs/analysis/manual_c/spinwin_highscore_sound_control.h"
       - "docs/analysis/manual_c/test_spinwin_highscore_sound_control.c"
       - "docs/analysis/SPINWIN_HIGHSCORE_SOUND_CONTROL.md"
+      - "docs/analysis/manual_c/spinwin_audio_init_guard.c"
+      - "docs/analysis/manual_c/spinwin_audio_init_guard.h"
+      - "docs/analysis/manual_c/test_spinwin_audio_init_guard.c"
+      - "docs/analysis/SPINWIN_AUDIO_INIT_GUARD.md"
       - "docs/analysis/README.md"
       - "docs/analysis/manual_c/README.md"
       - ".github/workflows/manual-c-tests.yml"
@@ -508,3 +512,14 @@ jobs:
       - name: Run high-score sound-control tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_highscore_sound_control
+
+      - name: Compile FMOD initialization-guard tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_audio_init_guard.c test_spinwin_audio_init_guard.c \
+            -o test_spinwin_audio_init_guard
+
+      - name: Run FMOD initialization-guard tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_audio_init_guard
