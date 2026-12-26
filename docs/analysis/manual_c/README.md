@@ -584,3 +584,15 @@ Build and run this test from this directory:
 cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_control.c spinwin_double_prize_popup_hit_test.c test_spinwin_double_prize_popup_hit_test.c -o test_spinwin_double_prize_popup_hit_test
 ./test_spinwin_double_prize_popup_hit_test
 ~~~
+
+
+## Double Prize popup close helper
+
+`spinwin_double_prize_popup_begin_close` reconstructs `sub_00403830`: it checks both pointers and requires a nonnegative animation progress, requests release of the startup-loaded `Audio/Scratch.ogg` handle at global `0x008EA5D4`, and writes the close sentinel `-0.01f`. The info popup's progress field is at `+0x38`; the title popup's is at `+0x40`. This helper does not destroy the popup object or clear the audio global.
+
+Build and run this test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_popup_close.c test_spinwin_double_prize_popup_close.c -o test_spinwin_double_prize_popup_close
+./test_spinwin_double_prize_popup_close
+~~~
