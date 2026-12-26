@@ -27,6 +27,8 @@ static uint32_t call(const char *name, int n, const uint32_t *a) { return hle_ca
 const recomp_dispatch_entry_t recomp_dispatch_table[1];
 const uint32_t recomp_dispatch_count = 0;
 
+void sub_0040DDE0(void);
+
 static uint32_t g_dd;
 static uint32_t g_dd4;
 
