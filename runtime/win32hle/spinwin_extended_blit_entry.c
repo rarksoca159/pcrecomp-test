@@ -23,7 +23,8 @@ static void submit_piece(uint32_t *call_stack,
     call_stack[0] = UINT32_C(0xDEADC0DE);
     call_stack[1] = (uint32_t)piece->destination_x;
     call_stack[2] = (uint32_t)piece->destination_y;
-    call_stack[3] = (uint32_t)(uintptr_t)piece->surface_record;
+    call_stack[3] = piece->surface_record != NULL
+        ? hle_va(piece->surface_record) : 0U;
     call_stack[4] = (uint32_t)piece->source_x;
     call_stack[5] = (uint32_t)piece->source_y;
     call_stack[6] = (uint32_t)piece->width;
@@ -42,6 +43,7 @@ void sub_0040E5E0(void)
     uint32_t entry_esp;
     uint32_t saved_ecx, saved_ebx, saved_ebp, saved_esi, saved_edi;
     uint32_t call_stack_va = 0U;
+    uint32_t scratch_mark = 0U;
     uint32_t *call_stack = NULL;
     SpinWinExtendedBlitRequest request;
     SpinWinExtendedBlitPlan plan;
@@ -64,7 +66,7 @@ void sub_0040E5E0(void)
             memset(&request, 0, sizeof(request));
             request.destination_x = signed_from_u32_bits(MEM32(entry_esp + 4U));
             request.destination_y = signed_from_u32_bits(MEM32(entry_esp + 8U));
-            request.surface_record = (const void *)(uintptr_t)surface_record_va;
+            request.surface_record = hle_ptr(surface_record_va);
             request.source_x = signed_from_u32_bits(MEM32(entry_esp + 0x10U));
             request.source_y = signed_from_u32_bits(MEM32(entry_esp + 0x14U));
             request.width = signed_from_u32_bits(MEM32(entry_esp + 0x18U));
@@ -78,18 +80,17 @@ void sub_0040E5E0(void)
                 signed_from_u32_bits(MEM32(SPINWIN_EXTENDED_BLIT_HEIGHT_GLOBAL)));
 
             if (plan.request_valid && plan.piece_count != 0U) {
-                call_stack = (uint32_t *)hle_alloc(8U * sizeof(uint32_t));
-                if (call_stack != NULL) {
-                    call_stack_va = hle_va(call_stack);
-                    if (call_stack_va != 0U) {
-                        for (size_t i = 0U; i < plan.piece_count; ++i)
-                            submit_piece(call_stack, call_stack_va, &plan.pieces[i]);
-                    }
+                scratch_mark = hle_scratch_mark();
+                call_stack_va = hle_scratch(8U * sizeof(uint32_t));
+                call_stack = (uint32_t *)hle_ptr(call_stack_va);
+                if (call_stack != NULL && call_stack_va != 0U) {
+                    for (size_t i = 0U; i < plan.piece_count; ++i)
+                        submit_piece(call_stack, call_stack_va, &plan.pieces[i]);
                 }
+                hle_scratch_release(scratch_mark);
             }
         }
     }
-    if (call_stack != NULL) hle_free(call_stack);
     mach_leave();
 
     /* The original saves and restores ECX plus all four callee-saved GPRs. */
