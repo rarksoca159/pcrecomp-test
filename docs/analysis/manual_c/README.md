@@ -387,9 +387,9 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \\
 Build the 2× Prize event-2 frame-render planner test:
 
 ~~~sh
-cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-  spinwin_text_metrics.c spinwin_double_prize_frame_render.c \\
-  test_spinwin_double_prize_frame_render.c -lm \\
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_text_metrics.c spinwin_double_prize_frame_render.c \
+  test_spinwin_double_prize_frame_render.c -lm \
   -o test_spinwin_double_prize_frame_render
 ./test_spinwin_double_prize_frame_render
 ~~~
