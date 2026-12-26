@@ -6,14 +6,11 @@
 #include <stdint.h>
 
 #include "spinwin_input_reset.h"
+#include "spinwin_key_translation.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-typedef uint8_t (*SpinWinInputCharacterTranslator)(
-    void *context,
-    unsigned virtual_key);
 
 typedef enum SpinWinTextInputEvent {
     SPINWIN_TEXT_INPUT_EVENT_NONE = 0,
@@ -55,8 +52,7 @@ typedef struct SpinWinInputUpdateInput {
     int32_t cursor_x_after_screen_to_client;
     int32_t cursor_y_after_screen_to_client;
 
-    SpinWinInputCharacterTranslator translate_character;
-    void *translator_context;
+    const SpinWinKeyboardApi *keyboard_api;
 } SpinWinInputUpdateInput;
 
 typedef struct SpinWinInputUpdateResult {
