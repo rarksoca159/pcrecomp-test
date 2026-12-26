@@ -85,7 +85,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 ./test_spinwin_blit_clip
 
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_bltfast.c test_spinwin_bltfast.c \
+  spinwin_blit_clip.c spinwin_bltfast.c test_spinwin_bltfast.c \
   -o test_spinwin_bltfast
 ./test_spinwin_bltfast
 
