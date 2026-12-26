@@ -46,7 +46,7 @@ typedef struct SpinWinDisplayTransitionInput {
     /* GetDeviceCaps(GetDC(NULL), BITSPIXEL), queried by sub_0040D750. */
     uint32_t desktop_bits_per_pixel;
 
-    /* The first two LONGs returned by GetWindowRect when leaving windowed mode. */
+    /* The first two stack LONGs left by GetWindowRect; its BOOL result is ignored. */
     int32_t window_rect_left;
     int32_t window_rect_top;
 } SpinWinDisplayTransitionInput;
@@ -61,7 +61,7 @@ typedef struct SpinWinDisplayTransitionPlan {
     uint8_t resumes_fmod_after_transition;
     int32_t fmod_resume_value;
 
-    /* Calls are returned in their original order. */
+    /* Operation flags and snapshots; call ordering is documented below. */
     uint8_t releases_named_object_surface_references_before_teardown;
     SpinWinDisplayTransitionTeardown teardown;
     uint8_t requests_get_window_rect;
