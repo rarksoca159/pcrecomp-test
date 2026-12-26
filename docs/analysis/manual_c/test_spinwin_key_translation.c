@@ -20,7 +20,7 @@ typedef struct KeyboardApiFixture {
     int32_t translated_count;
     uint16_t translated_word;
 
-    unsigned sequence[8];
+    unsigned sequence[32];
     unsigned sequence_count;
 
     uint32_t layout_thread_id;
