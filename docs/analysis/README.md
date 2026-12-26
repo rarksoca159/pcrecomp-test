@@ -26,6 +26,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [Screen state machine and resource flow](SPINWIN_SCREEN_STATE_MACHINE.md) — screen-name parsing, GFX file selection, screen-entry object creation, the Loading FMOD attempt gate, and the two per-frame dispatch phases.
 - [Shared Spin/Game hover animation](SPINWIN_SCREEN_HOVER_ANIMATION.md) — mode-specific sprite slide-in, exact draw coordinates, root-object hit-test gate, and the two progress-control regions.
 - [Sprite-frame selection and primary-surface draw](SPINWIN_SPRITE_DRAW.md) — 0x28-byte frame lookup, index/surface gates, anchor/origin math, and the primary BltFast handoff.
+- [Extended DirectDraw blitter](SPINWIN_EXTENDED_BLIT.md) — wrap flags, one-step screen-edge correction, and source-preserving splitting into up to four BltFast rectangles.
 - [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, the 2× prize-multiplier flag, fresh-game counter, and the prize-wheel sector/rotation animation state.
 - [Saved grid and matching-card arrays](SPINWIN_SETTINGS_GAME_ARRAYS.md) — the shuffled 16-position matching values, per-position state, and the two 5-by-5 cell arrays.
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.
