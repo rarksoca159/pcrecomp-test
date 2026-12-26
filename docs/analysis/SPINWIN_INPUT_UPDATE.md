@@ -39,11 +39,11 @@ The accept/cancel helper `sub_0040EFD0` clears `0x008ED564`, calls `sub_0040EED0
 
 If none of the special keys is pressed, the function scans virtual keys 0..255. Each entry equal to 1 is cleared before further processing. It then checks the text limit: signed `text_length` must be strictly below signed `text_max_length - 1`, preserving one byte for the terminating NUL. Only keys below this limit are passed to `sub_0040EF10`.
 
-That translation helper uses `GetKeyboardLayout`, `GetKeyboardState`, `MapVirtualKeyExA`, and `ToAsciiEx`. The update accepts the returned signed byte only when it is no greater than the configured signed maximum at `0x008ECEEC` and is at least ASCII space (`0x20`). Accepted bytes are written at the current length, followed by a NUL, and the length is incremented. Key scanning is in ascending virtual-key order.
+That translation is now reconstructed by `spinwin_translate_virtual_key` (`sub_0040EF10`). For each eligible key the helper calls, in order, `GetKeyboardLayout(0)`, `GetKeyboardState`, `MapVirtualKeyExA(vk, 0, hkl)`, and `ToAsciiEx(vk, scanCode, keyState, &word, 0, hkl)`. If `GetKeyboardState` fails, it returns zero immediately. A zero scan code does not stop the final call. The `ToAsciiEx` return is checked only for equality with zero; any nonzero value proceeds to the WORD check. Only WORD results from `0x0000` through `0x00FF` are returned in AL. The update then applies its signed-byte maximum check at `0x008ECEEC` and rejects values below ASCII space (`0x20`). Accepted bytes are written at the current length, followed by a NUL, and the length is incremented. Key scanning is in ascending virtual-key order.
 
 ## C reconstruction boundary
 
-`spinwin_input_update_step` models the cursor result, keyboard-state transitions, special-key priority, text-length guard, and text-buffer writes. The Win32 cursor and key translation APIs are adapter inputs. The ToAsciiEx translation is represented by a callback so tests can deterministically provide the result of `sub_0040EF10`.
+`spinwin_input_update_step` models the cursor result, keyboard-state transitions, special-key priority, text-length guard, and text-buffer writes. The cursor calls remain adapter inputs. Text translation is wired to the separate `spinwin_translate_virtual_key` module, whose four Win32 API calls are injectable function pointers so their exact order, arguments, and failure paths can be tested without requiring Windows.
 
 Callback invocation, WNDPROC delivery, and Win32 API calls remain requests/adapters; the module does not call guest callbacks or mutate fixed guest virtual addresses. Host-side buffer bounds are checked to avoid out-of-range host writes; when a malformed state would make the guest write unsafe, the model reports a suppressed write while preserving the counter transition.
 
@@ -60,10 +60,20 @@ The extraction is analysis-only. It is not connected to the generated recomp C o
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic \
-  spinwin_input_reset.c spinwin_interaction.c \
+  spinwin_input_reset.c spinwin_key_translation.c \
   spinwin_input_update.c test_spinwin_input_update.c \
   -o test_spinwin_input_update
 ./test_spinwin_input_update
 ```
 
 The test covers windowed/fullscreen cursor handling, failed cursor polling, normal key-state transitions, Return/Escape callback arguments and reset behavior, special-key priority, Backspace, printable-character translation, ascending scan order, the reserved NUL byte, signed-byte filtering, and null adapter inputs.
+
+
+The exact `sub_0040EF10` API adapter is also tested independently:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic \
+  spinwin_key_translation.c test_spinwin_key_translation.c \
+  -o test_spinwin_key_translation
+./test_spinwin_key_translation
+```
