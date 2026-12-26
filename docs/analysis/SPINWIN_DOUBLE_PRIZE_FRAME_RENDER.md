@@ -66,12 +66,12 @@ The four tested rectangles are:
 
 | Control | Object-relative rectangle | Hover glyph | Click result represented by C |
 |---|---|---|---|
-| 0 | (467, 325, 86, 86) | none beyond the toggle badge | sets the 0x008EB1C4 = -1 request flag |
+| 0 | (467, 325, 86, 86) | none beyond the toggle badge | only hit-tested when the show-toggle flag is nonzero; click sets the 0x008EB1C4 = -1 request flag |
 | 1 | (560, 330, 59, 20) | glyph 0x2C at (560, 330) | request for sub_00403D60 |
 | 2 | (560, 357, 59, 20) | glyph 0x2D at (560, 357) | request for sub_00403F30 |
 | 3 | (560, 385, 59, 20) | glyph 0x2E at (560, 385) | special result/state path, still unmodeled |
 
-The left_click_is_active input represents the original click gate (0x008EC758 == 0, 0x008EC410 == 0, and 0x008EC768 != 0). The C planner reports the callback/action to dispatch; it does not execute it.
+The left_click_is_active input represents the original click gate (0x008EC758 == 0, 0x008EC410 == 0, and 0x008EC768 != 0). Control 0 is additionally gated by the show-toggle flag; controls 1–3 are not. The C planner reports the callback/action to dispatch; it does not execute it.
 
 ## Status and credit text
 
