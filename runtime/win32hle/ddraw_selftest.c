@@ -33,6 +33,7 @@ void sub_0040DDE0(void);
 void sub_0040DE30(void);
 void sub_0040DFB0(void);
 void sub_0040E0E0(void);
+void sub_0040E210(void);
 
 static uint32_t g_dd;
 static uint32_t g_dd4;
@@ -915,6 +916,163 @@ static void test_clipped_bltfast_entry_points(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
+
+static void test_masked_backbuffer_blit_entry(void)
+{
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000),
+                                         UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint8_t *mask = NULL;
+    uint32_t *resource = NULL;
+    uint32_t backbuffer = 0U;
+    uint32_t resource_va;
+    uint32_t *args;
+    uint32_t stack_va;
+    surf_t *dst = NULL;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    static const uint8_t forward_mask[12] = {
+        0U, 0xFFU, 0xFFU, 0U,
+        0xFFU, 0U, 0xFFU, 0U,
+        0xFFU, 0xFFU, 0U, 0U
+    };
+    static const uint8_t reverse_mask[12] = {
+        0xFFU, 0U, 0U, 0U,
+        0U, 0U, 0xFFU, 0U,
+        0xFFU, 0U, 0U, 0U
+    };
+
+    ok("reserve guest globals for masked backbuffer draw",
+       base == UINT32_C(0x008E0000));
+    if (base == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    mask = (uint8_t *)hle_alloc(12U);
+    resource = (uint32_t *)hle_alloc(0x48U);
+    ok("allocate masked blit guest inputs",
+       guest_stack != NULL && mask != NULL && resource != NULL);
+    if (guest_stack == NULL || mask == NULL || resource == NULL) {
+        if (resource != NULL) hle_free(resource);
+        if (mask != NULL) hle_free(mask);
+        if (guest_stack != NULL) hle_free(guest_stack);
+        hle_vm_release(base, UINT32_C(0x2000));
+        return;
+    }
+
+    memset(resource, 0, 0x48U);
+    memcpy(mask, forward_mask, sizeof(forward_mask));
+    resource[1] = 4U;                 /* mask width, guest +0x04 */
+    resource[2] = 3U;                 /* mask height, guest +0x08 */
+    resource[9] = A(mask);            /* transparency mask, guest +0x24 */
+    resource_va = A(resource);
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    backbuffer = surface(8, 6, 0);
+    dst = hle_dd_surf(backbuffer);
+    ok("create 16-bit masked-blit backbuffer",
+       backbuffer != 0U && dst != NULL);
+    if (dst != NULL) {
+        MEM32(UINT32_C(0x008ECE80)) = backbuffer;
+        MEM32(UINT32_C(0x008ECCB0)) = 16U;
+        MEM32(UINT32_C(0x008ECCC0)) = 0U;
+        MEM32(UINT32_C(0x008ECE78)) = 7U;
+        MEM32(UINT32_C(0x008ECF1C)) = 0U;
+        MEM32(UINT32_C(0x008ECF40)) = 5U;
+        MEM32(UINT32_C(0x008ED550)) = 0U;
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+
+        args = guest_stack + 128;
+        stack_va = A(args);
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        MEM32(stack_va + 4U) = UINT32_MAX;       /* destination x = -1 */
+        MEM32(stack_va + 8U) = 1U;
+        MEM32(stack_va + 0x0CU) = resource_va;
+        MEM32(stack_va + 0x10U) = 0U;            /* source x */
+        MEM32(stack_va + 0x14U) = 0U;            /* source y */
+        MEM32(stack_va + 0x18U) = 3U;            /* width */
+        MEM32(stack_va + 0x1CU) = 2U;            /* height */
+        MEM32(stack_va + 0x20U) = 0U;            /* primary/forward mode */
+
+        g_esi = UINT32_C(0x11112222);
+        g_edi = UINT32_C(0x33334444);
+        g_ebx = UINT32_C(0x55556666);
+        g_ebp = UINT32_C(0x77778888);
+        g_esp = stack_va;
+        sub_0040E210();
+        ok("masked draw clips, locks, unlocks and preserves registers",
+           g_eax == UINT32_MAX && g_esp == stack_va + 4U &&
+           g_esi == UINT32_C(0x11112222) &&
+           g_edi == UINT32_C(0x33334444) &&
+           g_ebx == UINT32_C(0x55556666) &&
+           g_ebp == UINT32_C(0x77778888) && dst->locks == 0);
+        ok("zero mask pixels preserve backbuffer and opaque mask pixels paint light gray",
+           *pixel16(dst, 0, 1) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 1, 1) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 0, 2) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 1, 2) == UINT16_C(0xAAAA));
+
+        /* A non-null secondary surface plus a nonzero eighth argument
+           reverses the mask source within each row. */
+        memcpy(mask, reverse_mask, sizeof(reverse_mask));
+        resource[13] = 1U;             /* optional secondary surface, +0x34 */
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+        MEM32(stack_va + 4U) = 0U;
+        MEM32(stack_va + 8U) = 3U;
+        MEM32(stack_va + 0x18U) = 3U;
+        MEM32(stack_va + 0x1CU) = 2U;
+        MEM32(stack_va + 0x20U) = 1U;
+        g_esp = stack_va;
+        sub_0040E210();
+        ok("secondary-surface mode traverses mask pixels right-to-left",
+           g_eax == UINT32_MAX && g_esp == stack_va + 4U &&
+           dst->locks == 0 &&
+           *pixel16(dst, 0, 3) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 1, 3) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 2, 3) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 0, 4) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 1, 4) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 2, 4) == UINT16_C(0xAAAA));
+
+        MEM32(stack_va + 4U) = 20U;     /* wholly to the right of the clip */
+        MEM32(stack_va + 0x20U) = 0U;
+        g_esp = stack_va;
+        sub_0040E210();
+        ok("fully clipped masked draw returns zero without leaving a lock",
+           g_eax == 0U && g_esp == stack_va + 4U && dst->locks == 0);
+    }
+
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    MEM32(UINT32_C(0x008ECCB0)) = 0U;
+    MEM32(UINT32_C(0x008ECCC0)) = 0U;
+    MEM32(UINT32_C(0x008ECE78)) = 0U;
+    MEM32(UINT32_C(0x008ECF1C)) = 0U;
+    MEM32(UINT32_C(0x008ECF40)) = 0U;
+    MEM32(UINT32_C(0x008ED550)) = 0U;
+    if (backbuffer != 0U) {
+        const uint32_t release_args[1] = { backbuffer };
+        (void)call("IDirectDrawSurface::Release", 1, release_args);
+    }
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(resource);
+    hle_free(mask);
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -933,6 +1091,7 @@ int main(void) {
     test_surface_restore_entry_uses_live_hle_surfaces();
     test_rect_fill_entry_clips_and_fills_real_backbuffer();
     test_clipped_bltfast_entry_points();
+    test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();
 
