@@ -10,6 +10,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 |---|---:|---|
 | `spinwin_hit_test` | `sub_0040AB20` | Reverse scans 32 object pointers; rectangle fields at `+0x10`, `+0x14`, `+0x18`, `+0x1C`; returns first hit. |
 | `spinwin_ui_object_initialize` / `spinwin_ui_object_register` / `spinwin_ui_object_unregister` / `spinwin_ui_manager_build_dispatch_plan` | `sub_0040B480` / `sub_0040B4D0` / `sub_0040B570` / `sub_0040B880` | Reconstructs base-object initialization, 32-slot registration and ordering, rectangle clamping, unregister compaction, snapshot callback dispatch, clip bounds, focused-object lock toggles, and per-frame field reset. |
+| `spinwin_ui_constructor_catalog_find` / `spinwin_ui_constructor_catalog_at` | Constructor bodies at `0x004038B0`, `0x00403DD0`, `0x00403FA0`, `0x0040ADF0`, `0x0040B190`, `0x0040B2E0`, `0x0040B480`, and `0x00413EE0` | Catalogs eight verified base/derived constructor families, static storage addresses, vtable pointers, first/secondary vtable entries, popup openers, and known initialization offsets. |
 | `spinwin_advance_key_states` | part of `sub_0040F000` | Key state 1 becomes 2; key state 3 becomes 0. |
 | `spinwin_is_new_key_press` | `sub_0040EE60` | Returns true only for state 1, unless interaction gate or text-input mode is set. |
 | `spinwin_update_clip_bounds` | `sub_0040D310` | Applies negative-edge filtering and client-bound clamping. |
@@ -577,7 +578,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 ## Double Prize popup hit testing
 
-The `spinwin_double_prize_popup_hit_test` module computes the info/title close-box and title-row hover/click flags from cursor coordinates, the active-object pointer check, and the original input gates. `spinwin_double_prize_popup_callback_step_from_hit_test` feeds those derived flags into the existing callback state model. It does not read guest memory or execute frees/global writes itself.
+The `spinwin_double_prize_popup_hit_test` module computes the notice/title close-box and title-row hover/click flags from cursor coordinates, the active-object pointer check, and the original input gates. `spinwin_double_prize_popup_callback_step_from_hit_test` feeds those derived flags into the existing callback state model. It does not read guest memory or execute frees/global writes itself.
 
 Build and run this test from this directory:
 
@@ -589,7 +590,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_control.c spinw
 
 ## Double Prize popup close helper
 
-`spinwin_double_prize_popup_begin_close` reconstructs `sub_00403830`: it checks both pointers and requires a nonnegative animation progress, requests release of the startup-loaded `Audio/Scratch.ogg` handle at global `0x008EA5D4`, and writes the close sentinel `-0.01f`. Both the info and title popup progress fields are at object offset `+0x38`. This helper does not destroy the popup object or clear the audio global.
+`spinwin_double_prize_popup_begin_close` reconstructs `sub_00403830`: it checks both pointers and requires a nonnegative animation progress, requests release of the startup-loaded `Audio/Scratch.ogg` handle at global `0x008EA5D4`, and writes the close sentinel `-0.01f`. The glyph-0x46 info panel uses progress offset `+0x40`; the glyph-0x51 notice panel and glyph-0x47 title-row panel use `+0x38`. This helper does not destroy the popup object or clear the audio global.
 
 Build and run this test from this directory:
 
@@ -601,7 +602,7 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_double_prize_popup_close.c t
 
 ## Double Prize popup lifecycle
 
-`spinwin_double_prize_popup_lifecycle_step` models the progress update in `sub_00403480` and the unregister path in `sub_0040B570`. Both Double Prize popup event callbacks use object `+0x38` for progress. The helper applies `0.02 * frame_delta_917780`, clamps opening progress at `1.0`, and unregisters closing objects only after progress becomes strictly less than `-1.0`.
+`spinwin_double_prize_popup_lifecycle_step` models the progress update in `sub_00403480` and the unregister path in `sub_0040B570`. The glyph-0x46 info panel uses object `+0x40`; the glyph-0x51 notice and glyph-0x47 title-row panels use object `+0x38`. The helper applies `0.02 * frame_delta_917780`, clamps opening progress at `1.0`, and unregisters closing objects only after progress becomes strictly less than `-1.0`.
 
 The unregister model removes all matching object pointers from the 32-entry registry at `0x008EC6D4`, then performs the original single forward pass that moves an occupied entry left only when its immediately preceding slot is empty. It reports the zero write to object `+0x04` and does not free guest object memory.
 
@@ -628,4 +629,18 @@ Build and run this test from this directory:
 ~~~sh
 cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_interaction.c spinwin_ui_manager.c test_spinwin_ui_manager.c -o test_spinwin_ui_manager
 ./test_spinwin_ui_manager
+~~~
+
+
+## UI constructor and vtable catalog
+
+`spinwin_ui_constructor_catalog` records eight constructor families and the exact function pointer(s) stored at each verified vtable address. It distinguishes the three popup static objects from one another and also lists the static objects at `0x008EC418`, `0x008EC498`, `0x008EC1D0`, and `0x008EEEA0`, plus the shared base object vtable.
+
+The catalog is descriptive data only. It does not allocate or initialize guest objects, register them, or invoke their virtual functions. For the glyph-0x51 notice class it records both vtable entries (`0x00403DF0`, `0x00403FC0`); the generic object manager uses the first entry for its ordinary frame dispatch.
+
+Build and run this test from this directory:
+
+~~~sh
+cc -std=c11 -Wall -Wextra -Werror -pedantic spinwin_ui_constructor_catalog.c test_spinwin_ui_constructor_catalog.c -o test_spinwin_ui_constructor_catalog
+./test_spinwin_ui_constructor_catalog
 ~~~
