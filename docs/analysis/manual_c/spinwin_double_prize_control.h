@@ -11,6 +11,24 @@ extern "C" {
 #define SPINWIN_DOUBLE_PRIZE_RELEASED_OBJECT_COUNT 4U
 #define SPINWIN_DOUBLE_PRIZE_PRICES_TEXT_ADDRESS UINT32_C(0x004237F4)
 
+typedef enum SpinWinDoublePrizePopupKind {
+    SPINWIN_DOUBLE_PRIZE_POPUP_NONE = 0,
+    SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL,
+    SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL
+} SpinWinDoublePrizePopupKind;
+
+typedef struct SpinWinDoublePrizePopupRequest {
+    SpinWinDoublePrizePopupKind kind;
+    uint8_t creation_requested;
+    uint32_t object_storage_global_address;
+    uint32_t occupied_slot_global_address;
+    uint32_t callback_entry_address;
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+} SpinWinDoublePrizePopupRequest;
+
 typedef enum SpinWinDoublePrizeSpecialAction {
     SPINWIN_DOUBLE_PRIZE_SPECIAL_INVALID_INPUT = 0,
     SPINWIN_DOUBLE_PRIZE_SPECIAL_NO_ACTION,
@@ -78,6 +96,11 @@ int32_t spinwin_double_prize_result_qualifies_as_record(
  */
 SpinWinDoublePrizeSpecialResult spinwin_double_prize_resolve_special_control(
     const SpinWinDoublePrizeSpecialInput *input);
+
+/* Describes the object creation performed by sub_00403D60 or sub_00403F30. */
+SpinWinDoublePrizePopupRequest spinwin_double_prize_popup_open_request(
+    SpinWinDoublePrizePopupKind kind,
+    uint8_t object_slot_already_occupied);
 
 #ifdef __cplusplus
 }
