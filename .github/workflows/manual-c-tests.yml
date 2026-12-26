@@ -59,6 +59,9 @@ on:
       - "docs/analysis/manual_c/spinwin_double_prize_popup_close.c"
       - "docs/analysis/manual_c/spinwin_double_prize_popup_close.h"
       - "docs/analysis/manual_c/test_spinwin_double_prize_popup_close.c"
+      - "docs/analysis/manual_c/spinwin_info_panel.c"
+      - "docs/analysis/manual_c/spinwin_info_panel.h"
+      - "docs/analysis/manual_c/test_spinwin_info_panel.c"
       - "docs/analysis/manual_c/spinwin_double_prize_popup_lifecycle.c"
       - "docs/analysis/manual_c/spinwin_double_prize_popup_lifecycle.h"
       - "docs/analysis/manual_c/test_spinwin_double_prize_popup_lifecycle.c"
@@ -275,6 +278,17 @@ jobs:
       - name: Run 2x Prize popup close tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_double_prize_popup_close
+
+      - name: Compile 2x Prize glyph-0x46 info-panel tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_info_panel.c test_spinwin_info_panel.c \
+            -o test_spinwin_info_panel
+
+      - name: Run 2x Prize glyph-0x46 info-panel tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_info_panel
 
       - name: Compile 2x Prize popup lifecycle tests with strict C11
         working-directory: docs/analysis/manual_c
