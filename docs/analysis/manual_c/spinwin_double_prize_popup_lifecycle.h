@@ -1,7 +1,7 @@
 #ifndef SPINWIN_DOUBLE_PRIZE_POPUP_LIFECYCLE_H
 #define SPINWIN_DOUBLE_PRIZE_POPUP_LIFECYCLE_H
 
-#include "spinwin_double_prize_control.h"
+#include "spinwin_double_prize_popup_close.h"
 
 #include <stdint.h>
 
