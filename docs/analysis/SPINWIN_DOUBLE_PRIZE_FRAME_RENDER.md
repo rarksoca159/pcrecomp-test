@@ -32,6 +32,8 @@ The callback next draws glyph 0x11 at (0x008EAD44 + 156, 134).
 
 The ticker at 0x008EA7B4 draws glyph trunc(counter / 50) + 0x35 at (216, 5) while the counter is below 80. Values greater than 1000 are reset to zero.
 
+After the toggle-badge branch it always draws a mode marker, glyph `0x30 + 0x008EA718`, at `(3, 452)`, before processing the right-side menu controls.
+
 ## Rotating 28-glyph ring
 
 The callback reads 28 DWORD glyph values from 0x008EAE8C. Each displayed glyph is the stored value plus one. The initial angle is:
@@ -89,7 +91,7 @@ The event finishes by calling sub_00402870, which draws the independent progress
 
 ## Extraction boundary
 
-The planner reconstructs the background parameters, all sub_00413120 glyph requests, the rotating-ring math, text formatting/placement, hit rectangles, and the first three control action identifiers. It does not execute the background blit, font renderer, or sub_00402870.
+The planner reconstructs the background parameters, all sub_00413120 glyph requests (including the mode marker), the rotating-ring math, text formatting/placement, hit rectangles, and the first three control action identifiers. It does not execute the background blit, font renderer, or sub_00402870.
 
 The fourth control's clicked branch contains additional conditions and side effects (including the checks around 0x004020B0, resource frees, and game-state transitions). Those effects remain unmodeled. The event-2 case in spinwin_double_prize_frame_callback_step therefore remains marked RENDER_PATH_UNMODELED: the new helper is a deterministic rendering/action planner, not a drop-in implementation of the full callback.
 
