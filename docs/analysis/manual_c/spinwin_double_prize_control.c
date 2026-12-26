@@ -113,19 +113,30 @@ SpinWinDoublePrizePopupRequest spinwin_double_prize_popup_open_request(
     if (kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL) {
         request.object_storage_global_address = UINT32_C(0x008EAD88);
         request.occupied_slot_global_address = UINT32_C(0x008EAD8C);
-        request.callback_entry_address = UINT32_C(0x00403DF0);
+        request.opener_function_address = UINT32_C(0x00403D60);
+        request.callback_entry_address = UINT32_C(0x004038D0);
         request.x = 166;
         request.y = 153;
         request.width = 309;
         request.height = 174;
-    } else if (kind == SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL) {
+    } else if (kind == SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL) {
         request.object_storage_global_address = UINT32_C(0x008EAC58);
         request.occupied_slot_global_address = UINT32_C(0x008EAC5C);
-        request.callback_entry_address = UINT32_C(0x00403FC0);
+        request.opener_function_address = UINT32_C(0x00403F30);
+        request.callback_entry_address = UINT32_C(0x00403DF0);
         request.x = 166;
         request.y = 149;
         request.width = 309;
         request.height = 182;
+    } else if (kind == SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL) {
+        request.object_storage_global_address = UINT32_C(0x008EADD8);
+        request.occupied_slot_global_address = UINT32_C(0x008EADDC);
+        request.opener_function_address = UINT32_C(0x00404340);
+        request.callback_entry_address = UINT32_C(0x00403FC0);
+        request.x = 166;
+        request.y = 165;
+        request.width = 309;
+        request.height = 151;
     } else {
         request.kind = SPINWIN_DOUBLE_PRIZE_POPUP_NONE;
         return request;
@@ -155,18 +166,18 @@ spinwin_double_prize_popup_callback_step(
     result.action = SPINWIN_DOUBLE_PRIZE_POPUP_CALLBACK_INVALID;
 
     if (input == NULL ||
-        (input->kind != SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL &&
+        (input->kind != SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL &&
          input->kind != SPINWIN_DOUBLE_PRIZE_POPUP_TITLE_PANEL)) {
         return result;
     }
 
     result.action = SPINWIN_DOUBLE_PRIZE_POPUP_CALLBACK_DRAW_ONLY;
     result.base_glyph =
-        input->kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL ? 0x51 : 0x47;
+        input->kind == SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL ? 0x51 : 0x47;
     result.close_glyph =
         input->close_region_hovered != 0U ? 0x50 : 0x4F;
 
-    if (input->kind == SPINWIN_DOUBLE_PRIZE_POPUP_INFO_PANEL) {
+    if (input->kind == SPINWIN_DOUBLE_PRIZE_POPUP_NOTICE_PANEL) {
         if (input->close_region_clicked != 0U ||
             input->left_click_event != 0U ||
             input->escape_pressed != 0U) {
