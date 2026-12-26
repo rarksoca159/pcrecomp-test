@@ -18,6 +18,13 @@ extern "C" {
 #define SPINWIN_DDERR_WASSTILLDRAWING UINT32_C(0x8876021C)
 #define SPINWIN_DDERR_SURFACELOST UINT32_C(0x887601C2)
 
+/* Inclusive destination clip edges read by sub_0040E0E0. */
+#define SPINWIN_CLIP_LEFT_GLOBAL UINT32_C(0x008ECCC0)
+#define SPINWIN_CLIP_RIGHT_GLOBAL UINT32_C(0x008ECE78)
+#define SPINWIN_CLIP_TOP_GLOBAL UINT32_C(0x008ECF1C)
+#define SPINWIN_CLIP_BOTTOM_GLOBAL UINT32_C(0x008ECF40)
+#define SPINWIN_DESTINATION_SURFACE_GLOBAL UINT32_C(0x008ECE80)
+
 typedef struct SpinWinDirectDrawRect {
     int32_t left;
     int32_t top;
@@ -50,6 +57,13 @@ typedef struct SpinWinBltFastOutcome {
     int restore_requested;
 } SpinWinBltFastOutcome;
 
+typedef struct SpinWinDirectBlitOutcome {
+    /* -1 invalid host input, 0 fully clipped, 1 visible and sent to BltFast. */
+    int clip_result;
+    SpinWinBlitRect clipped_rect;
+    SpinWinBltFastOutcome bltfast;
+} SpinWinDirectBlitOutcome;
+
 typedef struct SpinWinBltFastGlyphRenderer {
     const SpinWinBltFastBackend *backend;
     size_t draw_requests;
@@ -62,17 +76,29 @@ typedef struct SpinWinBltFastGlyphRenderer {
 } SpinWinBltFastGlyphRenderer;
 
 /*
+ * Reconstructs the complete seven-argument sub_0040E0E0 path:
+ * inclusive viewport clipping, source-origin adjustment, exclusive-edge
+ * source RECT construction, and the DirectDraw BltFast call/result handling.
+ *
+ * The bounds are the values held at the four global addresses above.
+ * The backend's destination_surface represents global 0x008ECE80.
+ *
+ * Returns -1 for a successful BltFast call and 0 for a fully clipped request,
+ * invalid host input, or a failed BltFast result. A busy HRESULT is retried
+ * without a limit; surface loss requests deferred restoration.
+ */
+int32_t spinwin_direct_blit(
+    const SpinWinClipBounds *bounds,
+    const SpinWinBlitRect *requested_rect,
+    const SpinWinSurfaceRecord *source_record,
+    const SpinWinBltFastBackend *backend,
+    SpinWinDirectBlitOutcome *outcome);
+
+/*
  * Reconstructs the call/result portion of sub_0040E0E0 for an already-clipped
  * destination/source rectangle. The source record's COM interface token is
  * read from +0x10. The source RECT has exclusive right/bottom edges. The
  * original PE passes DDBLTFAST_SRCCOLORKEY (1), not DDBLTFAST_WAIT (0x10).
- *
- * Returns -1 when BltFast succeeds, exactly like the original x86 routine.
- * A busy result retries indefinitely. A surface-lost result requests a later
- * restore (sub_0040DDD0) and returns 0. Other errors return 0.
- *
- * Returns 0 without calling the backend for invalid arguments or rectangle
- * edges that cannot be represented by a signed 32-bit DirectDraw RECT.
  */
 int32_t spinwin_execute_bltfast(
     const SpinWinBlitRect *clipped_rect,
