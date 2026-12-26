@@ -1252,6 +1252,162 @@ static void test_extended_blit_entry_wraps_real_backbuffer(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
+extern void sub_0040E780(void);
+
+static void test_mask_extended_blit_entry_wraps_real_backbuffer(void)
+{
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint8_t *mask = NULL;
+    uint32_t *resource = NULL;
+    uint32_t backbuffer = 0U, resource_va = 0U, stack_va = 0U;
+    surf_t *dst = NULL;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    static const uint8_t split_mask[12] = {
+        0U, 0xFFU, 0xFFU, 0U,
+        0xFFU, 0U, 0U, 0xFFU,
+        0xFFU, 0xFFU, 0U, 0U
+    };
+    static const uint8_t reverse_mask[12] = {
+        0xFFU, 0U, 0U, 0xFFU,
+        0U, 0U, 0U, 0U,
+        0U, 0U, 0U, 0U
+    };
+
+    ok("reserve guest globals for masked extended blit", base == UINT32_C(0x008E0000));
+    if (base == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    mask = (uint8_t *)hle_alloc(12U);
+    resource = (uint32_t *)hle_alloc(0x48U);
+    ok("allocate masked extended-blit guest inputs",
+       guest_stack != NULL && mask != NULL && resource != NULL);
+    if (guest_stack == NULL || mask == NULL || resource == NULL) {
+        if (resource != NULL) hle_free(resource);
+        if (mask != NULL) hle_free(mask);
+        if (guest_stack != NULL) hle_free(guest_stack);
+        hle_vm_release(base, UINT32_C(0x2000));
+        return;
+    }
+
+    memset(resource, 0, 0x48U);
+    resource[1] = 4U;
+    resource[2] = 3U;
+    resource[9] = A(mask);
+    resource_va = A(resource);
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    backbuffer = surface(8, 6, 0);
+    dst = hle_dd_surf(backbuffer);
+    ok("create 16-bit masked extended-blit backbuffer", backbuffer != 0U && dst != NULL);
+    if (dst != NULL) {
+        MEM32(UINT32_C(0x008ECE80)) = backbuffer;
+        MEM32(UINT32_C(0x008ECBA8)) = 8U;
+        MEM32(UINT32_C(0x008ECE84)) = 6U;
+        MEM32(UINT32_C(0x008ECCB0)) = 16U;
+        MEM32(UINT32_C(0x008ECCC0)) = 0U;
+        MEM32(UINT32_C(0x008ECE78)) = 7U;
+        MEM32(UINT32_C(0x008ECF1C)) = 0U;
+        MEM32(UINT32_C(0x008ECF40)) = 5U;
+        MEM32(UINT32_C(0x008ED550)) = 0U;
+
+        uint32_t *args = guest_stack + 128;
+        stack_va = A(args);
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        MEM32(stack_va + 4U) = 6U;
+        MEM32(stack_va + 8U) = 4U;
+        MEM32(stack_va + 0x0CU) = resource_va;
+        MEM32(stack_va + 0x10U) = 0U;
+        MEM32(stack_va + 0x14U) = 0U;
+        MEM32(stack_va + 0x18U) = 4U;
+        MEM32(stack_va + 0x1CU) = 3U;
+        MEM32(stack_va + 0x20U) = 0U; /* sub_0040E210 source-adjustment argument */
+        MEM32(stack_va + 0x24U) = 5U; /* horizontal + positive-Y wrap */
+
+        memcpy(mask, split_mask, sizeof(split_mask));
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+        g_esi = UINT32_C(0x11112222);
+        g_edi = UINT32_C(0x33334444);
+        g_ebx = UINT32_C(0x55556666);
+        g_ebp = UINT32_C(0x77778888);
+        g_esp = stack_va;
+        sub_0040E780();
+        ok("four-piece masked wrap preserves registers, stack and lock state",
+           g_eax == UINT32_MAX && g_esp == stack_va + 4U &&
+           g_esi == UINT32_C(0x11112222) &&
+           g_edi == UINT32_C(0x33334444) &&
+           g_ebx == UINT32_C(0x55556666) &&
+           g_ebp == UINT32_C(0x77778888) && dst->locks == 0);
+        ok("four-piece masked wrap paints the expected source-mask quadrants",
+           *pixel16(dst, 6, 4) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 7, 4) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 0, 4) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 1, 4) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 6, 5) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 7, 5) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 0, 5) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 1, 5) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 6, 0) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 7, 0) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 0, 0) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 1, 0) == UINT16_C(0xAAAA));
+
+        /* With a secondary surface and arg 8 set, horizontal pieces consume
+           the source ranges from right to left while each range is reversed. */
+        memcpy(mask, reverse_mask, sizeof(reverse_mask));
+        resource[13] = 1U;
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+        MEM32(stack_va + 4U) = 6U;
+        MEM32(stack_va + 8U) = 2U;
+        MEM32(stack_va + 0x18U) = 4U;
+        MEM32(stack_va + 0x1CU) = 1U;
+        MEM32(stack_va + 0x20U) = 1U;
+        MEM32(stack_va + 0x24U) = 1U; /* horizontal wrap only */
+        g_esp = stack_va;
+        sub_0040E780();
+        ok("mirrored horizontal wrap reverses source segments across the seam",
+           g_eax == UINT32_MAX && g_esp == stack_va + 4U && dst->locks == 0 &&
+           *pixel16(dst, 6, 2) == UINT16_C(0xF79E) &&
+           *pixel16(dst, 7, 2) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 0, 2) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 1, 2) == UINT16_C(0xF79E));
+    }
+
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    MEM32(UINT32_C(0x008ECBA8)) = 0U;
+    MEM32(UINT32_C(0x008ECE84)) = 0U;
+    MEM32(UINT32_C(0x008ECCB0)) = 0U;
+    MEM32(UINT32_C(0x008ECCC0)) = 0U;
+    MEM32(UINT32_C(0x008ECE78)) = 0U;
+    MEM32(UINT32_C(0x008ECF1C)) = 0U;
+    MEM32(UINT32_C(0x008ECF40)) = 0U;
+    MEM32(UINT32_C(0x008ED550)) = 0U;
+    if (backbuffer != 0U) {
+        const uint32_t release_args[1] = { backbuffer };
+        (void)call("IDirectDrawSurface::Release", 1, release_args);
+    }
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(resource);
+    hle_free(mask);
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -1271,6 +1427,7 @@ int main(void) {
     test_rect_fill_entry_clips_and_fills_real_backbuffer();
     test_clipped_bltfast_entry_points();
     test_extended_blit_entry_wraps_real_backbuffer();
+    test_mask_extended_blit_entry_wraps_real_backbuffer();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();

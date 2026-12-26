@@ -89,6 +89,7 @@ jobs:
             $MANUAL_C/spinwin_bltfast.c \
             $MANUAL_C/spinwin_mask_blit.c \
             $MANUAL_C/spinwin_extended_blit.c \
+            $MANUAL_C/spinwin_mask_extended_blit.c \
             $MANUAL_C/spinwin_rect_border.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
