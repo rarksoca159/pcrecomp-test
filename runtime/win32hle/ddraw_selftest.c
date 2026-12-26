@@ -33,6 +33,7 @@ void sub_0040DDE0(void);
 void sub_0040DE30(void);
 void sub_0040DFB0(void);
 void sub_0040E0E0(void);
+void sub_0040E5E0(void);
 void sub_0040E210(void);
 
 static uint32_t g_dd;
@@ -1073,6 +1074,184 @@ static void test_masked_backbuffer_blit_entry(void)
     hle_vm_release(base, UINT32_C(0x2000));
 }
 
+
+static void test_extended_blit_entry_wraps_real_backbuffer(void)
+{
+    const uint32_t base = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL, *source_record = NULL, *color_key = NULL;
+    uint32_t *args, stack_va, destination_surface = 0U, source_surface = 0U;
+    surf_t *dst = NULL, *src = NULL;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+
+    ok("reserve guest globals for extended blit entry", base == UINT32_C(0x008E0000));
+    if (base == 0U) return;
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    source_record = (uint32_t *)hle_alloc(SPINWIN_SURFACE_RECORD_SIZE);
+    color_key = (uint32_t *)hle_alloc(8U);
+    ok("allocate extended blit guest data",
+       guest_stack != NULL && source_record != NULL && color_key != NULL);
+    if (guest_stack == NULL || source_record == NULL || color_key == NULL) {
+        if (color_key != NULL) hle_free(color_key);
+        if (source_record != NULL) hle_free(source_record);
+        if (guest_stack != NULL) hle_free(guest_stack);
+        hle_vm_release(base, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    destination_surface = surface(8, 6, 0);
+    source_surface = surface(6, 4, 0);
+    dst = hle_dd_surf(destination_surface);
+    src = hle_dd_surf(source_surface);
+    ok("create extended blit source and destination surfaces", dst != NULL && src != NULL);
+    if (dst != NULL && src != NULL) {
+        for (int y = 0; y < src->h; ++y)
+            for (int x = 0; x < src->w; ++x)
+                *pixel16(src, x, y) =
+                    (uint16_t)(UINT16_C(0x1000) + (uint32_t)(y * src->w + x));
+
+        color_key[0] = color_key[1] = UINT32_C(0xF81F);
+        {
+            const uint32_t key_args[3] = { source_surface, 8U, A(color_key) };
+            ok("configure source key for extended blit",
+               call("IDirectDrawSurface::SetColorKey", 3, key_args) == 0U);
+        }
+        memset(source_record, 0, SPINWIN_SURFACE_RECORD_SIZE);
+        source_record[4] = source_surface;
+        MEM32(UINT32_C(0x008ECE80)) = destination_surface;
+        MEM32(UINT32_C(0x008ECBA8)) = 8U;
+        MEM32(UINT32_C(0x008ECE84)) = 6U;
+        MEM32(UINT32_C(0x008ECCB0)) = 16U;
+        MEM32(UINT32_C(0x008ECCC0)) = 0U;
+        MEM32(UINT32_C(0x008ECE78)) = 7U;
+        MEM32(UINT32_C(0x008ECF1C)) = 0U;
+        MEM32(UINT32_C(0x008ECF40)) = 5U;
+        MEM32(UINT32_C(0x008ED550)) = 0U;
+
+        args = guest_stack + 128;
+        stack_va = A(args);
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        MEM32(stack_va + 4U) = 6U;
+        MEM32(stack_va + 8U) = 4U;
+        MEM32(stack_va + 0x0CU) = A(source_record);
+        MEM32(stack_va + 0x10U) = 0U;
+        MEM32(stack_va + 0x14U) = 0U;
+        MEM32(stack_va + 0x18U) = 4U;
+        MEM32(stack_va + 0x1CU) = 3U;
+        MEM32(stack_va + 0x20U) = 1U;
+
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+        g_ecx = UINT32_C(0xA1A2A3A4);
+        g_esi = UINT32_C(0x11112222);
+        g_edi = UINT32_C(0x33334444);
+        g_ebx = UINT32_C(0x55556666);
+        g_ebp = UINT32_C(0x77778888);
+        g_esp = stack_va;
+        sub_0040E5E0();
+        ok("four-piece wrap submits every rectangle and restores callee-saved registers",
+           g_esp == stack_va + 4U && g_ecx == UINT32_C(0xA1A2A3A4) &&
+           g_esi == UINT32_C(0x11112222) && g_edi == UINT32_C(0x33334444) &&
+           g_ebx == UINT32_C(0x55556666) && g_ebp == UINT32_C(0x77778888) &&
+           dst->locks == 0);
+        ok("four-piece wrap copies upper-left and upper-right source pieces",
+           *pixel16(dst, 6, 4) == UINT16_C(0x1000) &&
+           *pixel16(dst, 7, 4) == UINT16_C(0x1001) &&
+           *pixel16(dst, 0, 4) == UINT16_C(0x1002) &&
+           *pixel16(dst, 1, 4) == UINT16_C(0x1003) &&
+           *pixel16(dst, 6, 5) == UINT16_C(0x1006) &&
+           *pixel16(dst, 7, 5) == UINT16_C(0x1007) &&
+           *pixel16(dst, 0, 5) == UINT16_C(0x1008) &&
+           *pixel16(dst, 1, 5) == UINT16_C(0x1009));
+        ok("four-piece wrap copies both lower pieces and preserves outside pixels",
+           *pixel16(dst, 6, 0) == UINT16_C(0x100C) &&
+           *pixel16(dst, 7, 0) == UINT16_C(0x100D) &&
+           *pixel16(dst, 0, 0) == UINT16_C(0x100E) &&
+           *pixel16(dst, 1, 0) == UINT16_C(0x100F) &&
+           *pixel16(dst, 2, 4) == UINT16_C(0xAAAA) &&
+           *pixel16(dst, 2, 0) == UINT16_C(0xAAAA));
+
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+        MEM32(stack_va + 4U) = 2U;
+        MEM32(stack_va + 8U) = UINT32_MAX;
+        MEM32(stack_va + 0x14U) = 1U;
+        MEM32(stack_va + 0x18U) = 2U;
+        MEM32(stack_va + 0x1CU) = 2U;
+        MEM32(stack_va + 0x20U) = 2U;
+        g_esp = stack_va;
+        sub_0040E5E0();
+        ok("negative-Y correction adds one screen height then splits",
+           g_esp == stack_va + 4U && dst->locks == 0 &&
+           *pixel16(dst, 2, 5) == UINT16_C(0x1006) &&
+           *pixel16(dst, 3, 5) == UINT16_C(0x1007) &&
+           *pixel16(dst, 2, 0) == UINT16_C(0x100C) &&
+           *pixel16(dst, 3, 0) == UINT16_C(0x100D));
+
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+        MEM32(stack_va + 4U) = UINT32_MAX;
+        MEM32(stack_va + 8U) = 1U;
+        MEM32(stack_va + 0x14U) = 0U;
+        MEM32(stack_va + 0x18U) = 3U;
+        MEM32(stack_va + 0x1CU) = 1U;
+        MEM32(stack_va + 0x20U) = 1U;
+        g_esp = stack_va;
+        sub_0040E5E0();
+        ok("negative-X correction normalizes once then emits two pieces",
+           g_esp == stack_va + 4U &&
+           *pixel16(dst, 7, 1) == UINT16_C(0x1000) &&
+           *pixel16(dst, 0, 1) == UINT16_C(0x1001) &&
+           *pixel16(dst, 1, 1) == UINT16_C(0x1002) &&
+           *pixel16(dst, 2, 1) == UINT16_C(0xAAAA));
+
+        memset(dst->px, 0xAA, (size_t)dst->pitch * (size_t)dst->h);
+        MEM32(stack_va + 4U) = 6U;
+        MEM32(stack_va + 8U) = 1U;
+        MEM32(stack_va + 0x18U) = 2U;
+        g_esp = stack_va;
+        sub_0040E5E0();
+        ok("exact horizontal boundary remains a single in-range copy",
+           *pixel16(dst, 6, 1) == UINT16_C(0x1000) &&
+           *pixel16(dst, 7, 1) == UINT16_C(0x1001) &&
+           *pixel16(dst, 0, 1) == UINT16_C(0xAAAA));
+    }
+
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    MEM32(UINT32_C(0x008ECBA8)) = 0U;
+    MEM32(UINT32_C(0x008ECE84)) = 0U;
+    MEM32(UINT32_C(0x008ECCB0)) = 0U;
+    MEM32(UINT32_C(0x008ECCC0)) = 0U;
+    MEM32(UINT32_C(0x008ECE78)) = 0U;
+    MEM32(UINT32_C(0x008ECF1C)) = 0U;
+    MEM32(UINT32_C(0x008ECF40)) = 0U;
+    MEM32(UINT32_C(0x008ED550)) = 0U;
+    if (source_surface != 0U) {
+        const uint32_t release_args[1] = { source_surface };
+        (void)call("IDirectDrawSurface::Release", 1, release_args);
+    }
+    if (destination_surface != 0U) {
+        const uint32_t release_args[1] = { destination_surface };
+        (void)call("IDirectDrawSurface::Release", 1, release_args);
+    }
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+    hle_free(color_key);
+    hle_free(source_record);
+    hle_free(guest_stack);
+    hle_vm_release(base, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -1091,6 +1270,7 @@ int main(void) {
     test_surface_restore_entry_uses_live_hle_surfaces();
     test_rect_fill_entry_clips_and_fills_real_backbuffer();
     test_clipped_bltfast_entry_points();
+    test_extended_blit_entry_wraps_real_backbuffer();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();

@@ -13,6 +13,11 @@ on:
       - "runtime/win32hle/spinwin_rect_fill_entry.c"
       - "runtime/win32hle/spinwin_opaque_bltfast_entry.c"
       - "runtime/win32hle/spinwin_mask_blit_entry.c"
+      - "runtime/win32hle/spinwin_extended_blit_entry.c"
+      - "docs/analysis/manual_c/spinwin_extended_blit.c"
+      - "docs/analysis/manual_c/spinwin_extended_blit.h"
+      - "docs/analysis/manual_c/test_spinwin_extended_blit.c"
+      - "docs/analysis/SPINWIN_EXTENDED_BLIT.md"
       - "docs/analysis/manual_c/spinwin_mask_blit.c"
       - "docs/analysis/manual_c/spinwin_mask_blit.h"
       - "docs/analysis/manual_c/test_spinwin_mask_blit.c"
@@ -83,6 +88,7 @@ jobs:
             $MANUAL_C/spinwin_blit_clip.c \
             $MANUAL_C/spinwin_bltfast.c \
             $MANUAL_C/spinwin_mask_blit.c \
+            $MANUAL_C/spinwin_extended_blit.c \
             $MANUAL_C/spinwin_rect_border.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
@@ -142,6 +148,17 @@ jobs:
 
       - name: Run strict-C11 masked blit tests
         run: /tmp/spinwin-mask-blit-selftest
+
+      - name: Build strict-C11 extended blit tests
+        run: |
+          MANUAL_C=docs/analysis/manual_c
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I$MANUAL_C \
+            $MANUAL_C/spinwin_extended_blit.c \
+            $MANUAL_C/test_spinwin_extended_blit.c \
+            -o /tmp/spinwin-extended-blit-selftest
+
+      - name: Run strict-C11 extended blit tests
+        run: /tmp/spinwin-extended-blit-selftest
 
       - name: Run DirectDraw HLE selftest
         run: |

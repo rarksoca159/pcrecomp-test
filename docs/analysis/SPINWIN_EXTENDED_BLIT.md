@@ -1,6 +1,6 @@
 # Spin & Win — extended DirectDraw blitter
 
-This note reconstructs `sub_0040E5E0` from the supplied PE32 executable. It is the extended path selected by `sub_00413120` when its eighth argument (the blit flags) is nonzero. It does not replace the existing lower-level blit helper or change the Android runtime.
+This note reconstructs `sub_0040E5E0` from the supplied PE32 executable. It is the extended path selected by `sub_00413120` when its eighth argument (the blit flags) is nonzero. The geometry model now also has a live runtime replacement that forwards pieces to the existing lower-level blit helper.
 
 ## Call shape
 
@@ -55,7 +55,15 @@ The helper does not implement final viewport clipping itself. Each piece is pass
 - `manual_c/spinwin_extended_blit.c` reconstructs the one-step position adjustments and rectangle decomposition using explicit 32-bit wrap arithmetic.
 - `manual_c/test_spinwin_extended_blit.c` covers one-piece, horizontal, vertical, and four-piece cases, flag independence, exact-boundary behavior, one-period-only adjustment, pointer forwarding, and metadata.
 
-The model returns geometry only. It does not dereference the surface pointer, call DirectDraw, execute guest memory writes, or link into the Android build.
+The portable model returns geometry only and remains independent of guest memory and DirectDraw.
+
+## Live HLE replacement
+
+`runtime/win32hle/spinwin_extended_blit_entry.c` replaces the generated body of `sub_0040E5E0`. It reads the eight original stack arguments and the two wrap-dimension globals, invokes the geometry planner, and submits each piece to the existing `sub_0040E0E0` live replacement. The lower helper retains the original clipping, source-color-keyed BltFast, busy retry, and lost-surface handling. The wrapper preserves ECX and the four callee-saved general registers.
+
+The DirectDraw HLE workflow exercises the real wrapper with a software backbuffer. Its cases cover a four-piece horizontal-plus-vertical wrap, a negative-Y correction followed by a vertical split, a negative-X correction followed by a horizontal split, and the exact-edge no-split rule. The strict-C11 planner tests also run in that workflow.
+
+The generated body in `recomp_0000_part06.c` is removed while its shared declaration remains. The replacement is compiled by the Android CMake target. No APK or physical-device test is implied by the host-side workflow.
 
 Build and run the strict-C11 tests from `manual_c`:
 
