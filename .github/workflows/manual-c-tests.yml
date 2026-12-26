@@ -88,6 +88,7 @@ on:
       - "docs/analysis/manual_c/spinwin_key_translation.c"
       - "docs/analysis/manual_c/spinwin_key_translation.h"
       - "docs/analysis/manual_c/test_spinwin_key_translation.c"
+      - "docs/analysis/SPINWIN_KEY_TRANSLATION.md"
       - ".github/workflows/manual-c-tests.yml"
   workflow_dispatch:
 
