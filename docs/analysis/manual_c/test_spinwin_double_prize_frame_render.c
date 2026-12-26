@@ -173,7 +173,9 @@ static void test_control_hit_regions_are_half_open_and_actions_are_requests(void
     plan = spinwin_double_prize_frame_render_plan(&input);
     assert(plan.controls[3].clicked == 1U);
     assert(plan.controls[3].action ==
-           SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH_UNMODELED);
+           SPINWIN_DOUBLE_PRIZE_CONTROL_SPECIAL_RESULT_PATH);
+    assert(plan.fourth_control_result.action ==
+           SPINWIN_DOUBLE_PRIZE_SPECIAL_DELETE_ONE_OBJECT);
 }
 
 static void test_toggle_control_hit_region_requires_toggle_flag(void)
