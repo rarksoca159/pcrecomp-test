@@ -53,6 +53,7 @@ typedef struct SpinWinInfoPanelInput {
     uint32_t input_dispatch_gate_8ec758;
     uint32_t input_state_8ec410;
     uint32_t mouse_state_8ec768;
+    /* Boolean result of sub_0040EE60(0x1B), including its global key gates. */
     uint8_t escape_pressed;
     uint32_t object_flag_08;
 
