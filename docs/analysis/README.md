@@ -23,6 +23,7 @@ These are analysis-only reconstructions from the supplied `SpinWin.exe` and the 
 - [FMOD channels and volume control](SPINWIN_AUDIO_CHANNELS.md) — the four playback/stop/master-volume wrappers, per-channel ambience gain, retained channel IDs, and loop cleanup paths.
 - [FMOD audio lifecycle](SPINWIN_AUDIO_LIFECYCLE.md) — focus and display-mode mixer pause/resume, screen-transition music ordering, ambience restart paths, and retained-channel lifetime notes.
 - [Screen dispatcher and Trial audio lifecycle](SPINWIN_AUDIO_SCREEN_LIFECYCLE.md) — selector-to-callback audio starts, Prices/Trophy entry, Trial button paths, deferred FMOD initialization, and cleanup split.
+- [Screen state machine and resource flow](SPINWIN_SCREEN_STATE_MACHINE.md) — screen-name parsing, GFX file selection, screen-entry object creation, the Loading FMOD attempt gate, and the two per-frame dispatch phases.
 - [Saved settings and game-state meanings](SPINWIN_SETTINGS_GLOBALS.md) — the five game modes, screen-state selector, credits/spin counters, leaderboards, display/audio options, the 2× prize-multiplier flag, fresh-game counter, and the prize-wheel sector/rotation animation state.
 - [Saved grid and matching-card arrays](SPINWIN_SETTINGS_GAME_ARRAYS.md) — the shuffled 16-position matching values, per-position state, and the two 5-by-5 cell arrays.
 - [Prize-wheel spin update](SPINWIN_WHEEL_SPIN.md) — oscillator-to-step calculation, eased rotation offset, progress, final sector wrapping, and the boundaries of the readable C extraction.

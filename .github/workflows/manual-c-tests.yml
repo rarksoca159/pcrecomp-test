@@ -132,6 +132,10 @@ on:
       - "docs/analysis/manual_c/spinwin_audio_screen_lifecycle.c"
       - "docs/analysis/manual_c/spinwin_audio_screen_lifecycle.h"
       - "docs/analysis/manual_c/test_spinwin_audio_screen_lifecycle.c"
+      - "docs/analysis/manual_c/spinwin_screen_state_machine.c"
+      - "docs/analysis/manual_c/spinwin_screen_state_machine.h"
+      - "docs/analysis/manual_c/test_spinwin_screen_state_machine.c"
+      - "docs/analysis/SPINWIN_SCREEN_STATE_MACHINE.md"
       - "docs/analysis/SPINWIN_AUDIO_SCREEN_LIFECYCLE.md"
       - "docs/analysis/README.md"
       - "docs/analysis/manual_c/README.md"
@@ -583,3 +587,14 @@ jobs:
       - name: Run FMOD screen-lifecycle tests
         working-directory: docs/analysis/manual_c
         run: ./test_spinwin_audio_screen_lifecycle
+
+      - name: Compile screen-state and resource-flow tests with strict C11
+        working-directory: docs/analysis/manual_c
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_screen_state_machine.c test_spinwin_screen_state_machine.c \
+            -o test_spinwin_screen_state_machine
+
+      - name: Run screen-state and resource-flow tests
+        working-directory: docs/analysis/manual_c
+        run: ./test_spinwin_screen_state_machine

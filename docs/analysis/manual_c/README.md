@@ -33,6 +33,7 @@ They are **not** the original source, are not Ghidra output, and are not include
 | `spinwin_audio_play_one_shot` / `spinwin_audio_play_configured` / `spinwin_audio_stop_channel` / `spinwin_audio_set_sfx_master_volume` | `sub_00401000`, `sub_00401010`, `sub_00401020`, and `sub_00401070` | Reconstructs automatic-channel playback, paused/configured/unpaused PlaySoundEx, optional frequency/volume/pan setters, direct channel stopping, and the SFX master-volume global write. | See [SPINWIN_AUDIO_CHANNELS.md](../SPINWIN_AUDIO_CHANNELS.md) for channel ownership and volume call sites. |
 | `spinwin_audio_lifecycle_plan` | Focus and display event branches in `sub_0040F660` and `sub_0040F520` | Reconstructs the `FSOUND_SetPaused(-1000, -1/0)` system-mixer pause/resume requests for `WM_KILLFOCUS`, `WM_ACTIVATEAPP`, and display-mode changes. | See [SPINWIN_AUDIO_LIFECYCLE.md](../SPINWIN_AUDIO_LIFECYCLE.md) for the distinction between `FSOUND_SYSTEMCHANNEL` and `FSOUND_ALL`, plus screen and channel lifetime paths. |
 | `spinwin_audio_screen_dispatch_plan` / `spinwin_audio_trial_order_control_plan` / `spinwin_audio_trial_control_plan` | Screen dispatcher `sub_0040A600` and Trial callback `sub_00408020` | Reconstructs Title/Prices/Trial channel changes, Trial order-link text action, and the different Title-return versus FMOD-close branches. | See [SPINWIN_AUDIO_SCREEN_LIFECYCLE.md](../SPINWIN_AUDIO_SCREEN_LIFECYCLE.md) for the exact screen selector and callback conditions. |
+| `spinwin_screen_resolve_name` / `spinwin_screen_entry_plan` / `spinwin_screen_loading_step_plan` / frame planners | `sub_00407E60`, `sub_0040A500`, `sub_0040A600`, `sub_00407F60`, `sub_0040A890`, and the callback tail of `sub_0040A910` | Reconstructs the five named screen selectors, unvalidated GameNN board-index arithmetic, nine GFX file/handle mappings, ordered entry resets and object requests, the separate Spin gate, the one-shot Loading/FM0D attempt marker, and both frame-dispatch phases. | See [SPINWIN_SCREEN_STATE_MACHINE.md](../SPINWIN_SCREEN_STATE_MACHINE.md) for the exact state mapping and documented limits.
 | `spinwin_input_update_step` | `sub_0040F000` | Reconstructs cursor polling/conversion, the normal 256-key state transition, text-entry Return/Escape/Backspace priority, buffer length and printable-byte filtering, and the callback requests. |
 | `spinwin_release_registered_surfaces` | `sub_0040CB80` / `sub_0040DC60` | Releases each named resource object's two surface-record references across the 256-entry registry, preserving release order and clearing record/object fields. |
 | `spinwin_pack_rgb_for_depth` | `sub_00410200` | Packs RGB into 15-bpp RGB555, 16-bpp RGB565, or 24/32-bpp `0xRRGGBB`, preserving the helper's fallback values. |
@@ -785,3 +786,17 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
   -o test_spinwin_highscore_sound_control
 ./test_spinwin_highscore_sound_control
 ~~~
+
+## Screen state machine and resource flow
+
+The screen coordinator module separates the resource-name resolver, GFX file selection, screen-entry actions, deferred Loading work, and the two main frame-dispatch phases. It keeps the two raw globals 0x008EAD1C (Game board index) and 0x008EAD20 (Spin-only entry gate) separate.
+
+The secondary frame planner models only the selector-specific callback tail. The common Spin/Game animation and hit-test block at the start of sub_0040A910 remains outside the extraction.
+
+Build and run the strict-C11 screen-state tests from this directory:
+
+    cc -std=c11 -Wall -Wextra -Werror -pedantic \
+      spinwin_screen_state_machine.c test_spinwin_screen_state_machine.c \
+      -o test_spinwin_screen_state_machine
+    ./test_spinwin_screen_state_machine
+
