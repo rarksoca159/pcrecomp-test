@@ -61,6 +61,7 @@
 #define DRAW_TILE_TYPE_1 UINT32_C(0x0040E0E0)
 #define MAP_ENTRY_VA UINT32_C(0x00908000)
 #define RESOURCE_DESCRIPTOR_VA UINT32_C(0x00908100)
+#define RESOURCE_DESCRIPTOR_B_VA UINT32_C(0x00908500)
 #define DUPLICATED_PATH_VA UINT32_C(0x00908200)
 #define RESOURCE_KEY_VA UINT32_C(0x00908300)
 #define RESOURCE_PATH_VA UINT32_C(0x00908400)
@@ -100,6 +101,7 @@ void sub_00411770(void);
 void sub_00411850(void);
 void sub_00411AB0(void);
 void sub_00411C20(void);
+void sub_00411C90(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -1052,20 +1054,20 @@ static void test_named_resource_constructor(void)
           calls[2][1] == 1U && calls[2][2] == RESOURCE_PATH_VA);
     check("named resource constructor links the descriptor into its map entry",
           MEM32(MAP_ENTRY_VA + 8U) == RESOURCE_DESCRIPTOR_VA);
-    check("named resource descriptor stores callback, copied path, and five values",
+    check("named resource descriptor stores callback, copied path, and recovered metadata fields",
           MEM32(RESOURCE_DESCRIPTOR_VA) == callback &&
           MEM32(RESOURCE_DESCRIPTOR_VA + 4U) == DUPLICATED_PATH_VA &&
           MEM32(RESOURCE_DESCRIPTOR_VA + 0x0CU) == UINT32_C(0x10203040) &&
-          MEM32(RESOURCE_DESCRIPTOR_VA + 0x10U) == value_10 &&
-          MEM32(RESOURCE_DESCRIPTOR_VA + 0x14U) == value_14 &&
-          MEM32(RESOURCE_DESCRIPTOR_VA + 0x18U) == value_18 &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x10U) == callback &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x14U) == RESOURCE_PATH_VA &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x18U) == UINT32_C(0x10203040) &&
           MEM32(RESOURCE_DESCRIPTOR_VA + 0x1CU) == value_1C);
     check("named resource constructor leaves the two unassigned descriptor DWORDs untouched",
           MEM32(RESOURCE_DESCRIPTOR_VA + 8U) == UINT32_C(0xA5A5A5A5) &&
           MEM32(RESOURCE_DESCRIPTOR_VA + 0x20U) == UINT32_C(0xA5A5A5A5));
     check("named resource constructor returns its descriptor and preserves nonvolatile state",
           g_eax == RESOURCE_DESCRIPTOR_VA &&
-          g_ecx == value_1C && g_edx == value_14 &&
+          g_ecx == value_1C && g_edx == RESOURCE_PATH_VA &&
           g_esi == UINT32_C(0x11112222) &&
           g_edi == UINT32_C(0x33334444) &&
           g_esp == STACK_VA + 4U);
@@ -1088,6 +1090,77 @@ static void test_named_resource_constructor(void)
           call_count == 2U && calls[1][0] == ALLOC_DESCRIPTOR_VA &&
           MEM32(MAP_ENTRY_VA + 8U) == 0U &&
           g_eax == 0U && g_esp == STACK_VA + 4U);
+}
+
+
+static void test_named_resource_cleanup(void)
+{
+    const uint32_t path_copy = ALLOC_D;
+    const uint32_t key_without_path = ALLOC_B;
+    const uint32_t key_without_descriptor = ALLOC_C;
+
+    reset_calls();
+    memset(guest_ptr(TABLE_D), 0xA5, 0x18U);
+    memset(guest_ptr(RECORDS_VA), 0, 0x30U);
+    memset(guest_ptr(RESOURCE_DESCRIPTOR_VA), 0, 0x24U);
+    memset(guest_ptr(RESOURCE_DESCRIPTOR_B_VA), 0, 0x24U);
+    write_u32(TABLE_D + 4U, 3U);
+    write_u32(TABLE_D + 8U, 0x48U);
+    write_u32(TABLE_D + 0x14U, RECORDS_VA);
+
+    write_u32(RECORDS_VA, ALLOC_A);
+    write_u32(RECORDS_VA + 8U, RESOURCE_DESCRIPTOR_VA);
+    write_u32(RECORDS_VA + 0x10U, key_without_path);
+    write_u32(RECORDS_VA + 0x18U, RESOURCE_DESCRIPTOR_B_VA);
+    write_u32(RECORDS_VA + 0x20U, key_without_descriptor);
+    write_u32(RECORDS_VA + 0x28U, 0U);
+
+    write_u32(RESOURCE_DESCRIPTOR_VA + 4U, path_copy);
+    write_u32(RESOURCE_DESCRIPTOR_B_VA + 4U, 0U);
+
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    prepare_stack();
+    sub_00411C90();
+
+    check("named resource cleanup releases the duplicated path before each map key",
+          free_count == 8U && freed[0] == path_copy &&
+          freed[1] == ALLOC_A && freed[2] == key_without_path &&
+          freed[3] == key_without_descriptor);
+    check("named resource cleanup preserves the original null-free calls during map destruction",
+          free_count == 8U && freed[4] == 0U && freed[5] == 0U &&
+          freed[6] == 0U && freed[7] == RECORDS_VA);
+    check("named resource cleanup clears descriptor paths and every map-key slot",
+          MEM32(RESOURCE_DESCRIPTOR_VA + 4U) == 0U &&
+          MEM32(RESOURCE_DESCRIPTOR_B_VA + 4U) == 0U &&
+          MEM32(RECORDS_VA) == 0U &&
+          MEM32(RECORDS_VA + 0x10U) == 0U &&
+          MEM32(RECORDS_VA + 0x20U) == 0U);
+    check("named resource cleanup resets table D count, capacity, and record array",
+          MEM32(TABLE_D + 4U) == 0U &&
+          MEM32(TABLE_D + 8U) == 0U &&
+          MEM32(TABLE_D + 0x14U) == 0U);
+    check("named resource cleanup preserves callee-saved registers and balances the stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    memset(guest_ptr(TABLE_D), 0, 0x18U);
+    write_u32(TABLE_D + 8U, 0x10U);
+    write_u32(TABLE_D + 0x14U, RECORDS_VA);
+    prepare_stack();
+    sub_00411C90();
+
+    check("named resource cleanup frees an allocated empty map array without iterating records",
+          free_count == 1U && freed[0] == RECORDS_VA &&
+          MEM32(TABLE_D + 4U) == 0U &&
+          MEM32(TABLE_D + 8U) == 0U &&
+          MEM32(TABLE_D + 0x14U) == 0U);
 }
 
 int main(void)
@@ -1113,6 +1186,7 @@ int main(void)
     test_repeat_renderer_ensures_surface_once();
     test_repeat_renderer_ignores_missing_index_buffer();
     test_named_resource_constructor();
+    test_named_resource_cleanup();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;

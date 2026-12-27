@@ -1,6 +1,6 @@
 /*
  * Readable replacements for consecutive Spin & Win helper routines:
- * 0x00411420..0x00411C20.
+ * 0x00411420..0x00411C90.
  */
 #include "win32hle.h"
 #include "spinwin_runtime_helpers.h"
@@ -1402,9 +1402,9 @@ done:
 /*
  * sub_00411C20: create a named resource descriptor in table D.
  *
- * The first argument is the map key. The next two arguments are the callback
- * and resource path; the path is duplicated by the game's string allocator.
- * Five trailing DWORDs are copied verbatim into the descriptor.
+ * The first argument is the map key. Argument 2 is the callback and argument
+ * 3 is the resource path; sub_0040CD50 returns with RET 4, shifting the later
+ * stack reads. Arguments 5 through 7 are not consumed by this routine.
  */
 void sub_00411C20(void)
 {
@@ -1413,7 +1413,7 @@ void sub_00411C20(void)
     const uint32_t saved_edi = g_edi;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     uint32_t key, callback, resource_path;
-    uint32_t descriptor_flags, value_10, value_14, value_18, value_1C;
+    uint32_t descriptor_value, trailing_value;
     uint32_t map_entry = 0U, descriptor = 0U, duplicate_result = 0U;
     uint32_t map_args[1], alloc_args[1], duplicate_args[1];
 
@@ -1428,11 +1428,8 @@ void sub_00411C20(void)
     key = MEM32(entry_esp + 4U);
     callback = MEM32(entry_esp + 8U);
     resource_path = MEM32(entry_esp + 0x0CU);
-    descriptor_flags = MEM32(entry_esp + 0x10U);
-    value_10 = MEM32(entry_esp + 0x14U);
-    value_14 = MEM32(entry_esp + 0x18U);
-    value_18 = MEM32(entry_esp + 0x1CU);
-    value_1C = MEM32(entry_esp + 0x20U);
+    descriptor_value = MEM32(entry_esp + 0x10U);
+    trailing_value = MEM32(entry_esp + 0x20U);
 
     /*
      * The map helper creates a fresh key when the supplied name is already
@@ -1476,15 +1473,15 @@ void sub_00411C20(void)
     RECOMP_FLAGS_IN();
     MEM32(descriptor + 4U) = duplicate_result;
 
-    MEM32(descriptor + 0x0CU) = descriptor_flags;
-    MEM32(descriptor + 0x10U) = value_10;
-    MEM32(descriptor + 0x14U) = value_14;
-    MEM32(descriptor + 0x18U) = value_18;
-    MEM32(descriptor + 0x1CU) = value_1C;
+    MEM32(descriptor + 0x0CU) = descriptor_value;
+    MEM32(descriptor + 0x10U) = callback;
+    MEM32(descriptor + 0x14U) = resource_path;
+    MEM32(descriptor + 0x18U) = descriptor_value;
+    MEM32(descriptor + 0x1CU) = trailing_value;
 
     g_eax = descriptor;
-    g_ecx = value_1C;
-    g_edx = value_14;
+    g_ecx = trailing_value;
+    g_edx = resource_path;
 
     /* Match the ADD ESP,4 flag result after the temporary path argument. */
     _flag_a = entry_esp - 12U;
@@ -1501,6 +1498,74 @@ failed:
     _flag_k = FK_TEST;
 
 done:
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00411C90: release every named resource registered in table D.
+ *
+ * Each map record owns a key string at +0 and a resource descriptor at +8.
+ * The descriptor's duplicated resource path is at +4. The shared map
+ * destructor then frees the record array and resets the table control block.
+ */
+void sub_00411C90(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const int32_t count = (int32_t)MEM32(SPINWIN_TABLE_D + 4U);
+    const uint32_t records = MEM32(SPINWIN_TABLE_D + 0x14U);
+
+    RECOMP_ENTER(UINT32_C(0x00411C90));
+    mach_enter();
+
+    if (count > 0) {
+        const uint64_t bytes = (uint64_t)(uint32_t)count * 0x10U;
+
+        if (bytes <= UINT32_MAX &&
+            stack_range(records, (uint32_t)bytes)) {
+            for (int32_t index = 0; index < count; ++index) {
+                const uint32_t record =
+                    records + (uint32_t)index * 0x10U;
+                const uint32_t descriptor = MEM32(record + 8U);
+
+                if (descriptor != 0U &&
+                    stack_range(descriptor, 8U)) {
+                    const uint32_t resource_path =
+                        MEM32(descriptor + 4U);
+
+                    if (resource_path != 0U) {
+                        const uint32_t free_args[1] = {resource_path};
+                        (void)hle_call_guest(SPINWIN_FREE, 1, free_args);
+                        RECOMP_FLAGS_IN();
+                        MEM32(descriptor + 4U) = 0U;
+                    }
+                }
+
+                /* The original frees every map key, including null keys. */
+                const uint32_t key = MEM32(record);
+                const uint32_t free_args[1] = {key};
+                (void)hle_call_guest(SPINWIN_FREE, 1, free_args);
+                RECOMP_FLAGS_IN();
+                MEM32(record) = 0U;
+            }
+        }
+    }
+
+    /* Frees the now-empty record slots and array, then resets table D. */
+    (void)cleanup_table_object(SPINWIN_TABLE_D);
+    RECOMP_FLAGS_IN();
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
     g_esi = saved_esi;
     g_edi = saved_edi;
     mach_leave();
