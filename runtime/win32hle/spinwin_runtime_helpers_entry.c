@@ -19,6 +19,7 @@
 #define SPINWIN_TABLE_C UINT32_C(0x008EDE30)
 #define SPINWIN_TABLE_D UINT32_C(0x008ED5F0)
 #define SPINWIN_CURRENT_RECORD UINT32_C(0x008EDE58)
+#define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 
 static int stack_range(uint32_t address, uint32_t size)
 {
@@ -600,6 +601,53 @@ void sub_004115D0(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00411640: drain table B from the front. Each pass selects index zero and
+ * delegates record destruction/compaction to sub_004115D0. When no records
+ * remain, invalidate the shared active-record pointer.
+ */
+void sub_00411640(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t count;
+
+    RECOMP_ENTER(UINT32_C(0x00411640));
+    mach_enter();
+
+    count = MEM32(SPINWIN_TABLE_B + 4U);
+    g_eax = count;
+    g_esi = 0U;
+
+    _flag_a = count;
+    _flag_b = 0U;
+    _cf = (uint32_t)(count < 0U);
+    _flag_k = FK_CMP;
+
+    while (count != 0U) {
+        uint32_t result;
+
+        MEM32(SPINWIN_TABLE_B + 0x0CU) = 0U;
+        result = hle_call_guest(SPINWIN_REMOVE_SELECTED, 0, NULL);
+        g_eax = result;
+        RECOMP_FLAGS_IN();
+
+        count = MEM32(SPINWIN_TABLE_B + 4U);
+        _flag_a = count;
+        _flag_b = 0U;
+        _cf = (uint32_t)(count < 0U);
+        _flag_k = FK_CMP;
+    }
+
+    MEM32(SPINWIN_CURRENT_RECORD) = 0U;
+    g_esi = saved_esi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

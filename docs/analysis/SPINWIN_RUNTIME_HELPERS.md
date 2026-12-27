@@ -59,6 +59,11 @@ C implementations and portable helper functions.
     later 16-byte records left, decrements the count, and decrements the
     current index when it is at or past the new end. Invalid current indices
     return without modifying the table.
+21. **sub_00411640 — drain table B.** Repeatedly sets the current record index
+    at `0x00917754` to zero and calls `sub_004115D0` until the count at
+    `0x0091774C` reaches zero. It then clears the shared active-record pointer
+    at `0x008EDE58`. The original return value is zero for an initially empty
+    table, or the final record-removal result otherwise.
 
 ## Tests
 

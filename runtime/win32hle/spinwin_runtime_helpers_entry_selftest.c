@@ -25,6 +25,8 @@
 #define CONFIG_CLOSE UINT32_C(0x0040FB80)
 #define FREE_VA UINT32_C(0x004101E0)
 #define ATEXIT_VA UINT32_C(0x004146C2)
+#define REMOVE_SELECTED UINT32_C(0x004115D0)
+#define CURRENT_RECORD UINT32_C(0x008EDE58)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_ebx, g_esi, g_edi, g_ebp;
@@ -55,6 +57,7 @@ void sub_004115A0(void);
 void sub_004115B0(void);
 void sub_004115C0(void);
 void sub_004115D0(void);
+void sub_00411640(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -91,6 +94,11 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == FREE_VA && nargs == 1 && args != NULL) {
         if (free_count < 16U) freed[free_count++] = args[0];
         return 0U;
+    }
+    if (target == REMOVE_SELECTED && nargs == 0) {
+        const uint32_t count = MEM32(TABLE_B + 4U);
+        if (count != 0U) MEM32(TABLE_B + 4U) = count - 1U;
+        return UINT32_MAX;
     }
     if (target == ATEXIT_VA) return 1U;
     return UINT32_C(0xA5A5A5A5);
@@ -425,6 +433,46 @@ static void test_selected_record_cleanup(void)
           MEM32(TABLE_B + 0x0CU) == 7U);
 }
 
+
+static void test_table_b_full_drain(void)
+{
+    reset_calls();
+    memset(guest_ptr(TABLE_B), 0, 0x18U);
+    write_u32(TABLE_B + 4U, 3U);
+    write_u32(TABLE_B + 8U, 8U);
+    write_u32(TABLE_B + 0x0CU, 2U);
+    write_u32(CURRENT_RECORD, ALLOC_E);
+    g_esi = UINT32_C(0xCAFEBABE);
+    prepare_stack();
+
+    sub_00411640();
+
+    check("table-B drain delegates once per record at index zero",
+          call_count == 3U &&
+          calls[0][0] == REMOVE_SELECTED && calls[0][1] == 0U &&
+          calls[1][0] == REMOVE_SELECTED && calls[1][1] == 0U &&
+          calls[2][0] == REMOVE_SELECTED && calls[2][1] == 0U);
+    check("table-B drain selects the front record on every pass",
+          MEM32(TABLE_B + 0x0CU) == 0U);
+    check("table-B drain leaves the table count empty",
+          MEM32(TABLE_B + 4U) == 0U);
+    check("table-B drain invalidates the shared active-record pointer",
+          MEM32(CURRENT_RECORD) == 0U);
+    check("table-B drain preserves ESI and returns the last callback result",
+          g_esi == UINT32_C(0xCAFEBABE) && g_eax == UINT32_MAX);
+    check("table-B drain balances its cdecl return stack",
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    memset(guest_ptr(TABLE_B), 0, 0x18U);
+    write_u32(CURRENT_RECORD, ALLOC_D);
+    prepare_stack();
+    sub_00411640();
+    check("empty table-B drain skips record removal",
+          call_count == 0U && g_eax == 0U &&
+          MEM32(CURRENT_RECORD) == 0U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -435,6 +483,7 @@ int main(void)
     test_table_cleanup();
     test_additional_table_cleanup_callbacks();
     test_selected_record_cleanup();
+    test_table_b_full_drain();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;

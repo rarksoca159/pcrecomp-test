@@ -3526,44 +3526,7 @@ L_004110AA:
 
 /* sub_004115D0(void) implemented in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_00411640(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00411640u);
-
-L_00411640:
-    eax = MEM32(0x91774C); /* 0x00411640: mov eax, dword ptr [0x91774c] */
-    PUSH32(esp, esi); /* 0x00411645: push esi */
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    esi = 0; /* 0x00411646: xor esi, esi */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    /* cmp eax, esi */ /* 0x00411648: cmp eax, esi */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(esi);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_EQ(_flag_a, _flag_b)) goto L_0041165F; /* 0x0041164A: je 0x41165f */
-
-L_0041164C:
-    MEM32(0x917754) = esi; /* 0x0041164C: mov dword ptr [0x917754], esi */
-    RECOMP_CALL(sub_004115D0); /* 0x00411652: call 0x4115d0 */
-    RECOMP_FLAGS_IN();
-    /* cmp MEM32(0x91774C), esi */ /* 0x00411657: cmp dword ptr [0x91774c], esi */
-    _flag_a = (uint32_t)(MEM32(0x91774C)); _flag_b = (uint32_t)(esi);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_0041164C; /* 0x0041165D: jne 0x41164c */
-
-L_0041165F:
-    MEM32(0x8EDE58) = esi; /* 0x0041165F: mov dword ptr [0x8ede58], esi */
-    esi = POP32_VAL(esp); /* 0x00411665: pop esi */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00411666: ret  */
-
-}
+/* sub_00411640 is implemented in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
 void sub_00411670(void) {
     int _fpu_cmp = 0;
