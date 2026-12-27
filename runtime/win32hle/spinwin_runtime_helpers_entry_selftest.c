@@ -2402,6 +2402,15 @@ static void test_resource_object_lifecycle(void)
 }
 
 
+static void test_resource_tick_alias_and_frame_converter(void);
+static void test_palette_graphics_initialization(void);
+static void test_resource_shutdown_and_frame_timing(void);
+static void test_crt_fp_initialization_and_conversion(void);
+static void test_overlap_safe_memory_move(void);
+static void test_crt_callback_vector(void);
+static void test_crt_callback_vector_initialization(void);
+static void test_crt_bounded_string_and_stream_helpers(void);
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
