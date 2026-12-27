@@ -107,6 +107,7 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/spinwin_mask_extended_blit_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_frame_flip_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_text_out_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_text_measure_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_windowed_present_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_extended_blit_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_rect_border_entry.c

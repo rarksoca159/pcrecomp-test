@@ -1545,6 +1545,183 @@ static void test_windowed_present_blt_capture(void)
     RET(UINT32_C(0x12345678), 6);
 }
 
+
+static void test_backbuffer_text_measure_returns_gdi_text_width(void)
+{
+    const uint32_t globals = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t *private_vtable = NULL;
+    uint32_t *hdc_out = NULL;
+    uint32_t *size_out = NULL;
+    char *text = NULL, *face = NULL;
+    uint32_t back = 0U, stack_va = 0U, reference_hdc = 0U;
+    uint32_t original_vtable = 0U, get_dc = 0U, capture_release = 0U;
+    uint32_t expected_width = 0U, before_generation = 0U;
+    surf_t *state = NULL;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+
+    ok("reserve guest globals for text measurement",
+       globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    hdc_out = (uint32_t *)hle_alloc(4U);
+    size_out = (uint32_t *)hle_alloc(8U);
+    text = (char *)hle_alloc(32U);
+    face = (char *)hle_alloc(32U);
+    ok("allocate text-measure guest arguments",
+       guest_stack != NULL && hdc_out != NULL && size_out != NULL &&
+       text != NULL && face != NULL);
+    if (guest_stack == NULL || hdc_out == NULL || size_out == NULL ||
+        text == NULL || face == NULL)
+        goto cleanup_unlocked;
+
+    strcpy(text, "SpinWin");
+    strcpy(face, "Arial");
+
+    back = surface(160, 48, 0);
+    state = hle_dd_surf(back);
+    ok("create a backbuffer for text measurement",
+       back != 0U && state != NULL);
+    if (back == 0U || state == NULL) goto cleanup_unlocked;
+
+    for (int y = 0; y < state->h; ++y)
+        for (int x = 0; x < state->w; ++x)
+            *pixel16(state, x, y) = UINT16_C(0x001F);
+
+    original_vtable = MEM32(back);
+    private_vtable = (uint32_t *)hle_alloc(27U * sizeof(uint32_t));
+    ok("allocate a private measurement surface vtable",
+       private_vtable != NULL && original_vtable != 0U);
+    if (private_vtable == NULL || original_vtable == 0U)
+        goto cleanup_surface;
+
+    memcpy(private_vtable, hle_ptr(original_vtable),
+           27U * sizeof(uint32_t));
+    MEM32(back) = A(private_vtable);
+    capture_release = hle_resolve("SpinWinTest::ReleaseDC");
+    ok("reuse the ReleaseDC observer from the text-renderer test",
+       capture_release != 0U);
+    if (capture_release == 0U) goto cleanup_surface;
+    private_vtable[26] = capture_release;
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    /* Establish the expected width through the same GDI APIs, independently
+     * of the adapter being tested. */
+    get_dc = MEM32(private_vtable[0x44U / 4U]);
+    {
+        const uint32_t args[2] = { back, A(hdc_out) };
+        (void)hle_call_guest(get_dc, 2, args);
+        reference_hdc = *hdc_out;
+    }
+    if (reference_hdc != 0U) {
+        uint32_t dpi = 0U, scaled_height = 0U, font = 0U, old_font = 0U;
+        const uint32_t caps_args[2] = { reference_hdc, 90U };
+        dpi = call("GetDeviceCaps", 2, caps_args);
+        {
+            const uint32_t args[3] = { 10U, dpi, 72U };
+            scaled_height = call("MulDiv", 3, args);
+        }
+        {
+            const uint32_t args[14] = {
+                0U - scaled_height, 0U, 0U, 0U,
+                400U, 0U, 0U, 0U, 0U, 6U, 0U, 3U, 2U, A(face)
+            };
+            font = call("CreateFontA", 14, args);
+        }
+        {
+            const uint32_t args[2] = { reference_hdc, font };
+            old_font = call("SelectObject", 2, args);
+        }
+        {
+            const uint32_t args[4] = {
+                reference_hdc, A(text), (uint32_t)strlen(text), A(size_out)
+            };
+            (void)call("GetTextExtentPoint32A", 4, args);
+            expected_width = size_out[0];
+        }
+        {
+            const uint32_t args[2] = { reference_hdc, old_font };
+            (void)call("SelectObject", 2, args);
+        }
+        {
+            const uint32_t args[1] = { font };
+            (void)call("DeleteObject", 1, args);
+        }
+        {
+            const uint32_t args[2] = { back, reference_hdc };
+            (void)hle_call_guest(private_vtable[0x68U / 4U], 2, args);
+        }
+    }
+
+    before_generation = state->gen;
+    g_text_release_surface = 0U;
+    g_text_release_hdc = 0U;
+    g_text_release_calls = 0U;
+    MEM32(UINT32_C(0x008ECE80)) = back;
+
+    stack_va = A(guest_stack + 128);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+    MEM32(stack_va + 4U) = A(text);
+    MEM32(stack_va + 8U) = A(face);
+    MEM32(stack_va + 12U) = 10U;
+    g_esp = stack_va;
+    sub_0040EB80();
+
+    ok("text measurement returns the GDI width in EAX",
+       expected_width != 0U && g_eax == expected_width);
+    ok("text measurement uses cdecl stack cleanup",
+       g_esp == stack_va + 4U);
+    ok("text measurement releases its backbuffer DC exactly once",
+       g_text_release_calls == 1U &&
+       g_text_release_surface == back &&
+       g_text_release_hdc != 0U);
+    ok("text measurement preserves the last HDC in EDX",
+       g_edx == g_text_release_hdc);
+    ok("releasing the measurement DC marks the backbuffer dirty",
+       state->gen > before_generation);
+    ok("measurement does not modify backbuffer pixels",
+       *pixel16(state, 0, 0) == UINT16_C(0x001F) &&
+       *pixel16(state, 80, 24) == UINT16_C(0x001F) &&
+       *pixel16(state, 159, 47) == UINT16_C(0x001F));
+    {
+        const uint32_t bk_args[2] = { g_text_release_hdc, 1U };
+        ok("the measurement DC is no longer live after ReleaseDC",
+           call("SetBkMode", 2, bk_args) == 2U);
+    }
+
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    MEM32(back) = original_vtable;
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+cleanup_surface:
+    if (back != 0U) {
+        const uint32_t args[1] = { back };
+        (void)call("IDirectDrawSurface::Release", 1, args);
+    }
+    if (private_vtable != NULL) hle_free(private_vtable);
+cleanup_unlocked:
+    if (face != NULL) hle_free(face);
+    if (text != NULL) hle_free(text);
+    if (size_out != NULL) hle_free(size_out);
+    if (hdc_out != NULL) hle_free(hdc_out);
+    if (guest_stack != NULL) hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
 static void test_windowed_present_entry_blits_backbuffer_to_client_rect(void)
 {
     const uint32_t globals = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
@@ -1714,6 +1891,7 @@ cleanup_unlocked:
 }
 
 extern void sub_0040EAA0(void);
+extern void sub_0040EB80(void);
 
 static uint32_t g_text_release_surface;
 static uint32_t g_text_release_hdc;
@@ -1880,6 +2058,7 @@ int main(void) {
     test_mask_extended_blit_entry_wraps_real_backbuffer();
     test_frame_flip_entry_dispatches_primary_vtable();
     test_backbuffer_text_renderer_uses_surface_dc();
+    test_backbuffer_text_measure_returns_gdi_text_width();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
