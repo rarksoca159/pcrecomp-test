@@ -122,3 +122,77 @@ boundaries, independent axis opt-outs, negative inputs, and unordered values.
 Tile-renderer tests cover both DirectDraw dispatch modes, tile-grid iteration,
 transparent/unsupported entries, alternate index buffers, palette remapping,
 negative-origin clipping, resource bounds, callee-saved registers, and stack balance.
+
+## Next exception-runtime helpers: sub_004147DE–sub_00414ADC
+
+25. **sub_004147DE — non-local exception transfer.** Restores the previous
+    FS exception-chain head, then restores the saved guest ESP and EBP from
+    the supplied registration frame before jumping to the requested target.
+    It is deliberately kept as lifted guest code because its final jump is
+    non-returning and the target stack is caller-defined.
+
+26. **sub_00414812 and sub_00414819 — exception transfer thunks.** Both
+    pop the target and an auxiliary register value, exchange the target with
+    the top of the guest stack, and tail-jump. Their exact instruction-level
+    stack effects are retained.
+
+27. **sub_00414820 and sub_00414848 — exception-frame registration and
+    cleanup.** The entry registers a frame through `0x0041C440`, with
+    `sub_00414848` as its continuation. The cleanup continuation clears
+    the handled-state bit in the exception record and restores the prior
+    FS-chain link. Both remain lifted because the second address is entered
+    with the first function's live frame.
+
+28. **sub_0041486F — exception-dispatch bridge.** Forwards four stack
+    arguments, the incoming EAX value, and three zero DWORDs to
+    `0x004166FB`. It stores the result into the fourth caller stack slot,
+    returns that result in EAX, and preserves EBX, ESI, and EDI. This wrapper
+    is now a readable HLE implementation with argument and stack tests.
+
+29. **sub_004148A5 and sub_004148F9 — guarded exception dispatch.** The
+    first entry installs a temporary FS exception frame, increments its
+    range/count argument, and calls `0x00416F00`. The handler continuation
+    at `0x004148F9` forwards the captured exception context to
+    `0x004166FB`. These are kept lifted so the protected call and its
+    handler share the original guest frame.
+
+30. **sub_0041491E, sub_004149A4, and sub_004149CA — callback try/finally
+    frame.** The main entry creates a 0x34-byte local frame, links the
+    cleanup handler into FS:[0], and calls the callback stored at
+    `0x00918854`. Its cleanup funclet restores the previous exception
+    chain according to the frame-local completion flag; the common epilogue
+    restores registers and returns the saved status.
+
+31. **sub_004149D2 — exception-state handler.** Checks the exception flags
+    at the first argument's `+4` field. For handled states it marks the
+    context at the second argument's `+0x24` and returns one. Otherwise it
+    dispatches the exception, optionally registers the frame continuation,
+    then restores ESP/EBP and tail-jumps through the continuation stored in
+    the context object.
+
+32. **sub_00414A47 — exception-range boundary lookup.** Walks backward
+    through 20-byte records using signed low/high comparisons, records the
+    boundary above each matching interval, writes the resulting index and
+    boundary to two output pointers, and returns the corresponding record
+    address. The negative search-count path returns the table-end sentinel.
+    This routine is now a readable HLE implementation with interval,
+    sentinel, register-preservation, and stack-balance tests.
+
+33. **sub_00414AC4 and sub_00414ADC — destructor exception-frame wrapper.**
+    The entry registers `sub_00414ADC` through `0x0041C440`; the
+    continuation restores the saved EBP/EDI/ESI/EBX state. They remain
+    instruction-lifted because the continuation consumes the entry's live
+    stack frame.
+
+The remaining exception funclets in this range intentionally stay in the
+generated translation. They are already instruction-reconstructed, and
+converting non-local transfers or frame-sharing continuations into ordinary
+returning HLE functions would change their control-flow semantics.
+
+## Exception-runtime tests
+
+The HLE tests verify the eight-argument dispatch bridge, including the
+incoming EAX value, the three trailing zero arguments, the caller-slot result,
+callee-saved registers, and cdecl stack balance. The range-lookup tests cover
+signed interval matching, output indices and boundaries, the negative-count
+sentinel path, callee-saved registers, and stack balance.
