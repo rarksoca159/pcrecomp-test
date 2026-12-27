@@ -2791,6 +2791,9 @@ static void test_crt_callback_vector_initialization(void)
 
 static void test_crt_exception_runtime_helpers(void)
 {
+    const uint32_t original_ebx = g_ebx;
+    const uint32_t original_esi = g_esi;
+    const uint32_t original_edi = g_edi;
     reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, UINT32_C(0x11111111));
@@ -2868,6 +2871,10 @@ static void test_crt_exception_runtime_helpers(void)
           MEM32(out_index) == 5U &&
           MEM32(out_boundary) == 4U &&
           g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    g_ebx = original_ebx;
+    g_esi = original_esi;
+    g_edi = original_edi;
 }
 
 static void test_crt_bounded_string_and_stream_helpers(void)
