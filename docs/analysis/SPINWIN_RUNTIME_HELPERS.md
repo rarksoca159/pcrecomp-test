@@ -73,20 +73,6 @@ C implementations and portable helper functions.
     without changing their bit patterns; the raw-buffer and generic-stream
     paths follow their respective original cursor/read mechanisms.
 
-## Tests
-
-The strict-C11 helper tests validate Euclidean distance and the x87
-`FPATAN` operand order. The guest HLE tests cover configuration open/query/close ordering,
-default-value forwarding, x87 result-stack updates, all four table
-initialization/registration paths, the table-B/C/D cleanup callbacks,
-per-record freeing, and selected-record teardown. The teardown tests verify
-nested allocation release order, active-object invalidation, 16-byte record
-compaction, count/current-index updates, the no-record path, and stack balance. The image
-record tests verify parser call order, cached-string ownership, field offsets,
-old-buffer release, allocation size, 16-bit pixel ordering, generic-stream
-float reads, raw-buffer cursor advancement, callee-saved registers, and stack
-balance.
-
 23. **sub_00411770 — viewport coordinate clipping.** Accepts a resource-record
     pointer, x/y floats, and an enable flag. When enabled, each axis checks its
     coordinate against the corresponding integer position scaled by 32 and
@@ -96,3 +82,19 @@ balance.
     coordinates to zero. With the enable flag clear, the input floats are
     copied unchanged. Outputs are stored at object offsets `+0x1C` and
     `+0x20`.
+
+## Tests
+
+The strict-C11 helper tests validate Euclidean distance and the x87
+`FPATAN` operand order. The guest HLE tests cover configuration open/query/close ordering,
+default-value forwarding, x87 result-stack updates, all four table
+initialization/registration paths, the table-B/C/D cleanup callbacks,
+per-record freeing, and selected-record teardown. The teardown tests verify
+nested allocation release order, active-object invalidation, 16-byte record
+compaction, count/current-index updates, the no-record path, and stack balance.
+
+The image record tests verify parser call order, cached-string ownership, field offsets,
+old-buffer release, allocation size, 16-bit pixel ordering, generic-stream
+float reads, raw-buffer cursor advancement, callee-saved registers, and stack
+balance. Coordinate-clipping tests cover disabled mode, exact and exceeded
+boundaries, independent axis opt-outs, negative inputs, and unordered values.
