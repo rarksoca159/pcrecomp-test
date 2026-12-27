@@ -39,6 +39,12 @@ on:
       - "runtime/win32hle/spinwin_pixel_convert.h"
       - "runtime/win32hle/spinwin_pixel_convert_entry.c"
       - "runtime/win32hle/spinwin_pixel_convert_one_entry.c"
+      - "runtime/win32hle/spinwin_planar_to_chunky.h"
+      - "runtime/win32hle/spinwin_planar_to_chunky.c"
+      - "runtime/win32hle/spinwin_planar_to_chunky_entry.c"
+      - "runtime/win32hle/spinwin_planar_to_chunky_selftest.c"
+      - "runtime/win32hle/spinwin_planar_to_chunky_entry_selftest.c"
+      - "docs/analysis/SPINWIN_PLANAR_TO_CHUNKY.md"
       - "runtime/win32hle/spinwin_pixel_convert_one_entry_selftest.c"
       - "docs/analysis/SPINWIN_PIXEL_SINGLE.md"
       - "android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part08.c"
@@ -201,6 +207,23 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -pedantic -I../recomp32 -I. spinwin_pixel_convert.c spinwin_pixel_convert_one_entry.c spinwin_pixel_convert_one_entry_selftest.c -o /tmp/spinwin-pixel-convert-one-selftest
           /tmp/spinwin-pixel-convert-one-selftest
+
+      - name: Build and run Spin & Win planar-to-chunky tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_planar_to_chunky.c spinwin_planar_to_chunky_selftest.c \
+            -o /tmp/spinwin-planar-to-chunky-selftest
+          /tmp/spinwin-planar-to-chunky-selftest
+
+      - name: Build and run Spin & Win planar-to-chunky HLE tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I../recomp32 -I. \
+            spinwin_planar_to_chunky.c spinwin_planar_to_chunky_entry.c \
+            spinwin_planar_to_chunky_entry_selftest.c \
+            -o /tmp/spinwin-planar-to-chunky-hle-selftest
+          /tmp/spinwin-planar-to-chunky-hle-selftest
 
       - name: Build and run Spin & Win RGB555 dithering tests
         working-directory: runtime/win32hle

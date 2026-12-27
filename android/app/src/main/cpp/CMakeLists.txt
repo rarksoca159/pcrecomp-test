@@ -127,6 +127,8 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/spinwin_pixel_convert.c
     ${SPINWIN_HLE_DIR}/spinwin_pixel_convert_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_pixel_convert_one_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_planar_to_chunky.c
+    ${SPINWIN_HLE_DIR}/spinwin_planar_to_chunky_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_rgb555_dither.c
     ${SPINWIN_HLE_DIR}/spinwin_rgb555_dither_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_rgb565_dither_entry.c
