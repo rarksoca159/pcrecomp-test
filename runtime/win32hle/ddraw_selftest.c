@@ -35,6 +35,7 @@ void sub_0040DFB0(void);
 void sub_0040E0E0(void);
 void sub_0040E5E0(void);
 void sub_0040E210(void);
+void sub_0040ED50(void);
 
 static uint32_t g_dd;
 static uint32_t g_dd4;
@@ -2192,6 +2193,182 @@ cleanup_unlocked:
 }
 
 
+
+static int g_cursor_release_hook_calls;
+static int g_cursor_release_hook_x;
+static int g_cursor_release_hook_y;
+
+static void cursor_release_test_hook(int x, int y)
+{
+    g_cursor_release_hook_calls++;
+    g_cursor_release_hook_x = x;
+    g_cursor_release_hook_y = y;
+}
+
+static int32_t cursor_release_show_count(void)
+{
+    const uint32_t show = 1U, hide = 0U;
+    (void)call("ShowCursor", 1, &show);
+    return (int32_t)call("ShowCursor", 1, &hide);
+}
+
+static void cursor_release_set_show_count(int32_t target)
+{
+    int32_t current = cursor_release_show_count();
+    const uint32_t show = 1U, hide = 0U;
+    while (current < target) {
+        (void)call("ShowCursor", 1, &show);
+        current++;
+    }
+    while (current > target) {
+        (void)call("ShowCursor", 1, &hide);
+        current--;
+    }
+}
+
+static void test_cursor_release_entry_restores_saved_pointer(void)
+{
+    const uint32_t globals =
+        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t stack_va = 0U;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t saved_integer_target, saved_float_target, saved_capture_refs;
+    uint32_t saved_restore_x, saved_restore_y, saved_capture;
+    int32_t saved_show_count, saved_cursor_x, saved_cursor_y;
+    void (*old_cursor_hook)(int x, int y) = hle_cursor_hook;
+    const uint32_t fake_capture = UINT32_C(0x12345678);
+
+    ok("reserve globals for cursor-release helper",
+       globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(256U);
+    ok("allocate cursor-release guest stack", guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(globals, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    saved_integer_target = MEM32(UINT32_C(0x008ECEF8));
+    saved_float_target = MEM32(UINT32_C(0x008ECF38));
+    saved_capture_refs = MEM32(UINT32_C(0x008ECF44));
+    saved_restore_x = MEM32(UINT32_C(0x008ECE8C));
+    saved_restore_y = MEM32(UINT32_C(0x008ECE90));
+    saved_capture = call("GetCapture", 0, NULL);
+    saved_show_count = cursor_release_show_count();
+    hle_input_position(&saved_cursor_x, &saved_cursor_y);
+    stack_va = A(guest_stack + 32);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+
+    /* No active consumer means the routine is a true no-op. */
+    MEM32(UINT32_C(0x008ECEF8)) = 0U;
+    MEM32(UINT32_C(0x008ECF38)) = 0U;
+    MEM32(UINT32_C(0x008ECF44)) = 3U;
+    cursor_release_set_show_count(-1);
+    (void)call("SetCapture", 1, &fake_capture);
+    hle_cursor_hook = cursor_release_test_hook;
+    g_cursor_release_hook_calls = 0;
+    g_esp = stack_va;
+    sub_0040ED50();
+    ok("inactive cursor targets leave capture, visibility and count unchanged",
+       call("GetCapture", 0, NULL) == fake_capture &&
+       cursor_release_show_count() == -1 &&
+       MEM32(UINT32_C(0x008ECF44)) == 3U &&
+       g_cursor_release_hook_calls == 0 &&
+       g_eax == 0U && g_esp == stack_va + 4U);
+
+    /* A remaining reference keeps capture, but still restores and shows. */
+    MEM32(UINT32_C(0x008ECEF8)) = 1U;
+    MEM32(UINT32_C(0x008ECF38)) = 0U;
+    MEM32(UINT32_C(0x008ECE8C)) = 321U;
+    MEM32(UINT32_C(0x008ECE90)) = (uint32_t)-45;
+    MEM32(UINT32_C(0x008ECF44)) = 2U;
+    cursor_release_set_show_count(-1);
+    (void)call("SetCapture", 1, &fake_capture);
+    g_cursor_release_hook_calls = 0;
+    g_esp = stack_va;
+    sub_0040ED50();
+    ok("active integer target is cleared and the saved point is restored",
+       MEM32(UINT32_C(0x008ECEF8)) == 0U &&
+       MEM32(UINT32_C(0x008ECF38)) == 0U &&
+       g_cursor_release_hook_calls == 1 &&
+       g_cursor_release_hook_x == 321 &&
+       g_cursor_release_hook_y == -45);
+    ok("positive capture reference is decremented without releasing capture",
+       MEM32(UINT32_C(0x008ECF44)) == 1U &&
+       call("GetCapture", 0, NULL) == fake_capture);
+    ok("cursor is made visible and cdecl return is preserved",
+       cursor_release_show_count() == 0 &&
+       hle_cursor_shown() &&
+       g_eax == 1U && g_ecx == 321U && g_esp == stack_va + 4U);
+
+    /* The float target also activates the routine. A final reference releases. */
+    MEM32(UINT32_C(0x008ECEF8)) = 0U;
+    MEM32(UINT32_C(0x008ECF38)) = 1U;
+    MEM32(UINT32_C(0x008ECE8C)) = 640U;
+    MEM32(UINT32_C(0x008ECE90)) = 480U;
+    MEM32(UINT32_C(0x008ECF44)) = 1U;
+    cursor_release_set_show_count(-1);
+    (void)call("SetCapture", 1, &fake_capture);
+    g_cursor_release_hook_calls = 0;
+    g_esp = stack_va;
+    sub_0040ED50();
+    ok("active float target restores the saved position",
+       MEM32(UINT32_C(0x008ECEF8)) == 0U &&
+       MEM32(UINT32_C(0x008ECF38)) == 0U &&
+       g_cursor_release_hook_calls == 1 &&
+       g_cursor_release_hook_x == 640 &&
+       g_cursor_release_hook_y == 480);
+    ok("last capture reference calls ReleaseCapture and clamps the count to zero",
+       MEM32(UINT32_C(0x008ECF44)) == 0U &&
+       call("GetCapture", 0, NULL) == 0U);
+    ok("final release also shows the cursor and returns cdecl",
+       cursor_release_show_count() == 0 &&
+       hle_cursor_shown() &&
+       g_eax == 1U && g_esp == stack_va + 4U);
+
+    /* Restore every process-global input value for the remaining suites. */
+    hle_cursor_hook = old_cursor_hook;
+    {
+        const uint32_t restore_position[2] = {
+            (uint32_t)saved_cursor_x, (uint32_t)saved_cursor_y
+        };
+        (void)call("SetCursorPos", 2, restore_position);
+    }
+    cursor_release_set_show_count(saved_show_count);
+    if (saved_capture != 0U)
+        (void)call("SetCapture", 1, &saved_capture);
+    else
+        (void)call("ReleaseCapture", 0, NULL);
+
+    MEM32(UINT32_C(0x008ECEF8)) = saved_integer_target;
+    MEM32(UINT32_C(0x008ECF38)) = saved_float_target;
+    MEM32(UINT32_C(0x008ECF44)) = saved_capture_refs;
+    MEM32(UINT32_C(0x008ECE8C)) = saved_restore_x;
+    MEM32(UINT32_C(0x008ECE90)) = saved_restore_y;
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -2216,6 +2393,7 @@ int main(void) {
     test_backbuffer_text_renderer_uses_surface_dc();
     test_backbuffer_text_measure_returns_gdi_text_width();
     test_cursor_delta_helper_updates_and_clamps_targets();
+    test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();

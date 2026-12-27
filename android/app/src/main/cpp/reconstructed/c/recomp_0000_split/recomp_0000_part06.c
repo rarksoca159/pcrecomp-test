@@ -20,75 +20,7 @@ extern const char *hle_name(uint32_t va);
 /* Implemented by runtime/win32hle/spinwin_text_out_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_text_measure_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_cursor_delta_entry.c. */
-void sub_0040ED50(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0040ED50u);
-
-    goto L_0040ED50;
-
-L_0040D2F0:
-    eax = MEM32(0x8ECF44); /* 0x0040D2F0: mov eax, dword ptr [0x8ecf44] */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(1);
-    eax = eax - 1; /* 0x0040D2F5: dec eax */
-    _flag_k = FK_DEC;
-    /* test eax, eax */ /* 0x0040D2F6: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    MEM32(0x8ECF44) = eax; /* 0x0040D2F8: mov dword ptr [0x8ecf44], eax */
-    if (TEST_G(_flag_a, _flag_b)) goto L_0040D30F; /* 0x0040D2FD: jg 0x40d30f */
-
-L_0040D2FF:
-    RECOMP_ICALL(MEM32(0x41D124)); /* 0x0040D2FF: call dword ptr [0x41d124] */
-    RECOMP_FLAGS_IN();
-    MEM32(0x8ECF44) = 0; /* 0x0040D305: mov dword ptr [0x8ecf44], 0 */
-
-L_0040D30F:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0040D30F: ret  */
-
-L_0040ED50:
-    ecx = MEM32(0x8ECEF8); /* 0x0040ED50: mov ecx, dword ptr [0x8ecef8] */
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x0040ED56: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    /* cmp ecx, eax */ /* 0x0040ED58: cmp ecx, eax */
-    _flag_a = (uint32_t)(ecx); _flag_b = (uint32_t)(eax);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_0040ED64; /* 0x0040ED5A: jne 0x40ed64 */
-
-L_0040ED5C:
-    /* cmp MEM32(0x8ECF38), eax */ /* 0x0040ED5C: cmp dword ptr [0x8ecf38], eax */
-    _flag_a = (uint32_t)(MEM32(0x8ECF38)); _flag_b = (uint32_t)(eax);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_EQ(_flag_a, _flag_b)) goto L_0040ED8E; /* 0x0040ED62: je 0x40ed8e */
-
-L_0040ED64:
-    ecx = MEM32(0x8ECE8C); /* 0x0040ED64: mov ecx, dword ptr [0x8ece8c] */
-    MEM32(0x8ECEF8) = eax; /* 0x0040ED6A: mov dword ptr [0x8ecef8], eax */
-    MEM32(0x8ECF38) = eax; /* 0x0040ED6F: mov dword ptr [0x8ecf38], eax */
-    eax = MEM32(0x8ECE90); /* 0x0040ED74: mov eax, dword ptr [0x8ece90] */
-    PUSH32(esp, eax); /* 0x0040ED79: push eax */
-    PUSH32(esp, ecx); /* 0x0040ED7A: push ecx */
-    RECOMP_ICALL(MEM32(0x41D13C)); /* 0x0040ED7B: call dword ptr [0x41d13c] */
-    RECOMP_FLAGS_IN();
-    PUSH32(esp, 0xFFFFFFFFu); /* 0x0040ED81: push -1 */
-    RECOMP_ICALL(MEM32(0x41D144)); /* 0x0040ED83: call dword ptr [0x41d144] */
-    RECOMP_FLAGS_IN();
-    goto L_0040D2F0; /* 0x0040ED89: jmp 0x40d2f0 */
-
-L_0040ED8E:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0040ED8E: ret  */
-
-}
-
+/* Implemented by runtime/win32hle/spinwin_cursor_release_entry.c. */
 void sub_0040ED90(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */

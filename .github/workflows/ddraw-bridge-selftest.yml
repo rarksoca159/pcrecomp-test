@@ -18,6 +18,7 @@ on:
       - "runtime/win32hle/spinwin_text_out_entry.c"
       - "runtime/win32hle/spinwin_text_measure_entry.c"
       - "runtime/win32hle/spinwin_cursor_delta_entry.c"
+      - "runtime/win32hle/spinwin_cursor_release_entry.c"
       - "runtime/win32hle/gdi32.c"
       - "runtime/win32hle/gdidc.c"
       - "runtime/win32hle/spinwin_windowed_present_entry.c"
@@ -69,6 +70,7 @@ on:
       - "android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part06.c"
       - "docs/analysis/SPINWIN_SURFACE_RESTORE.md"
       - "docs/analysis/SPINWIN_RECT_FILL.md"
+      - "docs/analysis/SPINWIN_CURSOR_RELEASE.md"
       - ".github/workflows/ddraw-bridge-selftest.yml"
   workflow_dispatch:
 
