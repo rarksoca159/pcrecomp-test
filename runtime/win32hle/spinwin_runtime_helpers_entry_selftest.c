@@ -59,6 +59,12 @@
 #define SCREEN_HEIGHT_VA UINT32_C(0x008ECE84)
 #define DRAW_TILE_TYPE_2 UINT32_C(0x0040DFB0)
 #define DRAW_TILE_TYPE_1 UINT32_C(0x0040E0E0)
+#define DRAW_GLYPH_BY_INDEX UINT32_C(0x004132E0)
+#define FONT_RECORDS_VA UINT32_C(0x0090E000)
+#define FONT_INFO_VA UINT32_C(0x0090F000)
+#define FONT_GLYPHS_VA UINT32_C(0x0090F100)
+#define FONT_TEXT_VA UINT32_C(0x0090F800)
+#define FONT_WRAP_TEXT_VA UINT32_C(0x0090F900)
 #define MAP_ENTRY_VA UINT32_C(0x00908000)
 #define RESOURCE_DESCRIPTOR_VA UINT32_C(0x00908100)
 #define RESOURCE_DESCRIPTOR_B_VA UINT32_C(0x00908500)
@@ -102,6 +108,16 @@ void sub_00411850(void);
 void sub_00411AB0(void);
 void sub_00411C20(void);
 void sub_00411C90(void);
+void sub_00411D00(void);
+void sub_00411D80(void);
+void sub_00412010(void);
+void sub_00412160(void);
+void sub_00412180(void);
+void sub_004121B0(void);
+void sub_00412200(void);
+void sub_004122A0(void);
+void sub_004122F0(void);
+void sub_004123E0(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -112,8 +128,8 @@ static unsigned int call_count;
 static uint32_t mock_map_result = MAP_ENTRY_VA;
 static uint32_t mock_descriptor_alloc_result = RESOURCE_DESCRIPTOR_VA;
 static uint32_t mock_duplicate_result = DUPLICATED_PATH_VA;
-static const uint32_t swapped_values[3] = {
-    UINT32_C(0xABCDEF01), 3U, 2U
+static uint32_t swapped_values[4] = {
+    UINT32_C(0xABCDEF01), 3U, 2U, 0U
 };
 static const uint32_t integer_values[4] = {11U, 22U, 33U, 44U};
 static const uint16_t pixel_values[6] = {
@@ -169,7 +185,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     }
     if (target == ATEXIT_VA) return 1U;
     if (target == READ_U32_SWAPPED) {
-        const uint32_t value = swapped_index < 3U
+        const uint32_t value = swapped_index < 4U
             ? swapped_values[swapped_index] : 0U;
         ++swapped_index;
         return value;
@@ -249,6 +265,10 @@ static void reset_calls(void)
     call_count = 0U;
     free_count = 0U;
     memset(freed, 0, sizeof freed);
+    swapped_values[0] = UINT32_C(0xABCDEF01);
+    swapped_values[1] = 3U;
+    swapped_values[2] = 2U;
+    swapped_values[3] = 0U;
     swapped_index = 0U;
     integer_index = 0U;
     pixel_index = 0U;
@@ -1016,6 +1036,271 @@ static void test_repeat_renderer_ignores_missing_index_buffer(void)
 }
 
 
+
+static void prepare_font_fixture(void)
+{
+    memset(guest_ptr(FONT_INFO_VA), 0, 0x50U);
+    memset(guest_ptr(FONT_GLYPHS_VA), 0, 40U * 0x28U);
+    write_u32(FONT_INFO_VA + 0x1CU, UINT32_C(0x00123456));
+    write_u32(FONT_INFO_VA + 0x38U, 40U);
+    write_u32(FONT_INFO_VA + 0x40U, FONT_GLYPHS_VA);
+}
+
+static void set_font_glyph(uint32_t index, uint32_t advance)
+{
+    const uint32_t glyph = FONT_GLYPHS_VA + index * 0x28U;
+    write_u32(glyph, UINT32_C(0x11));
+    write_u32(glyph + 4U, UINT32_C(0x22));
+    write_u32(glyph + 8U, UINT32_C(0x33));
+    write_u32(glyph + 0x0CU, UINT32_C(0x44));
+    write_u32(glyph + 0x10U, 100U);
+    write_u32(glyph + 0x14U, 200U);
+    write_u32(glyph + 0x18U, advance);
+}
+
+static void test_font_record_cleanup(void)
+{
+    reset_calls();
+    memset(guest_ptr(FONT_RECORDS_VA), 0, 2U * 0x5CU);
+    write_u32(UINT32_C(0x008EE664), 2U);
+    write_u32(UINT32_C(0x008ED5C8), FONT_RECORDS_VA);
+    write_u32(FONT_RECORDS_VA + 0x1CU, ALLOC_A);
+    write_u32(FONT_RECORDS_VA + 0x30U, ALLOC_B);
+    write_u32(FONT_RECORDS_VA + 0x5CU + 0x1CU, ALLOC_C);
+    write_u32(FONT_RECORDS_VA + 0x5CU + 0x30U, ALLOC_D);
+    write_u32(UINT32_C(0x008ED5CC), FONT_RECORDS_VA);
+    write_u32(UINT32_C(0x00917770), 2U);
+    prepare_stack();
+
+    sub_00411D00();
+
+    check("font teardown frees both owned buffers in each record and the record array",
+          free_count == 5U && freed[0] == ALLOC_A &&
+          freed[1] == ALLOC_B && freed[2] == ALLOC_C &&
+          freed[3] == ALLOC_D && freed[4] == FONT_RECORDS_VA);
+    check("font teardown clears the array, count, current pointer, and selected index",
+          MEM32(UINT32_C(0x008ED5C8)) == 0U &&
+          MEM32(UINT32_C(0x008EE664)) == 0U &&
+          MEM32(UINT32_C(0x008ED5CC)) == 0U &&
+          MEM32(UINT32_C(0x00917770)) == 0U &&
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_font_record_stream_empty(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x008ED5CC), 0U);
+    swapped_values[0] = 0U; /* no optional per-record fields */
+    swapped_values[1] = 0U; /* no font records */
+    swapped_values[2] = UINT32_MAX; /* no selected record */
+    swapped_values[3] = UINT32_MAX; /* no selected point */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, TEST_STREAM_HANDLE);
+
+    sub_00411D80();
+
+    check("empty font stream reads its two selection values without decoding records",
+          swapped_index == 4U &&
+          MEM32(UINT32_C(0x008EE664)) == 0U &&
+          MEM32(UINT32_C(0x00917770)) == 0U);
+    check("empty font stream returns with its cdecl stack balanced",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_package_open_failure(void)
+{
+    reset_calls();
+    memset(guest_ptr(RECORDS_VA), 0, 0x10U);
+    memset(guest_ptr(RESOURCE_DESCRIPTOR_VA), 0, 0x0CU);
+    write_u32(UINT32_C(0x008ED5F4), 1U);
+    write_u32(UINT32_C(0x008ED604), RECORDS_VA);
+    write_u32(RECORDS_VA + 8U, RESOURCE_DESCRIPTOR_VA);
+    write_u32(RESOURCE_DESCRIPTOR_VA + 8U, ALLOC_A);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, STRING_BUFFER_VA);
+    mock_open_result = 0U;
+
+    sub_00412010();
+
+    check("resource-package initialization clears stale table-D descriptor caches",
+          MEM32(RESOURCE_DESCRIPTOR_VA + 8U) == 0U);
+    check("resource-package initialization formats and attempts the package open",
+          call_count >= 6U &&
+          calls[0][0] == UINT32_C(0x00413700) &&
+          calls[3][0] == UINT32_C(0x00414703) &&
+          calls[4][0] == CONFIG_OPEN);
+    check("failed package open still resets the stream cursor and balances the stack",
+          calls[call_count - 1U][0] == UINT32_C(0x0040CC00) &&
+          calls[call_count - 1U][2] == UINT32_MAX &&
+          calls[call_count - 1U][3] == UINT32_MAX &&
+          g_esp == STACK_VA + 4U);
+    mock_open_result = UINT32_C(0x55667788);
+}
+
+static void test_font_resource_shutdown(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x008EE664), 0U);
+    write_u32(UINT32_C(0x008ED5C8), 0U);
+    write_u32(TABLE_B + 4U, 0U);
+    write_u32(CURRENT_RECORD, UINT32_C(0x12345678));
+    prepare_stack();
+
+    sub_00412160();
+
+    check("font shutdown calls the two resource/display reset helpers",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00412930) &&
+          calls[1][0] == UINT32_C(0x00413E00));
+    check("font shutdown releases the font table and clears the active resource",
+          MEM32(UINT32_C(0x008ED5C8)) == 0U &&
+          MEM32(UINT32_C(0x008EE664)) == 0U &&
+          MEM32(CURRENT_RECORD) == 0U &&
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_font_layout_parameter_setter(void)
+{
+    reset_calls();
+    memset(guest_ptr(FONT_INFO_VA), 0, 0x50U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, FONT_INFO_VA);
+    write_u32(STACK_VA + 8U, 11U);
+    write_u32(STACK_VA + 0x0CU, 22U);
+    write_u32(STACK_VA + 0x10U, 33U);
+    write_u32(STACK_VA + 0x14U, 44U);
+
+    sub_00412180();
+
+    check("font layout setter writes four consecutive metadata fields",
+          MEM32(FONT_INFO_VA + 0x3CU) == 11U &&
+          MEM32(FONT_INFO_VA + 0x40U) == 22U &&
+          MEM32(FONT_INFO_VA + 0x44U) == 33U &&
+          MEM32(FONT_INFO_VA + 0x48U) == 44U &&
+          g_eax == FONT_INFO_VA);
+}
+
+static void test_font_text_width(void)
+{
+    reset_calls();
+    prepare_font_fixture();
+    set_font_glyph(33U, 5U);
+    set_font_glyph(34U, 6U);
+    memcpy(guest_ptr(FONT_TEXT_VA), "AB", 3U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, FONT_TEXT_VA);
+    write_u32(STACK_VA + 8U, FONT_INFO_VA);
+    write_u32(STACK_VA + 0x0CU, 0U);
+    write_u32(STACK_VA + 0x10U, 2U);
+
+    sub_004121B0();
+
+    check("font text width sums each glyph advance and inter-character spacing",
+          g_eax == 15U && g_esp == STACK_VA + 4U);
+}
+
+static void test_font_text_draw(void)
+{
+    reset_calls();
+    prepare_font_fixture();
+    set_font_glyph(33U, 7U);
+    memcpy(guest_ptr(FONT_TEXT_VA), "A", 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, FONT_TEXT_VA);
+    write_f32(STACK_VA + 8U, 20.75f);
+    write_f32(STACK_VA + 0x0CU, 10.25f);
+    write_u32(STACK_VA + 0x10U, FONT_INFO_VA);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 2U);
+
+    sub_00412200();
+
+    check("font text draw dispatches one glyph using the recovered source and destination fields",
+          call_count == 1U && calls[0][0] == DRAW_TILE_TYPE_1 &&
+          calls[0][1] == 7U &&
+          calls[0][2] == 120U && calls[0][3] == 210U &&
+          calls[0][4] == UINT32_C(0x00123456) &&
+          calls[0][5] == UINT32_C(0x11) &&
+          calls[0][6] == UINT32_C(0x22) &&
+          calls[0][7] == UINT32_C(0x33) &&
+          calls[0][8] == UINT32_C(0x44));
+    check("font text draw balances the guest stack", g_esp == STACK_VA + 4U);
+}
+
+static void test_centered_font_text_draw(void)
+{
+    reset_calls();
+    prepare_font_fixture();
+    set_font_glyph(33U, 8U);
+    memcpy(guest_ptr(FONT_TEXT_VA), "A", 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, FONT_TEXT_VA);
+    write_f32(STACK_VA + 8U, 100.0f);
+    write_f32(STACK_VA + 0x0CU, 25.0f);
+    write_u32(STACK_VA + 0x10U, FONT_INFO_VA);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 2U);
+
+    sub_004122A0();
+
+    check("centered font draw subtracts half the measured text width",
+          call_count == 1U && calls[0][0] == DRAW_TILE_TYPE_1 &&
+          calls[0][2] == 195U && calls[0][3] == 225U);
+}
+
+static void test_font_text_wrap(void)
+{
+    reset_calls();
+    prepare_font_fixture();
+    set_font_glyph(0U, 2U);
+    set_font_glyph(33U, 6U);
+    set_font_glyph(34U, 6U);
+    memcpy(guest_ptr(FONT_WRAP_TEXT_VA), "A B", 4U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, FONT_WRAP_TEXT_VA);
+    write_u32(STACK_VA + 8U, 12U);
+    write_u32(STACK_VA + 0x0CU, FONT_INFO_VA);
+    write_u32(STACK_VA + 0x10U, 0U);
+    write_u32(STACK_VA + 0x14U, 1U);
+
+    sub_004122F0();
+
+    check("font text wrapping replaces the selected space with an at-sign break",
+          MEM8(FONT_WRAP_TEXT_VA + 1U) == (uint8_t)'@' &&
+          g_eax == 7U);
+}
+
+static void test_wrapped_font_text_draw(void)
+{
+    reset_calls();
+    prepare_font_fixture();
+    set_font_glyph(33U, 7U);
+    set_font_glyph(34U, 7U);
+    memcpy(guest_ptr(FONT_TEXT_VA), "A@B", 4U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, FONT_TEXT_VA);
+    write_f32(STACK_VA + 8U, 10.0f);
+    write_f32(STACK_VA + 0x0CU, 20.0f);
+    write_u32(STACK_VA + 0x10U, FONT_INFO_VA);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 12U);
+    write_u32(STACK_VA + 0x1CU, 1U);
+
+    sub_004123E0();
+
+    check("wrapped font text draw emits two glyph calls on successive lines",
+          call_count == 2U &&
+          calls[0][0] == DRAW_GLYPH_BY_INDEX &&
+          calls[1][0] == DRAW_GLYPH_BY_INDEX &&
+          calls[0][1] == 4U && calls[1][1] == 4U);
+    check("wrapped font text draw restores the starting horizontal coordinate on each new line",
+          calls[0][2] == 110U && calls[1][2] == 110U &&
+          calls[0][3] == 220U && calls[1][3] == 232U);
+    check("wrapped font text draw preserves stack balance",
+          g_esp == STACK_VA + 4U);
+}
+
+
 static void test_named_resource_constructor(void)
 {
     const uint32_t callback = UINT32_C(0x004045C0);
@@ -1187,6 +1472,16 @@ int main(void)
     test_repeat_renderer_ignores_missing_index_buffer();
     test_named_resource_constructor();
     test_named_resource_cleanup();
+    test_font_record_cleanup();
+    test_font_record_stream_empty();
+    test_resource_package_open_failure();
+    test_font_resource_shutdown();
+    test_font_layout_parameter_setter();
+    test_font_text_width();
+    test_font_text_draw();
+    test_centered_font_text_draw();
+    test_font_text_wrap();
+    test_wrapped_font_text_draw();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;

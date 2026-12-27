@@ -1572,3 +1572,992 @@ void sub_00411C90(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+#define SPINWIN_FONT_ARRAY UINT32_C(0x008ED5C8)
+#define SPINWIN_FONT_COUNT UINT32_C(0x008EE664)
+#define SPINWIN_FONT_CURRENT UINT32_C(0x008ED5CC)
+#define SPINWIN_FONT_SELECTED UINT32_C(0x00917770)
+#define SPINWIN_MAP_B UINT32_C(0x00917748)
+#define SPINWIN_MAP_B_DEFAULT UINT32_C(0x00917754)
+#define SPINWIN_MAP_D_RECORDS UINT32_C(0x008ED604)
+#define SPINWIN_MAP_D_COUNT UINT32_C(0x008ED5F4)
+#define SPINWIN_FONT_RECORD_SIZE UINT32_C(0x5C)
+#define SPINWIN_FONT_GLYPH_SIZE UINT32_C(0x28)
+#define SPINWIN_FONT_DRAW_GLYPH UINT32_C(0x0040E0E0)
+#define SPINWIN_FONT_DRAW_GLYPH_BY_INDEX UINT32_C(0x004132E0)
+#define SPINWIN_FONT_MAP_FIND UINT32_C(0x0040CEF0)
+#define SPINWIN_FONT_MAP_SET_CURRENT UINT32_C(0x0040CFA0)
+#define SPINWIN_FONT_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
+#define SPINWIN_FONT_FORMAT_PATH UINT32_C(0x00414703)
+#define SPINWIN_FONT_RESET_A UINT32_C(0x00413700)
+#define SPINWIN_FONT_RESET_B UINT32_C(0x0040CBD0)
+#define SPINWIN_FONT_RESET_C UINT32_C(0x0040A500)
+#define SPINWIN_FONT_RESET_CURSOR UINT32_C(0x0040CC00)
+#define SPINWIN_FONT_RESET_PREFIX UINT32_C(0x00412930)
+#define SPINWIN_FONT_RESET_DISPLAY UINT32_C(0x00413E00)
+#define SPINWIN_FONT_OPEN UINT32_C(0x0040FB60)
+#define SPINWIN_FONT_CLOSE UINT32_C(0x0040FB80)
+
+/* A nested direct HLE call has the same return-address/argument layout as CALL. */
+static int spinwin_call_hle_frame(void (*entry)(void),
+                                  uint32_t return_address,
+                                  const uint32_t *args,
+                                  uint32_t nargs)
+{
+    const uint32_t old_esp = g_esp;
+    const uint64_t frame_size = ((uint64_t)nargs + 1U) * 4U;
+
+    if (frame_size > old_esp) {
+        return 0;
+    }
+
+    const uint32_t frame_esp = old_esp - (uint32_t)frame_size;
+    if (!stack_range(frame_esp, (uint32_t)frame_size)) {
+        return 0;
+    }
+
+    MEM32(frame_esp) = return_address;
+    for (uint32_t i = 0U; i < nargs; ++i) {
+        MEM32(frame_esp + 4U + i * 4U) = args[i];
+    }
+
+    g_esp = frame_esp;
+    entry();
+    /* CALL's caller removes its arguments after the callee's RET. */
+    g_esp = old_esp;
+    return 1;
+}
+
+static uint32_t spinwin_read_stream_swapped(uint32_t stream)
+{
+    const uint32_t args[1] = {stream};
+    return hle_call_guest(SPINWIN_READ_U32_SWAPPED, 1, args);
+}
+
+static uint32_t spinwin_read_stream_u32(uint32_t stream)
+{
+    const uint32_t args[1] = {stream};
+    return hle_call_guest(SPINWIN_READ_U32, 1, args);
+}
+
+static uint32_t spinwin_read_stream_string(uint32_t stream)
+{
+    const uint32_t args[1] = {stream};
+    return hle_call_guest(SPINWIN_READ_STRING, 1, args);
+}
+
+static void spinwin_free_guest(uint32_t address)
+{
+    const uint32_t args[1] = {address};
+    (void)hle_call_guest(SPINWIN_FREE, 1, args);
+}
+
+static uint32_t spinwin_font_glyph(uint32_t font, int32_t index)
+{
+    uint32_t count, glyphs;
+    uint64_t bytes;
+
+    if (index < 0 || !stack_range(font, 0x44U)) {
+        return 0U;
+    }
+
+    count = MEM32(font + 0x38U);
+    glyphs = MEM32(font + 0x40U);
+    if ((uint32_t)index >= count) {
+        return 0U;
+    }
+
+    bytes = (uint64_t)count * SPINWIN_FONT_GLYPH_SIZE;
+    if (bytes == 0U || bytes > UINT32_MAX ||
+        !stack_range(glyphs, (uint32_t)bytes)) {
+        return 0U;
+    }
+
+    return glyphs + (uint32_t)index * SPINWIN_FONT_GLYPH_SIZE;
+}
+
+static uint32_t spinwin_measure_text_width(uint32_t text,
+                                           uint32_t font,
+                                           uint32_t base_character,
+                                           uint32_t spacing)
+{
+    uint32_t width = 0U;
+
+    if (!stack_range(text, 1U) || !stack_range(font, 0x44U)) {
+        return 0U;
+    }
+
+    for (uint32_t offset = 0U; offset < 0x10000U; ++offset) {
+        const uint32_t address = text + offset;
+        if (!stack_range(address, 1U)) break;
+        const int32_t character =
+            (int32_t)(int8_t)MEM8(address);
+        uint32_t glyph;
+
+        if (MEM8(address) == 0U) {
+            break;
+        }
+
+        glyph = spinwin_font_glyph(
+            font, character + (int32_t)base_character - 0x20);
+        if (glyph != 0U) {
+            width += MEM32(glyph + 0x18U) + spacing;
+        }
+
+        if (offset == 0xFFFFU) {
+            break;
+        }
+    }
+
+    return width;
+}
+
+/* Reproduce the glyph loop used by sub_00412200. */
+static void spinwin_draw_text_run(uint32_t text,
+                                  float x,
+                                  float y,
+                                  uint32_t font,
+                                  uint32_t base_character,
+                                  uint32_t spacing)
+{
+    if (!stack_range(text, 1U) || !stack_range(font, 0x44U)) {
+        return;
+    }
+
+    for (uint32_t offset = 0U; offset < 0x10000U; ++offset) {
+        const uint32_t address = text + offset;
+        if (!stack_range(address, 1U)) break;
+        const uint8_t byte = MEM8(address);
+        const int32_t character = (int32_t)(int8_t)byte;
+        const int32_t glyph_index =
+            character + (int32_t)base_character - 0x20;
+        const uint32_t glyph = byte != 0U
+            ? spinwin_font_glyph(font, glyph_index) : 0U;
+
+        if (byte == 0U) {
+            break;
+        }
+
+        if (glyph != 0U) {
+            const int32_t x_integer = spinwin_float_to_i32(x);
+            const int32_t y_integer = spinwin_float_to_i32(y);
+            const uint32_t draw_args[7] = {
+                MEM32(glyph + 0x10U) + (uint32_t)x_integer,
+                MEM32(glyph + 0x14U) + (uint32_t)y_integer,
+                MEM32(font + 0x1CU),
+                MEM32(glyph),
+                MEM32(glyph + 4U),
+                MEM32(glyph + 8U),
+                MEM32(glyph + 0x0CU)
+            };
+
+            (void)hle_call_guest(SPINWIN_FONT_DRAW_GLYPH, 7, draw_args);
+            x += (float)MEM32(glyph + 0x18U) + (float)spacing;
+        }
+
+        if (offset == 0xFFFFU) {
+            break;
+        }
+    }
+}
+
+/*
+ * sub_00411D00: release the font-record array and both owned arrays in every
+ * 0x5c-byte record. The selected-record globals are invalidated afterwards.
+ */
+void sub_00411D00(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const int32_t count = (int32_t)MEM32(SPINWIN_FONT_COUNT);
+    const uint32_t records = MEM32(SPINWIN_FONT_ARRAY);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00411D00));
+    mach_enter();
+
+    if (count > 0) {
+        const uint64_t bytes =
+            (uint64_t)(uint32_t)count * SPINWIN_FONT_RECORD_SIZE;
+
+        if (bytes <= UINT32_MAX && stack_range(records, (uint32_t)bytes)) {
+            for (int32_t i = 0; i < count; ++i) {
+                const uint32_t record =
+                    records + (uint32_t)i * SPINWIN_FONT_RECORD_SIZE;
+                const uint32_t glyph_points = MEM32(record + 0x1CU);
+                const uint32_t extra_data = MEM32(record + 0x30U);
+
+                if (glyph_points != 0U) {
+                    spinwin_free_guest(glyph_points);
+                    RECOMP_FLAGS_IN();
+                }
+                if (extra_data != 0U) {
+                    spinwin_free_guest(extra_data);
+                    RECOMP_FLAGS_IN();
+                }
+            }
+        }
+    }
+
+    /* The original skips the free wrapper entirely when the parent pointer is null. */
+    if (records != 0U) {
+        spinwin_free_guest(records);
+        RECOMP_FLAGS_IN();
+    }
+    MEM32(SPINWIN_FONT_ARRAY) = 0U;
+    MEM32(SPINWIN_FONT_COUNT) = 0U;
+    MEM32(SPINWIN_FONT_SELECTED) = 0U;
+    MEM32(SPINWIN_FONT_CURRENT) = 0U;
+
+    g_ebp = saved_ebp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00411D80: read a font-animation record array from a resource stream.
+ * Records are 0x5c bytes: origin (two floats), type, resource descriptor,
+ * optional point array, metadata, and flag-controlled scalar values.
+ */
+void sub_00411D80(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t stream, feature_flags, count, records, selected_index, selected_point;
+    uint32_t result = 0U;
+    uint32_t alloc_args[1];
+
+    RECOMP_ENTER(UINT32_C(0x00411D80));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 8U)) {
+        goto done;
+    }
+
+    stream = MEM32(entry_esp + 4U);
+    g_ebp = stream;
+
+    /* Header word one is the optional-field schema; word two is record count. */
+    feature_flags = spinwin_read_stream_swapped(stream);
+    count = spinwin_read_stream_swapped(stream);
+    MEM32(SPINWIN_FONT_COUNT) = count;
+    MEM32(SPINWIN_FONT_SELECTED) = count;
+
+    alloc_args[0] = count * SPINWIN_FONT_RECORD_SIZE;
+    records = hle_call_guest(SPINWIN_ALLOC_DESCRIPTOR, 1, alloc_args);
+    MEM32(SPINWIN_FONT_ARRAY) = records;
+    RECOMP_FLAGS_IN();
+
+    if ((int32_t)count > 0) {
+        const uint64_t record_bytes =
+            (uint64_t)count * SPINWIN_FONT_RECORD_SIZE;
+
+        if (record_bytes <= UINT32_MAX &&
+            stack_range(records, (uint32_t)record_bytes)) {
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t record =
+                    records + i * SPINWIN_FONT_RECORD_SIZE;
+                uint32_t resource_name, map_entry, descriptor;
+                uint32_t point_count, points, field_flags = 0U;
+                uint32_t callback_scratch;
+
+                (void)read_resource_float(stream, record);
+                (void)read_resource_float(stream, record + 4U);
+                MEM32(record + 0x0CU) = spinwin_read_stream_u32(stream);
+
+                resource_name = spinwin_read_stream_string(stream);
+                map_entry = 0U;
+                descriptor = 0U;
+                if (resource_name != 0U) {
+                    const uint32_t map_args[1] = {resource_name};
+                    g_ecx = SPINWIN_TABLE_D;
+                    map_entry = hle_call_guest(
+                        SPINWIN_FONT_MAP_FIND, 1, map_args);
+                    RECOMP_FLAGS_IN();
+                    if (map_entry != 0U &&
+                        stack_range(map_entry, 0x0CU)) {
+                        descriptor = MEM32(map_entry + 8U);
+                    } else {
+                        const uint32_t defaults =
+                            MEM32(SPINWIN_MAP_D_RECORDS);
+                        if (stack_range(defaults, 0x0CU)) {
+                            descriptor = MEM32(defaults + 8U);
+                        }
+                    }
+                }
+                MEM32(record + 0x10U) = descriptor;
+                spinwin_free_guest(resource_name);
+                RECOMP_FLAGS_IN();
+
+                if (descriptor != 0U &&
+                    stack_range(descriptor, 0x0CU)) {
+                    const uint32_t path = MEM32(descriptor + 4U);
+                    const uint32_t cache_args[2] = {path, 0U};
+                    const uint32_t cached =
+                        hle_call_guest(SPINWIN_CACHE_STRING, 2, cache_args);
+                    MEM32(descriptor + 8U) = cached;
+                    RECOMP_FLAGS_IN();
+                }
+
+                point_count = spinwin_read_stream_swapped(stream);
+                MEM32(record + 0x18U) = point_count;
+                alloc_args[0] = point_count * 8U;
+                points = hle_call_guest(SPINWIN_ALLOC_DESCRIPTOR, 1, alloc_args);
+                MEM32(record + 0x1CU) = points;
+                RECOMP_FLAGS_IN();
+
+                if ((int32_t)point_count > 0) {
+                    const uint64_t point_bytes = (uint64_t)point_count * 8U;
+                    if (point_bytes <= UINT32_MAX &&
+                        stack_range(points, (uint32_t)point_bytes)) {
+                        for (uint32_t j = 0U; j < point_count; ++j) {
+                            const uint32_t point = points + j * 8U;
+                            (void)read_resource_float(stream, point);
+                            (void)read_resource_float(stream, point + 4U);
+                        }
+                    } else {
+                        for (uint32_t j = 0U; j < point_count; ++j) {
+                            (void)spinwin_read_stream_swapped(stream);
+                            (void)spinwin_read_stream_swapped(stream);
+                        }
+                    }
+                }
+
+                MEM32(record + 0x24U) = spinwin_read_stream_u32(stream);
+                MEM32(record + 0x34U) = spinwin_read_stream_swapped(stream);
+                MEM32(record + 0x38U) = spinwin_read_stream_swapped(stream);
+
+                /* A descriptor callback can fill the temporary layout block. */
+                if (descriptor != 0U && stack_range(descriptor, 4U)) {
+                    const uint32_t callback = MEM32(descriptor);
+                    if (callback != 0U && entry_esp >= 0x220U) {
+                        callback_scratch = entry_esp - 0x200U;
+                        if (stack_range(callback_scratch, 0x140U)) {
+                            memset(hle_ptr(callback_scratch), 0, 0x140U);
+                            MEM32(callback_scratch + 0x6CU) = record;
+                            {
+                                const uint32_t callback_args[1] = {
+                                    callback_scratch
+                                };
+                                (void)hle_call_guest(
+                                    callback, 1, callback_args);
+                                RECOMP_FLAGS_IN();
+                            }
+                        }
+                    }
+                }
+
+                if (feature_flags >= 1U) {
+                    field_flags = spinwin_read_stream_swapped(stream);
+                }
+
+                if ((field_flags & 0x01U) != 0U)
+                    MEM32(record + 0x3CU) = spinwin_read_stream_swapped(stream);
+                if ((field_flags & 0x02U) != 0U)
+                    MEM32(record + 0x40U) = spinwin_read_stream_swapped(stream);
+                if ((field_flags & 0x04U) != 0U)
+                    MEM32(record + 0x44U) = spinwin_read_stream_swapped(stream);
+                if ((field_flags & 0x08U) != 0U)
+                    MEM32(record + 0x48U) = spinwin_read_stream_swapped(stream);
+                if ((field_flags & 0x10U) != 0U)
+                    (void)read_resource_float(stream, record + 0x4CU);
+                if ((field_flags & 0x20U) != 0U)
+                    (void)read_resource_float(stream, record + 0x50U);
+                if ((field_flags & 0x40U) != 0U)
+                    (void)read_resource_float(stream, record + 0x54U);
+                if ((field_flags & 0x80U) != 0U)
+                    (void)read_resource_float(stream, record + 0x58U);
+            }
+        }
+    }
+
+    selected_index = spinwin_read_stream_swapped(stream);
+    selected_point = spinwin_read_stream_swapped(stream);
+    result = selected_point;
+
+    if ((int32_t)selected_index >= 0) {
+        if (selected_index >= count) {
+            selected_index = 0U;
+        }
+
+        if (records != 0U &&
+            stack_range(records + selected_index * SPINWIN_FONT_RECORD_SIZE,
+                        SPINWIN_FONT_RECORD_SIZE)) {
+            const uint32_t record =
+                records + selected_index * SPINWIN_FONT_RECORD_SIZE;
+            MEM32(SPINWIN_FONT_CURRENT) = record;
+
+            if ((int32_t)selected_point >= 0) {
+                const uint32_t points = MEM32(record + 0x1CU);
+                if (points != 0U &&
+                    stack_range(points + selected_point * 8U, 8U)) {
+                    MEM32(record + 0x20U) = points + selected_point * 8U;
+                }
+            }
+
+            {
+                const uint32_t descriptor = MEM32(record + 0x10U);
+                if (descriptor != 0U) {
+                    const uint32_t args[1] = {descriptor};
+                    g_ecx = SPINWIN_TABLE_D;
+                    result = hle_call_guest(
+                        SPINWIN_FONT_MAP_SET_CURRENT, 1, args);
+                    RECOMP_FLAGS_IN();
+                }
+            }
+        }
+    }
+
+done:
+    g_eax = result;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_ebx = saved_ebx;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+void sub_00412160(void);
+
+/*
+ * sub_00412010: initialize graphics resources and load the MRDTLEVEL package.
+ * Existing table-D descriptors are invalidated before the package is opened.
+ * A valid package contains MRDT/LEVEL signatures, a named resource list, and
+ * the font-record stream consumed by sub_00411D80.
+ */
+void sub_00412010(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t base_path, local_path, handle = 0U;
+    uint32_t args[3], version_extra = 0U, resource_count = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00412010));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 8U)) {
+        goto done;
+    }
+    base_path = MEM32(entry_esp + 4U);
+
+    {
+        const uint32_t reset_args[3] = {0U, 0U, 0U};
+        (void)hle_call_guest(SPINWIN_FONT_RESET_A, 3, reset_args);
+        RECOMP_FLAGS_IN();
+    }
+    (void)hle_call_guest(SPINWIN_FONT_RESET_B, 0, NULL);
+    RECOMP_FLAGS_IN();
+    (void)hle_call_guest(SPINWIN_FONT_RESET_C, 0, NULL);
+    RECOMP_FLAGS_IN();
+
+    /* Discard cached descriptor pointers in the existing table-D entries. */
+    {
+        const int32_t count = (int32_t)MEM32(SPINWIN_MAP_D_COUNT);
+        const uint32_t records = MEM32(SPINWIN_MAP_D_RECORDS);
+        if (count > 0) {
+            const uint64_t bytes = (uint64_t)(uint32_t)count * 0x10U;
+            if (bytes <= UINT32_MAX &&
+                stack_range(records, (uint32_t)bytes)) {
+                for (int32_t i = 0; i < count; ++i) {
+                    const uint32_t entry = records + (uint32_t)i * 0x10U;
+                    const uint32_t descriptor = MEM32(entry + 8U);
+                    if (descriptor != 0U &&
+                        stack_range(descriptor + 8U, 4U)) {
+                        MEM32(descriptor + 8U) = 0U;
+                    }
+                }
+            }
+        }
+    }
+
+    local_path = entry_esp - 0x100U;
+    if (!stack_range(local_path, 0x100U)) {
+        goto reset_cursor;
+    }
+
+    args[0] = local_path;
+    args[1] = UINT32_C(0x00424CA8);
+    args[2] = base_path;
+    (void)hle_call_guest(SPINWIN_FONT_FORMAT_PATH, 3, args);
+    RECOMP_FLAGS_IN();
+
+    args[0] = local_path;
+    args[1] = UINT32_C(0x004236AC);
+    args[2] = 0U;
+    handle = hle_call_guest(SPINWIN_FONT_OPEN, 3, args);
+    RECOMP_FLAGS_IN();
+    if (handle == 0U) {
+        goto reset_cursor;
+    }
+
+    {
+        const uint32_t call_args[1] = {0U};
+        (void)spinwin_call_hle_frame(
+            sub_00412160, UINT32_C(0x00412098), call_args, 0U);
+    }
+
+    {
+        const uint32_t first_magic = spinwin_read_stream_swapped(handle);
+        const uint32_t second_magic = spinwin_read_stream_swapped(handle);
+
+        if (first_magic == UINT32_C(0x5444524D) &&
+            second_magic == UINT32_C(0x4C45564C)) {
+            const uint32_t version = spinwin_read_stream_swapped(handle);
+            if ((int32_t)version >= 1) {
+                version_extra = spinwin_read_stream_swapped(handle);
+            }
+
+            resource_count = spinwin_read_stream_swapped(handle);
+            for (uint32_t i = 0U;
+                 i < resource_count && i < UINT32_C(0x10000);
+                 ++i) {
+                const uint32_t name = spinwin_read_stream_string(handle);
+                uint32_t map_entry = 0U;
+
+                if (name != 0U) {
+                    const uint32_t map_args[1] = {name};
+                    g_ecx = SPINWIN_MAP_B;
+                    map_entry = hle_call_guest(
+                        SPINWIN_FONT_MAP_GET_OR_CREATE, 1, map_args);
+                    RECOMP_FLAGS_IN();
+                }
+
+                if (map_entry != 0U &&
+                    stack_range(map_entry, 0x0CU)) {
+                    const uint32_t alloc_args[1] = {0x34U};
+                    const uint32_t object = hle_call_guest(
+                        SPINWIN_ALLOC_DESCRIPTOR, 1, alloc_args);
+                    MEM32(map_entry + 8U) = object;
+                    RECOMP_FLAGS_IN();
+
+                    if (object != 0U && entry_esp >= 12U) {
+                        const uint32_t call_args[2] = {object, handle};
+                        (void)spinwin_call_hle_frame(
+                            sub_00411670, UINT32_C(0x0041211A),
+                            call_args, 2U);
+                    }
+                }
+
+                spinwin_free_guest(name);
+                RECOMP_FLAGS_IN();
+                MEM32(SPINWIN_MAP_B_DEFAULT) = version_extra;
+            }
+
+            if (entry_esp >= 8U) {
+                const uint32_t call_args[1] = {handle};
+                (void)spinwin_call_hle_frame(
+                    sub_00411D80, UINT32_C(0x0041213D),
+                    call_args, 1U);
+            }
+        }
+    }
+
+    {
+        const uint32_t close_args[1] = {handle};
+        (void)hle_call_guest(SPINWIN_FONT_CLOSE, 1, close_args);
+        RECOMP_FLAGS_IN();
+    }
+
+reset_cursor:
+    args[0] = UINT32_MAX;
+    args[1] = UINT32_MAX;
+    (void)hle_call_guest(SPINWIN_FONT_RESET_CURSOR, 2, args);
+    RECOMP_FLAGS_IN();
+
+done:
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412160: release the previous font/resource state. */
+void sub_00412160(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00412160));
+    mach_enter();
+    (void)hle_call_guest(SPINWIN_FONT_RESET_PREFIX, 0, NULL);
+    RECOMP_FLAGS_IN();
+    (void)hle_call_guest(SPINWIN_FONT_RESET_DISPLAY, 0, NULL);
+    RECOMP_FLAGS_IN();
+
+    {
+        const uint32_t args[1] = {0U};
+        (void)spinwin_call_hle_frame(
+            sub_00411D00, UINT32_C(0x0041216F), args, 0U);
+        (void)spinwin_call_hle_frame(
+            sub_00411640, UINT32_C(0x00412170), args, 0U);
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412180: store four integer font-layout parameters at +0x3c..+0x48. */
+void sub_00412180(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t object;
+
+    RECOMP_ENTER(UINT32_C(0x00412180));
+    mach_enter();
+
+    if (stack_range(entry_esp, 0x18U)) {
+        object = MEM32(entry_esp + 4U);
+        if (stack_range(object, 0x4CU)) {
+            MEM32(object + 0x3CU) = MEM32(entry_esp + 8U);
+            MEM32(object + 0x40U) = MEM32(entry_esp + 0x0CU);
+            MEM32(object + 0x44U) = MEM32(entry_esp + 0x10U);
+            MEM32(object + 0x48U) = MEM32(entry_esp + 0x14U);
+            g_eax = object;
+            g_ecx = MEM32(object + 0x44U);
+            g_edx = MEM32(object + 0x48U);
+        }
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004121B0: sum each valid glyph's advance plus the requested spacing. */
+void sub_004121B0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t text, font, base_character, spacing;
+
+    RECOMP_ENTER(UINT32_C(0x004121B0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 0x14U)) {
+        text = MEM32(entry_esp + 4U);
+        font = MEM32(entry_esp + 8U);
+        base_character = MEM32(entry_esp + 0x0CU);
+        spacing = MEM32(entry_esp + 0x10U);
+        g_eax = spinwin_measure_text_width(
+            text, font, base_character, spacing);
+    } else {
+        g_eax = 0U;
+    }
+
+    g_esi = saved_esi;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00412200: draw the string one glyph at a time. Argument 2 is the first
+ * float coordinate, argument 3 is the second; the PE uses them in this order
+ * when converting the glyph's paired offsets to integers.
+ */
+void sub_00412200(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t text, font, base_character, spacing;
+    float first_coordinate, second_coordinate;
+
+    RECOMP_ENTER(UINT32_C(0x00412200));
+    mach_enter();
+
+    if (stack_range(entry_esp, 0x1CU) &&
+        read_float_argument(entry_esp, 1U, &first_coordinate) &&
+        read_float_argument(entry_esp, 2U, &second_coordinate)) {
+        text = MEM32(entry_esp + 4U);
+        font = MEM32(entry_esp + 0x10U);
+        base_character = MEM32(entry_esp + 0x14U);
+        spacing = MEM32(entry_esp + 0x18U);
+        spinwin_draw_text_run(text, first_coordinate, second_coordinate,
+                              font, base_character, spacing);
+    }
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004122A0: center a string using the same glyph-advance calculation. */
+void sub_004122A0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t text, font, base_character, spacing;
+    float center, second_coordinate;
+
+    RECOMP_ENTER(UINT32_C(0x004122A0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 0x1CU) &&
+        read_float_argument(entry_esp, 1U, &center) &&
+        read_float_argument(entry_esp, 2U, &second_coordinate)) {
+        text = MEM32(entry_esp + 4U);
+        font = MEM32(entry_esp + 0x10U);
+        base_character = MEM32(entry_esp + 0x14U);
+        spacing = MEM32(entry_esp + 0x18U);
+        {
+            const uint32_t width = spinwin_measure_text_width(
+                text, font, base_character, spacing);
+            center -= (float)((int32_t)width / 2);
+        }
+        spinwin_draw_text_run(text, center, second_coordinate,
+                              font, base_character, spacing);
+    }
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_004122F0: wrap at spaces until each line fits the requested width.
+ * Chosen break spaces are changed in place to '@', the line separator used
+ * by sub_004123E0. The return value is the widest resulting line.
+ */
+void sub_004122F0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t text, maximum_width, font, base_character, spacing;
+    uint32_t accumulated_width = 0U;
+    uint32_t line_start_width = 0U;
+    uint32_t widest_line = 0U;
+    uint32_t width_before_break = 0U;
+    uint32_t last_space = 0U;
+    uint32_t line_count = 1U;
+
+    RECOMP_ENTER(UINT32_C(0x004122F0));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 0x18U)) {
+        g_eax = 0U;
+        goto done;
+    }
+
+    text = MEM32(entry_esp + 4U);
+    maximum_width = MEM32(entry_esp + 8U);
+    font = MEM32(entry_esp + 0x0CU);
+    base_character = MEM32(entry_esp + 0x10U);
+    spacing = MEM32(entry_esp + 0x14U);
+
+    if (!stack_range(text, 1U) || !stack_range(font, 0x44U)) {
+        g_eax = 0U;
+        goto done;
+    }
+
+    for (uint32_t offset = 0U; offset < 0x10000U; ++offset) {
+        const uint32_t character_address = text + offset;
+        uint8_t byte;
+        int32_t glyph_index;
+        uint32_t glyph, advance;
+
+        if (!stack_range(character_address, 1U)) {
+            break;
+        }
+        byte = MEM8(character_address);
+        if (byte == 0U) {
+            break;
+        }
+
+        glyph_index = (int32_t)(int8_t)byte +
+                      (int32_t)base_character - 0x20;
+        glyph = spinwin_font_glyph(font, glyph_index);
+        if (glyph == 0U) {
+            continue;
+        }
+
+        advance = MEM32(glyph + 0x18U);
+        accumulated_width += advance + spacing;
+
+        if ((int32_t)accumulated_width < (int32_t)maximum_width) {
+            if (byte == (uint8_t)' ') {
+                /* Remember the most recent space as a possible line break. */
+                last_space = character_address;
+                line_start_width = accumulated_width;
+                width_before_break = accumulated_width - spacing - advance;
+            }
+            continue;
+        }
+
+        /* A long word is allowed to overflow until a space is reached. */
+        if (byte != (uint8_t)' ') {
+            continue;
+        }
+
+        if (last_space != 0U) {
+            MEM8(last_space) = (uint8_t)'@';
+            if (width_before_break > widest_line) {
+                widest_line = width_before_break;
+            }
+        }
+
+        accumulated_width -= line_start_width;
+        ++line_count;
+
+        /* The current space becomes the next candidate break point. */
+        last_space = character_address;
+        line_start_width = accumulated_width;
+        width_before_break = accumulated_width - spacing - advance;
+    }
+
+    if ((int32_t)accumulated_width >= (int32_t)maximum_width &&
+        last_space != 0U) {
+        MEM8(last_space) = (uint8_t)'@';
+        if (width_before_break > widest_line) {
+            widest_line = width_before_break;
+        }
+    }
+
+    accumulated_width -= line_start_width;
+    accumulated_width -= spacing;
+    if ((int32_t)accumulated_width > (int32_t)widest_line) {
+        widest_line = accumulated_width;
+    }
+
+    g_eax = widest_line;
+    g_ecx = line_count;
+
+done:
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004123E0: draw text containing '@' line separators. */
+void sub_004123E0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t text, font, base_character, line_height, spacing;
+    float initial_x, current_x, current_y;
+
+    RECOMP_ENTER(UINT32_C(0x004123E0));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 0x20U) ||
+        !read_float_argument(entry_esp, 1U, &initial_x) ||
+        !read_float_argument(entry_esp, 2U, &current_y)) {
+        goto done;
+    }
+
+    text = MEM32(entry_esp + 4U);
+    font = MEM32(entry_esp + 0x10U);
+    base_character = MEM32(entry_esp + 0x14U);
+    line_height = MEM32(entry_esp + 0x18U);
+    spacing = MEM32(entry_esp + 0x1CU);
+    current_x = initial_x;
+
+    if (!stack_range(text, 1U) || !stack_range(font, 0x44U)) {
+        goto done;
+    }
+
+    for (uint32_t offset = 0U; offset < 0x10000U; ++offset) {
+        const uint32_t character_address = text + offset;
+        if (!stack_range(character_address, 1U)) break;
+        const uint8_t byte = MEM8(character_address);
+        const int32_t character = (int32_t)(int8_t)byte;
+        const int32_t glyph_index =
+            character + (int32_t)base_character - 0x20;
+        const uint32_t glyph = byte != 0U && byte != (uint8_t)'@'
+            ? spinwin_font_glyph(font, glyph_index) : 0U;
+
+        if (byte == 0U) {
+            break;
+        }
+        if (byte == (uint8_t)'@') {
+            current_x = initial_x;
+            current_y += (float)line_height;
+            continue;
+        }
+
+        if (glyph != 0U) {
+            const int32_t y_integer = spinwin_float_to_i32(current_y);
+            const int32_t x_integer = spinwin_float_to_i32(current_x);
+            const uint32_t draw_args[4] = {
+                MEM32(glyph + 0x10U) + (uint32_t)x_integer,
+                MEM32(glyph + 0x14U) + (uint32_t)y_integer,
+                font,
+                (uint32_t)glyph_index
+            };
+
+            (void)hle_call_guest(
+                SPINWIN_FONT_DRAW_GLYPH_BY_INDEX, 4, draw_args);
+            current_x += (float)MEM32(glyph + 0x18U) + (float)spacing;
+        }
+
+        if (offset == 0xFFFFU) {
+            break;
+        }
+    }
+
+done:
+    g_ecx = saved_ecx;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
