@@ -2954,6 +2954,10 @@ done:
 static void spinwin_resource_manager_initialize_tail(void)
 {
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    (void)_cf;
+    (void)_flag_a;
+    (void)_flag_b;
+    (void)_flag_k;
     const int32_t map_count =
         stack_range(SPINWIN_RESOURCE_TABLE_B, 0x18U)
             ? (int32_t)MEM32(SPINWIN_RESOURCE_TABLE_B_COUNT) : 0;

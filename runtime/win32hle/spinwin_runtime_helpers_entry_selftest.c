@@ -1528,6 +1528,7 @@ static void test_resource_registry_reset(void)
 #define RESOURCE_TAIL UINT32_C(0x00917764)
 #define RESOURCE_CURSOR UINT32_C(0x008ED5E0)
 #define RESOURCE_ACTIVE_ID UINT32_C(0x00424CA4)
+#define RESOURCE_ACTIVE_CURSOR UINT32_C(0x008ED5E0)
 
 static uint32_t resource_record(unsigned int index)
 {
