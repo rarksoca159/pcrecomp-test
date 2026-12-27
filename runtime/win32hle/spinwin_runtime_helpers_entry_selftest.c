@@ -782,6 +782,7 @@ static void set_tile_descriptor(
 
 static void test_32_pixel_tile_renderer(void)
 {
+    printf("TRACE tile test 1 start\\n"); fflush(stdout);
     reset_calls();
     prepare_tile_renderer(2, 2, 64, 64);
     write_u16(TILE_PRIMARY_VA, 1U);
@@ -797,8 +798,10 @@ static void test_32_pixel_tile_renderer(void)
     g_ebp = UINT32_C(0x33334444);
     g_esi = UINT32_C(0x55556666);
     g_edi = UINT32_C(0x77778888);
+    printf("TRACE tile test 1 invoke\\n"); fflush(stdout);
 
     sub_00411850();
+    printf("TRACE tile test 1 returned\\n"); fflush(stdout);
 
     check("tile renderer dispatches descriptor mode 2 to the first DirectDraw path",
           call_count == 3U && calls[0][0] == DRAW_TILE_TYPE_2);
@@ -826,6 +829,7 @@ static void test_32_pixel_tile_renderer(void)
 
 static void test_tile_renderer_negative_origin_and_remapping(void)
 {
+    printf("TRACE tile test 2 start\\n"); fflush(stdout);
     reset_calls();
     prepare_tile_renderer(1, 1, 32, 32);
     write_f32(STACK_VA + 8U, -10.0f);
@@ -838,7 +842,9 @@ static void test_tile_renderer_negative_origin_and_remapping(void)
     set_tile_descriptor(1U, 0U, 11U, 12U);
     set_tile_descriptor(3U, 1U, 33U, 44U);
 
+    printf("TRACE tile test 2 invoke\\n"); fflush(stdout);
     sub_00411850();
+    printf("TRACE tile test 2 returned\\n"); fflush(stdout);
 
     check("tile renderer prefers the alternate index buffer when it is present",
           call_count == 1U && calls[0][0] == DRAW_TILE_TYPE_1);
@@ -850,13 +856,16 @@ static void test_tile_renderer_negative_origin_and_remapping(void)
 
 static void test_tile_renderer_clips_to_resource_bounds(void)
 {
+    printf("TRACE tile test 3 start\\n"); fflush(stdout);
     reset_calls();
     prepare_tile_renderer(2, 2, 64, 64);
     write_f32(STACK_VA + 8U, 1000.0f);
     set_tile_descriptor(1U, 2U, 1U, 2U);
     write_u16(TILE_PRIMARY_VA, 1U);
 
+    printf("TRACE tile test 3 invoke\\n"); fflush(stdout);
     sub_00411850();
+    printf("TRACE tile test 3 returned\\n"); fflush(stdout);
 
     check("tile renderer rejects a tile span that begins beyond the resource width",
           call_count == 0U);
