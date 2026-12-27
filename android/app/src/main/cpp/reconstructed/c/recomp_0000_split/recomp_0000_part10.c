@@ -267,28 +267,8 @@ void sub_00414703(void) { /* HLE replacement */ }
 void sub_00414755(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_004147AB(void) { /* HLE replacement */ }
-void sub_004147CB(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004147CBu);
-
-L_004147CB:
-    PUSH32(esp, 0x40u); /* 0x004147CB: push 0x40 */
-    PUSH32(esp, MEM32(esp + 0xC)); /* 0x004147CD: push dword ptr [esp + 0xc] */
-    PUSH32(esp, MEM32(esp + 0xC)); /* 0x004147D1: push dword ptr [esp + 0xc] */
-    RECOMP_CALL(sub_004147AB); /* 0x004147D5: call 0x4147ab */
-    RECOMP_FLAGS_IN();
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0xCu);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 0xCu; /* 0x004147DA: add esp, 0xc */
-    _flag_k = FK_ADD;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004147DD: ret  */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_004147CB(void) { /* HLE replacement */ }
 
 void sub_004147DE(void) {
     int _fpu_cmp = 0;
