@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define GUEST_BASE UINT32_C(0x008EC000)
-#define GUEST_BYTES UINT32_C(0x0002C000)
+#define GUEST_BASE UINT32_C(0x00400000)
+#define GUEST_BYTES UINT32_C(0x00518000)
 #define STACK_VA UINT32_C(0x00916100)
 #define TABLE_A UINT32_C(0x00917728)
 #define TABLE_B UINT32_C(0x00917748)
@@ -1621,10 +1621,7 @@ static void test_resource_manager_initialize(void)
     write_u32(UINT32_C(0x008EE664), 0U);
 
     prepare_stack();
-    fprintf(stderr, "TRACE resource manager before call\\n");
     sub_004127B0();
-    fprintf(stderr, "TRACE resource manager after call esp=%08x eax=%08x calls=%u\\n",
-            g_esp, g_eax, call_count);
 
     check("resource manager initialization resets the active group and resolves an empty current resource",
           MEM32(RESOURCE_ACTIVE_ID) == UINT32_MAX &&
@@ -1822,25 +1819,15 @@ int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
     memset(guest_memory, 0, sizeof guest_memory);
-    fprintf(stderr, "TRACE test_resource_registry_remove\n");
     test_resource_registry_remove();
-    fprintf(stderr, "TRACE test_resource_path_build\n");
     test_resource_path_build();
-    fprintf(stderr, "TRACE test_resource_manager_initialize\n");
     test_resource_manager_initialize();
-    fprintf(stderr, "TRACE test_resource_manager_tail_entry\n");
     test_resource_manager_tail_entry();
-    fprintf(stderr, "TRACE test_resource_manager_cleanup_thunk\n");
     test_resource_manager_cleanup_thunk();
-    fprintf(stderr, "TRACE test_resource_active_list_insert\n");
     test_resource_active_list_insert();
-    fprintf(stderr, "TRACE test_resource_active_list_unlink\n");
     test_resource_active_list_unlink();
-    fprintf(stderr, "TRACE test_resource_pool_allocate\n");
     test_resource_pool_allocate();
-    fprintf(stderr, "TRACE test_resource_active_update\n");
     test_resource_active_update();
-    fprintf(stderr, "TRACE test_resource_active_reorder_gate\n");
     test_resource_active_reorder_gate();
     test_resource_registry_reset();
     test_config_reader();
