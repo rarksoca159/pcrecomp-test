@@ -617,7 +617,7 @@ void sub_0040FE00(void)
     const uint32_t saved_esi = g_esi;
     const uint32_t saved_edi = g_edi;
     const int raw_stream = (stream == RAW_STREAM_TAG);
-    const uint32_t temporary = entry_esp + 0x0CU;
+    const uint32_t temporary = entry_esp + 4U;
     uint32_t output = destination;
     uint32_t read_eax = 0U;
     uint32_t copied = 0U;
