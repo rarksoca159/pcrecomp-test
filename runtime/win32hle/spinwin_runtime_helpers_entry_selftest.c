@@ -581,10 +581,10 @@ static void test_image_resource_record_loader(void)
           MEM16(PIXEL_BUFFER_VA + 10U) == UINT16_C(0x1234));
     check("resource loader asks the stream reader to fill each float field",
           float_index == 4U &&
-          calls[7][0] == READ_STREAM_BYTES &&
-          calls[7][2] == OBJECT_VA + 0x1CU &&
-          calls[7][3] == 4U && calls[7][4] == 1U &&
-          calls[7][5] == TEST_STREAM_HANDLE);
+          calls[8][0] == READ_STREAM_BYTES &&
+          calls[8][2] == OBJECT_VA + 0x1CU &&
+          calls[8][3] == 4U && calls[8][4] == 1U &&
+          calls[8][5] == TEST_STREAM_HANDLE);
     check("resource loader returns the pixel count and restores callee-saved registers",
           g_eax == 6U && g_ebx == UINT32_C(0x11112222) &&
           g_esi == UINT32_C(0x33334444) &&

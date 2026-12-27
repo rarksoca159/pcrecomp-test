@@ -798,6 +798,7 @@ void sub_00411670(void)
     /* The PE uses signed 32-bit multiplication, then doubles the byte count. */
     pixel_count = width * height;
     signed_pixel_count = (int32_t)pixel_count;
+    g_ecx = pixel_count;
     {
         const uint32_t allocation_size = pixel_count << 1U;
         const uint32_t args[1] = { allocation_size };
