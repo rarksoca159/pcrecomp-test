@@ -31,6 +31,11 @@ on:
       - "runtime/win32hle/spinwin_timer_entry.c"
       - "runtime/win32hle/spinwin_file_enumeration_entry.c"
       - "runtime/win32hle/spinwin_display_transition_entry.c"
+      - "runtime/win32hle/spinwin_pixel_format.c"
+      - "runtime/win32hle/spinwin_pixel_format.h"
+      - "runtime/win32hle/spinwin_pixel_format_entry.c"
+      - "runtime/win32hle/spinwin_pixel_format_selftest.c"
+      - "docs/analysis/SPINWIN_PIXEL_FORMAT.md"
       - "runtime/win32hle/spinwin_resource_reader_entry.c"
       - "runtime/win32hle/spinwin_resource_reader_entry.h"
       - "runtime/win32hle/spinwin_resource_reader_entry_selftest.c"
@@ -156,6 +161,14 @@ jobs:
             spinwin_resource_reader_entry_selftest.c \
             -o /tmp/spinwin-resource-reader-selftest
           /tmp/spinwin-resource-reader-selftest
+
+      - name: Build and run Spin & Win pixel-format tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+            spinwin_pixel_format.c spinwin_pixel_format_selftest.c \\
+            -o /tmp/spinwin-pixel-format-selftest
+          /tmp/spinwin-pixel-format-selftest
 
       - name: Build strict-C11 surface restore tests
         run: |
