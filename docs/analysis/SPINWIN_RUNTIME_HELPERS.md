@@ -64,6 +64,14 @@ C implementations and portable helper functions.
     `0x0091774C` reaches zero. It then clears the shared active-record pointer
     at `0x008EDE58`. The original return value is zero for an initially empty
     table, or the final record-removal result otherwise.
+22. **sub_00411670 — image/resource record loader.** Consumes the leading
+    swapped dword, reads two scalar fields and a NUL-terminated cached string,
+    then reads image dimensions, four IEEE float parameters, and two trailing
+    scalar fields. It releases the previous pixel and auxiliary buffers,
+    allocates `width * height * 2` bytes, and stores the stream's decoded
+    16-bit pixels in row-major order. Float fields are copied from the stream
+    without changing their bit patterns; the raw-buffer and generic-stream
+    paths follow their respective original cursor/read mechanisms.
 
 ## Tests
 
@@ -73,4 +81,8 @@ default-value forwarding, x87 result-stack updates, all four table
 initialization/registration paths, the table-B/C/D cleanup callbacks,
 per-record freeing, and selected-record teardown. The teardown tests verify
 nested allocation release order, active-object invalidation, 16-byte record
-compaction, count/current-index updates, the no-record path, and stack balance.
+compaction, count/current-index updates, the no-record path, and stack balance. The image
+record tests verify parser call order, cached-string ownership, field offsets,
+old-buffer release, allocation size, 16-bit pixel ordering, generic-stream
+float reads, raw-buffer cursor advancement, callee-saved registers, and stack
+balance.

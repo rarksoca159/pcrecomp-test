@@ -26,6 +26,23 @@
 #define FREE_VA UINT32_C(0x004101E0)
 #define ATEXIT_VA UINT32_C(0x004146C2)
 #define REMOVE_SELECTED UINT32_C(0x004115D0)
+#define READ_U32_SWAPPED UINT32_C(0x0040FC50)
+#define READ_U32 UINT32_C(0x0040FD00)
+#define READ_STRING UINT32_C(0x0040FD40)
+#define READ_PIXEL UINT32_C(0x0040FF30)
+#define CACHE_STRING UINT32_C(0x0040C510)
+#define ALLOC_VA UINT32_C(0x004101A0)
+#define READ_STREAM_BYTES UINT32_C(0x00414D74)
+#define RAW_STREAM_TAG UINT32_C(0x00101010)
+#define STREAM_BUFFER UINT32_C(0x008ED574)
+#define STREAM_CURSOR UINT32_C(0x008ED594)
+#define OBJECT_VA UINT32_C(0x00900000)
+#define PIXEL_BUFFER_VA UINT32_C(0x00901000)
+#define OLD_PIXELS_VA UINT32_C(0x00901100)
+#define OLD_AUX_VA UINT32_C(0x00901200)
+#define STRING_BUFFER_VA UINT32_C(0x00901300)
+#define STREAM_DATA_VA UINT32_C(0x00901400)
+#define TEST_STREAM_HANDLE UINT32_C(0x00001234)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_ebx, g_esi, g_edi, g_ebp;
@@ -56,7 +73,7 @@ void sub_004115A0(void);
 void sub_004115B0(void);
 void sub_004115C0(void);
 void sub_004115D0(void);
-void sub_00411640(void);
+void sub_00411640(void);\nvoid sub_00411670(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -76,10 +93,10 @@ int hle_vm_accessible(uint32_t address, uint32_t size)
 
 uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 {
-    if (call_count < 32U) {
+    if (call_count < 64U) {
         calls[call_count][0] = target;
         calls[call_count][1] = (uint32_t)nargs;
-        for (int i = 0; i < nargs && i < 3; ++i)
+        for (int i = 0; i < nargs && i < 6; ++i)
             calls[call_count][2U + (unsigned int)i] =
                 args != NULL ? args[i] : 0U;
         ++call_count;
@@ -100,6 +117,40 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return UINT32_MAX;
     }
     if (target == ATEXIT_VA) return 1U;
+    if (target == READ_U32_SWAPPED) {
+        const uint32_t value = swapped_index < 3U
+            ? swapped_values[swapped_index] : 0U;
+        ++swapped_index;
+        return value;
+    }
+    if (target == READ_U32) {
+        const uint32_t value = integer_index < 4U
+            ? integer_values[integer_index] : 0U;
+        ++integer_index;
+        return value;
+    }
+    if (target == READ_STRING) return STRING_BUFFER_VA;
+    if (target == CACHE_STRING) return UINT32_C(0x87654321);
+    if (target == ALLOC_VA) {
+        allocation_size = nargs == 1 && args != NULL ? args[0] : 0U;
+        return PIXEL_BUFFER_VA;
+    }
+    if (target == READ_PIXEL) {
+        const uint16_t value = pixel_index < 6U
+            ? pixel_values[pixel_index] : 0U;
+        ++pixel_index;
+        return value;
+    }
+    if (target == READ_STREAM_BYTES && nargs == 4 && args != NULL) {
+        if (float_index < 4U && args[1] == 4U &&
+            args[2] == 1U && hle_vm_accessible(args[0], 4U)) {
+            uint32_t bits = 0U;
+            memcpy(&bits, &file_float_values[float_index], sizeof bits);
+            memcpy(guest_memory + (args[0] - GUEST_BASE), &bits, sizeof bits);
+        }
+        ++float_index;
+        return 1U;
+    }
     return UINT32_C(0xA5A5A5A5);
 }
 
@@ -130,6 +181,11 @@ static void reset_calls(void)
     call_count = 0U;
     free_count = 0U;
     memset(freed, 0, sizeof freed);
+    swapped_index = 0U;
+    integer_index = 0U;
+    pixel_index = 0U;
+    float_index = 0U;
+    allocation_size = 0U;
 }
 
 static void prepare_stack(void)
@@ -472,6 +528,94 @@ static void test_table_b_full_drain(void)
           MEM32(CURRENT_RECORD) == 0U);
 }
 
+
+static void prepare_image_record(uint32_t stream)
+{
+    memset(guest_ptr(OBJECT_VA), 0, 0x34U);
+    write_u32(OBJECT_VA + 0x14U, OLD_PIXELS_VA);
+    write_u32(OBJECT_VA + 0x18U, OLD_AUX_VA);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, OBJECT_VA);
+    write_u32(STACK_VA + 8U, stream);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+}
+
+static void test_image_resource_record_loader(void)
+{
+    reset_calls();
+    prepare_image_record(TEST_STREAM_HANDLE);
+
+    sub_00411670();
+
+    check("resource loader consumes the initial swapped dword and reads two scalar fields",
+          swapped_index == 3U && integer_index == 4U &&
+          MEM32(OBJECT_VA) == 11U && MEM32(OBJECT_VA + 4U) == 22U);
+    check("resource loader caches the string field and releases its temporary",
+          MEM32(OBJECT_VA + 8U) == UINT32_C(0x87654321) &&
+          freed[0] == STRING_BUFFER_VA);
+    check("resource loader stores dimensions and all four stream floats",
+          MEM32(OBJECT_VA + 0x0CU) == 3U &&
+          MEM32(OBJECT_VA + 0x10U) == 2U &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x1CU) - 1.25f) < 1e-6f &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x20U) + 2.5f) < 1e-6f &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x24U) - 0.5f) < 1e-6f &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x28U) - 0.75f) < 1e-6f);
+    check("resource loader stores trailing metadata fields",
+          MEM32(OBJECT_VA + 0x2CU) == 33U &&
+          MEM32(OBJECT_VA + 0x30U) == 44U);
+    check("resource loader frees old image and auxiliary allocations in order",
+          free_count == 3U && freed[1] == OLD_PIXELS_VA &&
+          freed[2] == OLD_AUX_VA && MEM32(OBJECT_VA + 0x18U) == 0U);
+    check("resource loader allocates a 16-bit image buffer from width times height",
+          allocation_size == 12U &&
+          MEM32(OBJECT_VA + 0x14U) == PIXEL_BUFFER_VA);
+    check("resource loader copies every decoded 16-bit pixel",
+          pixel_index == 6U &&
+          MEM16(PIXEL_BUFFER_VA) == UINT16_C(0xF800) &&
+          MEM16(PIXEL_BUFFER_VA + 2U) == UINT16_C(0x07E0) &&
+          MEM16(PIXEL_BUFFER_VA + 4U) == UINT16_C(0x001F) &&
+          MEM16(PIXEL_BUFFER_VA + 6U) == UINT16_C(0xAAAA) &&
+          MEM16(PIXEL_BUFFER_VA + 8U) == UINT16_C(0x5555) &&
+          MEM16(PIXEL_BUFFER_VA + 10U) == UINT16_C(0x1234));
+    check("resource loader asks the stream reader to fill each float field",
+          float_index == 4U &&
+          calls[7][0] == READ_STREAM_BYTES &&
+          calls[7][2] == OBJECT_VA + 0x1CU &&
+          calls[7][3] == 4U && calls[7][4] == 1U &&
+          calls[7][5] == TEST_STREAM_HANDLE);
+    check("resource loader returns the pixel count and restores callee-saved registers",
+          g_eax == 6U && g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666));
+    check("resource loader balances its cdecl stack",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_image_resource_raw_float_stream(void)
+{
+    reset_calls();
+    prepare_image_record(RAW_STREAM_TAG);
+    write_u32(STREAM_BUFFER, STREAM_DATA_VA);
+    write_u32(STREAM_CURSOR, 0U);
+    write_f32(STREAM_DATA_VA, 2.0f);
+    write_f32(STREAM_DATA_VA + 4U, 3.0f);
+    write_f32(STREAM_DATA_VA + 8U, 4.0f);
+    write_f32(STREAM_DATA_VA + 12U, 5.0f);
+
+    sub_00411670();
+
+    check("raw image stream copies the four floats and advances its byte cursor",
+          MEM32(STREAM_CURSOR) == 16U &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x1CU) - 2.0f) < 1e-6f &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x20U) - 3.0f) < 1e-6f &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x24U) - 4.0f) < 1e-6f &&
+          fabsf(*(float *)guest_ptr(OBJECT_VA + 0x28U) - 5.0f) < 1e-6f);
+    check("raw image float path bypasses the generic fread helper",
+          float_index == 0U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -483,6 +627,8 @@ int main(void)
     test_additional_table_cleanup_callbacks();
     test_selected_record_cleanup();
     test_table_b_full_drain();
+    test_image_resource_record_loader();
+    test_image_resource_raw_float_stream();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;

@@ -19,6 +19,16 @@
 #define SPINWIN_TABLE_C UINT32_C(0x008EDE30)
 #define SPINWIN_TABLE_D UINT32_C(0x008ED5F0)
 #define SPINWIN_CURRENT_RECORD UINT32_C(0x008EDE58)
+#define SPINWIN_READ_U32_SWAPPED UINT32_C(0x0040FC50)
+#define SPINWIN_READ_U32 UINT32_C(0x0040FD00)
+#define SPINWIN_READ_STRING UINT32_C(0x0040FD40)
+#define SPINWIN_READ_PIXEL UINT32_C(0x0040FF30)
+#define SPINWIN_CACHE_STRING UINT32_C(0x0040C510)
+#define SPINWIN_ALLOC UINT32_C(0x004101A0)
+#define SPINWIN_READ_STREAM_BYTES UINT32_C(0x00414D74)
+#define SPINWIN_RAW_STREAM_TAG UINT32_C(0x00101010)
+#define SPINWIN_STREAM_BUFFER UINT32_C(0x008ED574)
+#define SPINWIN_STREAM_CURSOR UINT32_C(0x008ED594)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 
 static int stack_range(uint32_t address, uint32_t size)
@@ -648,6 +658,188 @@ void sub_00411640(void)
 
     MEM32(SPINWIN_CURRENT_RECORD) = 0U;
     g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00411670: decode one image/resource record from the selected stream.
+ * Scalar/string readers remain the original HLE-backed parser entries. Float
+ * fields are copied as their four raw IEEE bytes, matching the native FLD/FSTP
+ * path without depending on a host-side x87 return value.
+ */
+static int read_resource_float(uint32_t stream, uint32_t destination)
+{
+    if (!stack_range(destination, 4U)) {
+        return 0;
+    }
+
+    if (stream == SPINWIN_RAW_STREAM_TAG) {
+        const uint32_t position = MEM32(SPINWIN_STREAM_CURSOR);
+        const uint32_t base = MEM32(SPINWIN_STREAM_BUFFER);
+
+        if (base == 0U || base > UINT32_MAX - position ||
+            !stack_range(base + position, 4U)) {
+            return 0;
+        }
+
+        MEM32(destination) = MEM32(base + position);
+        MEM32(SPINWIN_STREAM_CURSOR) = position + 4U;
+        g_eax = position + 4U;
+        g_ecx = base + position;
+        return 1;
+    }
+
+    {
+        const uint32_t args[4] = {
+            destination, 4U, 1U, stream
+        };
+        (void)hle_call_guest(SPINWIN_READ_STREAM_BYTES, 4, args);
+    }
+    return 1;
+}
+
+void sub_00411670(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t object = 0U;
+    uint32_t stream = 0U;
+    uint32_t result = 0U;
+    uint32_t string_buffer = 0U;
+    uint32_t pixel_buffer = 0U;
+    uint32_t width = 0U, height = 0U;
+    uint32_t pixel_count = 0U;
+    int32_t signed_pixel_count;
+    int pixel_buffer_accessible;
+
+    RECOMP_ENTER(UINT32_C(0x00411670));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 12U)) {
+        goto done;
+    }
+
+    object = MEM32(entry_esp + 4U);
+    stream = MEM32(entry_esp + 8U);
+    if (!stack_range(object, 0x34U)) {
+        goto done;
+    }
+
+    g_esi = object;
+    g_edi = stream;
+
+    /* The first swapped dword is consumed but not retained by this structure. */
+    {
+        const uint32_t args[1] = { stream };
+        (void)hle_call_guest(SPINWIN_READ_U32_SWAPPED, 1, args);
+    }
+
+    {
+        const uint32_t args[1] = { stream };
+        MEM32(object) = hle_call_guest(SPINWIN_READ_U32, 1, args);
+        MEM32(object + 4U) = hle_call_guest(SPINWIN_READ_U32, 1, args);
+        string_buffer = hle_call_guest(SPINWIN_READ_STRING, 1, args);
+    }
+
+    if (string_buffer != 0U) {
+        const uint32_t cache_args[2] = { string_buffer, 0U };
+        MEM32(object + 8U) =
+            hle_call_guest(SPINWIN_CACHE_STRING, 2, cache_args);
+
+        {
+            const uint32_t free_args[1] = { string_buffer };
+            (void)hle_call_guest(SPINWIN_FREE, 1, free_args);
+        }
+    }
+
+    {
+        const uint32_t args[1] = { stream };
+        width = hle_call_guest(SPINWIN_READ_U32_SWAPPED, 1, args);
+        height = hle_call_guest(SPINWIN_READ_U32_SWAPPED, 1, args);
+        MEM32(object + 0x0CU) = width;
+        MEM32(object + 0x10U) = height;
+    }
+
+    (void)read_resource_float(stream, object + 0x1CU);
+    (void)read_resource_float(stream, object + 0x20U);
+    (void)read_resource_float(stream, object + 0x24U);
+    (void)read_resource_float(stream, object + 0x28U);
+
+    {
+        const uint32_t args[1] = { stream };
+        MEM32(object + 0x2CU) = hle_call_guest(SPINWIN_READ_U32, 1, args);
+        MEM32(object + 0x30U) = hle_call_guest(SPINWIN_READ_U32, 1, args);
+    }
+
+    /* Replace any previously decoded image and auxiliary buffers. */
+    {
+        const uint32_t old_pixels = MEM32(object + 0x14U);
+        if (old_pixels != 0U) {
+            const uint32_t args[1] = { old_pixels };
+            (void)hle_call_guest(SPINWIN_FREE, 1, args);
+        }
+    }
+
+    {
+        const uint32_t old_auxiliary = MEM32(object + 0x18U);
+        if (old_auxiliary != 0U) {
+            const uint32_t args[1] = { old_auxiliary };
+            (void)hle_call_guest(SPINWIN_FREE, 1, args);
+            MEM32(object + 0x18U) = 0U;
+        }
+    }
+
+    /* The PE uses signed 32-bit multiplication, then doubles the byte count. */
+    pixel_count = width * height;
+    signed_pixel_count = (int32_t)pixel_count;
+    {
+        const uint32_t allocation_size = pixel_count << 1U;
+        const uint32_t args[1] = { allocation_size };
+        pixel_buffer = hle_call_guest(SPINWIN_ALLOC, 1, args);
+    }
+    MEM32(object + 0x14U) = pixel_buffer;
+    result = pixel_buffer;
+
+    pixel_buffer_accessible =
+        pixel_count != 0U && pixel_count <= UINT32_MAX / 2U &&
+        stack_range(pixel_buffer, pixel_count * 2U);
+
+    if (signed_pixel_count > 0) {
+        for (uint32_t i = 0U; i < pixel_count; ++i) {
+            const uint32_t args[1] = { stream };
+            const uint16_t pixel =
+                (uint16_t)hle_call_guest(SPINWIN_READ_PIXEL, 1, args);
+
+            if (pixel_buffer_accessible) {
+                MEM16(pixel_buffer + i * 2U) = pixel;
+            }
+        }
+
+        /* The original reloads the product after the final pixel read. */
+        result = pixel_count;
+        g_edx = pixel_buffer;
+        _flag_a = pixel_count;
+        _flag_b = pixel_count;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+    } else {
+        _flag_a = pixel_count;
+        _flag_b = pixel_count;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+done:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
