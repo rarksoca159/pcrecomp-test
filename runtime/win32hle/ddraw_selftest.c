@@ -2867,8 +2867,9 @@ static void test_spinwin_input_state_queries_and_reset(void)
        g_esi == UINT32_C(0x55555555) &&
        g_edi == UINT32_C(0x66666666) &&
        g_ebp == UINT32_C(0x77777777));
-    ok("EED0 keeps plain cdecl stack and XOR flags",
-       g_esp == stack_va + 4U &&
+    ok("EED0 uses a plain cdecl return",
+       g_esp == stack_va + 4U);
+    ok("EED0 leaves the XOR arithmetic flags",
        g_flag_k == FK_TEST && g_flag_a == 0U &&
        g_flag_b == 0U && g_flag_cf == 0U);
 

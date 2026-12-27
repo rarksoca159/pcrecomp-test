@@ -223,6 +223,13 @@ void sub_0040EED0(void)
     uint32_t _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
 
     RECOMP_ENTER(UINT32_C(0x0040EED0));
+
+    /* REP STOSD follows XOR EAX,EAX without changing arithmetic flags. */
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
     mach_enter();
 
     if (hle_vm_accessible(SPINWIN_INPUT_STATE_BYTES, UINT32_C(0x100))) {
