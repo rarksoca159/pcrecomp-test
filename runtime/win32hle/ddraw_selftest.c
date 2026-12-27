@@ -51,6 +51,9 @@ void sub_0040ED50(void);
 void sub_0040F000(void);
 void sub_0040F160(void);
 void sub_0040F1F0(void);
+void sub_0040F3A0(void);
+void sub_0040F350(void);
+void sub_0040F2B0(void);
 
 static uint32_t g_dd;
 static uint32_t g_dd4;
@@ -3448,6 +3451,239 @@ static void test_spinwin_frame_joystick_random_entries(void)
     if (own_iat_page) hle_vm_release(iat_page, UINT32_C(0x10000));
 }
 
+
+static uint32_t spinwin_test_ror32(uint32_t value, unsigned int count)
+{
+    return (value >> count) | (value << (32U - count));
+}
+
+static void test_spinwin_random_step_text_copy_escape_gate(void)
+{
+    const uint32_t globals_base = UINT32_C(0x008EC000);
+    const uint32_t table = UINT32_C(0x008ECCC8);
+    const uint32_t text_buffer = UINT32_C(0x008ECF4C);
+    const uint32_t marker = UINT32_C(0x008ED568);
+    const uint32_t escape_gate = UINT32_C(0x00424A14);
+    uint32_t globals = 0U;
+    uint32_t exit_page = 0U;
+    int own_globals = 0;
+    int own_exit_page = 0;
+    uint32_t *guest_stack = (uint32_t *)hle_alloc(512U);
+    uint32_t stack_va = 0U;
+    char *source = (char *)hle_alloc(64U);
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    int saved_fp_top;
+
+    if (!hle_vm_accessible(globals_base, UINT32_C(0x2000))) {
+        globals = hle_vm_reserve(globals_base, UINT32_C(0x2000));
+        own_globals = globals != 0U;
+    }
+    if (!hle_vm_accessible(escape_gate, 4U)) {
+        exit_page = hle_vm_reserve(escape_gate, 4U);
+        own_exit_page = exit_page != 0U;
+    }
+
+    ok("F2B0/F350 guest globals are mapped",
+       hle_vm_accessible(globals_base, UINT32_C(0x2000)));
+    ok("F3A0 Escape-gate DWORD is mapped",
+       hle_vm_accessible(escape_gate, 4U));
+    ok("allocate random/text guest stack and source",
+       guest_stack != NULL && source != NULL);
+    if (!hle_vm_accessible(globals_base, UINT32_C(0x2000)) ||
+        !hle_vm_accessible(escape_gate, 4U) ||
+        guest_stack == NULL || source == NULL) {
+        if (source != NULL) hle_free(source);
+        if (guest_stack != NULL) hle_free(guest_stack);
+        if (own_exit_page) hle_vm_release(exit_page, UINT32_C(0x10000));
+        if (own_globals) hle_vm_release(globals, UINT32_C(0x10000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+    saved_fp_top = g_fp_top;
+
+    stack_va = A(guest_stack + 32U);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+
+    /* F2B0 mixes the current high/low halves with the partner halves. */
+    {
+        const uint32_t current = 7U;
+        const uint32_t partner = 3U;
+        const uint32_t current_low = UINT32_C(0x89ABCDEF);
+        const uint32_t current_high = UINT32_C(0x12345678);
+        const uint32_t partner_low = UINT32_C(0x76543210);
+        const uint32_t partner_high = UINT32_C(0xABCDEF01);
+        const uint32_t expected_low =
+            spinwin_test_ror32(current_high, 5U) + partner_high;
+        const uint32_t expected_high_raw =
+            spinwin_test_ror32(current_low, 13U) + partner_low;
+        const uint32_t expected_high =
+            (expected_high_raw & UINT32_C(0x000FFFFF)) |
+            UINT32_C(0x3FF00000);
+        const uint64_t expected_bits =
+            ((uint64_t)expected_high << 32) | expected_low;
+        double expected_fraction;
+        double actual_fraction;
+        uint32_t fp_before;
+
+        memcpy(&expected_fraction, &expected_bits, sizeof expected_fraction);
+        expected_fraction -= 1.0;
+
+        MEM32(table + current * 8U) = current_low;
+        MEM32(table + current * 8U + 4U) = current_high;
+        MEM32(table + partner * 8U) = partner_low;
+        MEM32(table + partner * 8U + 4U) = partner_high;
+        MEM32(UINT32_C(0x008ECD54)) = current;
+        MEM32(UINT32_C(0x008ECD58)) = partner;
+        g_esi = UINT32_C(0x13572468);
+        g_edi = UINT32_C(0x24681357);
+        g_esp = stack_va;
+        fp_before = g_fp_top;
+        sub_0040F2B0();
+
+        ok("F2B0 writes the rotated/additive low and high words",
+           MEM32(table + current * 8U) == expected_low &&
+           MEM32(table + current * 8U + 4U) == expected_high_raw);
+        ok("F2B0 advances the two indices independently",
+           MEM32(UINT32_C(0x008ECD54)) == current - 1U &&
+           MEM32(UINT32_C(0x008ECD58)) == partner - 1U);
+        ok("F2B0 returns high/low words in EAX/ECX and constant 16 in EDX",
+           g_eax == expected_high && g_ecx == expected_low &&
+           g_edx == 16U);
+        ok("F2B0 preserves ESI/EDI and returns cdecl",
+           g_esi == UINT32_C(0x13572468) &&
+           g_edi == UINT32_C(0x24681357) &&
+           g_esp == stack_va + 4U);
+        ok("F2B0 returns the expected x87 fraction",
+           g_fp_top == fp_before + 1);
+        actual_fraction = fp_pop();
+        ok("F2B0 x87 result matches the PE's subtract-one step",
+           actual_fraction == expected_fraction &&
+           g_fp_top == fp_before);
+        ok("F2B0 publishes the final OR/TEST flags",
+           g_flag_k == FK_TEST && g_flag_a == expected_high &&
+           g_flag_b == expected_high && g_flag_cf == 0U);
+    }
+
+    /* Both countdowns wrap from zero back to index 16. */
+    MEM32(table) = UINT32_C(0x13579BDF);
+    MEM32(table + 4U) = UINT32_C(0x2468ACE0);
+    MEM32(UINT32_C(0x008ECD54)) = 0U;
+    MEM32(UINT32_C(0x008ECD58)) = 0U;
+    g_esp = stack_va;
+    sub_0040F2B0();
+    ok("F2B0 wraps both zero indices to slot 16",
+       MEM32(UINT32_C(0x008ECD54)) == 16U &&
+       MEM32(UINT32_C(0x008ECD58)) == 16U);
+    (void)fp_pop();
+
+    /* Non-NULL F350 input copies the whole string, including the NUL byte. */
+    {
+        static const char text[] = "Ada Lovelace";
+        const uint32_t byte_count = (uint32_t)sizeof text;
+        for (uint32_t i = 0U; i < 32U; ++i)
+            MEM8(text_buffer + i) = UINT8_C(0xA5);
+        memcpy(source, text, sizeof text);
+        MEM32(stack_va + 4U) = A(source);
+        MEM32(marker) = 0U;
+        g_eax = UINT32_C(0x11223344);
+        g_ecx = UINT32_C(0x55667788);
+        g_esi = UINT32_C(0xA1A2A3A4);
+        g_edi = UINT32_C(0xB1B2B3B4);
+        g_esp = stack_va;
+        sub_0040F350();
+        ok("F350 copies the NUL-terminated text buffer",
+           memcmp(hle_ptr(text_buffer), text, sizeof text) == 0 &&
+           MEM8(text_buffer + byte_count) == UINT8_C(0xA5));
+        ok("F350 returns byte count and REP MOVSB remainder",
+           g_eax == byte_count && g_ecx == (byte_count & 3U));
+        ok("F350 preserves ESI/EDI, marks text state, and returns cdecl",
+           g_esi == UINT32_C(0xA1A2A3A4) &&
+           g_edi == UINT32_C(0xB1B2B3B4) &&
+           MEM32(marker) == UINT32_MAX &&
+           g_esp == stack_va + 4U);
+        ok("F350 publishes the final AND flags",
+           g_flag_k == FK_TEST && g_flag_a == byte_count &&
+           g_flag_b == 3U && g_flag_cf == 0U);
+    }
+
+    /* A NULL pointer skips the copy and leaves EAX/ECX and the buffer intact. */
+    {
+        uint8_t before[16];
+        for (uint32_t i = 0U; i < sizeof before; ++i) {
+            before[i] = (uint8_t)(0xC0U + i);
+            MEM8(text_buffer + i) = before[i];
+        }
+        MEM32(stack_va + 4U) = 0U;
+        MEM32(marker) = 0U;
+        g_eax = UINT32_C(0x11223344);
+        g_ecx = UINT32_C(0x55667788);
+        g_esp = stack_va;
+        sub_0040F350();
+        ok("F350 NULL input preserves the target text bytes and EAX/ECX",
+           memcmp(hle_ptr(text_buffer), before, sizeof before) == 0 &&
+           g_eax == UINT32_C(0x11223344) &&
+           g_ecx == UINT32_C(0x55667788));
+        ok("F350 NULL input still sets its marker and TEST-zero flags",
+           MEM32(marker) == UINT32_MAX &&
+           g_flag_k == FK_TEST && g_flag_a == 0U &&
+           g_flag_b == 0U && g_flag_cf == 0U &&
+           g_esp == stack_va + 4U);
+    }
+
+    /* Startup's F3A0 clears the same gate tested by the Escape WNDPROC. */
+    {
+        g_eax = UINT32_C(0x11223344);
+        g_ecx = UINT32_C(0x22334455);
+        g_edx = UINT32_C(0x33445566);
+        g_ebx = UINT32_C(0x44556677);
+        g_esi = UINT32_C(0x55667788);
+        g_edi = UINT32_C(0x66778899);
+        g_ebp = UINT32_C(0x778899AA);
+        g_flag_k = FK_TEST;
+        g_flag_a = UINT32_C(0x12345678);
+        g_flag_b = UINT32_C(0x87654321);
+        g_flag_cf = 1U;
+        MEM32(escape_gate) = UINT32_MAX;
+        g_esp = stack_va;
+        sub_0040F3A0();
+        ok("F3A0 clears the Escape-to-quit gate",
+           MEM32(escape_gate) == 0U);
+        ok("F3A0 preserves all registers and caller flags",
+           g_eax == UINT32_C(0x11223344) &&
+           g_ecx == UINT32_C(0x22334455) &&
+           g_edx == UINT32_C(0x33445566) &&
+           g_ebx == UINT32_C(0x44556677) &&
+           g_esi == UINT32_C(0x55667788) &&
+           g_edi == UINT32_C(0x66778899) &&
+           g_ebp == UINT32_C(0x778899AA) &&
+           g_flag_k == FK_TEST &&
+           g_flag_a == UINT32_C(0x12345678) &&
+           g_flag_b == UINT32_C(0x87654321) &&
+           g_flag_cf == 1U &&
+           g_esp == stack_va + 4U);
+    }
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(source);
+    hle_free(guest_stack);
+    if (own_exit_page) hle_vm_release(exit_page, UINT32_C(0x10000));
+    if (own_globals) hle_vm_release(globals, UINT32_C(0x10000));
+}
+
 int main(void) {
     recomp_host_init();
     ok("register text-input completion selftest shim",
@@ -3481,6 +3717,7 @@ int main(void) {
     test_spinwin_input_state_queries_and_reset();
     test_spinwin_text_input_entries();
     test_spinwin_frame_joystick_random_entries();
+    test_spinwin_random_step_text_copy_escape_gate();
     test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
