@@ -1,4 +1,4 @@
-# Spin & Win runtime helpers: sub_00411420–sub_004115D0
+# Spin & Win runtime helpers: sub_00411420–sub_004147CB
 
 This note records two consecutive ten-entry reconstruction batches in PE
 address order. Their generated instruction bodies are replaced by Android HLE
@@ -96,6 +96,13 @@ C implementations and portable helper functions.
     receive the destination position, surface, source rectangle, and 32×32
     dimensions. Negative image origins shift the first destination tile into
     the viewport while starting source traversal at resource tile zero.
+
+25. **sub_004147CB — fixed-size stream-transfer wrapper.** Reads the two
+    caller-supplied DWORD arguments, appends a fixed third argument of
+    `0x40` bytes, and invokes `sub_004147AB`. The underlying helper
+    acquires the active stream and forwards the three values plus the acquired
+    stream handle to `0x0041648C`. The wrapper retains its cdecl return
+    behavior and performs the original 12-byte temporary-argument cleanup.
 
 ## Tests
 
