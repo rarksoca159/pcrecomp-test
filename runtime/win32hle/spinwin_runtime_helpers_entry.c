@@ -3938,3 +3938,581 @@ void sub_004136B0(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* The next resource-manager lifecycle and viewport routines. */
+void sub_004136D0(void);
+void sub_00413700(void);
+void sub_00413810(void);
+void sub_00413830(void);
+void sub_004138A0(void);
+void sub_00413DE0(void);
+void sub_00413E00(void);
+void sub_00413E30(void);
+void sub_00413E80(void);
+void sub_00413E90(void);
+void sub_00413EA0(void);
+void sub_00413EB0(void);
+void sub_00413EC0(void);
+void sub_00413ED0(void);
+void sub_00413EE0(void);
+
+static uint32_t spinwin_resource_call0(uint32_t target)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const uint32_t result = hle_call_guest(target, 0, NULL);
+    RECOMP_FLAGS_IN();
+    return result;
+}
+
+static uint32_t spinwin_resource_call1(uint32_t target, uint32_t argument)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const uint32_t result = hle_call_guest(target, 1, &argument);
+    RECOMP_FLAGS_IN();
+    return result;
+}
+
+static uint32_t spinwin_resource_float_bits(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+
+/* sub_004136D0: reset the resource-load status vector. */
+void sub_004136D0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004136D0));
+    mach_enter();
+
+    if (MEM32(UINT32_C(0x00424C94)) == 0U) {
+        (void)spinwin_resource_call0(UINT32_C(0x0040A900));
+        (void)spinwin_resource_call0(UINT32_C(0x0040A600));
+    }
+
+    if (stack_range(UINT32_C(0x008ED62C), 0x800U)) {
+        memset(hle_ptr(UINT32_C(0x008ED62C)), 0, 0x800U);
+    }
+    g_eax = 0U;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00413700: apply a viewport position.  The third argument enables the
+ * manager-boundary adjustment; positions are clamped before integer conversion.
+ */
+void sub_00413700(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    float x = 0.0f, y = 0.0f;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int32_t x_integer, y_integer;
+
+    RECOMP_ENTER(UINT32_C(0x00413700));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 16U) ||
+        !read_float_argument(entry_esp, 0U, &x) ||
+        !read_float_argument(entry_esp, 1U, &y)) {
+        g_eax = 0U;
+        goto done;
+    }
+
+    if (MEM32(entry_esp + 12U) != 0U) {
+        const uint32_t manager = MEM32(UINT32_C(0x008EDE58));
+        if (stack_range(manager, 0x34U)) {
+            if (MEM32(manager + 0x2CU) == 0U) {
+                const int32_t extent = spinwin_i32_from_bits(
+                    MEM32(manager + 0x0CU) << 5U);
+                const int32_t viewport = (int32_t)MEM32(UINT32_C(0x008ED5B8));
+                if ((float)extent > (float)viewport + x) {
+                    x = (float)spinwin_wrap_sub_i32(extent, viewport);
+                }
+            }
+
+            if (MEM32(manager + 0x30U) == 0U) {
+                const int32_t extent = spinwin_i32_from_bits(
+                    MEM32(manager + 0x10U) << 5U);
+                const int32_t viewport = (int32_t)MEM32(UINT32_C(0x00917F90));
+                if ((float)extent > (float)viewport + y) {
+                    y = (float)spinwin_wrap_sub_i32(extent, viewport);
+                }
+            }
+        }
+    }
+
+    /* FCOM against the executable's 0.0f constant clamps negatives and NaNs. */
+    if (!(x >= 0.0f)) x = 0.0f;
+    if (!(y >= 0.0f)) y = 0.0f;
+
+    x_integer = spinwin_float_to_i32(x);
+    y_integer = spinwin_float_to_i32(y);
+
+    if (stack_range(UINT32_C(0x008ED61C), 8U)) {
+        memcpy(hle_ptr(UINT32_C(0x008ED61C)), &x, sizeof x);
+        memcpy(hle_ptr(UINT32_C(0x008ED620)), &y, sizeof y);
+    }
+    MEM32(UINT32_C(0x00917778)) = (uint32_t)x_integer;
+    MEM32(UINT32_C(0x0091777C)) = (uint32_t)y_integer;
+    MEM32(UINT32_C(0x008EDE60)) = (uint32_t)spinwin_wrap_sub_i32(
+        x_integer, (int32_t)MEM32(UINT32_C(0x008ED610)));
+    MEM32(UINT32_C(0x008EDE54)) = (uint32_t)spinwin_wrap_sub_i32(
+        y_integer, (int32_t)MEM32(UINT32_C(0x008ED60C)));
+    g_eax = (uint32_t)y_integer;
+
+done:
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413810: reset resource state, then rebuild the manager's active cache. */
+void sub_00413810(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00413810));
+    mach_enter();
+
+    MEM32(UINT32_C(0x008ED618)) = 0U;
+    (void)spinwin_invoke_hle(sub_004135D0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    (void)spinwin_invoke_hle(sub_004127B0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413830: adapt the number of simulation ticks to the high-resolution timer. */
+void sub_00413830(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t timer, baseline, count;
+
+    RECOMP_ENTER(UINT32_C(0x00413830));
+    mach_enter();
+
+    timer = spinwin_resource_call0(UINT32_C(0x0040F3B0));
+    baseline = MEM32(UINT32_C(0x00917774));
+    count = (timer - baseline) >> 2U;
+    MEM32(UINT32_C(0x00917780)) = count;
+
+    if (timer < baseline) {
+        MEM32(UINT32_C(0x00917780)) = MEM32(UINT32_C(0x00424C90));
+        MEM32(UINT32_C(0x00917774)) =
+            spinwin_resource_call0(UINT32_C(0x0040F3B0));
+    } else if (count > 32U) {
+        MEM32(UINT32_C(0x00917780)) = MEM32(UINT32_C(0x00424C90));
+        MEM32(UINT32_C(0x00917774)) =
+            spinwin_resource_call0(UINT32_C(0x0040F3B0));
+    } else {
+        if (count < 1U) count = 1U;
+        MEM32(UINT32_C(0x00424C90)) = count;
+        MEM32(UINT32_C(0x00917774)) = baseline + count * 4U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_004138A0: poll both resource groups, collect newly available flags,
+ * advance the pending simulation ticks, update descriptor transforms, then
+ * refresh the viewport and active-resource render pass.
+ */
+void sub_004138A0(void)
+{
+    static const uint32_t handle_bases[7] = {
+        UINT32_C(0x008ED5A0), UINT32_C(0x008ED5D0),
+        UINT32_C(0x008ED5E4), UINT32_C(0x008EE670),
+        UINT32_C(0x008EE668), UINT32_C(0x008EF6E0),
+        UINT32_C(0x00917F88)
+    };
+    static const uint32_t masks[7] = {
+        1U, 2U, 4U, 8U, 16U, 32U, 64U
+    };
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t old_left = MEM32(UINT32_C(0x008ECCC0));
+    const uint32_t old_top = MEM32(UINT32_C(0x008ECF1C));
+    const uint32_t old_right = MEM32(UINT32_C(0x008ECE78));
+    const uint32_t old_bottom = MEM32(UINT32_C(0x008ECF40));
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t timer;
+    uint32_t update_count;
+    uint32_t table_count;
+
+    RECOMP_ENTER(UINT32_C(0x004138A0));
+    mach_enter();
+
+    timer = spinwin_resource_call0(UINT32_C(0x0040F3B0));
+    MEM32(UINT32_C(0x008ED5A8)) = timer;
+
+    for (uint32_t group = 0U; group < 2U; ++group) {
+        const uint32_t source = MEM32(UINT32_C(0x008EEED8) + group * 4U);
+        const uint32_t previous =
+            MEM32(UINT32_C(0x008ED5D8) + group * 4U);
+        const uint32_t source_index =
+            MEM32(UINT32_C(0x008EEED8)) != 0U ? group : 0U;
+        const uint32_t current =
+            spinwin_resource_call1(UINT32_C(0x0040F160), source_index);
+        uint32_t newly_available =
+            MEM32(UINT32_C(0x008EE678) + group * 4U);
+
+        MEM32(UINT32_C(0x008EEE90) + group * 4U) = current;
+
+        for (uint32_t resource = 0U; resource < 7U; ++resource) {
+            const uint32_t handle =
+                MEM32(handle_bases[resource] + group * 4U);
+            if (source != 0U) {
+                const uint32_t present =
+                    spinwin_resource_call1(UINT32_C(0x0040EE90), handle);
+                if (present != 0U && (current & masks[resource]) != 0U &&
+                    (previous & masks[resource]) == 0U) {
+                    newly_available |= masks[resource];
+                }
+            } else {
+                const uint32_t present =
+                    spinwin_resource_call1(UINT32_C(0x0040EE60), handle);
+                if (present != 0U &&
+                    (previous & masks[resource]) == 0U) {
+                    newly_available |= masks[resource];
+                }
+            }
+        }
+
+        MEM32(UINT32_C(0x008EE678) + group * 4U) = newly_available;
+        MEM32(UINT32_C(0x008ED5D8) + group * 4U) = current;
+    }
+
+    update_count = MEM32(UINT32_C(0x00917780));
+    if (update_count > 4096U) update_count = 4096U;
+    if (MEM32(UINT32_C(0x00424C94)) == 0U) {
+        for (uint32_t tick = 0U; tick < update_count; ++tick) {
+            uint32_t draw_args[3];
+            (void)spinwin_invoke_hle(sub_00412C80, NULL, 0U);
+            RECOMP_FLAGS_IN();
+
+            MEM32(UINT32_C(0x008ED624)) = MEM32(UINT32_C(0x008ED61C));
+            MEM32(UINT32_C(0x008ED628)) = MEM32(UINT32_C(0x008ED620));
+            (void)spinwin_resource_call0(UINT32_C(0x0040A890));
+
+            draw_args[0] = MEM32(UINT32_C(0x008ED61C));
+            draw_args[1] = MEM32(UINT32_C(0x008ED620));
+            draw_args[2] = UINT32_MAX;
+            (void)spinwin_invoke_hle(sub_00413700, draw_args, 3U);
+            RECOMP_FLAGS_IN();
+
+            MEM32(UINT32_C(0x008ED618)) =
+                spinwin_wrap_add_i32((int32_t)MEM32(UINT32_C(0x008ED618)), 1);
+            MEM32(UINT32_C(0x008EE678)) = 0U;
+            MEM32(UINT32_C(0x008EE67C)) = 0U;
+            MEM32(UINT32_C(0x008ECF34)) = 0U;
+            MEM32(UINT32_C(0x008ECF30)) = 0U;
+            g_ecx = UINT32_C(0x00917F84);
+            (void)spinwin_resource_call0(UINT32_C(0x0040B720));
+            (void)spinwin_resource_call0(UINT32_C(0x0040EE20));
+        }
+    } else {
+        for (uint32_t tick = 0U; tick < update_count; ++tick) {
+            (void)spinwin_resource_call0(UINT32_C(0x0040A900));
+            g_ecx = UINT32_C(0x00917F84);
+            MEM32(UINT32_C(0x008EE678)) = 0U;
+            MEM32(UINT32_C(0x008EE67C)) = 0U;
+            (void)spinwin_resource_call0(UINT32_C(0x0040B720));
+            (void)spinwin_resource_call0(UINT32_C(0x0040EE20));
+        }
+    }
+
+    g_ecx = UINT32_C(0x00917F84);
+    (void)spinwin_resource_call0(UINT32_C(0x0040B730));
+    (void)spinwin_resource_call0(UINT32_C(0x0040EE30));
+
+    timer = spinwin_resource_call0(UINT32_C(0x0040F3B0));
+    MEM32(UINT32_C(0x008ED5EC)) = timer;
+    MEM32(UINT32_C(0x008ED5A8)) =
+        timer - MEM32(UINT32_C(0x008ED5A8));
+
+    MEM32(UINT32_C(0x008ECCC0)) = MEM32(UINT32_C(0x008ED610));
+    MEM32(UINT32_C(0x008ECE78)) =
+        MEM32(UINT32_C(0x008ED610)) +
+        MEM32(UINT32_C(0x008ED5B8)) - 1U;
+    MEM32(UINT32_C(0x008ECF1C)) = MEM32(UINT32_C(0x008ED60C));
+    MEM32(UINT32_C(0x008ECF40)) =
+        MEM32(UINT32_C(0x008ED60C)) +
+        MEM32(UINT32_C(0x00917F90)) - 1U;
+
+    table_count = MEM32(UINT32_C(0x0091774C));
+    if (table_count > 4096U) table_count = 4096U;
+    for (uint32_t i = 0U; i < table_count; ++i) {
+        uint32_t entry, descriptor;
+        g_ecx = UINT32_C(0x00917748);
+        entry = spinwin_resource_call1(UINT32_C(0x0040CF40), i);
+        if (!stack_range(entry, 0x0CU)) continue;
+        descriptor = MEM32(entry + 8U);
+        if (!stack_range(descriptor, 0x2CU) ||
+            MEM32(descriptor) == 0U) {
+            continue;
+        }
+
+        {
+            const float scale_x =
+                (float)(int32_t)MEM32(UINT32_C(0x00917778)) *
+                *(const float *)hle_ptr(descriptor + 0x24U);
+            const float scale_y =
+                (float)(int32_t)MEM32(UINT32_C(0x0091777C)) *
+                *(const float *)hle_ptr(descriptor + 0x28U);
+            const uint32_t draw_args[5] = {
+                descriptor,
+                spinwin_resource_float_bits(scale_x),
+                spinwin_resource_float_bits(scale_y),
+                UINT32_C(0x00917748),
+                UINT32_MAX
+            };
+            (void)hle_call_guest(UINT32_C(0x00411770), 5, draw_args);
+            RECOMP_FLAGS_IN();
+            (void)spinwin_resource_call1(UINT32_C(0x00411AB0), descriptor);
+        }
+    }
+
+    MEM32(UINT32_C(0x008ECCC0)) = old_left;
+    MEM32(UINT32_C(0x008ECF1C)) = old_top;
+    MEM32(UINT32_C(0x008ECE78)) = old_right;
+    MEM32(UINT32_C(0x008ECF40)) = old_bottom;
+
+    timer = spinwin_resource_call0(UINT32_C(0x0040F3B0));
+    MEM32(UINT32_C(0x008EEE80)) = timer;
+    MEM32(UINT32_C(0x008ED5EC)) =
+        timer - MEM32(UINT32_C(0x008ED5EC));
+
+    (void)spinwin_invoke_hle(sub_00412D50, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    (void)spinwin_invoke_hle(sub_00413370, NULL, 0U);
+    RECOMP_FLAGS_IN();
+
+    timer = spinwin_resource_call0(UINT32_C(0x0040F3B0));
+    MEM32(UINT32_C(0x008EEE80)) =
+        timer - MEM32(UINT32_C(0x008EEE80));
+    (void)spinwin_resource_call0(UINT32_C(0x0040A910));
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413DE0: reinitialize the manager then clear its mode/state flags. */
+void sub_00413DE0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00413DE0));
+    mach_enter();
+
+    (void)spinwin_invoke_hle(sub_00413810, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    MEM32(UINT32_C(0x00424C94)) = 0U;
+    MEM32(UINT32_C(0x00424C98)) = 0U;
+    g_eax = 0U;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413E00: initialize once; nonzero 0x424C98 means already initialized. */
+void sub_00413E00(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t initialized = MEM32(UINT32_C(0x00424C98));
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00413E00));
+    mach_enter();
+
+    if (initialized != 0U) {
+        g_eax = initialized;
+    } else {
+        (void)spinwin_invoke_hle(sub_00413620, NULL, 0U);
+        RECOMP_FLAGS_IN();
+        MEM32(UINT32_C(0x00424C94)) = UINT32_MAX;
+        MEM32(UINT32_C(0x00424C98)) = UINT32_MAX;
+        (void)spinwin_invoke_hle(sub_004135D0, NULL, 0U);
+        RECOMP_FLAGS_IN();
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413E30: reload the selected package and rebuild the manager. */
+void sub_00413E30(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t map_entry;
+
+    RECOMP_ENTER(UINT32_C(0x00413E30));
+    mach_enter();
+
+    (void)spinwin_invoke_hle(sub_004136D0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+
+    g_ecx = UINT32_C(0x008EDE30);
+    map_entry = spinwin_resource_call1(UINT32_C(0x0040CEF0),
+                                       UINT32_C(0x00917F94));
+    if (map_entry == 0U) {
+        if (MEM32(UINT32_C(0x008EDE34)) != 0U) {
+            map_entry = MEM32(UINT32_C(0x008EDE44));
+        }
+    }
+
+    if (stack_range(map_entry, 4U)) {
+        const uint32_t name = MEM32(map_entry);
+        g_ecx = UINT32_C(0x008EDE30);
+        (void)spinwin_resource_call1(UINT32_C(0x0040CF80), map_entry);
+        (void)spinwin_resource_call1(UINT32_C(0x00412010), name);
+    }
+
+    (void)spinwin_invoke_hle(sub_00413DE0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413E80 is the executable's alternate entry into the resource tick. */
+void sub_00413E80(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413E80));
+    mach_enter();
+    (void)spinwin_invoke_hle(sub_004138A0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413E90: register both global-object construction and shutdown. */
+void sub_00413E90(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413E90));
+    mach_enter();
+    (void)spinwin_invoke_hle(sub_00413EA0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    (void)spinwin_invoke_hle(sub_00413EB0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413EA0: construct the manager's fixed global object. */
+void sub_00413EA0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413EA0));
+    mach_enter();
+    g_ecx = UINT32_C(0x008EEEA0);
+    (void)spinwin_invoke_hle(sub_00413EE0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413EB0: register the global object's destructor with atexit. */
+void sub_00413EB0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413EB0));
+    mach_enter();
+    (void)register_cleanup_callback(UINT32_C(0x00413EC0));
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413EC0: invoke the registered destructor on the global object. */
+void sub_00413EC0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413EC0));
+    mach_enter();
+    g_ecx = UINT32_C(0x008EEEA0);
+    (void)spinwin_invoke_hle(sub_00413ED0, NULL, 0U);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413ED0: write the base-destructor vtable into the object. */
+void sub_00413ED0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t object = g_ecx;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413ED0));
+    mach_enter();
+    if (stack_range(object, 4U)) {
+        MEM32(object) = UINT32_C(0x0041D434);
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413EE0: call the base constructor and install the manager vtable. */
+void sub_00413EE0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t object = g_ecx;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413EE0));
+    mach_enter();
+    (void)spinwin_resource_call0(UINT32_C(0x0040B480));
+    if (stack_range(object, 4U)) {
+        MEM32(object) = UINT32_C(0x0041D464);
+    }
+    g_eax = object;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

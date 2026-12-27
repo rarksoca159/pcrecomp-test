@@ -141,6 +141,22 @@ void sub_00413670(void);
 void sub_004136B0(void);
 
 
+void sub_004136D0(void);
+void sub_00413700(void);
+void sub_00413810(void);
+void sub_00413830(void);
+void sub_004138A0(void);
+void sub_00413DE0(void);
+void sub_00413E00(void);
+void sub_00413E30(void);
+void sub_00413E80(void);
+void sub_00413E90(void);
+void sub_00413EA0(void);
+void sub_00413EB0(void);
+void sub_00413EC0(void);
+void sub_00413ED0(void);
+void sub_00413EE0(void);
+
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -169,6 +185,7 @@ static uint32_t allocation_size;
 static uint32_t freed[16];
 static unsigned int free_count;
 static uint32_t mock_open_result = UINT32_C(0x55667788);
+static uint32_t mock_timer_value = UINT32_C(0x87650001);
 
 int hle_vm_accessible(uint32_t address, uint32_t size)
 {
@@ -222,7 +239,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         target == UINT32_C(0x0040CF40)) return 0U;
     if (target == UINT32_C(0x0040C910)) return 0U;
     if (target == UINT32_C(0x0040A900)) return UINT32_C(0x13572468);
-    if (target == UINT32_C(0x0040F3B0)) return UINT32_C(0x87650001);
+    if (target == UINT32_C(0x0040F3B0)) return mock_timer_value;
+    if (target == UINT32_C(0x0040F160) ||
+        target == UINT32_C(0x0040EE90) ||
+        target == UINT32_C(0x0040EE60)) return 0U;
     if (target == UINT32_C(0x00413620) ||
         target == UINT32_C(0x0040A600)) return 0U;
     if (target == ATEXIT_VA) return 1U;
@@ -318,6 +338,7 @@ static void reset_calls(void)
     allocation_size = 0U;
     mock_map_result = MAP_ENTRY_VA;
     mock_map_lookup_result = 0U;
+    mock_timer_value = UINT32_C(0x87650001);
     mock_descriptor_alloc_result = RESOURCE_DESCRIPTOR_VA;
     mock_duplicate_result = DUPLICATED_PATH_VA;
 }
@@ -2069,6 +2090,216 @@ static void test_resource_map_set(void)
           g_eax == ALLOC_B && MEM32(UINT32_C(0x008EEE8C)) == ALLOC_B);
 }
 
+
+
+static void test_resource_status_vector_reset(void)
+{
+    reset_calls();
+    memset(guest_ptr(UINT32_C(0x008ED62C)), 0xA5, 0x800U);
+    write_u32(UINT32_C(0x00424C94), 1U);
+    prepare_stack();
+    g_edi = UINT32_C(0x12345678);
+    sub_004136D0();
+    int cleared = 1;
+    for (uint32_t i = 0U; i < 512U; ++i) {
+        if (MEM32(UINT32_C(0x008ED62C) + i * 4U) != 0U) cleared = 0;
+    }
+    check("resource status reset clears all 512 DWORD entries", cleared);
+    check("resource status reset preserves EDI and cdecl stack balance",
+          g_edi == UINT32_C(0x12345678) && g_esp == STACK_VA + 4U);
+    check("resource status reset skips global reset calls when mode is active",
+          call_count == 0U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 0U);
+    prepare_stack();
+    sub_004136D0();
+    check("resource status reset refreshes the manager and cache in normal mode",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0040A900) &&
+          calls[1][0] == UINT32_C(0x0040A600));
+}
+
+static void test_resource_viewport_coordinate_update(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x008EDE58), OBJECT_VA);
+    write_u32(OBJECT_VA + 0x2CU, 1U);
+    write_u32(OBJECT_VA + 0x30U, 1U);
+    write_u32(UINT32_C(0x008ED610), 3U);
+    write_u32(UINT32_C(0x008ED60C), 4U);
+    prepare_stack();
+    write_f32(STACK_VA + 4U, -7.75f);
+    write_f32(STACK_VA + 8U, 12.75f);
+    write_u32(STACK_VA + 12U, 1U);
+    g_esi = UINT32_C(0x87654321);
+    sub_00413700();
+    check("viewport update clamps negative x and preserves positive y",
+          read_f32(UINT32_C(0x008ED61C)) == 0.0f &&
+          read_f32(UINT32_C(0x008ED620)) == 12.75f);
+    check("viewport update truncates coordinates and computes viewport origins",
+          MEM32(UINT32_C(0x00917778)) == 0U &&
+          MEM32(UINT32_C(0x0091777C)) == 12U &&
+          MEM32(UINT32_C(0x008EDE60)) == UINT32_C(0xFFFFFFFD) &&
+          MEM32(UINT32_C(0x008EDE54)) == 8U);
+    check("viewport update preserves ESI and balances the caller stack",
+          g_esi == UINT32_C(0x87654321) && g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_frame_pacing(void)
+{
+    reset_calls();
+    mock_timer_value = 112U;
+    write_u32(UINT32_C(0x00917774), 100U);
+    write_u32(UINT32_C(0x00424C90), 12U);
+    prepare_stack();
+    sub_00413830();
+    check("frame pacing converts elapsed timer units into simulation ticks",
+          MEM32(UINT32_C(0x00917780)) == 3U &&
+          MEM32(UINT32_C(0x00424C90)) == 3U);
+    check("frame pacing advances the timer baseline by four units per tick",
+          MEM32(UINT32_C(0x00917774)) == 112U);
+
+    reset_calls();
+    mock_timer_value = 96U;
+    write_u32(UINT32_C(0x00917774), 112U);
+    write_u32(UINT32_C(0x00424C90), 7U);
+    prepare_stack();
+    sub_00413830();
+    check("frame pacing resets its baseline on timer rollback",
+          MEM32(UINT32_C(0x00917780)) == 7U &&
+          MEM32(UINT32_C(0x00917774)) == 96U);
+}
+
+static void test_resource_update_and_alias_entries(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x00917780), 0U);
+    write_u32(UINT32_C(0x0091774C), 0U);
+    write_u32(UINT32_C(0x008EEE84), UINT32_MAX);
+    write_u32(UINT32_C(0x00917764), UINT32_MAX);
+    write_u32(UINT32_C(0x008ED5A8), 0U);
+    write_u32(UINT32_C(0x008ED5EC), 0U);
+    write_u32(UINT32_C(0x008EEE80), 0U);
+    prepare_stack();
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    sub_004138A0();
+    check("resource refresh polls both resource groups and executes the update tail",
+          call_count >= 20U &&
+          calls[0][0] == UINT32_C(0x0040F3B0) &&
+          calls[1][0] == UINT32_C(0x0040F160));
+    check("resource refresh restores its nonvolatile registers and caller stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x00917780), 0U);
+    write_u32(UINT32_C(0x0091774C), 0U);
+    write_u32(UINT32_C(0x008EEE84), UINT32_MAX);
+    prepare_stack();
+    sub_00413E80();
+    check("alternate resource-update entry delegates to the shared refresh routine",
+          call_count >= 20U && calls[0][0] == UINT32_C(0x0040F3B0) &&
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_initialization_and_reset_entries(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x00424C98), 1U);
+    prepare_stack();
+    sub_00413E00();
+    check("resource initializer leaves an already-initialized manager untouched",
+          call_count == 0U &&
+          MEM32(UINT32_C(0x00424C94)) == 1U &&
+          MEM32(UINT32_C(0x00424C98)) == 1U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 0U);
+    write_u32(UINT32_C(0x00424C98), 0U);
+    write_u32(UINT32_C(0x0091774C), 0U);
+    write_u32(UINT32_C(0x008EE664), 0U);
+    prepare_stack();
+    sub_00413E00();
+    check("resource initializer sets both one-time mode flags and resets the pool",
+          MEM32(UINT32_C(0x00424C94)) == UINT32_MAX &&
+          MEM32(UINT32_C(0x00424C98)) == UINT32_MAX &&
+          MEM32(UINT32_C(0x008EEE84)) == UINT32_MAX);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x00424C98), 1U);
+    write_u32(UINT32_C(0x008ED618), 99U);
+    prepare_stack();
+    sub_00413DE0();
+    check("resource manager reset rebuilds state and clears the mode flags",
+          MEM32(UINT32_C(0x00424C94)) == 0U &&
+          MEM32(UINT32_C(0x00424C98)) == 0U &&
+          MEM32(UINT32_C(0x008ED618)) == 0U);
+}
+
+static void test_resource_package_reload_entry(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x008EDE34), 0U);
+    write_u32(UINT32_C(0x008EDE44), 0U);
+    mock_map_lookup_result = 0U;
+    prepare_stack();
+    sub_00413E30();
+    check("package reload checks the resource map and always rebuilds manager state",
+          call_count >= 4U &&
+          calls[0][0] == UINT32_C(0x0040CEF0) &&
+          MEM32(UINT32_C(0x00424C94)) == 0U &&
+          MEM32(UINT32_C(0x00424C98)) == 0U);
+    check("package reload returns with a balanced cdecl stack",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_object_lifecycle(void)
+{
+    reset_calls();
+    prepare_stack();
+    sub_00413E90();
+    check("global resource object constructor installs its vtable",
+          MEM32(UINT32_C(0x008EEEA0)) == UINT32_C(0x0041D464));
+    check("global resource object registers its destructor callback",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0040B480) &&
+          calls[1][0] == UINT32_C(0x004146C2) &&
+          calls[1][2] == UINT32_C(0x00413EC0));
+
+    reset_calls();
+    prepare_stack();
+    sub_00413EC0();
+    check("global resource destructor installs the base-destructor vtable",
+          MEM32(UINT32_C(0x008EEEA0)) == UINT32_C(0x0041D434));
+
+    reset_calls();
+    prepare_stack();
+    g_ecx = OBJECT_VA;
+    g_esi = UINT32_C(0xABCDEF12);
+    sub_00413EE0();
+    check("resource object constructor delegates to its base and installs its vtable",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0040B480) &&
+          call_ecx[0] == OBJECT_VA &&
+          MEM32(OBJECT_VA) == UINT32_C(0x0041D464) &&
+          g_eax == OBJECT_VA);
+    check("resource object constructor preserves ESI and balances the caller stack",
+          g_esi == UINT32_C(0xABCDEF12) && g_esp == STACK_VA + 4U);
+}
+
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -2092,6 +2323,13 @@ int main(void)
     test_resource_viewport_initialize();
     test_resource_map_reload();
     test_resource_map_set();
+    test_resource_status_vector_reset();
+    test_resource_viewport_coordinate_update();
+    test_resource_frame_pacing();
+    test_resource_update_and_alias_entries();
+    test_resource_initialization_and_reset_entries();
+    test_resource_package_reload_entry();
+    test_resource_object_lifecycle();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();

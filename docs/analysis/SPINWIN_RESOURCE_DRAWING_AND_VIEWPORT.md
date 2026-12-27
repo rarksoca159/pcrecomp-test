@@ -26,3 +26,36 @@ The viewport pass walks the ordered active-resource list with a capacity guard, 
 ## Verification coverage
 
 The HLE tests cover each renderer's backend selection, indexed frame lookup and offset handling, empty viewport traversal, complete pool reset, viewport setup argument conversion, and pending-resource reload/map selection.
+
+
+# Next resource-manager and lifecycle batch
+
+This batch continues immediately after \`sub_004136B0\` and reconstructs 15 callable entries:
+
+| Entry | Recovered behavior |
+|---|---|
+| \`sub_004136D0\` | Reset the 512-entry resource status vector, optionally refreshing manager/cache state. |
+| \`sub_00413700\` | Apply a viewport position, clamp negative coordinates, and update integer and floating origins. |
+| \`sub_00413810\` | Reset the resource pool and rebuild the manager cache. |
+| \`sub_00413830\` | Convert timer elapsed time into a bounded simulation-tick count and update the baseline. |
+| \`sub_004138A0\` | Poll resource groups, detect newly available resources, advance pending ticks, update descriptor transforms, and run the active viewport pass. |
+| \`sub_00413DE0\` | Reinitialize resource-manager state and clear manager mode flags. |
+| \`sub_00413E00\` | One-time manager initialization guarded by \`0x00424C98\`. |
+| \`sub_00413E30\` | Reload the selected package from the resource map and rebuild manager state. |
+| \`sub_00413E80\` | Alternate entry into the shared resource-refresh routine. |
+| \`sub_00413E90\` | Register global-object construction and shutdown. |
+| \`sub_00413EA0\` | Construct the global resource-manager object. |
+| \`sub_00413EB0\` | Register its destructor through the executable's atexit helper. |
+| \`sub_00413EC0\` | Invoke destruction on the fixed global object. |
+| \`sub_00413ED0\` | Install the base-destructor vtable. |
+| \`sub_00413EE0\` | Call the base constructor and install the manager vtable. |
+
+## Fidelity and guards
+
+The viewport conversion follows the executable's FISTP-QWORD truncation behavior. The resource refresh preserves the two resource-group polling paths, availability masks, fixed-tick loop, descriptor scale calls, viewport restoration, timer bookkeeping, and render/update call order. The two list walks are bounded to protect the host from corrupt guest counts; valid game state is expected to remain well below those guards.
+
+The one-time constructor/destructor wrappers preserve the observed global object address and vtable values. The generated translated bodies remain available for comparison in history, while the runtime helper entrypoints use readable C.
+
+## Verification coverage
+
+New tests exercise the 512-word status reset, coordinate clamping and origin calculation, timer rollback and tick pacing, both resource-refresh entrypoints, manager initialization/reset paths, package reload flow, and global object constructor/destructor registration.
