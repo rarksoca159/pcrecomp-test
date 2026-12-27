@@ -62,3 +62,36 @@ New tests exercise the 512-word status reset, coordinate clamping and origin cal
 
 
 The follow-up fidelity pass also pins down the two FCOM boundary branches: the viewport shifts back only when its far edge meets or crosses the resource extent, and a zero-tick sample raises the scheduling interval to one without advancing the measured timer baseline. The descriptor-table traversal treats a negative guest count as empty, matching the source's signed `jle` guard.
+
+
+# Resource run-loop, CRT and memory utilities
+
+The next fifteen callable entries after \`sub_00413EE0\` have readable runtime replacements:
+
+| Entry | Recovered role |
+|---|---|
+| \`sub_00413F00\` | Alternate entry to the shared resource-update tick. |
+| \`sub_00413F10\` | High-resolution frame-time sampling and frame setup. |
+| \`sub_00413F50\` | Sixteen-entry colour palette conversion, resource-map setup and screen-manager construction. |
+| \`sub_00414190\` | Resource package shutdown and draining of resource maps A–D. |
+| \`sub_004141E0\` | Frame-boundary timer bookkeeping, resource reload and maintenance. |
+| \`sub_0041429A\` | CRT floating-point callback setup and exception-state initialization. |
+| \`sub_004142B2\` | Installation of six floating-point callback addresses. |
+| \`sub_004142EC\` | QWORD FISTP helper using the original truncate control-word mode. |
+| \`sub_00414320\` | Overlap-safe guest-memory move. |
+| \`sub_00414655\` | Growable CRT exit-callback vector append. |
+| \`sub_004146C2\` | Exit-callback registration status wrapper. |
+| \`sub_004146D4\` | Initial allocation of the CRT exit-callback vector. |
+| \`sub_00414703\` | Bounded CRT string-conversion wrapper with its 0x42-byte descriptor. |
+| \`sub_00414755\` | Stream/object release and buffer cleanup. |
+| \`sub_004147AB\` | Stream acquisition and transfer dispatch. |
+
+## Address classification
+
+The address range \`0x00414240–0x00414294\` contains import jump thunks (indirect jumps through the image's import table). They were not counted as separate game routines or rewritten as native helpers. The large block at \`0x00414320\` was treated as one overlap-safe memory-move routine; its internal jump-table labels remain implementation details, not extra functions.
+
+## Fidelity notes and tests
+
+The graphics initializer preserves the sixteen observed RGB tuples, uses the active pixel depth for conversion, initializes the two named map roots, and constructs the root viewport object. The shutdown helper drains the four 0x18-byte map control blocks using their stored count/record pointers. The QWORD conversion helper preserves the caller's x87 control word and pops exactly one x87 value. Guest-memory move delegates to host \`memmove\` after validating both guest ranges, preserving overlap semantics.
+
+Tests cover the alias/timer call sequence, every palette entry, four-map shutdown, frame-boundary timing, CRT floating-point callback addresses, positive and negative truncating FISTP, overlapping memory moves in both directions, callback-vector growth/fallback allocation, string conversion scratch arguments, stream cleanup and stream transfer.

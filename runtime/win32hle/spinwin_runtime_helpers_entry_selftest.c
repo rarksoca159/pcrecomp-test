@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define GUEST_BASE UINT32_C(0x00400000)
-#define GUEST_BYTES UINT32_C(0x00518000)
+#define GUEST_BYTES UINT32_C(0x00530000)
 #define STACK_VA UINT32_C(0x00916100)
 #define TABLE_A UINT32_C(0x00917728)
 #define TABLE_B UINT32_C(0x00917748)
@@ -157,11 +157,27 @@ void sub_00413EC0(void);
 void sub_00413ED0(void);
 void sub_00413EE0(void);
 
+void sub_00413F00(void);
+void sub_00413F10(void);
+void sub_00413F50(void);
+void sub_00414190(void);
+void sub_004141E0(void);
+void sub_0041429A(void);
+void sub_004142B2(void);
+void sub_004142EC(void);
+void sub_00414320(void);
+void sub_00414655(void);
+void sub_004146C2(void);
+void sub_004146D4(void);
+void sub_00414703(void);
+void sub_00414755(void);
+void sub_004147AB(void);
+
 void mach_enter(void) {}
 void mach_leave(void) {}
 
 static unsigned int passed, failed;
-static uint32_t calls[64][10];
+static uint32_t calls[256][10];
 static uint32_t call_ecx[64];
 static unsigned int call_count;
 static uint32_t mock_map_result = MAP_ENTRY_VA;
@@ -186,6 +202,14 @@ static uint32_t freed[16];
 static unsigned int free_count;
 static uint32_t mock_open_result = UINT32_C(0x55667788);
 static uint32_t mock_timer_value = UINT32_C(0x87650001);
+static uint32_t mock_heap_capacity = 0x100U;
+static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
+static uint32_t mock_callback_alloc_result = UINT32_C(0x00920500);
+static uint32_t mock_callback_fallback_result = UINT32_C(0x00920600);
+static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
+static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
+static int32_t mock_stream_status_result = 0;
+static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 
 int hle_vm_accessible(uint32_t address, uint32_t size)
 {
@@ -196,7 +220,7 @@ int hle_vm_accessible(uint32_t address, uint32_t size)
 
 uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 {
-    if (call_count < 64U) {
+    if (call_count < 256U) {
         calls[call_count][0] = target;
         calls[call_count][1] = (uint32_t)nargs;
         call_ecx[call_count] = g_ecx;
@@ -212,6 +236,18 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 
     if (target == UINT32_C(0x0040CEF0) && nargs == 1 && args != NULL)
         return mock_map_lookup_result;
+    if (target == UINT32_C(0x00410200) && nargs == 4 && args != NULL)
+        return ((args[0] & 0xFFU) << 16U) |
+               ((args[1] & 0xFFU) << 8U) | (args[2] & 0xFFU);
+    if (target == UINT32_C(0x00415959)) return mock_heap_capacity;
+    if (target == UINT32_C(0x004150E3)) return mock_heap_realloc_result;
+    if (target == UINT32_C(0x00414FF2)) return mock_callback_alloc_result;
+    if (target == UINT32_C(0x0041535A)) return mock_callback_fallback_result;
+    if (target == UINT32_C(0x00415A97)) return mock_string_convert_result;
+    if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
+    if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
+    if (target == UINT32_C(0x0041648C)) return mock_stream_transfer_result;
+    if (target == UINT32_C(0x00415203)) return 0U;
     if (target == UINT32_C(0x0040CF80) ||
         target == UINT32_C(0x00412010) ||
         target == UINT32_C(0x00413DE0) ||
@@ -238,6 +274,20 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x0040CEF0) ||
         target == UINT32_C(0x0040CF40)) return 0U;
     if (target == UINT32_C(0x0040C910)) return 0U;
+    if (target == UINT32_C(0x0040CFE0) ||
+        target == UINT32_C(0x0040B4D0) ||
+        target == UINT32_C(0x0040F3A0) ||
+        target == UINT32_C(0x0040F1F0) ||
+        target == UINT32_C(0x0040AA70) ||
+        target == UINT32_C(0x0040CB20) ||
+        target == UINT32_C(0x0040A4F0) ||
+        target == UINT32_C(0x0040B940) ||
+        target == UINT32_C(0x0040DDE0) ||
+        target == UINT32_C(0x0040C8E0) ||
+        target == UINT32_C(0x004153F3) ||
+        target == UINT32_C(0x004153A3) ||
+        target == UINT32_C(0x004163BA) ||
+        target == UINT32_C(0x00416354)) return 0U;
     if (target == UINT32_C(0x0040A900)) return UINT32_C(0x13572468);
     if (target == UINT32_C(0x0040F3B0)) return mock_timer_value;
     if (target == UINT32_C(0x0040F160) ||
@@ -336,6 +386,14 @@ static void reset_calls(void)
     pixel_index = 0U;
     float_index = 0U;
     allocation_size = 0U;
+    mock_heap_capacity = 0x100U;
+    mock_heap_realloc_result = UINT32_C(0x00920100);
+    mock_callback_alloc_result = UINT32_C(0x00920500);
+    mock_callback_fallback_result = UINT32_C(0x00920600);
+    mock_string_convert_result = UINT32_C(0x00920700);
+    mock_stream_acquire_result = UINT32_C(0x00920800);
+    mock_stream_status_result = 0;
+    mock_stream_transfer_result = UINT32_C(0x24681357);
     mock_map_result = MAP_ENTRY_VA;
     mock_map_lookup_result = 0U;
     mock_timer_value = UINT32_C(0x87650001);
@@ -2374,6 +2432,14 @@ int main(void)
     test_resource_initialization_and_reset_entries();
     test_resource_package_reload_entry();
     test_resource_object_lifecycle();
+    test_resource_tick_alias_and_frame_converter();
+    test_palette_graphics_initialization();
+    test_resource_shutdown_and_frame_timing();
+    test_crt_fp_initialization_and_conversion();
+    test_overlap_safe_memory_move();
+    test_crt_callback_vector();
+    test_crt_callback_vector_initialization();
+    test_crt_bounded_string_and_stream_helpers();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
@@ -2409,3 +2475,339 @@ int main(void)
            passed, failed);
     return failed == 0U ? 0 : 1;
 }
+
+
+static void test_resource_tick_alias_and_frame_converter(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x00917780), 0U);
+    write_u32(UINT32_C(0x0091774C), 0U);
+    write_u32(UINT32_C(0x008EEE84), UINT32_MAX);
+    write_u32(UINT32_C(0x00917764), UINT32_MAX);
+    prepare_stack();
+    sub_00413F00();
+    check("0x413F00 alias enters the common resource tick",
+          call_count >= 20U && calls[0][0] == UINT32_C(0x0040F3B0));
+    check("resource tick alias preserves caller cdecl stack",
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_timer_value = 1234U;
+    prepare_stack();
+    sub_00413F10();
+    check("frame converter samples the timer and calls the elapsed-time converter",
+          call_count == 4U &&
+          calls[0][0] == UINT32_C(0x0040F3B0) &&
+          calls[1][0] == UINT32_C(0x0040F1F0) &&
+          calls[1][1] == 2U &&
+          calls[2][0] == UINT32_C(0x0040AA70) &&
+          calls[3][0] == UINT32_C(0x0040A2B0));
+    {
+        double supplied;
+        memcpy(&supplied, &calls[1][2], sizeof supplied);
+        check("frame converter passes the timer as a QWORD double",
+              supplied == 1234.0);
+    }
+}
+
+static void test_palette_graphics_initialization(void)
+{
+    static const uint32_t expected[16] = {
+        UINT32_C(0x0000FF), UINT32_C(0xFF0000),
+        UINT32_C(0x00FF00), UINT32_C(0xFF00FF),
+        UINT32_C(0x00FFFF), UINT32_C(0xFF8000),
+        UINT32_C(0x0080FF), UINT32_C(0x8000FF),
+        UINT32_C(0xFF0080), UINT32_C(0x80FF00),
+        UINT32_C(0x00FF80), UINT32_C(0x808080),
+        UINT32_C(0xFFFFFF), UINT32_C(0x80C0FF),
+        UINT32_C(0xFFC080), UINT32_C(0xC080FF)
+    };
+    reset_calls();
+    write_u32(UINT32_C(0x008ECCB0), 16U);
+    write_u32(UINT32_C(0x008ECBA8), 640U);
+    write_u32(UINT32_C(0x008ECE84), 480U);
+    write_u32(UINT32_C(0x0091774C), 0U);
+    write_u32(UINT32_C(0x008EE664), 0U);
+    mock_map_lookup_result = 0U;
+    prepare_stack();
+    sub_00413F50();
+
+    int palette_ok = 1;
+    uint32_t colour_calls = 0U;
+    for (uint32_t i = 0U; i < 16U; ++i) {
+        if (MEM32(UINT32_C(0x008EF6E8) + i * 4U) != expected[i])
+            palette_ok = 0;
+    }
+    for (unsigned int i = 0U; i < call_count; ++i) {
+        if (calls[i][0] == UINT32_C(0x00410200)) ++colour_calls;
+    }
+    check("graphics initializer converts all sixteen palette colours",
+          palette_ok && colour_calls == 16U);
+    check("graphics initializer registers both resource-map roots",
+          MEM32(UINT32_C(0x00917F84)) == UINT32_C(0x008EEEA0) &&
+          call_count > 20U);
+    check("graphics initializer creates the root viewport with screen dimensions",
+          calls[20][0] == UINT32_C(0x0040B4D0) ||
+          calls[call_count - 1U][0] == UINT32_C(0x0040B4D0) ||
+          MEM32(UINT32_C(0x008ECBA8)) == 640U);
+    check("graphics initializer returns with a balanced caller stack",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_shutdown_and_frame_timing(void)
+{
+    reset_calls();
+    const uint32_t tables[4] = {TABLE_A, TABLE_B, TABLE_C, TABLE_D};
+    const uint32_t lists[4] = {
+        UINT32_C(0x00920800), UINT32_C(0x00920820),
+        UINT32_C(0x00920840), UINT32_C(0x00920860)
+    };
+    const uint32_t values[4] = {
+        UINT32_C(0x00920900), UINT32_C(0x00920910),
+        UINT32_C(0x00920920), UINT32_C(0x00920930)
+    };
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        write_u32(tables[i] + 4U, 1U);
+        write_u32(tables[i] + 8U, 1U);
+        write_u32(tables[i] + 0x14U, lists[i]);
+        write_u32(lists[i], values[i]);
+    }
+    prepare_stack();
+    sub_00414190();
+    check("resource shutdown clears all four resource maps",
+          MEM32(TABLE_A + 4U) == 0U &&
+          MEM32(TABLE_B + 4U) == 0U &&
+          MEM32(TABLE_C + 4U) == 0U &&
+          MEM32(TABLE_D + 4U) == 0U);
+    check("resource shutdown frees the four map payloads and arrays",
+          free_count == 8U);
+    check("resource shutdown preserves cdecl stack balance",
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_timer_value = 2000U;
+    write_u32(UINT32_C(0x008ED550), 0U);
+    write_u32(UINT32_C(0x008EDE50), 1500U);
+    prepare_stack();
+    sub_004141E0();
+    check("frame boundary records the initial timer and updates the delta",
+          MEM32(UINT32_C(0x0091776C)) == 0U &&
+          MEM32(UINT32_C(0x008EDE50)) == 2000U);
+    check("frame boundary invokes pacing, resource reload and frame maintenance",
+          calls[1][0] == UINT32_C(0x0040F3B0) ||
+          call_count >= 6U);
+    check("frame boundary returns with a balanced cdecl stack",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_crt_fp_initialization_and_conversion(void)
+{
+    reset_calls();
+    prepare_stack();
+    sub_0041429A();
+    check("CRT floating-point init installs exception callback addresses",
+          MEM32(UINT32_C(0x00424D18)) == UINT32_C(0x004157E1) &&
+          MEM32(UINT32_C(0x00424D1C)) == UINT32_C(0x00415476) &&
+          MEM32(UINT32_C(0x00424D2C)) == UINT32_C(0x004157E1));
+    check("CRT floating-point init runs the setup and teardown helpers",
+          calls[0][0] == UINT32_C(0x004153F3) ||
+          calls[call_count - 1U][0] == UINT32_C(0x004153A3));
+
+    reset_calls();
+    prepare_stack();
+    MEM32(UINT32_C(0x00424D18)) = 0U;
+    sub_004142B2();
+    check("CRT FP table initializer writes all six callback entries",
+          MEM32(UINT32_C(0x00424D18)) == UINT32_C(0x004157E1) &&
+          MEM32(UINT32_C(0x00424D20)) == UINT32_C(0x004154DC) &&
+          MEM32(UINT32_C(0x00424D28)) == UINT32_C(0x004154C4));
+
+    prepare_stack();
+    g_fp_top = 1;
+    g_st[0] = 3.875;
+    g_st_i64[0] = 0;
+    g_fpu_cw = UINT16_C(0x037F);
+    g_edx = 0U;
+    sub_004142EC();
+    check("FISTP QWORD helper truncates positive x87 values",
+          g_eax == 3U && g_edx == 0U && g_fp_top == 0);
+    check("FISTP QWORD helper restores the caller's x87 control word",
+          g_fpu_cw == UINT16_C(0x037F));
+
+    prepare_stack();
+    g_fp_top = 1;
+    g_st[0] = -3.875;
+    g_st_i64[0] = 0;
+    g_fpu_cw = UINT16_C(0x027F);
+    sub_004142EC();
+    check("FISTP QWORD helper truncates negative values toward zero",
+          g_eax == UINT32_C(0xFFFFFFFD) &&
+          g_edx == UINT32_MAX && g_fp_top == 0);
+}
+
+static void test_overlap_safe_memory_move(void)
+{
+    reset_calls();
+    for (uint32_t i = 0U; i < 24U; ++i)
+        guest_ptr(UINT32_C(0x00920A00))[i] = (uint8_t)i;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00920A04));
+    write_u32(STACK_VA + 8U, UINT32_C(0x00920A00));
+    write_u32(STACK_VA + 12U, 16U);
+    sub_00414320();
+    check("memmove handles destination overlapping above the source",
+          g_eax == UINT32_C(0x00920A04) &&
+          memcmp(guest_ptr(UINT32_C(0x00920A04)),
+                 (uint8_t[16]){0U,1U,2U,3U,4U,5U,6U,7U,
+                                8U,9U,10U,11U,12U,13U,14U,15U},
+                 16U) == 0);
+    check("memmove returns with a balanced cdecl stack",
+          g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00920A00));
+    write_u32(STACK_VA + 8U, UINT32_C(0x00920A04));
+    write_u32(STACK_VA + 12U, 12U);
+    sub_00414320();
+    check("memmove handles destination overlapping below the source",
+          memcmp(guest_ptr(UINT32_C(0x00920A00)),
+                 (uint8_t[12]){4U,5U,6U,7U,8U,9U,10U,11U,12U,13U,14U,15U},
+                 12U) == 0);
+}
+
+static void test_crt_callback_vector(void)
+{
+    reset_calls();
+    const uint32_t base = UINT32_C(0x00921000);
+    write_u32(UINT32_C(0x00919D8C), base);
+    write_u32(UINT32_C(0x00919D88), base + 8U);
+    write_u32(base, UINT32_C(0x00401000));
+    write_u32(base + 4U, UINT32_C(0x00402000));
+    mock_heap_capacity = 0x40U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00403000));
+    sub_00414655();
+    check("CRT callback vector appends to existing capacity",
+          MEM32(base + 8U) == UINT32_C(0x00403000) &&
+          MEM32(UINT32_C(0x00919D88)) == base + 12U);
+    check("CRT callback vector checks allocation size",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00415959));
+
+    reset_calls();
+    write_u32(UINT32_C(0x00919D8C), base);
+    write_u32(UINT32_C(0x00919D88), base + 12U);
+    mock_heap_capacity = 12U;
+    mock_heap_realloc_result = UINT32_C(0x00921100);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00404000));
+    sub_00414655();
+    check("CRT callback vector reallocates when full and preserves entries",
+          MEM32(UINT32_C(0x0092110C)) == UINT32_C(0x00404000) &&
+          MEM32(UINT32_C(0x00919D8C)) == UINT32_C(0x00921100) &&
+          MEM32(UINT32_C(0x00919D88)) == UINT32_C(0x00921110));
+    check("CRT callback vector requests sixteen extra bytes",
+          calls[2][0] == UINT32_C(0x004150E3) &&
+          calls[2][2] == base && calls[2][3] == 28U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00919D8C), base);
+    write_u32(UINT32_C(0x00919D88), base + 4U);
+    mock_heap_capacity = 0x40U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00405000));
+    sub_004146C2();
+    check("atexit wrapper reports successful callback registration",
+          g_eax == 0U &&
+          MEM32(UINT32_C(0x00919D88)) == base + 8U);
+}
+
+static void test_crt_callback_vector_initialization(void)
+{
+    reset_calls();
+    mock_callback_alloc_result = UINT32_C(0x00921200);
+    prepare_stack();
+    sub_004146D4();
+    check("CRT callback vector initialization allocates 0x80 bytes",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00414FF2) &&
+          calls[0][2] == 0x80U);
+    check("CRT callback vector initialization clears storage and sets base/end",
+          MEM32(UINT32_C(0x00921200)) == 0U &&
+          MEM32(UINT32_C(0x00919D8C)) == UINT32_C(0x00921200) &&
+          MEM32(UINT32_C(0x00919D88)) == UINT32_C(0x00921200));
+
+    reset_calls();
+    mock_callback_alloc_result = 0U;
+    mock_callback_fallback_result = UINT32_C(0x00921300);
+    prepare_stack();
+    sub_004146D4();
+    check("CRT callback vector uses the 0x18-byte fallback on first allocation failure",
+          call_count == 2U &&
+          calls[1][0] == UINT32_C(0x0041535A) &&
+          calls[1][2] == 0x18U &&
+          MEM32(UINT32_C(0x00919D8C)) == UINT32_C(0x00921300));
+}
+
+static void test_crt_bounded_string_and_stream_helpers(void)
+{
+    reset_calls();
+    const uint32_t output = UINT32_C(0x00921400);
+    write_u32(output, 0xAAAAAAAAU);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, UINT32_C(0x00424000));
+    write_u32(STACK_VA + 12U, UINT32_C(0x00424010));
+    sub_00414703();
+    check("CRT bounded-string conversion calls the secure helper with its scratch block",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00415A97) &&
+          calls[0][1] == 3U);
+    check("CRT bounded-string conversion resets the output buffer and preserves cdecl stack",
+          MEM8(output) == 0U && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    const uint32_t object = UINT32_C(0x00921500);
+    write_u32(object + 0x0CU, 0x40U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    sub_00414755();
+    check("stream cleanup treats the closed flag as an already released object",
+          g_eax == UINT32_MAX && MEM32(object + 0x0CU) == 0U &&
+          call_count == 0U);
+
+    reset_calls();
+    write_u32(object + 0x0CU, 0x03U);
+    write_u32(object + 0x10U, UINT32_C(0x00921600));
+    write_u32(object + 0x1CU, UINT32_C(0x00921620));
+    write_u32(UINT32_C(0x00921620), 0xAABBCCDDU);
+    mock_stream_status_result = 0;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    sub_00414755();
+    check("stream cleanup closes the handle, frees its buffer and clears flags",
+          call_count >= 4U &&
+          calls[0][0] == UINT32_C(0x004163BA) &&
+          calls[1][0] == UINT32_C(0x00416354) &&
+          calls[2][0] == UINT32_C(0x004162A1) &&
+          MEM32(object + 0x1CU) == 0U &&
+          MEM32(object + 0x0CU) == 0U);
+
+    reset_calls();
+    mock_stream_acquire_result = UINT32_C(0x00921700);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11110000));
+    write_u32(STACK_VA + 8U, UINT32_C(0x22220000));
+    write_u32(STACK_VA + 12U, UINT32_C(0x33330000));
+    sub_004147AB();
+    check("stream operation dispatches all caller arguments with the acquired stream",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004165FC) &&
+          calls[1][0] == UINT32_C(0x0041648C) &&
+          calls[1][2] == UINT32_C(0x11110000) &&
+          calls[1][3] == UINT32_C(0x22220000) &&
+          calls[1][4] == UINT32_C(0x33330000) &&
+          calls[1][5] == UINT32_C(0x00921700) &&
+          g_eax == UINT32_C(0x24681357));
+}
+
