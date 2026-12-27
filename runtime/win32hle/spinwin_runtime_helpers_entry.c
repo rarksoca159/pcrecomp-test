@@ -2914,8 +2914,8 @@ void sub_00412660(void)
 
     /* Closed paths append the interior vertices in reverse order. */
     if (alternate == 0U && point_count > 1U) {
-        for (uint32_t i = point_count - 1U; i > 1U; --i) {
-            const uint32_t source = points + (i - 2U) * 8U;
+        for (uint32_t i = point_count - 1U; i > 0U; --i) {
+            const uint32_t source = points + (i - 1U) * 8U;
             MEM32(cursor) = MEM32(source);
             MEM32(cursor + 4U) = MEM32(source + 4U);
             cursor += 8U;
@@ -2953,6 +2953,7 @@ done:
 
 static void spinwin_resource_manager_initialize_tail(void)
 {
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     const int32_t map_count =
         stack_range(SPINWIN_RESOURCE_TABLE_B, 0x18U)
             ? (int32_t)MEM32(SPINWIN_RESOURCE_TABLE_B_COUNT) : 0;
