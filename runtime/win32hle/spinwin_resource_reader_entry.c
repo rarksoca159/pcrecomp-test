@@ -1317,6 +1317,7 @@ void sub_004101E0(void)
     const uint32_t entry_esp = g_esp;
     const uint32_t resource = reader_stack_argument(entry_esp, 0U);
     const uint32_t args[1] = { resource };
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
 
     RECOMP_ENTER(UINT32_C(0x004101E0));
     mach_enter();
