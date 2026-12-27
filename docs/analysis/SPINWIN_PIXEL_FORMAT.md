@@ -11,9 +11,8 @@ entries:
 | `8` | `0x0041021B` | Constant `0x80` |
 | `15` | `0x00410221` | RGB555 |
 | `16` | `0x0041023E` | RGB565 |
-| `24` | `0x0041025B` | Packed `RRGGBB` |
+| `24`, `32` | `0x0041025B` | Packed `RRGGBB` |
 | `9`–`14`, `17`–`23`, `25`–`31` | `0x00410272` | Zero |
-| `32` | invalid indirect jump | Table overrun target `0xF824078A` |
 | below `8` or above `32` | `0x00410272` | Zero |
 
 The 15-bit path masks the low byte of green with `0xF8`, places red in the
@@ -29,13 +28,11 @@ return address, leaving all four arguments for the caller. It also preserves
 the native EAX/ECX/EDX clobbers and the flags from the final instruction on
 each dispatch path.
 
-The independent strict-C11 test covers the four supported encodings,
-unsupported selector arithmetic, high green bits, arithmetic blue shifting,
-and 32-bit overflow behavior. Format 32 is the boundary exception: the PE's
-inclusive bounds check admits it, but the lookup byte at `0x004102A4` is
-padding (`0x90`), so the indirect jump reads the invalid target `0xF824078A`.
-The HLE wrapper preserves this malformed transfer as an unresolved tail call
-rather than silently treating it as a normal zero pixel.
+The independent strict-C11 test covers the four supported encodings
+(including both 24 and 32, which share the packed-RGB path), unsupported
+selectors, high green bits, arithmetic blue shifting, and 32-bit overflow
+behavior. The dispatch lookup has a 25th byte at `0x004102A4`; it is selector
+value `3`, confirming that format 32 shares the 24-bit RGB packing code.
 
 ## Adjacent conversion routines
 

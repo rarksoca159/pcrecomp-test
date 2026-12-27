@@ -22,6 +22,7 @@ uint32_t spinwin_pixel_format_pack_rgb(
         return (packed << 3) + (uint32_t)((int32_t)blue >> 3);
 
     case 24U: /* packed R, G, B bytes; no alpha byte */
+    case 32U: /* same three-byte packing despite the format label */
         packed = (red << 8) + green;
         return (packed << 8) + blue;
 

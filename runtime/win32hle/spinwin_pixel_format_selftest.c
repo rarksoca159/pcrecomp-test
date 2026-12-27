@@ -24,6 +24,9 @@ int main(void)
     check("format 24 packs RGB byte order without alpha",
           spinwin_pixel_format_pack_rgb(0x12U, 0x34U, 0x56U, 24U) ==
               0x00123456U);
+    check("format 32 uses the same packed RGB path",
+          spinwin_pixel_format_pack_rgb(0x12U, 0x34U, 0x56U, 32U) ==
+              0x00123456U);
     check("format 15 preserves upper green bits used by AND AL",
           spinwin_pixel_format_pack_rgb(0U, 0x123456FFU, 0U, 15U) ==
               (0x123456F8U << 2));
@@ -48,8 +51,8 @@ int main(void)
           spinwin_pixel_format_pack_rgb(1U, 2U, 3U, 23U) == 0U);
     check("format 25 is unsupported",
           spinwin_pixel_format_pack_rgb(1U, 2U, 3U, 25U) == 0U);
-    check("format 32 is unsupported",
-          spinwin_pixel_format_pack_rgb(1U, 2U, 3U, 32U) == 0U);
+    check("format 31 is unsupported",
+          spinwin_pixel_format_pack_rgb(1U, 2U, 3U, 31U) == 0U);
     check("format 33 is unsupported",
           spinwin_pixel_format_pack_rgb(1U, 2U, 3U, 33U) == 0U);
 
@@ -57,6 +60,6 @@ int main(void)
         printf("Spin & Win pixel-format tests: %u failed\n", failures);
         return 1;
     }
-    puts("Spin & Win pixel-format tests: 16 passed");
+    puts("Spin & Win pixel-format tests: 17 passed");
     return 0;
 }
