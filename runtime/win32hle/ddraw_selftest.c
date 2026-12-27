@@ -2127,8 +2127,8 @@ static void test_cursor_delta_helper_updates_and_clamps_targets(void)
         const float minimum = -5.0f, maximum = 5.0f;
         memcpy(float_target, &start, sizeof start);
         memcpy(hle_ptr(UINT32_C(0x008ECF3C)), &scale, sizeof scale);
-        memcpy(hle_ptr(UINT32_C(0x008ECCAC)), &minimum, sizeof minimum);
-        memcpy(hle_ptr(UINT32_C(0x008ECCB8)), &maximum, sizeof maximum);
+        memcpy(hle_ptr(UINT32_C(0x008ECCB8)), &minimum, sizeof minimum);
+        memcpy(hle_ptr(UINT32_C(0x008ECCAC)), &maximum, sizeof maximum);
     }
     hle_cursor_hook = NULL;
     {

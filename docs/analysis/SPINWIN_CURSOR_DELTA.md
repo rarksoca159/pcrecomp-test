@@ -13,7 +13,7 @@ values.
 - It then recenters the cursor at the screen midpoint.
 - If `0x008ECF38` points to a float, it reads the cursor again, adds the
   horizontal displacement times the float scale at `0x008ECF3C`, and clamps
-  to the float bounds at `0x008ECCAC` and `0x008ECCB8`.
+  to the float lower and upper bounds at `0x008ECCB8` and `0x008ECCAC`, respectively.
 - It recenters the cursor again after the float path.
 
 The two paths are independent and sequential. When both pointers are
