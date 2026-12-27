@@ -5123,3 +5123,34 @@ void sub_004147AB(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* sub_004147CB: request a fixed 0x40-byte stream transfer. */
+void sub_004147CB(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004147CB));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t args[3] = {
+            MEM32(entry_esp + 4U),
+            MEM32(entry_esp + 8U),
+            UINT32_C(0x40)
+        };
+        g_eax = spinwin_invoke_hle(sub_004147AB, args, 3U);
+
+        /* Match the wrapper's add esp, 0x0C after the nested cdecl call. */
+        _flag_a = entry_esp - 0x0CU;
+        _flag_b = 0x0CU;
+        _cf = (uint32_t)((_flag_a + _flag_b) < _flag_a);
+        _flag_k = FK_ADD;
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
