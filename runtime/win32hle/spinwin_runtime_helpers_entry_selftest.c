@@ -1452,6 +1452,12 @@ static void test_named_resource_cleanup(void)
 
 static void test_resource_registry_reset(void)
 {
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
     const uint32_t counters[5] = {
         UINT32_C(0x008ED5C4), UINT32_C(0x00917768),
         UINT32_C(0x008ED5AC), UINT32_C(0x008EEE98),
@@ -1488,6 +1494,13 @@ static void test_resource_registry_reset(void)
           g_edi == UINT32_C(0x77777777));
     check("resource registry reset performs the original one-dword return",
           g_esp == STACK_VA + 4U);
+    /* Keep the shared test harness state independent of this register test. */
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
 }
 
 int main(void)
