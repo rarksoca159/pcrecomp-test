@@ -65,8 +65,8 @@ adapters in spinwin_resource_reader_entry.c:
   Its raw and generic-stream paths otherwise mirror the dword reader.
 - sub_0040FD40 reads a NUL-terminated string into the original stack-local
   buffer and passes it to 0x004101F0. The latter delegates to 0x0041C4DC,
-  which measures, allocates, and copies the string. This wrapper discards the
-  helper's returned pointer.
+  which measures, allocates, and copies the string. Its allocated pointer is
+  preserved in EAX and returned by this wrapper.
 - sub_0040FE00 copies a NUL-terminated stream string, including its final
   zero byte, into the caller's destination. The generic-stream path reads one
   byte at a time through 0x00414D74; the raw path advances the shared buffer

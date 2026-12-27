@@ -548,8 +548,8 @@ void sub_0040FD00(void)
  * 0040FD40: consume a NUL-terminated string and pass it to 004101F0.
  * The original allocates a 0x204-byte frame. The raw path uses a 0x200-byte
  * local buffer; the generic path uses a 0x100-byte local buffer and a nearby
- * one-byte fread temporary. The string-copy helper's returned pointer is
- * not consumed by this wrapper.
+ * one-byte fread temporary. The string-copy helper's allocated pointer is
+ * returned in EAX by this wrapper.
  */
 void sub_0040FD40(void)
 {
