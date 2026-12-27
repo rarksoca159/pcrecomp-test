@@ -31,6 +31,10 @@ on:
       - "runtime/win32hle/spinwin_timer_entry.c"
       - "runtime/win32hle/spinwin_file_enumeration_entry.c"
       - "runtime/win32hle/spinwin_display_transition_entry.c"
+      - "runtime/win32hle/spinwin_window_entry.c"
+      - "runtime/win32hle/spinwin_window_entry.h"
+      - "runtime/win32hle/spinwin_window_entry_selftest.c"
+      - "docs/analysis/SPINWIN_WINDOW_MESSAGE_LOOP.md"
       - "docs/analysis/SPINWIN_TIMER_FILE_DISPLAY_SHUTDOWN.md"
       - "docs/analysis/SPINWIN_PRNG_TEXT_BUFFER_ESCAPE_GATE.md"
       - "docs/analysis/SPINWIN_FRAME_JOYSTICK_RANDOM.md"
@@ -128,6 +132,16 @@ jobs:
             $MANUAL_C/spinwin_rect_border.c \
             $MANUAL_C/spinwin_directdraw_create_surface.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/ddraw-selftest
+
+      - name: Build and run Spin & Win window-entry tests
+        working-directory: runtime/win32hle
+        run: |
+          CORE=$(ls *.c | grep -v _selftest.c)
+          SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
+          cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
+            -I../recomp32 -I. $CORE spinwin_window_entry_selftest.c \
+            $SDL_FLAGS -lpthread -lm -o /tmp/spinwin-window-entry-selftest
+          /tmp/spinwin-window-entry-selftest
 
       - name: Build strict-C11 surface restore tests
         run: |
