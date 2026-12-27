@@ -3304,7 +3304,7 @@ static void test_spinwin_frame_joystick_random_entries(void)
            MEM8(text_buffer) == (uint8_t)'B' &&
            MEM8(text_buffer + 1U) == 0U &&
            MEM32(UINT32_C(0x008ECEF0)) == 1U &&
-           MEM8(key_state + 66U) == 0U);
+           MEM8(key_state + 66U) == 0U && g_eax == 1U);
     }
 
     /* Backspace is checked before ordinary key translation and leaves other

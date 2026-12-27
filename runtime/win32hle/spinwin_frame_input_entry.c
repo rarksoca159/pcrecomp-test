@@ -57,16 +57,19 @@ static uint32_t spinwin_frame_call_local(
     int nargs,
     const uint32_t *args)
 {
-    uint32_t mark = hle_scratch_mark();
-    uint32_t frame = hle_scratch((uint32_t)(nargs + 1) * 4U);
+    uint32_t *guest_stack = (uint32_t *)hle_alloc(256U);
+    uint32_t frame;
     uint32_t saved_esp;
     uint32_t result;
 
-    if (frame == 0U || !hle_vm_accessible(frame, (uint32_t)(nargs + 1) * 4U)) {
-        hle_scratch_release(mark);
+    if (guest_stack == NULL)
         return 0U;
-    }
 
+    /* HLE calls push their return address and arguments below ESP. Keep a
+     * real stack area below this frame; scratch allocations begin at their
+     * allocation boundary and are not safe as a downward-growing call stack.
+     */
+    frame = hle_va(guest_stack + 32U);
     MEM32(frame) = UINT32_C(0xDEADC0DE);
     for (int i = 0; i < nargs; ++i)
         MEM32(frame + 4U + (uint32_t)i * 4U) = args[i];
@@ -77,7 +80,7 @@ static uint32_t spinwin_frame_call_local(
     result = g_eax;
     g_esp = saved_esp;
 
-    hle_scratch_release(mark);
+    hle_free(guest_stack);
     return result;
 }
 
@@ -210,7 +213,7 @@ void sub_0040F000(void)
                 MEM8(buffer + length) = (uint8_t)character;
                 MEM8(buffer + length + 1U) = 0U;
                 MEM32(SPINWIN_TEXT_LENGTH) = length + 1U;
-                g_eax = (uint32_t)character;
+                g_eax = length + 1U;
             }
         }
     }
