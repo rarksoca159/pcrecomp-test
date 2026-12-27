@@ -20,6 +20,7 @@ on:
       - "runtime/win32hle/spinwin_cursor_delta_entry.c"
       - "runtime/win32hle/spinwin_cursor_release_entry.c"
       - "runtime/win32hle/spinwin_cursor_recenter_entry.c"
+      - "runtime/win32hle/spinwin_context_state_entry.c"
       - "runtime/win32hle/gdi32.c"
       - "runtime/win32hle/gdidc.c"
       - "runtime/win32hle/spinwin_windowed_present_entry.c"
@@ -73,6 +74,7 @@ on:
       - "docs/analysis/SPINWIN_RECT_FILL.md"
       - "docs/analysis/SPINWIN_CURSOR_RELEASE.md"
       - "docs/analysis/SPINWIN_CURSOR_RECENTER.md"
+      - "docs/analysis/SPINWIN_CONTEXT_STATE.md"
       - ".github/workflows/ddraw-bridge-selftest.yml"
   workflow_dispatch:
 

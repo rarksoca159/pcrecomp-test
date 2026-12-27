@@ -36,6 +36,7 @@ void sub_0040E0E0(void);
 void sub_0040E5E0(void);
 void sub_0040E210(void);
 void sub_0040ED90(void);
+void sub_0040EE20(void);
 void sub_0040ED50(void);
 
 static uint32_t g_dd;
@@ -2515,6 +2516,97 @@ cleanup_unlocked:
 }
 
 
+
+static void test_context_state_sentinel_sets_all_bits(void)
+{
+    const uint32_t globals =
+        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t stack_va = 0U;
+    uint32_t saved_state;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+
+    ok("reserve globals for context-state sentinel",
+       globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(128U);
+    ok("allocate context-state guest stack", guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(globals, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+    saved_state = MEM32(UINT32_C(0x008ECB80));
+
+    stack_va = A(guest_stack + 16);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+    MEM32(UINT32_C(0x008ECB80)) = 0U;
+
+    g_eax = UINT32_C(0x11223344);
+    g_ecx = UINT32_C(0x22334455);
+    g_edx = UINT32_C(0x33445566);
+    g_ebx = UINT32_C(0x44556677);
+    g_esi = UINT32_C(0x55667788);
+    g_edi = UINT32_C(0x66778899);
+    g_ebp = UINT32_C(0x778899AA);
+    g_flag_k = FK_TEST;
+    g_flag_a = UINT32_C(0x89ABCDEF);
+    g_flag_b = UINT32_C(0x10293847);
+    g_flag_cf = 1U;
+    g_esp = stack_va;
+
+    sub_0040EE20();
+    ok("context sentinel stores 0xFFFFFFFF",
+       MEM32(UINT32_C(0x008ECB80)) == UINT32_MAX);
+    ok("setter preserves general registers and flags",
+       g_eax == UINT32_C(0x11223344) &&
+       g_ecx == UINT32_C(0x22334455) &&
+       g_edx == UINT32_C(0x33445566) &&
+       g_ebx == UINT32_C(0x44556677) &&
+       g_esi == UINT32_C(0x55667788) &&
+       g_edi == UINT32_C(0x66778899) &&
+       g_ebp == UINT32_C(0x778899AA) &&
+       g_flag_k == FK_TEST &&
+       g_flag_a == UINT32_C(0x89ABCDEF) &&
+       g_flag_b == UINT32_C(0x10293847) &&
+       g_flag_cf == 1U);
+    ok("setter uses a plain cdecl return",
+       g_esp == stack_va + 4U);
+
+    /* Calling it again is idempotent and still does not perturb the flags. */
+    g_esp = stack_va;
+    sub_0040EE20();
+    ok("repeated calls leave the sentinel set",
+       MEM32(UINT32_C(0x008ECB80)) == UINT32_MAX &&
+       g_esp == stack_va + 4U &&
+       g_eax == UINT32_C(0x11223344) &&
+       g_flag_k == FK_TEST &&
+       g_flag_a == UINT32_C(0x89ABCDEF) &&
+       g_flag_b == UINT32_C(0x10293847) &&
+       g_flag_cf == 1U);
+
+    MEM32(UINT32_C(0x008ECB80)) = saved_state;
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -2540,6 +2632,7 @@ int main(void) {
     test_backbuffer_text_measure_returns_gdi_text_width();
     test_cursor_delta_helper_updates_and_clamps_targets();
     test_cursor_recenter_entry_tracks_delta_and_recenters();
+    test_context_state_sentinel_sets_all_bits();
     test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
