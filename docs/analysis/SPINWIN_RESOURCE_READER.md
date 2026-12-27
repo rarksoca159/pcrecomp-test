@@ -79,3 +79,30 @@ used by the string readers, in addition to the previous buffer-growth and
 16-bit tests. The 0x0040FE00 adapter includes a 1 MiB host-side stop guard for
 malformed unterminated input; the PE routine itself has no explicit
 destination-length argument.
+
+
+## Five byte/block reader and dword writer entries (0x0040FE90–0x00410010)
+
+The next five consecutive functions are now readable HLE C adapters:
+
+- sub_0040FE90 reads a requested byte count into the destination. The raw
+  path copies from the shared buffer and advances its cursor one byte at a
+  time; the generic path delegates to fread-like helper 0x00414D74.
+- sub_0040FEF0 reads one byte and replaces AL while preserving EAX's upper
+  24 bits, in both raw and generic-stream cases.
+- sub_0040FF30 reads a 16-bit word. The raw path reads directly and leaves
+  EAX's upper word derived from the advanced cursor. The generic path swaps
+  the low two bytes only when the stream format global at 0x008ED57C is 1;
+  without conversion, the original upper 16 bits of the argument slot remain.
+- sub_0040FF90 writes a 32-bit value. Raw streams grow the buffer through the
+  existing growth helper before storing the value. Generic streams reverse
+  all four bytes only in format-1 mode before calling fwrite-like helper
+  0x00414E5C.
+- sub_00410010 writes a 32-bit value without byte-order conversion. The raw
+  path uses the same reserve-and-store behavior; generic streams pass the
+  unmodified value to 0x00414E5C.
+
+The selftest adds five checks for the generic word conversion result, including
+preservation of the unconverted high word, reversible dword conversion, and
+the byte-register semantics used by 0x0040FEF0. Combined resource-reader
+selftests now contain 21 cases.

@@ -49,8 +49,21 @@ int main(void)
     check("string byte load replaces AL and preserves EAX upper bits",
           spinwin_resource_string_byte_result(0x12345600U, 0x7EU) == 0x1234567EU);
 
+
+    check("stream word keeps full value when conversion is disabled",
+          spinwin_resource_stream_word_result(0xAABB1234U, 0) == 0xAABB1234U);
+    check("stream word swaps only the low two bytes in format 1",
+          spinwin_resource_stream_word_result(0xAABB1234U, 1) == 0x00003412U);
+    check("stream word swaps zero and high-bit bytes correctly",
+          spinwin_resource_stream_word_result(0x00008001U, 1) == 0x00000180U);
+    check("dword byte reversal is its own inverse",
+          spinwin_resource_dword_after_byte_order(
+              spinwin_resource_dword_after_byte_order(0x89ABCDEFU, 1), 1) == 0x89ABCDEFU);
+    check("byte result retains upper 24 bits for zero byte",
+          spinwin_resource_string_byte_result(0xFEDCBA98U, 0U) == 0xFEDCBA00U);
+
     if (failures == 0) {
-        puts("Spin & Win resource-reader tests: 16 passed");
+        puts("Spin & Win resource-reader tests: 21 passed");
         return 0;
     }
     printf("Spin & Win resource-reader tests: %d failed\n", failures);

@@ -29,6 +29,7 @@
 #define VA_STREAM_CLOSE   UINT32_C(0x004101E0)
 #define VA_STREAM_READ    UINT32_C(0x00414D74)
 #define VA_STRING_DUP     UINT32_C(0x004101F0)
+#define VA_STREAM_WRITE   UINT32_C(0x00414E5C)
 
 static uint32_t reader_stack_argument(uint32_t entry_esp, uint32_t index)
 {
@@ -691,4 +692,317 @@ uint32_t spinwin_resource_string_byte_result(
     uint32_t eax_before, uint8_t byte)
 {
     return (eax_before & UINT32_C(0xFFFFFF00)) | (uint32_t)byte;
+}
+
+
+/*
+ * Byte/block readers and dword writers (0040FE90–00410010).
+ */
+
+static void reader_ensure_raw_capacity(uint32_t requested)
+{
+    uint32_t offset = 0U;
+    uint32_t capacity = 0U;
+
+    if (hle_vm_accessible(STREAM_READ_POS, 4U))
+        offset = MEM32(STREAM_READ_POS);
+    if (hle_vm_accessible(STREAM_CAPACITY, 4U))
+        capacity = MEM32(STREAM_CAPACITY);
+
+    if (spinwin_resource_buffer_needs_growth(offset, requested, capacity)) {
+        const uint32_t new_capacity =
+            spinwin_resource_buffer_next_capacity(capacity, requested);
+        const uint32_t old_handle =
+            hle_vm_accessible(STREAM_HANDLE, 4U) ? MEM32(STREAM_HANDLE) : 0U;
+        const uint32_t args[2] = { old_handle, new_capacity };
+        uint32_t new_handle;
+
+        if (hle_vm_accessible(STREAM_CAPACITY, 4U))
+            MEM32(STREAM_CAPACITY) = new_capacity;
+        new_handle = reader_call_guest(VA_BUFFER_GROW, 2, args);
+        if (hle_vm_accessible(STREAM_HANDLE, 4U))
+            MEM32(STREAM_HANDLE) = new_handle;
+        g_eax = new_handle;
+    }
+}
+
+static uint32_t reader_write_raw_dword(uint32_t value)
+{
+    uint32_t position, base, address, next;
+
+    reader_ensure_raw_capacity(4U);
+    position = hle_vm_accessible(STREAM_READ_POS, 4U)
+        ? MEM32(STREAM_READ_POS) : 0U;
+    base = hle_vm_accessible(STREAM_HANDLE, 4U)
+        ? MEM32(STREAM_HANDLE) : 0U;
+
+    if (base == 0U || base > UINT32_MAX - position)
+        return position;
+
+    address = base + position;
+    if (!hle_vm_accessible(address, 4U))
+        return position;
+
+    next = spinwin_resource_advance_position(position, 4U);
+    MEM32(address) = value;
+    if (hle_vm_accessible(STREAM_READ_POS, 4U))
+        MEM32(STREAM_READ_POS) = next;
+
+    g_ecx = address;
+    g_edx = value;
+    g_eax = next;
+    return next;
+}
+
+/* 0040FE90: read count bytes into destination. */
+void sub_0040FE90(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    const uint32_t destination = reader_stack_argument(entry_esp, 1U);
+    const uint32_t count = reader_stack_argument(entry_esp, 2U);
+    const uint32_t saved_esi = g_esi;
+    uint32_t copied = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FE90));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        if (count == 0U) {
+            /* The native zero-count branch returns with EAX still equal to tag. */
+            g_eax = stream;
+        } else {
+            uint32_t base = hle_vm_accessible(STREAM_BUFFER, 4U)
+                ? MEM32(STREAM_BUFFER) : 0U;
+            uint32_t position = hle_vm_accessible(STREAM_READ_POS, 4U)
+                ? MEM32(STREAM_READ_POS) : 0U;
+            uint32_t output = destination;
+
+            while (copied < count &&
+                   base <= UINT32_MAX - position &&
+                   hle_vm_accessible(base + position, 1U) &&
+                   output <= UINT32_MAX - copied &&
+                   hle_vm_accessible(output, 1U)) {
+                const uint8_t byte = MEM8(base + position);
+                MEM8(output) = byte;
+                ++output;
+                ++position;
+                ++copied;
+                g_eax = output;
+                g_ecx = count - copied;
+                g_edx = base;
+                _flag_a = position - 1U;
+                _flag_b = 1U;
+                _cf = (uint32_t)(position == 0U);
+                _flag_k = FK_INC;
+            }
+
+            if (hle_vm_accessible(STREAM_READ_POS, 4U))
+                MEM32(STREAM_READ_POS) = position;
+            g_eax = output;
+            g_esi = saved_esi;
+        }
+    } else {
+        g_eax = reader_read_stream_bytes(stream, destination, count);
+        _flag_a = entry_esp - 0x10U;
+        _flag_b = 0x10U;
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    }
+
+    g_esi = saved_esi;
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 0040FEF0: read one byte, preserving EAX's upper 24 bits. */
+void sub_0040FEF0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t value = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FEF0));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        const uint32_t position =
+            hle_vm_accessible(STREAM_READ_POS, 4U) ? MEM32(STREAM_READ_POS) : 0U;
+        const uint32_t base =
+            hle_vm_accessible(STREAM_BUFFER, 4U) ? MEM32(STREAM_BUFFER) : 0U;
+        uint8_t byte = 0U;
+
+        if (base != 0U && base <= UINT32_MAX - position &&
+            hle_vm_accessible(base + position, 1U))
+            byte = MEM8(base + position);
+
+        value = spinwin_resource_advance_position(position, 1U);
+        if (hle_vm_accessible(STREAM_READ_POS, 4U))
+            MEM32(STREAM_READ_POS) = value;
+        g_ecx = base + position;
+        _flag_a = position;
+        _flag_b = 1U;
+        _cf = (uint32_t)(value < position);
+        _flag_k = FK_INC;
+        g_eax = spinwin_resource_string_byte_result(value, byte);
+    } else {
+        const uint32_t destination = entry_esp + 4U;
+        const uint32_t read_result =
+            reader_read_stream_bytes(stream, destination, 1U);
+        const uint8_t byte = hle_vm_accessible(destination, 1U)
+            ? MEM8(destination) : 0U;
+        g_eax = spinwin_resource_string_byte_result(read_result, byte);
+        _flag_a = entry_esp - 0x10U;
+        _flag_b = 0x10U;
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 0040FF30: read a word; format 1 swaps the two bytes for generic streams. */
+void sub_0040FF30(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t value = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FF30));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        const uint32_t position =
+            hle_vm_accessible(STREAM_READ_POS, 4U) ? MEM32(STREAM_READ_POS) : 0U;
+        const uint32_t base =
+            hle_vm_accessible(STREAM_BUFFER, 4U) ? MEM32(STREAM_BUFFER) : 0U;
+        uint16_t word = 0U;
+        const uint32_t next = spinwin_resource_advance_position(position, 2U);
+
+        if (base != 0U && base <= UINT32_MAX - position &&
+            hle_vm_accessible(base + position, 2U))
+            word = MEM16(base + position);
+        if (hle_vm_accessible(STREAM_READ_POS, 4U))
+            MEM32(STREAM_READ_POS) = next;
+
+        g_ecx = base + position;
+        g_eax = spinwin_resource_raw_word_result(next, word);
+        _flag_a = position;
+        _flag_b = 2U;
+        _cf = (uint32_t)(next < position);
+        _flag_k = FK_ADD;
+    } else {
+        const uint32_t destination = entry_esp + 4U;
+        const uint32_t read_result =
+            reader_read_stream_bytes(stream, destination, 2U);
+        (void)read_result;
+        value = hle_vm_accessible(destination, 4U) ? MEM32(destination) : 0U;
+
+        if (hle_vm_accessible(STREAM_MODE, 4U) &&
+            MEM32(STREAM_MODE) == 1U)
+            g_eax = spinwin_resource_stream_word_result(value, 1);
+        else
+            g_eax = value;
+
+        _flag_a = entry_esp - 0x10U;
+        _flag_b = 0x10U;
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 0040FF90: write a dword; format 1 reverses generic-stream byte order. */
+void sub_0040FF90(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    const uint32_t value = reader_stack_argument(entry_esp, 1U);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FF90));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        const uint32_t position =
+            hle_vm_accessible(STREAM_READ_POS, 4U) ? MEM32(STREAM_READ_POS) : 0U;
+        (void)reader_write_raw_dword(value);
+        _flag_a = position;
+        _flag_b = 4U;
+        _cf = (uint32_t)(spinwin_resource_advance_position(position, 4U) < position);
+        _flag_k = FK_ADD;
+    } else {
+        uint32_t output_value = value;
+        const uint32_t format =
+            hle_vm_accessible(STREAM_MODE, 4U) ? MEM32(STREAM_MODE) : 0U;
+
+        if (format == 1U) {
+            output_value = spinwin_resource_dword_after_byte_order(value, 1);
+            if (hle_vm_accessible(entry_esp + 8U, 4U))
+                MEM32(entry_esp + 8U) = output_value;
+            _flag_a = output_value;
+            _flag_b = value;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+        }
+        {
+            const uint32_t args[4] = { entry_esp + 8U, 4U, 1U, stream };
+            g_eax = reader_call_guest(VA_STREAM_WRITE, 4, args);
+        }
+    }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 00410010: write a dword without applying the format-1 byte reversal. */
+void sub_00410010(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    const uint32_t value = reader_stack_argument(entry_esp, 1U);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00410010));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        const uint32_t position =
+            hle_vm_accessible(STREAM_READ_POS, 4U) ? MEM32(STREAM_READ_POS) : 0U;
+        (void)reader_write_raw_dword(value);
+        _flag_a = position;
+        _flag_b = 4U;
+        _cf = (uint32_t)(spinwin_resource_advance_position(position, 4U) < position);
+        _flag_k = FK_ADD;
+    } else {
+        const uint32_t args[4] = { entry_esp + 8U, 4U, 1U, stream };
+        g_eax = reader_call_guest(VA_STREAM_WRITE, 4, args);
+    }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* Pure arithmetic helpers shared by the HLE entries and their selftests. */
+uint32_t spinwin_resource_stream_word_result(uint32_t value, int swap_bytes)
+{
+    if (!swap_bytes) return value;
+    return ((value & UINT32_C(0x000000FF)) << 8) |
+           ((value & UINT32_C(0x0000FF00)) >> 8);
 }

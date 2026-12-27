@@ -20,4 +20,7 @@ uint32_t spinwin_resource_advance_position(
 uint32_t spinwin_resource_string_byte_result(
     uint32_t eax_before, uint8_t byte);
 
+uint32_t spinwin_resource_stream_word_result(
+    uint32_t value, int swap_bytes);
+
 #endif
