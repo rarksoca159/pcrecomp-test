@@ -436,115 +436,15 @@ L_0040FB41:
 
 /* sub_00410170: readable HLE implementation is in spinwin_resource_reader_entry.c. */
 
-void sub_004101A0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004101A0u);
+/* sub_004101A0: readable HLE wrapper is in spinwin_resource_reader_entry.c. */
 
-L_004101A0:
-    eax = MEM32(esp + 0x4); /* 0x004101A0: mov eax, dword ptr [esp + 4] */
-    PUSH32(esp, eax); /* 0x004101A4: push eax */
-    RECOMP_CALL(sub_00414FF2); /* 0x004101A5: call 0x414ff2 */
-    RECOMP_FLAGS_IN();
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(4);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 4; /* 0x004101AA: add esp, 4 */
-    _flag_k = FK_ADD;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004101AD: ret  */
+/* sub_004101B0: readable HLE wrapper is in spinwin_resource_reader_entry.c. */
 
-}
+/* sub_004101C0: readable HLE wrapper is in spinwin_resource_reader_entry.c. */
 
-void sub_004101B0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004101B0u);
+/* sub_004101E0: readable HLE wrapper is in spinwin_resource_reader_entry.c. */
 
-L_004101B0:
-    eax = MEM32(esp + 0x4); /* 0x004101B0: mov eax, dword ptr [esp + 4] */
-    PUSH32(esp, 1); /* 0x004101B4: push 1 */
-    PUSH32(esp, eax); /* 0x004101B6: push eax */
-    RECOMP_CALL(sub_00415066); /* 0x004101B7: call 0x415066 */
-    RECOMP_FLAGS_IN();
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(8);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 8; /* 0x004101BC: add esp, 8 */
-    _flag_k = FK_ADD;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004101BF: ret  */
-
-}
-
-void sub_004101C0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004101C0u);
-
-L_004101C0:
-    eax = MEM32(esp + 0x8); /* 0x004101C0: mov eax, dword ptr [esp + 8] */
-    ecx = MEM32(esp + 0x4); /* 0x004101C4: mov ecx, dword ptr [esp + 4] */
-    PUSH32(esp, eax); /* 0x004101C8: push eax */
-    PUSH32(esp, ecx); /* 0x004101C9: push ecx */
-    RECOMP_CALL(sub_004150E3); /* 0x004101CA: call 0x4150e3 */
-    RECOMP_FLAGS_IN();
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(8);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 8; /* 0x004101CF: add esp, 8 */
-    _flag_k = FK_ADD;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004101D2: ret  */
-
-}
-
-void sub_004101E0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004101E0u);
-
-L_004101E0:
-    eax = MEM32(esp + 0x4); /* 0x004101E0: mov eax, dword ptr [esp + 4] */
-    PUSH32(esp, eax); /* 0x004101E4: push eax */
-    RECOMP_CALL(sub_00415203); /* 0x004101E5: call 0x415203 */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x004101EA: pop ecx */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004101EB: ret  */
-
-}
-
-void sub_004101F0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004101F0u);
-
-L_004101F0:
-    eax = MEM32(esp + 0x4); /* 0x004101F0: mov eax, dword ptr [esp + 4] */
-    PUSH32(esp, eax); /* 0x004101F4: push eax */
-    RECOMP_CALL(sub_0041C4DC); /* 0x004101F5: call 0x41c4dc */
-    RECOMP_FLAGS_IN();
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(4);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 4; /* 0x004101FA: add esp, 4 */
-    _flag_k = FK_ADD;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004101FD: ret  */
-
-}
+/* sub_004101F0: readable HLE wrapper is in spinwin_resource_reader_entry.c. */
 
 void sub_00410200(void) {
     int _fpu_cmp = 0;

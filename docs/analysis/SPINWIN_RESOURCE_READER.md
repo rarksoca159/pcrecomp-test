@@ -129,3 +129,24 @@ original helper instead of treating it as a platform fseek call. Raw-stream
 skips use 32-bit cursor arithmetic. Five additional tests cover the 1/2/4-byte
 and arbitrary skip counts, including wraparound. The resource-reader suite
 now contains 26 cases.
+
+
+## Resource-manager wrappers and string duplication (0x004101A0–0x004101F0)
+
+The next five entries are compact cdecl wrappers around existing PE helpers:
+
+- sub_004101A0 forwards its one resource argument to 0x00414FF2. That helper
+  supplies the global manager context at 0x0091885C to its lower-level path.
+- sub_004101B0 forwards (resource, 1) to 0x00415066.
+- sub_004101C0 forwards its two arguments unchanged to 0x004150E3.
+- sub_004101E0 forwards its resource pointer to 0x00415203, then restores
+  that pointer into ECX as the original POP ECX epilogue does.
+- sub_004101F0 duplicates a NUL-terminated string through 0x0041C4DC and
+  returns the helper's pointer in EAX.
+
+These wrappers intentionally retain the original helper implementations
+instead of guessing new allocator semantics from their thin call sites. The
+shared adapter ABI helper models the cdecl RET stack effect: the return
+address is consumed, while the caller-owned arguments remain on the stack.
+Three strict-C11 tests cover the ordinary, multi-argument, and wraparound
+stack-pointer cases. The resource-reader suite now contains 29 cases.

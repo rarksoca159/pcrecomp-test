@@ -23,4 +23,6 @@ uint32_t spinwin_resource_string_byte_result(
 uint32_t spinwin_resource_stream_word_result(
     uint32_t value, int swap_bytes);
 
+uint32_t spinwin_resource_cdecl_return_stack(uint32_t entry_esp);
+
 #endif

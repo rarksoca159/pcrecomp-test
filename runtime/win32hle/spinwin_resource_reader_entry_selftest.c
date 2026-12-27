@@ -74,8 +74,16 @@ int main(void)
     check("relative skip wraps the raw cursor at 32 bits",
           spinwin_resource_advance_position(0xFFFFFFFEU, 3U) == 1U);
 
+
+    check("cdecl adapter returns past only its return address",
+          spinwin_resource_cdecl_return_stack(0x1000U) == 0x1004U);
+    check("cdecl adapter leaves caller argument slots on the stack",
+          spinwin_resource_cdecl_return_stack(0x2000U + 4U + 8U) == 0x2010U);
+    check("cdecl return stack arithmetic wraps at 32 bits",
+          spinwin_resource_cdecl_return_stack(0xFFFFFFFCU) == 0U);
+
     if (failures == 0) {
-        puts("Spin & Win resource-reader tests: 26 passed");
+        puts("Spin & Win resource-reader tests: 29 passed");
         return 0;
     }
     printf("Spin & Win resource-reader tests: %d failed\n", failures);

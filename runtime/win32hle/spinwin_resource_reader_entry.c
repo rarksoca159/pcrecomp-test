@@ -31,6 +31,11 @@
 #define VA_STRING_DUP     UINT32_C(0x004101F0)
 #define VA_STREAM_WRITE   UINT32_C(0x00414E5C)
 #define VA_STREAM_SEEK    UINT32_C(0x00414F66)
+#define VA_RESOURCE_CONTEXT_OP UINT32_C(0x00414FF2)
+#define VA_RESOURCE_ONE_ARG    UINT32_C(0x00415066)
+#define VA_RESOURCE_TWO_ARGS   UINT32_C(0x004150E3)
+#define VA_RESOURCE_POINTER_OP UINT32_C(0x00415203)
+#define VA_STRING_DUPLICATE    UINT32_C(0x0041C4DC)
 
 static uint32_t reader_stack_argument(uint32_t entry_esp, uint32_t index)
 {
@@ -1225,4 +1230,133 @@ void sub_00410170(void)
         g_esp = entry_esp + 4U;
     mach_leave();
     RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * Thin resource-manager and string-allocation entry points. Their PE bodies
+ * are wrapper calls; the helper algorithms remain in the original lifted
+ * helper routines and are invoked with the same cdecl argument order.
+ */
+
+/* 004101A0: call the resource operation with its global manager context. */
+void sub_004101A0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t resource = reader_stack_argument(entry_esp, 0U);
+    const uint32_t args[1] = { resource };
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004101A0));
+    mach_enter();
+
+    g_eax = reader_call_guest(VA_RESOURCE_CONTEXT_OP, 1, args);
+
+    /* The lifted wrapper removes its one internal stack argument. */
+    _flag_a = entry_esp - 4U;
+    _flag_b = 4U;
+    _cf = (uint32_t)((_flag_a + 4U) < _flag_a);
+    _flag_k = FK_ADD;
+    g_esp = spinwin_resource_cdecl_return_stack(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 004101B0: invoke the manager helper with (resource, 1). */
+void sub_004101B0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t resource = reader_stack_argument(entry_esp, 0U);
+    const uint32_t args[2] = { resource, 1U };
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004101B0));
+    mach_enter();
+
+    g_eax = reader_call_guest(VA_RESOURCE_ONE_ARG, 2, args);
+
+    /* The original wrapper performs ADD ESP, 8 before RET. */
+    _flag_a = entry_esp - 8U;
+    _flag_b = 8U;
+    _cf = (uint32_t)((_flag_a + 8U) < _flag_a);
+    _flag_k = FK_ADD;
+    g_esp = spinwin_resource_cdecl_return_stack(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 004101C0: forward (first_argument, second_argument) unchanged. */
+void sub_004101C0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t first = reader_stack_argument(entry_esp, 0U);
+    const uint32_t second = reader_stack_argument(entry_esp, 1U);
+    const uint32_t args[2] = { first, second };
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004101C0));
+    mach_enter();
+
+    g_eax = reader_call_guest(VA_RESOURCE_TWO_ARGS, 2, args);
+
+    _flag_a = entry_esp - 8U;
+    _flag_b = 8U;
+    _cf = (uint32_t)((_flag_a + 8U) < _flag_a);
+    _flag_k = FK_ADD;
+    g_esp = spinwin_resource_cdecl_return_stack(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 004101E0: forward the pointer and restore it into ECX after the call. */
+void sub_004101E0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t resource = reader_stack_argument(entry_esp, 0U);
+    const uint32_t args[1] = { resource };
+
+    RECOMP_ENTER(UINT32_C(0x004101E0));
+    mach_enter();
+
+    g_eax = reader_call_guest(VA_RESOURCE_POINTER_OP, 1, args);
+    RECOMP_FLAGS_IN();
+
+    /* Native epilogue POP ECX restores the pushed resource pointer. */
+    g_ecx = resource;
+    g_esp = spinwin_resource_cdecl_return_stack(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 004101F0: duplicate a string through the original allocator/copy helper. */
+void sub_004101F0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t string = reader_stack_argument(entry_esp, 0U);
+    const uint32_t args[1] = { string };
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004101F0));
+    mach_enter();
+
+    g_eax = reader_call_guest(VA_STRING_DUPLICATE, 1, args);
+
+    _flag_a = entry_esp - 4U;
+    _flag_b = 4U;
+    _cf = (uint32_t)((_flag_a + 4U) < _flag_a);
+    _flag_k = FK_ADD;
+    g_esp = spinwin_resource_cdecl_return_stack(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* Cdecl RET consumes only the return address; arguments remain caller-owned. */
+uint32_t spinwin_resource_cdecl_return_stack(uint32_t entry_esp)
+{
+    return entry_esp + 4U;
 }
