@@ -164,6 +164,7 @@ jobs:
           SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
           MANUAL_C=../../docs/analysis/manual_c
           cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
+            -DSPINWIN_DDRAW_SELFTEST \
             -I../recomp32 -I. -I$MANUAL_C $CORE ddraw_selftest.c \
             $MANUAL_C/spinwin_surface_pool.c \
             $MANUAL_C/spinwin_surface_pool_release.c \

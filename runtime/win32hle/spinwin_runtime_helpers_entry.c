@@ -4689,6 +4689,10 @@ void sub_00413F50(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* The DirectDraw integration harness provides its own trace shim at this
+ * address; the dedicated runtime-helper test and production build keep this
+ * complete resource-shutdown implementation. */
+#ifndef SPINWIN_DDRAW_SELFTEST
 /* sub_00414190: release the resource package and drain all four resource maps. */
 void sub_00414190(void)
 {
@@ -4722,6 +4726,7 @@ void sub_00414190(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+#endif
 
 /* sub_004141E0: frame-boundary timing, resource reload and elapsed-time update. */
 void sub_004141E0(void)
