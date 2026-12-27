@@ -200,6 +200,14 @@ jobs:
             -o /tmp/spinwin-rgb555-dither-selftest
           /tmp/spinwin-rgb555-dither-selftest
 
+      - name: Build and run Spin & Win RGB565 dithering tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_rgb555_dither.c spinwin_rgb565_dither_selftest.c \
+            -o /tmp/spinwin-rgb565-dither-selftest
+          /tmp/spinwin-rgb565-dither-selftest
+
       - name: Build strict-C11 surface restore tests
         run: |
           MANUAL_C=docs/analysis/manual_c
