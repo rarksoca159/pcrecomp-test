@@ -173,6 +173,8 @@ void sub_00414703(void);
 void sub_00414755(void);
 void sub_004147AB(void);
 void sub_004147CB(void);
+void sub_0041486F(void);
+void sub_00414A47(void);
 
 void mach_enter(void) {}
 void mach_leave(void) {}
@@ -211,6 +213,8 @@ static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
+static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
+static unsigned int mock_invalid_parameter_count;
 
 int hle_vm_accessible(uint32_t address, uint32_t size)
 {
@@ -248,6 +252,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
     if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
     if (target == UINT32_C(0x0041648C)) return mock_stream_transfer_result;
+    if (target == UINT32_C(0x004166FB)) return mock_exception_dispatch_result;
+    if (target == UINT32_C(0x00416FA2)) { ++mock_invalid_parameter_count; return 0U; }
     if (target == UINT32_C(0x00415203)) return 0U;
     if (target == UINT32_C(0x0040CF80) ||
         target == UINT32_C(0x00412010) ||
@@ -395,6 +401,8 @@ static void reset_calls(void)
     mock_stream_acquire_result = UINT32_C(0x00920800);
     mock_stream_status_result = 0;
     mock_stream_transfer_result = UINT32_C(0x24681357);
+    mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
+    mock_invalid_parameter_count = 0U;
     mock_map_result = MAP_ENTRY_VA;
     mock_map_lookup_result = 0U;
     mock_timer_value = UINT32_C(0x87650001);
@@ -2450,6 +2458,7 @@ int main(void)
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
+    test_crt_exception_runtime_helpers();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
@@ -2777,6 +2786,87 @@ static void test_crt_callback_vector_initialization(void)
           calls[1][0] == UINT32_C(0x0041535A) &&
           calls[1][2] == 0x18U &&
           MEM32(UINT32_C(0x00919D8C)) == UINT32_C(0x00921300));
+}
+
+static void test_crt_exception_runtime_helpers(void)
+{
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11111111));
+    write_u32(STACK_VA + 8U, UINT32_C(0x22222222));
+    write_u32(STACK_VA + 12U, UINT32_C(0x33333333));
+    write_u32(STACK_VA + 16U, UINT32_C(0x44444444));
+    g_eax = UINT32_C(0x55555555);
+    g_ebx = UINT32_C(0xBBBBBBBB);
+    g_esi = UINT32_C(0xEEEEEEEE);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    mock_exception_dispatch_result = UINT32_C(0xA1B2C3D4);
+    sub_0041486F();
+    check("exception-dispatch bridge forwards its four stack arguments and incoming EAX",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004166FB) &&
+          calls[0][1] == 8U &&
+          calls[0][2] == UINT32_C(0x11111111) &&
+          calls[0][3] == UINT32_C(0x22222222) &&
+          calls[0][4] == UINT32_C(0x33333333) &&
+          calls[0][5] == UINT32_C(0x44444444) &&
+          calls[0][6] == UINT32_C(0x55555555) &&
+          calls[0][7] == 0U && calls[0][8] == 0U &&
+          calls[0][9] == 0U);
+    check("exception-dispatch bridge stores the result and preserves cdecl stack and callee-saved registers",
+          g_eax == UINT32_C(0xA1B2C3D4) &&
+          MEM32(STACK_VA + 16U) == UINT32_C(0xA1B2C3D4) &&
+          g_esp == STACK_VA + 4U &&
+          g_ebx == UINT32_C(0xBBBBBBBB) &&
+          g_esi == UINT32_C(0xEEEEEEEE) &&
+          g_edi == UINT32_C(0xDDDDDDDD));
+
+    reset_calls();
+    const uint32_t object = UINT32_C(0x00922000);
+    const uint32_t records = UINT32_C(0x00922100);
+    const uint32_t out_index = UINT32_C(0x00922200);
+    const uint32_t out_boundary = UINT32_C(0x00922204);
+    write_u32(object + 0x0CU, 4U);
+    write_u32(object + 0x10U, records);
+    for (uint32_t i = 0U; i < 4U; ++i) {
+        write_u32(records + i * 0x14U + 4U, i * 10U);
+        write_u32(records + i * 0x14U + 8U, i * 10U + 9U);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 24U);
+    write_u32(STACK_VA + 16U, out_index);
+    write_u32(STACK_VA + 20U, out_boundary);
+    g_ebx = UINT32_C(0xBBBBBBBB);
+    g_esi = UINT32_C(0xEEEEEEEE);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    sub_00414A47();
+    check("exception-range lookup finds the interval containing the signed key",
+          call_count == 0U &&
+          MEM32(out_index) == 3U &&
+          MEM32(out_boundary) == 3U &&
+          g_eax == records + 3U * 0x14U);
+    check("exception-range lookup preserves cdecl stack and callee-saved registers",
+          g_esp == STACK_VA + 4U &&
+          g_ebx == UINT32_C(0xBBBBBBBB) &&
+          g_esi == UINT32_C(0xEEEEEEEE) &&
+          g_edi == UINT32_C(0xDDDDDDDD));
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    write_u32(STACK_VA + 8U, UINT32_MAX);
+    write_u32(STACK_VA + 12U, 24U);
+    write_u32(STACK_VA + 16U, out_index);
+    write_u32(STACK_VA + 20U, out_boundary);
+    sub_00414A47();
+    check("exception-range lookup handles the negative-count sentinel path",
+          call_count == 0U &&
+          MEM32(out_index) == 5U &&
+          MEM32(out_boundary) == 4U &&
+          g_eax == records + 5U * 0x14U &&
+          g_esp == STACK_VA + 4U);
 }
 
 static void test_crt_bounded_string_and_stream_helpers(void)
