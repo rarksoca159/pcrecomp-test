@@ -3486,13 +3486,11 @@ static int spinwin_resource_read_draw_arguments(uint32_t entry_esp,
 
 static void spinwin_resource_draw_animated(uint32_t entry_esp,
                                            uint32_t draw_target,
-                                           int extended_geometry,
-                                           int alternate_origin)
+                                           int extended_geometry)
 {
     float x, y, scale_x, scale_y;
     uint32_t font, mode, extra;
     int32_t frame_index;
-    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
 
     if (!spinwin_resource_read_draw_arguments(entry_esp, &x, &y, &font,
                                                &frame_index, &scale_x,
@@ -3590,7 +3588,7 @@ void sub_00412E00(void)
             MEM32(entry_esp + 32U) != 0U
                 ? SPINWIN_DRAW_AFFINE : SPINWIN_DRAW_SPRITE;
         (void)texture_offset;
-        spinwin_resource_draw_animated(entry_esp, target, 1, 0);
+        spinwin_resource_draw_animated(entry_esp, target, 1);
     } else {
         g_eax = 0U;
     }
@@ -3615,7 +3613,7 @@ void sub_00412FC0(void)
     mach_enter();
     if (stack_range(entry_esp, 32U)) {
         spinwin_resource_draw_animated(entry_esp, SPINWIN_DRAW_TILE_AFFINE,
-                                       0, 0);
+                                       0);
     } else {
         g_eax = 0U;
     }
@@ -3650,7 +3648,7 @@ void sub_00413120(void)
         const uint32_t target =
             texture != 0U && extra != 0U
                 ? SPINWIN_DRAW_TILE_MASKED : SPINWIN_DRAW_TILE_SIMPLE;
-        spinwin_resource_draw_animated(entry_esp, target, 1, 0);
+        spinwin_resource_draw_animated(entry_esp, target, 1);
     } else {
         g_eax = 0U;
     }
@@ -3666,7 +3664,6 @@ void sub_00413120(void)
 static void spinwin_resource_draw_indexed(uint32_t entry_esp,
                                           int add_offsets)
 {
-    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     if (!stack_range(entry_esp, add_offsets ? 28U : 20U)) {
         g_eax = 0U;
         return;
