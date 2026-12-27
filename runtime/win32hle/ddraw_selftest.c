@@ -25,6 +25,8 @@ static int fails;
 static void ok(const char *what, int cond) { if (!cond) { printf("FAIL %s\n", what); fails++; } }
 static uint32_t call(const char *name, int n, const uint32_t *a) { return hle_call_guest(hle_resolve(name), n, a); }
 #define A(p) hle_va(p)
+#define SPINWIN_KEY_STATE UINT32_C(0x008ECD74)
+#define SPINWIN_RANDOM_TABLE_BYTES UINT32_C(140)
 
 const recomp_dispatch_entry_t recomp_dispatch_table[1];
 const uint32_t recomp_dispatch_count = 0;
