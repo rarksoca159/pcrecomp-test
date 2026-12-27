@@ -2144,6 +2144,25 @@ static void test_resource_viewport_coordinate_update(void)
           MEM32(UINT32_C(0x008EDE54)) == 8U);
     check("viewport update preserves ESI and balances the caller stack",
           g_esi == UINT32_C(0x87654321) && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x008EDE58), OBJECT_VA);
+    write_u32(OBJECT_VA + 0x0CU, 20U);
+    write_u32(OBJECT_VA + 0x10U, 15U);
+    write_u32(OBJECT_VA + 0x2CU, 0U);
+    write_u32(OBJECT_VA + 0x30U, 0U);
+    write_u32(UINT32_C(0x008ED5B8), 320U);
+    write_u32(UINT32_C(0x00917F90), 240U);
+    prepare_stack();
+    write_f32(STACK_VA + 4U, 400.5f);
+    write_f32(STACK_VA + 8U, 300.5f);
+    write_u32(STACK_VA + 12U, 1U);
+    sub_00413700();
+    check("viewport update moves an overrun viewport back to the resource's right/bottom edge",
+          read_f32(UINT32_C(0x008ED61C)) == 320.0f &&
+          read_f32(UINT32_C(0x008ED620)) == 240.0f &&
+          MEM32(UINT32_C(0x00917778)) == 320U &&
+          MEM32(UINT32_C(0x0091777C)) == 240U);
 }
 
 static void test_resource_frame_pacing(void)
@@ -2169,6 +2188,17 @@ static void test_resource_frame_pacing(void)
     check("frame pacing resets its baseline on timer rollback",
           MEM32(UINT32_C(0x00917780)) == 7U &&
           MEM32(UINT32_C(0x00917774)) == 96U);
+
+    reset_calls();
+    mock_timer_value = 100U;
+    write_u32(UINT32_C(0x00917774), 100U);
+    write_u32(UINT32_C(0x00424C90), 8U);
+    prepare_stack();
+    sub_00413830();
+    check("zero elapsed ticks keep the baseline still while enforcing one-tick interval minimum",
+          MEM32(UINT32_C(0x00917780)) == 0U &&
+          MEM32(UINT32_C(0x00424C90)) == 1U &&
+          MEM32(UINT32_C(0x00917774)) == 100U);
 }
 
 static void test_resource_update_and_alias_entries(void)

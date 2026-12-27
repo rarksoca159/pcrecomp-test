@@ -4036,7 +4036,7 @@ void sub_00413700(void)
                 const int32_t extent = spinwin_i32_from_bits(
                     MEM32(manager + 0x0CU) << 5U);
                 const int32_t viewport = (int32_t)MEM32(UINT32_C(0x008ED5B8));
-                if ((float)extent > (float)viewport + x) {
+                if (!((float)extent > (float)viewport + x)) {
                     x = (float)spinwin_wrap_sub_i32(extent, viewport);
                 }
             }
@@ -4045,7 +4045,7 @@ void sub_00413700(void)
                 const int32_t extent = spinwin_i32_from_bits(
                     MEM32(manager + 0x10U) << 5U);
                 const int32_t viewport = (int32_t)MEM32(UINT32_C(0x00917F90));
-                if ((float)extent > (float)viewport + y) {
+                if (!((float)extent > (float)viewport + y)) {
                     y = (float)spinwin_wrap_sub_i32(extent, viewport);
                 }
             }
@@ -4122,8 +4122,8 @@ void sub_00413830(void)
         MEM32(UINT32_C(0x00917774)) =
             spinwin_resource_call0(UINT32_C(0x0040F3B0));
     } else {
-        if (count < 1U) count = 1U;
-        MEM32(UINT32_C(0x00424C90)) = count;
+        MEM32(UINT32_C(0x00424C90)) = count < 1U ? 1U : count;
+        /* The original advances by the measured count, not the minimum cap. */
         MEM32(UINT32_C(0x00917774)) = baseline + count * 4U;
     }
 
@@ -4160,7 +4160,7 @@ void sub_004138A0(void)
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     uint32_t timer;
     uint32_t update_count;
-    uint32_t table_count;
+    int32_t table_count;
 
     RECOMP_ENTER(UINT32_C(0x004138A0));
     mach_enter();
@@ -4262,12 +4262,12 @@ void sub_004138A0(void)
         MEM32(UINT32_C(0x008ED60C)) +
         MEM32(UINT32_C(0x00917F90)) - 1U;
 
-    table_count = MEM32(UINT32_C(0x0091774C));
-    if (table_count > 4096U) table_count = 4096U;
-    for (uint32_t i = 0U; i < table_count; ++i) {
+    table_count = (int32_t)MEM32(UINT32_C(0x0091774C));
+    if (table_count > 4096) table_count = 4096;
+    for (int32_t i = 0; i < table_count; ++i) {
         uint32_t entry, descriptor;
         g_ecx = UINT32_C(0x00917748);
-        entry = spinwin_resource_call1(UINT32_C(0x0040CF40), i);
+        entry = spinwin_resource_call1(UINT32_C(0x0040CF40), (uint32_t)i);
         if (!stack_range(entry, 0x0CU)) continue;
         descriptor = MEM32(entry + 8U);
         if (!stack_range(descriptor, 0x2CU) ||

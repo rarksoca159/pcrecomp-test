@@ -59,3 +59,6 @@ The one-time constructor/destructor wrappers preserve the observed global object
 ## Verification coverage
 
 New tests exercise the 512-word status reset, coordinate clamping and origin calculation, timer rollback and tick pacing, both resource-refresh entrypoints, manager initialization/reset paths, package reload flow, and global object constructor/destructor registration.
+
+
+The follow-up fidelity pass also pins down the two FCOM boundary branches: the viewport shifts back only when its far edge meets or crosses the resource extent, and a zero-tick sample raises the scheduling interval to one without advancing the measured timer baseline. The descriptor-table traversal treats a negative guest count as empty, matching the source's signed `jle` guard.
