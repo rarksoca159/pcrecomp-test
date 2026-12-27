@@ -177,6 +177,8 @@ void sub_0041486F(void);
 void sub_00414A47(void);
 void sub_00414AE4(void);
 void sub_00414D40(void);
+void sub_00415203(void);
+void sub_004153A3(void);
 
 void mach_enter(void) {}
 void mach_leave(void) {}
@@ -216,6 +218,10 @@ static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
+static uint32_t mock_buffer_descriptor;
+static uint32_t mock_buffer_release_result;
+static uint32_t mock_heap_free_result;
+static uint32_t mock_fixed_initializer_result;
 static unsigned int mock_invalid_parameter_count;
 
 int hle_vm_accessible(uint32_t address, uint32_t size)
@@ -256,6 +262,14 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x0041648C)) return mock_stream_transfer_result;
     if (target == UINT32_C(0x004166FB)) return mock_exception_dispatch_result;
     if (target == UINT32_C(0x00416FA2)) { ++mock_invalid_parameter_count; return 0U; }
+    if (target == UINT32_C(0x004182D9) && nargs == 1 && args != NULL)
+        return mock_buffer_descriptor;
+    if (target == UINT32_C(0x00418304) && nargs == 2 && args != NULL)
+        return mock_buffer_release_result;
+    if (target == UINT32_C(0x00419965) && nargs == 2 && args != NULL)
+        return mock_fixed_initializer_result;
+    if (target == UINT32_C(0x0060ABCD) && nargs == 3 && args != NULL)
+        return mock_heap_free_result;
     if (target == UINT32_C(0x00415203)) return 0U;
     if (target == UINT32_C(0x0040CF80) ||
         target == UINT32_C(0x00412010) ||
@@ -404,6 +418,10 @@ static void reset_calls(void)
     mock_stream_status_result = 0;
     mock_stream_transfer_result = UINT32_C(0x24681357);
     mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
+    mock_buffer_descriptor = 0U;
+    mock_buffer_release_result = 0U;
+    mock_heap_free_result = 0U;
+    mock_fixed_initializer_result = 0U;
     mock_invalid_parameter_count = 0U;
     mock_map_result = MAP_ENTRY_VA;
     mock_map_lookup_result = 0U;
@@ -2422,6 +2440,7 @@ static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
+static void test_crt_heap_release_and_initializer_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
 int main(void)
@@ -2464,6 +2483,7 @@ int main(void)
     test_crt_bounded_string_and_stream_helpers();
     test_crt_exception_runtime_helpers();
     test_crt_runtime_arithmetic_helpers();
+    test_crt_heap_release_and_initializer_helpers();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
@@ -2909,6 +2929,77 @@ static void test_crt_exception_runtime_helpers(void)
     g_edi = original_edi;
 }
 
+
+
+static void test_crt_heap_release_and_initializer_helpers(void)
+{
+    const uint32_t original_esi = g_esi;
+    const uint32_t buffer = UINT32_C(0x00922400);
+    const uint32_t descriptor = UINT32_C(0x00922420);
+    const uint32_t heap = UINT32_C(0x00922500);
+    const uint32_t indirect_heap_free = UINT32_C(0x0060ABCD);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    g_eax = UINT32_C(0xAABBCCDD);
+    sub_00415203();
+    check("CRT heap release leaves a null pointer untouched",
+          call_count == 0U && g_eax == UINT32_C(0xAABBCCDD) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_buffer_descriptor = descriptor;
+    mock_buffer_release_result = UINT32_C(0x1234ABCD);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    g_esi = UINT32_C(0xEEEEEEEE);
+    sub_00415203();
+    check("CRT heap release uses the registered descriptor path when a block record exists",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[0][1] == 1U && calls[0][2] == buffer &&
+          calls[1][0] == UINT32_C(0x00418304) &&
+          calls[1][1] == 2U && calls[1][2] == descriptor &&
+          calls[1][3] == buffer &&
+          g_eax == UINT32_C(0x1234ABCD));
+    check("CRT descriptor release preserves ESI and caller stack",
+          g_esi == UINT32_C(0xEEEEEEEE) && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_buffer_descriptor = 0U;
+    mock_heap_free_result = UINT32_C(0x87654321);
+    write_u32(UINT32_C(0x00919D7C), heap);
+    write_u32(UINT32_C(0x0041D100), indirect_heap_free);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    sub_00415203();
+    check("CRT heap release falls back to HeapFree(heap, 0, pointer)",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[1][0] == indirect_heap_free &&
+          calls[1][1] == 3U &&
+          calls[1][2] == heap &&
+          calls[1][3] == 0U &&
+          calls[1][4] == buffer &&
+          g_eax == UINT32_C(0x87654321) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_fixed_initializer_result = UINT32_C(0xA1B2C3D4);
+    prepare_stack();
+    sub_004153A3();
+    check("fixed-parameter startup helper forwards 0x10000 and 0x30000",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00419965) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == UINT32_C(0x00010000) &&
+          calls[0][3] == UINT32_C(0x00030000) &&
+          g_eax == UINT32_C(0xA1B2C3D4) &&
+          g_esp == STACK_VA + 4U);
+
+    g_esi = original_esi;
+}
 
 static void test_crt_runtime_arithmetic_helpers(void)
 {

@@ -4540,6 +4540,8 @@ void sub_0041486F(void);
 void sub_00414A47(void);
 void sub_00414AE4(void);
 void sub_00414D40(void);
+void sub_00415203(void);
+void sub_004153A3(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -5411,5 +5413,76 @@ void sub_00414D40(void)
     g_ebx = saved_ebx;
     mach_leave();
     g_esp = entry_esp + 20U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00415203: release a CRT heap block. If the runtime's block registry
+ * recognizes the pointer, release through its descriptor path; otherwise
+ * fall back to HeapFree(heap, 0, pointer) using the imported function slot.
+ */
+void sub_00415203(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_eax = g_eax;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415203));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t buffer = MEM32(entry_esp + 4U);
+        _flag_a = buffer;
+        _flag_b = buffer;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+
+        if (buffer != 0U) {
+            const uint32_t descriptor =
+                spinwin_runtime_call1(UINT32_C(0x004182D9), buffer);
+            if (descriptor != 0U) {
+                g_eax = spinwin_runtime_call2(
+                    UINT32_C(0x00418304), descriptor, buffer);
+            } else {
+                const uint32_t args[3] = {
+                    MEM32(UINT32_C(0x00919D7C)),
+                    0U,
+                    buffer
+                };
+                g_eax = hle_call_guest(
+                    MEM32(UINT32_C(0x0041D100)), 3, args);
+                RECOMP_FLAGS_IN();
+            }
+        } else {
+            g_eax = saved_eax;
+        }
+    } else {
+        g_eax = saved_eax;
+    }
+
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004153A3 forwards the two fixed startup parameters to sub_00419965. */
+void sub_004153A3(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const uint32_t args[2] = {
+        UINT32_C(0x00010000),
+        UINT32_C(0x00030000)
+    };
+
+    RECOMP_ENTER(UINT32_C(0x004153A3));
+    mach_enter();
+    g_eax = hle_call_guest(UINT32_C(0x00419965), 2, args);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }

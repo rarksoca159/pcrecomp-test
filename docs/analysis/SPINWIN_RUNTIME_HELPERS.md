@@ -324,3 +324,111 @@ publication, ECX/EDX behavior, and caller-stack balance. The 64-bit multiply
 tests cover the optimized low-DWORD case, the general cross-product path,
 EDX:EAX return placement, nonvolatile-register preservation, and the original
 16-byte callee stack cleanup.
+
+
+## Next CRT heap and startup helpers: sub_00415004–sub_004153F3
+
+56. **sub_00415004 — bounded heap-buffer acquisition wrapper.** Rejects
+    requests above the signed-safe size ceiling, calls the size allocator at
+    `sub_00415030`, and retries through the runtime's capacity/reclamation
+    helper at `0x00418244` when the first attempt returns null. It returns
+    the acquired pointer or zero.
+
+57. **sub_00415030 — aligned heap allocation.** Checks the existing allocation
+    registry through `0x0041862F`; when no matching block is available, it
+    rounds a nonzero request up to a 16-byte boundary and calls the heap
+    allocator in the function slot at `0x0041D108` with the process heap
+    handle. Existing registered blocks are returned directly.
+
+58. **sub_00415066 — size-product heap allocation/initialization.** Multiplies
+    the two caller-supplied dimensions, computes a 16-byte-aligned allocation
+    size, and tries the registered-block path before falling back to direct
+    heap allocation. Newly allocated storage is initialized through
+    `0x00418DE0`. If allocation fails, the helper can request reclamation and
+    retry; it returns the allocated block pointer or zero.
+
+59. **sub_004150E3 — heap-buffer resize helper.** Handles zero-size release
+    through `sub_00415203`, obtains the current block metadata, and attempts
+    in-place expansion when the existing capacity is sufficient. Otherwise it
+    allocates an aligned replacement, copies the retained prefix through
+    `0x00417B70`, and releases the previous block. Failed allocation invokes
+    the memory-reclamation helper before retrying.
+
+60. **sub_0041510D — failed-resize return continuation.** Sets EAX to zero and
+    jumps into the shared epilogue at `0x004151FE`. It remains lifted because
+    it is entered with the saved registers and stack frame created by
+    `sub_004150E3`.
+
+61. **sub_004151FE — resize-helper shared epilogue.** Restores EDI, ESI, EBP,
+    and EBX, then returns using the original cdecl argument convention. This
+    is a frame-sharing continuation and remains lifted.
+
+62. **sub_00415203 — heap-buffer release.** For a non-null pointer, queries the
+    block registry through `0x004182D9`. A registered block is released by
+    `0x00418304`; an unregistered block falls back to the imported
+    `HeapFree(heap, 0, pointer)` slot at `0x0041D100`. A null pointer is a
+    no-op and preserves the incoming EAX. This is now readable HLE with tests
+    for all three branches and register/stack behavior.
+
+63. **sub_00415232 — string-conversion wrapper.** Obtains the temporary
+    conversion context from `0x00418E38`, calls `sub_00415A97` with the
+    input object, caller value, and a local output slot, then releases the
+    temporary context through `0x00418EC5`. It returns the converter's result
+    and preserves the callee-saved registers.
+
+64. **sub_00415264 — runtime/device initialization entry.** Installs an
+    FS:[0] exception frame and builds device information from the imported
+    interface at `0x0041D0E8`. It extracts the device mode/depth/refresh
+    fields into globals at `0x0091880C`–`0x00918818`, then initializes
+    the remaining runtime subsystems and registers the resulting device
+    objects. It remains lifted because the setup owns a live SEH frame and
+    several interface-driven callbacks.
+
+65. **sub_0041534F — startup cleanup continuation.** Restores the saved local
+    stack pointer, releases the interface captured in the parent frame through
+    `sub_00415895`, conditionally runs the mode-specific cleanup at
+    `0x004197A4`, and invokes the final cleanup callback with `0xFF`. It
+    remains lifted as the exception continuation of `sub_00415264`.
+
+66. **sub_0041535A — shared startup-cleanup entry.** Runs the common
+    mode-dependent cleanup, releases the stored object through
+    `0x004197DD`, and calls the callback slot at `0x00424D10` with
+    `0xFF`. It remains lifted because it shares the active parent cleanup
+    frame.
+
+67. **sub_0041537F — alternate startup-cleanup entry.** Uses the same
+    conditional mode cleanup and object release, then invokes the alternate
+    callback slot at `0x0041D0E4` with `0xFF`. It remains lifted as a
+    frame-sensitive cleanup path.
+
+68. **sub_004153A3 — fixed-parameter startup initializer.** Calls
+    `0x00419965(0x00010000, 0x00030000)` and returns the helper's EAX result.
+    This is now a readable HLE wrapper with argument-order and stack-balance
+    tests.
+
+69. **sub_004153B5 — floating-point tolerance check.** Computes the residual
+    `B - (B / A) * A` from the double constants at `0x0041D478` and
+    `0x0041D480`, compares it with the tolerance at `0x0041D448`, and
+    returns one only when the residual is ordered and strictly greater than
+    that tolerance. It remains lifted to preserve the original x87 precision
+    and status-word comparison.
+
+70. **sub_004153F3 — lazy startup-object initializer.** Registers the object
+    cleanup descriptor at `0x0041D4A4`, obtains the initialization callback
+    for the object descriptor at `0x0041D488`, and invokes the callback with
+    a zero argument. If either registration step fails, it tail-jumps to
+    `sub_004153B5`. It remains lifted because it contains the fallback
+    tail-jump into another entry and uses imported callback slots.
+
+Two functions from this batch now have readable HLE replacements:
+`sub_00415203` and `sub_004153A3`. The other thirteen stay instruction
+lifted, including the resize-loop shared continuations, the startup SEH frame,
+the interface-driven initializer, and the x87 tolerance check.
+
+## CRT heap-release and startup-wrapper tests
+
+The heap-release tests cover null-pointer no-op behavior, registered-block
+release, and the imported HeapFree fallback with exact argument order. They
+also verify ESI preservation and cdecl stack balance. The fixed-parameter
+initializer test checks both constants, the helper return value, and stack
+balance.
