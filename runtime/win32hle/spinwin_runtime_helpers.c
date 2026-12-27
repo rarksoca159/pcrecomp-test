@@ -20,5 +20,7 @@ double spinwin_point_angle(float x1, float y1, float x2, float y2)
     const double dx = (double)x2 - (double)x1;
     const double dy = (double)y2 - (double)y1;
 
-    return atan2(dx, dy);
+    const double distance = spinwin_point_distance(x1, y1, x2, y2);
+
+    return atan2(dx / distance, dy / distance);
 }

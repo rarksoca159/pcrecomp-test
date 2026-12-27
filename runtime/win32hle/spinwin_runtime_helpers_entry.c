@@ -61,7 +61,6 @@ static uint32_t clear_table_object(uint32_t address)
 static uint32_t register_cleanup_callback(uint32_t callback)
 {
     uint32_t result = hle_call_guest(SPINWIN_ATEXIT_REGISTER, 1, &callback);
-    RECOMP_FLAGS_IN();
     g_ecx = callback; /* The original caller pops the callback into ECX. */
     g_eax = result;
     return result;
@@ -86,14 +85,12 @@ static uint32_t cleanup_table_object(uint32_t address)
                 const uint32_t item =
                     MEM32(records + i * 0x10U);
                 result = hle_call_guest(SPINWIN_FREE, 1, &item);
-                RECOMP_FLAGS_IN();
             }
         }
 
         /* The original frees the table even when the count is zero. */
         if (stack_range(records, 1U)) {
             result = hle_call_guest(SPINWIN_FREE, 1, &records);
-            RECOMP_FLAGS_IN();
         }
     }
 
@@ -234,6 +231,7 @@ void sub_004114E0(void)
     RECOMP_ENTER(UINT32_C(0x004114E0));
     mach_enter();
     (void)clear_table_object(SPINWIN_TABLE_A);
+    RECOMP_FLAGS_IN();
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
@@ -266,6 +264,7 @@ void sub_00411500(void)
     RECOMP_ENTER(UINT32_C(0x00411500));
     mach_enter();
     (void)cleanup_table_object(SPINWIN_TABLE_A);
+    RECOMP_FLAGS_IN();
     g_ebx = saved_ebx;
     g_ebp = saved_ebp;
     g_esi = saved_esi;
@@ -301,6 +300,7 @@ void sub_00411520(void)
     RECOMP_ENTER(UINT32_C(0x00411520));
     mach_enter();
     (void)clear_table_object(SPINWIN_TABLE_B);
+    RECOMP_FLAGS_IN();
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
