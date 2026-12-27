@@ -2661,7 +2661,7 @@ static void test_context_state_sentinel_sets_all_bits(void)
            g_esp == stack_va + 4U);
         ok("input-mask query publishes AND flags",
            g_flag_k == FK_TEST &&
-           g_flag_a == input_mask &&
+           g_flag_a == UINT32_MAX &&
            g_flag_b == input_mask &&
            g_flag_cf == 0U);
 

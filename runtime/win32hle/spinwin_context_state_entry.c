@@ -70,12 +70,15 @@ void sub_0040EE40(void)
     if (hle_vm_accessible(UINT32_C(0x008ECE7C), 4U))
         input_mask = MEM32(UINT32_C(0x008ECE7C));
 
-    g_ecx = input_mask;
-    g_eax = context_state == 0U ? input_mask : 0U;
+    {
+        const uint32_t gate = context_state == 0U ? UINT32_MAX : 0U;
+        g_ecx = input_mask;
+        g_eax = gate & input_mask;
 
-    /* The original ends with AND EAX, ECX. */
-    _flag_a = g_eax;
-    _flag_b = input_mask;
+        /* Preserve the original AND operands for lazy flag evaluation. */
+        _flag_a = gate;
+        _flag_b = input_mask;
+    }
     _cf = 0U;
     _flag_k = FK_TEST;
 
