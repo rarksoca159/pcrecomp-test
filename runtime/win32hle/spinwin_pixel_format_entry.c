@@ -63,8 +63,10 @@ void sub_00410200(void)
                 _cf = (uint32_t)((pre_blue + blue) < pre_blue);
                 _flag_k = FK_ADD;
             } else {
-                /* Format 8 moves the constant into EAX; unknown in-range
-                 * selectors XOR EAX to zero. Neither changes XOR ECX flags. */
+                /* Format 8 uses table slot zero; every other unsupported
+                 * in-range selector lands on default slot four in ECX. */
+                g_ecx = format == 8U ? 0U : 4U;
+                /* The default target XORs EAX, leaving those ECX values. */
                 _flag_a = 0U;
                 _flag_b = 0U;
                 _cf = 0U;
