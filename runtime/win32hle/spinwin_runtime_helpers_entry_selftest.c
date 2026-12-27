@@ -78,8 +78,22 @@ void mach_enter(void) {}
 void mach_leave(void) {}
 
 static unsigned int passed, failed;
-static uint32_t calls[32][5];
+static uint32_t calls[64][8];
 static unsigned int call_count;
+static const uint32_t swapped_values[3] = {
+    UINT32_C(0xABCDEF01), 3U, 2U
+};
+static const uint32_t integer_values[4] = {11U, 22U, 33U, 44U};
+static const uint16_t pixel_values[6] = {
+    UINT16_C(0xF800), UINT16_C(0x07E0), UINT16_C(0x001F),
+    UINT16_C(0xAAAA), UINT16_C(0x5555), UINT16_C(0x1234)
+};
+static const float file_float_values[4] = {1.25f, -2.5f, 0.5f, 0.75f};
+static unsigned int swapped_index;
+static unsigned int integer_index;
+static unsigned int pixel_index;
+static unsigned int float_index;
+static uint32_t allocation_size;
 static uint32_t freed[16];
 static unsigned int free_count;
 static uint32_t mock_open_result = UINT32_C(0x55667788);
