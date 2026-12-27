@@ -172,6 +172,7 @@ void sub_004146D4(void);
 void sub_00414703(void);
 void sub_00414755(void);
 void sub_004147AB(void);
+void sub_004147CB(void);
 
 void mach_enter(void) {}
 void mach_leave(void) {}
@@ -2838,5 +2839,35 @@ static void test_crt_bounded_string_and_stream_helpers(void)
           calls[1][4] == UINT32_C(0x33330000) &&
           calls[1][5] == UINT32_C(0x00921700) &&
           g_eax == UINT32_C(0x24681357));
+
+    reset_calls();
+    mock_stream_acquire_result = UINT32_C(0x00921800);
+    mock_stream_transfer_result = UINT32_C(0x13572468);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11112222));
+    write_u32(STACK_VA + 8U, UINT32_C(0x33334444));
+    sub_004147CB();
+    check("fixed-size stream wrapper forwards two caller arguments and 0x40 bytes",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004165FC) &&
+          calls[1][0] == UINT32_C(0x0041648C) &&
+          calls[1][1] == 4U &&
+          calls[1][2] == UINT32_C(0x11112222) &&
+          calls[1][3] == UINT32_C(0x33334444) &&
+          calls[1][4] == UINT32_C(0x40) &&
+          calls[1][5] == UINT32_C(0x00921800) &&
+          g_eax == UINT32_C(0x13572468) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_stream_acquire_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11112222));
+    write_u32(STACK_VA + 8U, UINT32_C(0x33334444));
+    sub_004147CB();
+    check("fixed-size stream wrapper returns zero when no stream is acquired",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004165FC) &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
 }
 
