@@ -27,9 +27,9 @@ code at `recomp_0000_part06.c`.
 
 ## Window procedure details
 
-The keyboard array begins at `0x008ECD74`. Key-down sets a byte to `1` and
-resets the shared state word at `0x008ECE7C`; key-up changes an existing state
-to `3`. Escape only initiates shutdown when the executable's gate at
+The keyboard array begins at `0x008ECD74`. WM_KEYDOWN and WM_SYSKEYDOWN set a byte to `1` and
+reset the shared state word at `0x008ECE7C`; WM_KEYUP and WM_SYSKEYUP change
+an existing state to `3`. Escape only initiates shutdown when the executable's gate at
 `0x00424A14` is nonzero. The Android message IDs `0x8001` through `0x8003`
 reuse the game's move/down/up pointer-control paths without synthesizing
 Win32 mouse messages.

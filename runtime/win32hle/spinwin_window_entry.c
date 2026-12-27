@@ -96,7 +96,8 @@ SpinWinWindowAction spinwin_window_classify_message(uint32_t message)
     case 0x001CU: return SPINWIN_WINDOW_ACTIVATE;      /* WM_ACTIVATEAPP */
     case 0x0100U:                                     /* WM_KEYDOWN */
     case 0x0104U: return SPINWIN_WINDOW_KEY_DOWN;      /* WM_SYSKEYDOWN */
-    case 0x0101U: return SPINWIN_WINDOW_KEY_UP;        /* WM_KEYUP */
+    case 0x0101U:                                     /* WM_KEYUP */
+    case 0x0105U: return SPINWIN_WINDOW_KEY_UP;        /* WM_SYSKEYUP */
     case 0x0200U: return SPINWIN_WINDOW_MOUSE_MOVE;    /* WM_MOUSEMOVE */
     case 0x0201U: return SPINWIN_WINDOW_LEFT_DOWN;     /* WM_LBUTTONDOWN */
     case 0x0202U: return SPINWIN_WINDOW_LEFT_UP;       /* WM_LBUTTONUP */

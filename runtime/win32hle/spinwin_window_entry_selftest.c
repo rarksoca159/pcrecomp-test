@@ -36,6 +36,8 @@ int main(void)
           SPINWIN_WINDOW_KEY_DOWN);
     check("WM_KEYUP", spinwin_window_classify_message(0x0101U) ==
           SPINWIN_WINDOW_KEY_UP);
+    check("WM_SYSKEYUP", spinwin_window_classify_message(0x0105U) ==
+          SPINWIN_WINDOW_KEY_UP);
     check("WM_MOUSEMOVE", spinwin_window_classify_message(0x0200U) ==
           SPINWIN_WINDOW_MOUSE_MOVE);
     check("WM_LBUTTONDOWN", spinwin_window_classify_message(0x0201U) ==
@@ -69,7 +71,7 @@ int main(void)
           spinwin_window_frame_delay(UINT32_MAX - 1U, 0U) == 2U);
 
     if (failures == 0) {
-        puts("Spin & Win window-entry tests: 23 passed");
+        puts("Spin & Win window-entry tests: 24 passed");
         return 0;
     }
     printf("Spin & Win window-entry tests: %d failed\n", failures);
