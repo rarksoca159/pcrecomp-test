@@ -48,3 +48,34 @@ while retaining those established helpers.
 32-bit capacity arithmetic, the original byte-order conversion, and the
 raw-buffer 16-bit result rule. The Android CMake target includes the new HLE
 source, and CI builds and runs its isolated strict-C11 test.
+
+
+## Five typed and string readers (0x0040FC50–0x0040FE00)
+
+The next five consecutive entry points are now expressed as readable HLE C
+adapters in spinwin_resource_reader_entry.c:
+
+- sub_0040FC50 reads one 32-bit integer. For ordinary stream descriptors,
+  0x008ED57C == 1 reverses the four bytes after the read. The raw-buffer path
+  reads the dword directly and does not run that conversion.
+- sub_0040FCC0 reads four bytes as an IEEE-754 single-precision value and
+  pushes it onto the guest x87 stack. The raw path loads the float directly
+  from the buffer; the stream path uses the existing 0x00414D74 reader.
+- sub_0040FD00 reads a 32-bit integer without the format-1 conversion.
+  Its raw and generic-stream paths otherwise mirror the dword reader.
+- sub_0040FD40 reads a NUL-terminated string into the original stack-local
+  buffer and passes it to 0x004101F0. The latter delegates to 0x0041C4DC,
+  which measures, allocates, and copies the string. This wrapper discards the
+  helper's returned pointer.
+- sub_0040FE00 copies a NUL-terminated stream string, including its final
+  zero byte, into the caller's destination. The generic-stream path reads one
+  byte at a time through 0x00414D74; the raw path advances the shared buffer
+  cursor directly.
+
+The adapters retain the original cdecl stack behavior and preserve the
+raw-stream sentinel 0x00101010. The isolated strict-C11 test now covers
+four-byte byte reversal, 32-bit cursor wrap, and the byte-register behavior
+used by the string readers, in addition to the previous buffer-growth and
+16-bit tests. The 0x0040FE00 adapter includes a 1 MiB host-side stop guard for
+malformed unterminated input; the PE routine itself has no explicit
+destination-length argument.

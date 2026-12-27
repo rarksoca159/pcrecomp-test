@@ -28,6 +28,7 @@
 #define VA_BUFFER_GROW    UINT32_C(0x004101C0)
 #define VA_STREAM_CLOSE   UINT32_C(0x004101E0)
 #define VA_STREAM_READ    UINT32_C(0x00414D74)
+#define VA_STRING_DUP     UINT32_C(0x004101F0)
 
 static uint32_t reader_stack_argument(uint32_t entry_esp, uint32_t index)
 {
@@ -289,4 +290,396 @@ uint32_t spinwin_resource_raw_word_result(
     uint32_t position_after_read, uint16_t word)
 {
     return (position_after_read & UINT32_C(0xFFFF0000)) | (uint32_t)word;
+}
+
+
+/*
+ * The five following entries are the typed/string readers immediately after
+ * 0040FBF0. They deliberately call the original fread-like and string-copy
+ * helpers instead of reimplementing their file-descriptor semantics.
+ */
+
+static uint32_t reader_read_stream_bytes(
+    uint32_t stream, uint32_t destination, uint32_t byte_count)
+{
+    const uint32_t args[4] = { destination, byte_count, 1U, stream };
+    return reader_call_guest(VA_STREAM_READ, 4, args);
+}
+
+static int reader_read_raw_dword(
+    uint32_t *position_out, uint32_t *address_out, uint32_t *value_out)
+{
+    uint32_t position, base, address, next;
+
+    if (!hle_vm_accessible(STREAM_READ_POS, 4U) ||
+        !hle_vm_accessible(STREAM_BUFFER, 4U))
+        return 0;
+
+    position = MEM32(STREAM_READ_POS);
+    base = MEM32(STREAM_BUFFER);
+    if (base == 0U || base > UINT32_MAX - position)
+        return 0;
+
+    address = base + position;
+    if (!hle_vm_accessible(address, 4U))
+        return 0;
+
+    *value_out = MEM32(address);
+    next = spinwin_resource_advance_position(position, 4U);
+    MEM32(STREAM_READ_POS) = next;
+
+    if (position_out) *position_out = position;
+    if (address_out) *address_out = address;
+    return 1;
+}
+
+/* Read one byte through the raw-buffer cursor; AL is loaded from the buffer. */
+static int reader_read_raw_byte(uint8_t *byte_out, uint32_t *eax_out)
+{
+    uint32_t position, base, address, next;
+    uint8_t byte;
+
+    if (!hle_vm_accessible(STREAM_READ_POS, 4U) ||
+        !hle_vm_accessible(STREAM_BUFFER, 4U))
+        return 0;
+
+    position = MEM32(STREAM_READ_POS);
+    base = MEM32(STREAM_BUFFER);
+    if (base == 0U || base > UINT32_MAX - position)
+        return 0;
+
+    address = base + position;
+    if (!hle_vm_accessible(address, 1U))
+        return 0;
+
+    byte = MEM8(address);
+    next = spinwin_resource_advance_position(position, 1U);
+    MEM32(STREAM_READ_POS) = next;
+
+    if (byte_out) *byte_out = byte;
+    /* The native code reloads EAX with the buffer base before each MOV AL. */
+    if (eax_out) *eax_out = spinwin_resource_string_byte_result(base, byte);
+    return 1;
+}
+
+/*
+ * The generic-stream string readers use a one-byte fread into a temporary
+ * guest-stack byte, then copy AL to the destination.
+ */
+static int reader_read_stream_byte(
+    uint32_t stream, uint32_t temporary, uint8_t *byte_out,
+    uint32_t *eax_out)
+{
+    uint32_t read_result;
+
+    if (!hle_vm_accessible(temporary, 1U))
+        return 0;
+
+    read_result = reader_read_stream_bytes(stream, temporary, 1U);
+    if (byte_out) *byte_out = MEM8(temporary);
+    if (eax_out)
+        *eax_out = spinwin_resource_string_byte_result(
+            read_result, MEM8(temporary));
+    return 1;
+}
+
+/* 0040FC50: read a 32-bit integer; format 1 reverses bytes on file streams. */
+void sub_0040FC50(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t value = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FC50));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        uint32_t position = 0U, address = 0U;
+        if (reader_read_raw_dword(&position, &address, &value)) {
+            g_eax = value;
+            g_ecx = address;
+            _flag_a = position;
+            _flag_b = 4U;
+            _cf = (uint32_t)(spinwin_resource_advance_position(position, 4U) < position);
+            _flag_k = FK_ADD;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        const uint32_t destination = entry_esp + 4U;
+        uint32_t format = 0U;
+
+        if (entry_esp <= UINT32_MAX - 4U &&
+            hle_vm_accessible(destination, 4U))
+            (void)reader_read_stream_bytes(stream, destination, 4U);
+
+        if (hle_vm_accessible(STREAM_MODE, 4U))
+            format = MEM32(STREAM_MODE);
+        value = hle_vm_accessible(destination, 4U) ? MEM32(destination) : 0U;
+
+        if (format == 1U) {
+            const uint32_t last_byte = (value >> 24) & 0xFFU;
+            g_eax = spinwin_resource_dword_after_byte_order(value, 1);
+            _flag_a = g_eax - last_byte;
+            _flag_b = last_byte;
+            _cf = (uint32_t)(g_eax < _flag_a);
+            _flag_k = FK_ADD;
+        } else {
+            g_eax = value;
+            _flag_a = format;
+            _flag_b = 1U;
+            _cf = (uint32_t)(format < 1U);
+            _flag_k = FK_CMP;
+        }
+    }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 0040FCC0: read a 32-bit IEEE float and push it onto the guest x87 stack. */
+void sub_0040FCC0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t bits = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FCC0));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        uint32_t position = 0U, address = 0U;
+        if (reader_read_raw_dword(&position, &address, &bits)) {
+            g_eax = position;
+            g_ecx = address;
+            _flag_a = position;
+            _flag_b = 4U;
+            _cf = (uint32_t)(spinwin_resource_advance_position(position, 4U) < position);
+            _flag_k = FK_ADD;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        const uint32_t destination = entry_esp + 4U;
+        if (entry_esp <= UINT32_MAX - 4U &&
+            hle_vm_accessible(destination, 4U))
+            g_eax = reader_read_stream_bytes(stream, destination, 4U);
+        if (hle_vm_accessible(destination, 4U))
+            bits = MEM32(destination);
+
+        /* The lifted path leaves EAX as fread's item-count result. */
+        _flag_a = entry_esp - 0x10U;
+        _flag_b = 0x10U;
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    }
+
+    {
+        union {
+            uint32_t bits;
+            float value;
+        } converted;
+        converted.bits = bits;
+        fp_push(converted.value);
+    }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 0040FD00: read a 32-bit integer without applying the format-1 byte order. */
+void sub_0040FD00(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t value = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FD00));
+    mach_enter();
+
+    if (stream == RAW_STREAM_TAG) {
+        uint32_t position = 0U, address = 0U;
+        if (reader_read_raw_dword(&position, &address, &value)) {
+            g_eax = value;
+            g_ecx = address;
+            _flag_a = position;
+            _flag_b = 4U;
+            _cf = (uint32_t)(spinwin_resource_advance_position(position, 4U) < position);
+            _flag_k = FK_ADD;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        const uint32_t destination = entry_esp + 4U;
+        if (entry_esp <= UINT32_MAX - 4U &&
+            hle_vm_accessible(destination, 4U))
+            (void)reader_read_stream_bytes(stream, destination, 4U);
+        g_eax = hle_vm_accessible(destination, 4U) ? MEM32(destination) : 0U;
+
+        _flag_a = entry_esp - 0x10U;
+        _flag_b = 0x10U;
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * 0040FD40: consume a NUL-terminated string and pass it to 004101F0.
+ * The original allocates a 0x204-byte frame. The raw path uses a 0x200-byte
+ * local buffer; the generic path uses a 0x100-byte local buffer and a nearby
+ * one-byte fread temporary. The string-copy helper's returned pointer is
+ * not consumed by this wrapper.
+ */
+void sub_0040FD40(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const int raw_stream = (stream == RAW_STREAM_TAG);
+    const uint32_t buffer_size = raw_stream ? 0x200U : 0x100U;
+    const uint32_t buffer = entry_esp - (raw_stream ? 0x200U : 0x100U);
+    const uint32_t temporary = entry_esp - 0x201U;
+    uint32_t length = 0U;
+    uint32_t helper_result = 0U;
+    uint8_t byte = 0U;
+    uint32_t read_eax = 0U;
+    int terminated = 0;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FD40));
+    mach_enter();
+
+    g_edi = stream;
+
+    if (entry_esp >= 0x201U &&
+        hle_vm_accessible(buffer, buffer_size) &&
+        (raw_stream || hle_vm_accessible(temporary, 1U))) {
+        while (length < buffer_size) {
+            const int ok = raw_stream
+                ? reader_read_raw_byte(&byte, &read_eax)
+                : reader_read_stream_byte(stream, temporary, &byte, &read_eax);
+            if (!ok)
+                break;
+
+            MEM8(buffer + length) = byte;
+            ++length;
+            if (byte == 0U) {
+                terminated = 1;
+                break;
+            }
+        }
+    }
+
+    if (terminated) {
+        const uint32_t args[1] = { buffer };
+        helper_result = reader_call_guest(VA_STRING_DUP, 1, args);
+    }
+
+    g_eax = helper_result;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+
+    /* Native epilogue: POP EDI, POP ESI, ADD ESP, 0x204, RET. */
+    _flag_a = entry_esp - 0x204U;
+    _flag_b = 0x204U;
+    _cf = (uint32_t)(entry_esp < _flag_a);
+    _flag_k = FK_ADD;
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * 0040FE00: copy a NUL-terminated string from a stream to caller storage.
+ * There is no length parameter in the original ABI; the one-megabyte guard
+ * only prevents a corrupt unterminated resource from trapping the HLE loop.
+ */
+void sub_0040FE00(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    const uint32_t destination = reader_stack_argument(entry_esp, 1U);
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const int raw_stream = (stream == RAW_STREAM_TAG);
+    const uint32_t temporary = entry_esp + 0x0CU;
+    uint32_t output = destination;
+    uint32_t read_eax = 0U;
+    uint32_t copied = 0U;
+    uint8_t byte = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0040FE00));
+    mach_enter();
+
+    g_edi = stream;
+    g_ecx = destination;
+
+    while (copied < UINT32_C(0x00100000) &&
+           hle_vm_accessible(output, 1U)) {
+        const int ok = raw_stream
+            ? reader_read_raw_byte(&byte, &read_eax)
+            : reader_read_stream_byte(stream, temporary, &byte, &read_eax);
+        if (!ok)
+            break;
+
+        MEM8(output) = byte;
+        ++output;
+        ++copied;
+        g_eax = read_eax;
+        g_esi = output;
+
+        _flag_a = (uint32_t)byte << 24;
+        _flag_b = _flag_a;
+        _cf = 0U;
+        _flag_k = FK_NARROW(FK_TEST, 24);
+        if (byte == 0U)
+            break;
+    }
+
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* New pure helpers used by the typed and string readers above. */
+uint32_t spinwin_resource_dword_after_byte_order(
+    uint32_t value, int reverse_bytes)
+{
+    if (!reverse_bytes) return value;
+    return ((value & UINT32_C(0x000000FF)) << 24) |
+           ((value & UINT32_C(0x0000FF00)) << 8)  |
+           ((value & UINT32_C(0x00FF0000)) >> 8)  |
+           ((value & UINT32_C(0xFF000000)) >> 24);
+}
+
+uint32_t spinwin_resource_advance_position(
+    uint32_t position, uint32_t byte_count)
+{
+    return position + byte_count;
+}
+
+uint32_t spinwin_resource_string_byte_result(
+    uint32_t eax_before, uint8_t byte)
+{
+    return (eax_before & UINT32_C(0xFFFFFF00)) | (uint32_t)byte;
 }

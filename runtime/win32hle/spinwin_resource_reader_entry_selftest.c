@@ -38,8 +38,19 @@ int main(void)
     check("raw word load preserves a zero upper word",
           spinwin_resource_raw_word_result(0x00000002U, 0xBEEFU) == 0x0000BEEFU);
 
+    check("normal dword order is unchanged",
+          spinwin_resource_dword_after_byte_order(0x12345678U, 0) == 0x12345678U);
+    check("format-1 dword order reverses all four bytes",
+          spinwin_resource_dword_after_byte_order(0x12345678U, 1) == 0x78563412U);
+    check("format-1 dword reversal handles high-bit bytes",
+          spinwin_resource_dword_after_byte_order(0x80000001U, 1) == 0x01000080U);
+    check("raw cursor advance wraps as a 32-bit x86 offset",
+          spinwin_resource_advance_position(0xFFFFFFFEU, 4U) == 2U);
+    check("string byte load replaces AL and preserves EAX upper bits",
+          spinwin_resource_string_byte_result(0x12345600U, 0x7EU) == 0x1234567EU);
+
     if (failures == 0) {
-        puts("Spin & Win resource-reader tests: 11 passed");
+        puts("Spin & Win resource-reader tests: 16 passed");
         return 0;
     }
     printf("Spin & Win resource-reader tests: %d failed\n", failures);

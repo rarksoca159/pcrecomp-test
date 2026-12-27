@@ -13,4 +13,11 @@ uint32_t spinwin_resource_word_after_byte_order(
 uint32_t spinwin_resource_raw_word_result(
     uint32_t position_after_read, uint16_t word);
 
+uint32_t spinwin_resource_dword_after_byte_order(
+    uint32_t value, int reverse_bytes);
+uint32_t spinwin_resource_advance_position(
+    uint32_t position, uint32_t byte_count);
+uint32_t spinwin_resource_string_byte_result(
+    uint32_t eax_before, uint8_t byte);
+
 #endif
