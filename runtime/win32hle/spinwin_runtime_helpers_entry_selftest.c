@@ -1621,7 +1621,10 @@ static void test_resource_manager_initialize(void)
     write_u32(UINT32_C(0x008EE664), 0U);
 
     prepare_stack();
+    fprintf(stderr, "TRACE resource manager before call\\n");
     sub_004127B0();
+    fprintf(stderr, "TRACE resource manager after call esp=%08x eax=%08x calls=%u\\n",
+            g_esp, g_eax, call_count);
 
     check("resource manager initialization resets the active group and resolves an empty current resource",
           MEM32(RESOURCE_ACTIVE_ID) == UINT32_MAX &&
