@@ -1532,6 +1532,187 @@ static void test_frame_flip_entry_dispatches_primary_vtable(void)
     hle_vm_release(globals, UINT32_C(0x2000));
 }
 
+extern void sub_0040E9F0(void);
+
+static uint32_t g_windowed_present_blt_args[6];
+static uint32_t g_windowed_present_blt_calls;
+
+static void test_windowed_present_blt_capture(void)
+{
+    for (int i = 0; i < 6; ++i)
+        g_windowed_present_blt_args[i] = A32(i);
+    g_windowed_present_blt_calls++;
+    RET(UINT32_C(0x12345678), 6);
+}
+
+static void test_windowed_present_entry_blits_backbuffer_to_client_rect(void)
+{
+    const uint32_t globals = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    const uint32_t iat_page = hle_vm_reserve(UINT32_C(0x0041D000), UINT32_C(0x1000));
+    uint32_t *guest_stack = NULL;
+    uint32_t *private_vtable = NULL;
+    uint8_t *title = NULL;
+    uint32_t front = 0U, back = 0U, window = 0U, stack_va = 0U;
+    uint32_t original_vtable = 0U, capture_blt = 0U;
+    surf_t *front_state = NULL, *back_state = NULL;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    static const win32hle_shim test_shims[] = {
+        { "SpinWinTest::BltCapture", test_windowed_present_blt_capture },
+        { 0, 0 }
+    };
+
+    ok("reserve guest globals for windowed present", globals == UINT32_C(0x008E0000));
+    ok("reserve the game's User32 import slots", iat_page == UINT32_C(0x0041D000));
+    if (globals == 0U || iat_page == 0U) {
+        if (globals != 0U) hle_vm_release(globals, UINT32_C(0x2000));
+        if (iat_page != 0U) hle_vm_release(iat_page, UINT32_C(0x1000));
+        return;
+    }
+
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    title = (uint8_t *)hle_alloc(32U);
+    ok("allocate windowed-present guest data", guest_stack != NULL && title != NULL);
+    if (guest_stack == NULL || title == NULL) goto cleanup_unlocked;
+    strcpy((char *)title, "present-test");
+
+    ok("register a Blt argument-capture shim", win32hle_register(test_shims) == 1);
+    capture_blt = hle_resolve("SpinWinTest::BltCapture");
+    ok("resolve the Blt capture shim", capture_blt != 0U);
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    front = surface(24, 20, 0);
+    back = surface(4, 3, 0);
+    front_state = hle_dd_surf(front);
+    back_state = hle_dd_surf(back);
+
+    {
+        const uint32_t create_args[12] = {
+            0U, UINT32_C(0x82), A(title), 0U,
+            7U, 9U, 4U, 3U, 0U, 0U, 0U, 0U
+        };
+        window = call("CreateWindowExA", 12, create_args);
+    }
+    ok("create test window with a nonzero screen origin", window != 0U);
+    ok("create primary and backbuffer surfaces",
+       front != 0U && back != 0U && front_state != NULL && back_state != NULL);
+
+    if (window != 0U && front_state != NULL && back_state != NULL &&
+        capture_blt != 0U) {
+        for (int y = 0; y < front_state->h; ++y)
+            for (int x = 0; x < front_state->w; ++x)
+                *pixel16(front_state, x, y) = UINT16_C(0xAAAA);
+        for (int y = 0; y < back_state->h; ++y)
+            for (int x = 0; x < back_state->w; ++x)
+                *pixel16(back_state, x, y) =
+                    (uint16_t)(UINT16_C(0x5000) + (uint16_t)(y * back_state->w + x));
+
+        MEM32(UINT32_C(0x008ECBA4)) = window;
+        MEM32(UINT32_C(0x008ECE80)) = back;
+        MEM32(UINT32_C(0x008ECF18)) = front;
+        MEM32(UINT32_C(0x0041D158)) = hle_resolve("GetClientRect");
+        MEM32(UINT32_C(0x0041D134)) = hle_resolve("ClientToScreen");
+
+        stack_va = A(guest_stack + 128);
+        MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+        g_esp = stack_va;
+        sub_0040E9F0();
+
+        {
+            int copied = 1;
+            for (int y = 0; y < back_state->h; ++y)
+                for (int x = 0; x < back_state->w; ++x) {
+                    const uint16_t expected =
+                        (uint16_t)(UINT16_C(0x5000) + (uint16_t)(y * back_state->w + x));
+                    if (*pixel16(front_state, x + 7, y + 9) != expected)
+                        copied = 0;
+                }
+            ok("windowed present Blt copies backbuffer at the screen-space client origin",
+               copied);
+        }
+        ok("windowed present leaves pixels outside the client rectangle untouched",
+           *pixel16(front_state, 6, 9) == UINT16_C(0xAAAA) &&
+           *pixel16(front_state, 11, 9) == UINT16_C(0xAAAA) &&
+           *pixel16(front_state, 7, 8) == UINT16_C(0xAAAA) &&
+           *pixel16(front_state, 7, 12) == UINT16_C(0xAAAA));
+        ok("windowed present returns Blt's HRESULT and the original ret-4 stack shape",
+           g_eax == 0U && g_esp == stack_va + 4U && g_flag_k == FK_ADD);
+
+        /* Replace only slot +0x14 on a private vtable copy to verify the exact
+           destination RECT and all six arguments passed by the recovered code. */
+        original_vtable = MEM32(front);
+        private_vtable = (uint32_t *)hle_alloc(12U * sizeof(uint32_t));
+        ok("allocate a private primary-surface vtable",
+           private_vtable != NULL && original_vtable != 0U);
+        if (private_vtable != NULL && original_vtable != 0U) {
+            memcpy(private_vtable, hle_ptr(original_vtable),
+                   12U * sizeof(uint32_t));
+            private_vtable[5] = capture_blt;
+            MEM32(front) = A(private_vtable);
+            g_windowed_present_blt_calls = 0U;
+            g_esp = stack_va;
+            sub_0040E9F0();
+
+            {
+                const uint32_t rect = g_windowed_present_blt_args[1];
+                ok("windowed present dispatches Blt through vtable slot +0x14",
+                   g_windowed_present_blt_calls == 1U &&
+                   g_windowed_present_blt_args[0] == front &&
+                   g_windowed_present_blt_args[2] == back);
+                ok("windowed present passes screen RECT, NULL source RECT, DDBLT_WAIT and NULL effects",
+                   rect != 0U &&
+                   MEM32(rect) == 7U && MEM32(rect + 4U) == 9U &&
+                   MEM32(rect + 8U) == 11U && MEM32(rect + 12U) == 12U &&
+                   g_windowed_present_blt_args[3] == 0U &&
+                   g_windowed_present_blt_args[4] == UINT32_C(0x01000000) &&
+                   g_windowed_present_blt_args[5] == 0U);
+            }
+            ok("windowed present propagates the Blt return value",
+               g_eax == UINT32_C(0x12345678) && g_esp == stack_va + 4U);
+            MEM32(front) = original_vtable;
+        }
+    }
+
+    MEM32(UINT32_C(0x008ECBA4)) = 0U;
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    MEM32(UINT32_C(0x008ECF18)) = 0U;
+    MEM32(UINT32_C(0x0041D158)) = 0U;
+    MEM32(UINT32_C(0x0041D134)) = 0U;
+    if (window != 0U) {
+        const uint32_t args[1] = { window };
+        (void)call("DestroyWindow", 1, args);
+    }
+    if (front != 0U) {
+        const uint32_t args[1] = { front };
+        (void)call("IDirectDrawSurface::Release", 1, args);
+    }
+    if (back != 0U) {
+        const uint32_t args[1] = { back };
+        (void)call("IDirectDrawSurface::Release", 1, args);
+    }
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+cleanup_unlocked:
+    if (private_vtable != NULL) hle_free(private_vtable);
+    if (title != NULL) hle_free(title);
+    if (guest_stack != NULL) hle_free(guest_stack);
+    hle_vm_release(iat_page, UINT32_C(0x1000));
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -1553,6 +1734,7 @@ int main(void) {
     test_extended_blit_entry_wraps_real_backbuffer();
     test_mask_extended_blit_entry_wraps_real_backbuffer();
     test_frame_flip_entry_dispatches_primary_vtable();
+    test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
     test_surface_pool_release_entry_scans_all_64_records();

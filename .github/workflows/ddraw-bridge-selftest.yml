@@ -15,6 +15,7 @@ on:
       - "runtime/win32hle/spinwin_mask_blit_entry.c"
       - "runtime/win32hle/spinwin_mask_extended_blit_entry.c"
       - "runtime/win32hle/spinwin_frame_flip_entry.c"
+      - "runtime/win32hle/spinwin_windowed_present_entry.c"
       - "docs/analysis/manual_c/spinwin_flip_retry.h"
       - "docs/analysis/manual_c/test_spinwin_flip_retry.c"
       - "runtime/win32hle/spinwin_extended_blit_entry.c"
