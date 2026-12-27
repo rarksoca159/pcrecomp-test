@@ -128,6 +128,7 @@ static void g_GetDeviceCaps(void) {
         case 10: v = (uint32_t)(h > 0 ? h : 480); break;  /* VERTRES   */
         case 12: v = 32; break;                           /* BITSPIXEL */
         case 14: v = 1;  break;                           /* PLANES    */
+        case 88: case 90: v = 96; break;                /* LOGPIXELSX/Y */
         case 104: v = 0; break;                           /* SIZEPALETTE: not a palette device */
         case 38: v = 0;  break;                           /* RASTERCAPS: no RC_PALETTE */
         default: v = 0;  break;

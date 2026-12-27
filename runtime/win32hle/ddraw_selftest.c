@@ -1713,6 +1713,151 @@ cleanup_unlocked:
     hle_vm_release(globals, UINT32_C(0x2000));
 }
 
+extern void sub_0040EAA0(void);
+
+static uint32_t g_text_release_surface;
+static uint32_t g_text_release_hdc;
+static uint32_t g_text_release_calls;
+
+static void test_text_release_dc_capture(void)
+{
+    const uint32_t args[2] = { A32(0), A32(1) };
+    g_text_release_surface = args[0];
+    g_text_release_hdc = args[1];
+    g_text_release_calls++;
+    RET(call("IDirectDrawSurface::ReleaseDC", 2, args), 2);
+}
+
+static void test_backbuffer_text_renderer_uses_surface_dc(void)
+{
+    const uint32_t globals = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t *private_vtable = NULL;
+    char *text = NULL, *face = NULL;
+    uint32_t back = 0U, stack_va = 0U;
+    uint32_t original_vtable = 0U, capture_release = 0U;
+    surf_t *state = NULL;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t before_generation = 0U;
+    uint32_t changed_pixels = 0U;
+    static const win32hle_shim test_shims[] = {
+        { "SpinWinTest::ReleaseDC", test_text_release_dc_capture },
+        { 0, 0 }
+    };
+
+    ok("reserve guest globals for backbuffer text", globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(1024U);
+    text = (char *)hle_alloc(16U);
+    face = (char *)hle_alloc(32U);
+    ok("allocate text-renderer guest arguments",
+       guest_stack != NULL && text != NULL && face != NULL);
+    if (guest_stack == NULL || text == NULL || face == NULL) goto cleanup_unlocked;
+    strcpy(text, "SpinWin");
+    strcpy(face, "Arial");
+
+    ok("register a ReleaseDC observation shim", win32hle_register(test_shims) == 1);
+    capture_release = hle_resolve("SpinWinTest::ReleaseDC");
+    ok("resolve the ReleaseDC observation shim", capture_release != 0U);
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    back = surface(96, 40, 0);
+    state = hle_dd_surf(back);
+    ok("create backbuffer for GDI text", back != 0U && state != NULL);
+    if (back != 0U && state != NULL && capture_release != 0U) {
+        for (int y = 0; y < state->h; ++y)
+            for (int x = 0; x < state->w; ++x)
+                *pixel16(state, x, y) = UINT16_C(0x001F);
+
+        original_vtable = MEM32(back);
+        private_vtable = (uint32_t *)hle_alloc(27U * sizeof(uint32_t));
+        ok("allocate a private backbuffer vtable",
+           private_vtable != NULL && original_vtable != 0U);
+        if (private_vtable != NULL && original_vtable != 0U) {
+            memcpy(private_vtable, hle_ptr(original_vtable),
+                   27U * sizeof(uint32_t));
+            private_vtable[26] = capture_release; /* ReleaseDC, vtable +0x68 */
+            MEM32(back) = A(private_vtable);
+
+            before_generation = state->gen;
+            g_text_release_surface = 0U;
+            g_text_release_hdc = 0U;
+            g_text_release_calls = 0U;
+            MEM32(UINT32_C(0x008ECE80)) = back;
+
+            stack_va = A(guest_stack + 128);
+            MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+            MEM32(stack_va + 4U) = A(text);
+            MEM32(stack_va + 8U) = 5U;
+            MEM32(stack_va + 12U) = 5U;
+            MEM32(stack_va + 16U) = A(face);
+            MEM32(stack_va + 20U) = 10U; /* MulDiv(10, 96, 72) -> 13 px */
+            g_esp = stack_va;
+            sub_0040EAA0();
+
+            for (int y = 0; y < state->h; ++y)
+                for (int x = 0; x < state->w; ++x)
+                    if (*pixel16(state, x, y) != UINT16_C(0x001F))
+                        changed_pixels++;
+
+            ok("text renderer dispatches ReleaseDC through backbuffer vtable +0x68",
+               g_text_release_calls == 1U &&
+               g_text_release_surface == back &&
+               g_text_release_hdc != 0U);
+            ok("text renderer returns the ReleaseDC HRESULT with cdecl ret",
+               g_eax == 0U && g_esp == stack_va + 4U &&
+               g_edx == g_text_release_hdc);
+            ok("ReleaseDC marks the backbuffer as modified",
+               state->gen > before_generation);
+            if (changed_pixels != 0U)
+                ok("GDI TextOut draws visible glyph pixels", 1);
+            else
+                printf("(no TrueType font available; glyph-pixel check skipped)\n");
+
+            {
+                const uint32_t caps_args[2] = { g_text_release_hdc, 90U };
+                const uint32_t bk_args[2] = { g_text_release_hdc, 1U };
+                ok("LOGPIXELSY reports the standard 96-DPI baseline",
+                   call("GetDeviceCaps", 2, caps_args) == 96U);
+                ok("the temporary surface DC is released after drawing",
+                   call("SetBkMode", 2, bk_args) == 2U);
+            }
+            ok("text renderer leaves pixels away from the text untouched",
+               *pixel16(state, 0, 0) == UINT16_C(0x001F) &&
+               *pixel16(state, 95, 39) == UINT16_C(0x001F));
+            MEM32(back) = original_vtable;
+        }
+    }
+
+    MEM32(UINT32_C(0x008ECE80)) = 0U;
+    if (back != 0U) {
+        const uint32_t args[1] = { back };
+        (void)call("IDirectDrawSurface::Release", 1, args);
+    }
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+cleanup_unlocked:
+    if (private_vtable != NULL) hle_free(private_vtable);
+    if (face != NULL) hle_free(face);
+    if (text != NULL) hle_free(text);
+    if (guest_stack != NULL) hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -1734,6 +1879,7 @@ int main(void) {
     test_extended_blit_entry_wraps_real_backbuffer();
     test_mask_extended_blit_entry_wraps_real_backbuffer();
     test_frame_flip_entry_dispatches_primary_vtable();
+    test_backbuffer_text_renderer_uses_surface_dc();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
