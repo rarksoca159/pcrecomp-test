@@ -23,7 +23,6 @@ extern const char *hle_name(uint32_t va);
 /* Implemented by runtime/win32hle/spinwin_cursor_release_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_cursor_recenter_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_context_state_entry.c. */
-/* Implemented by runtime/win32hle/spinwin_context_state_entry.c. */
 
 void sub_0040EE60(void) {
     int _fpu_cmp = 0;
