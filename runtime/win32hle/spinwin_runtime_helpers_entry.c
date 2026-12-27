@@ -3563,7 +3563,6 @@ static void spinwin_resource_draw_animated(uint32_t entry_esp,
     const int nargs = (draw_target == SPINWIN_DRAW_AFFINE ||
                        draw_target == SPINWIN_DRAW_TILE_MASKED) ? 9 : 8;
     g_eax = hle_call_guest(draw_target, nargs, args);
-    RECOMP_FLAGS_IN();
 }
 
 /* sub_00412E00: draw one interpolated resource frame with optional affine path. */
@@ -3589,6 +3588,8 @@ void sub_00412E00(void)
                 ? SPINWIN_DRAW_AFFINE : SPINWIN_DRAW_SPRITE;
         (void)texture_offset;
         spinwin_resource_draw_animated(entry_esp, target, 1);
+        RECOMP_FLAGS_IN();
+        RECOMP_FLAGS_IN();
     } else {
         g_eax = 0U;
     }
@@ -3614,6 +3615,7 @@ void sub_00412FC0(void)
     if (stack_range(entry_esp, 32U)) {
         spinwin_resource_draw_animated(entry_esp, SPINWIN_DRAW_TILE_AFFINE,
                                        0);
+        RECOMP_FLAGS_IN();
     } else {
         g_eax = 0U;
     }
@@ -3696,7 +3698,6 @@ static void spinwin_resource_draw_indexed(uint32_t entry_esp,
         MEM32(glyph + 8U), MEM32(glyph + 0x0CU)
     };
     g_eax = hle_call_guest(SPINWIN_DRAW_TILE_SIMPLE, 7, args);
-    RECOMP_FLAGS_IN();
 }
 
 /* sub_004132E0: draw an indexed frame at an explicit origin. */
@@ -3707,6 +3708,7 @@ void sub_004132E0(void)
     RECOMP_ENTER(UINT32_C(0x004132E0));
     mach_enter();
     spinwin_resource_draw_indexed(entry_esp, 0);
+    RECOMP_FLAGS_IN();
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
@@ -3720,6 +3722,7 @@ void sub_00413320(void)
     RECOMP_ENTER(UINT32_C(0x00413320));
     mach_enter();
     spinwin_resource_draw_indexed(entry_esp, 1);
+    RECOMP_FLAGS_IN();
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
