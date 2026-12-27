@@ -124,6 +124,8 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/spinwin_display_transition_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_pixel_format.c
     ${SPINWIN_HLE_DIR}/spinwin_pixel_format_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_pixel_convert.c
+    ${SPINWIN_HLE_DIR}/spinwin_pixel_convert_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_resource_reader_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_window_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_windowed_present_entry.c
