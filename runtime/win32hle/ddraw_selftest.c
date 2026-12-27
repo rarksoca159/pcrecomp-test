@@ -38,6 +38,7 @@ void sub_0040E210(void);
 void sub_0040ED90(void);
 void sub_0040EE20(void);
 void sub_0040EE30(void);
+void sub_0040EE40(void);
 void sub_0040ED50(void);
 
 static uint32_t g_dd;
@@ -2525,6 +2526,7 @@ static void test_context_state_sentinel_sets_all_bits(void)
     uint32_t *guest_stack = NULL;
     uint32_t stack_va = 0U;
     uint32_t saved_state;
+    uint32_t saved_mask;
     uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
     uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
     uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
@@ -2547,6 +2549,7 @@ static void test_context_state_sentinel_sets_all_bits(void)
     saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
     saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
     saved_state = MEM32(UINT32_C(0x008ECB80));
+    saved_mask = MEM32(UINT32_C(0x008ECE7C));
 
     stack_va = A(guest_stack + 16);
     MEM32(stack_va) = UINT32_C(0xDEADC0DE);
@@ -2628,7 +2631,56 @@ static void test_context_state_sentinel_sets_all_bits(void)
        g_flag_b == UINT32_C(0x10293847) &&
        g_flag_cf == 1U);
 
+    /* sub_0040EE40 exposes the configured input mask only while the
+     * context-state sentinel is clear. It returns the mask in EAX, reloads
+     * ECX with that mask, and publishes the final AND flags.
+     */
+    {
+        const uint32_t input_mask = UINT32_C(0xA5A50F0F);
+
+        MEM32(UINT32_C(0x008ECE7C)) = input_mask;
+        MEM32(UINT32_C(0x008ECB80)) = 0U;
+        g_eax = UINT32_C(0x11112222);
+        g_ecx = UINT32_C(0x33334444);
+        g_edx = UINT32_C(0x55556666);
+        g_ebx = UINT32_C(0x77778888);
+        g_esi = UINT32_C(0x9999AAAA);
+        g_edi = UINT32_C(0xBBBBCCCC);
+        g_ebp = UINT32_C(0xDDDDEEEE);
+        g_esp = stack_va;
+
+        sub_0040EE40();
+        ok("input mask is returned while context sentinel is clear",
+           g_eax == input_mask && g_ecx == input_mask);
+        ok("input-mask query preserves other registers and uses plain RET",
+           g_edx == UINT32_C(0x55556666) &&
+           g_ebx == UINT32_C(0x77778888) &&
+           g_esi == UINT32_C(0x9999AAAA) &&
+           g_edi == UINT32_C(0xBBBBCCCC) &&
+           g_ebp == UINT32_C(0xDDDDEEEE) &&
+           g_esp == stack_va + 4U);
+        ok("input-mask query publishes AND flags",
+           g_flag_k == FK_TEST &&
+           g_flag_a == input_mask &&
+           g_flag_b == input_mask &&
+           g_flag_cf == 0U);
+
+        /* Any nonzero context-state value gates the mask, not just -1. */
+        MEM32(UINT32_C(0x008ECB80)) = UINT32_C(0x00000080);
+        g_esp = stack_va;
+        sub_0040EE40();
+        ok("nonzero context state suppresses the input mask",
+           g_eax == 0U && g_ecx == input_mask);
+        ok("suppressed result publishes zero-result AND flags",
+           g_flag_k == FK_TEST &&
+           g_flag_a == 0U &&
+           g_flag_b == input_mask &&
+           g_flag_cf == 0U &&
+           g_esp == stack_va + 4U);
+    }
+
     MEM32(UINT32_C(0x008ECB80)) = saved_state;
+    MEM32(UINT32_C(0x008ECE7C)) = saved_mask;
     g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
     g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
     g_edi = saved_edi; g_ebp = saved_ebp;

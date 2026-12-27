@@ -23,34 +23,7 @@ extern const char *hle_name(uint32_t va);
 /* Implemented by runtime/win32hle/spinwin_cursor_release_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_cursor_recenter_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_context_state_entry.c. */
-void sub_0040EE40(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0040EE40u);
-
-L_0040EE40:
-    eax = MEM32(0x8ECB80); /* 0x0040EE40: mov eax, dword ptr [0x8ecb80] */
-    ecx = MEM32(0x8ECE7C); /* 0x0040EE45: mov ecx, dword ptr [0x8ece7c] */
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(eax);
-    _cf = (eax) != 0;
-    eax = (uint32_t)(-(int32_t)eax); /* 0x0040EE4B: neg eax */
-    _flag_k = FK_CMP;
-    { uint32_t _sa = eax, _sb = eax, _sc = _cf; /* 0x0040EE4D: sbb eax, eax */
-      eax = _sc ? 0xFFFFFFFFu : 0;
-      _flag_a = recomp_flags_sbb(_sa, _sb, _sc); _flag_b = 0;
-      _flag_k = FK_EFLAGS; _cf = _flag_a & 1u; }
-    eax = ~eax; /* 0x0040EE4F: not eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(ecx);
-    eax = eax & ecx; /* 0x0040EE51: and eax, ecx */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0040EE53: ret  */
-
-}
+/* Implemented by runtime/win32hle/spinwin_context_state_entry.c. */
 
 void sub_0040EE60(void) {
     int _fpu_cmp = 0;
