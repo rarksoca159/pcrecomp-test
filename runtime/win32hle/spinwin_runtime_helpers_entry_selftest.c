@@ -2297,6 +2297,7 @@ static void test_resource_package_reload_entry(void)
 
 static void test_resource_object_lifecycle(void)
 {
+    const uint32_t original_esi = g_esi;
     reset_calls();
     prepare_stack();
     sub_00413E90();
@@ -2327,6 +2328,7 @@ static void test_resource_object_lifecycle(void)
           g_eax == OBJECT_VA);
     check("resource object constructor preserves ESI and balances the caller stack",
           g_esi == UINT32_C(0xABCDEF12) && g_esp == STACK_VA + 4U);
+    g_esi = original_esi;
 }
 
 
