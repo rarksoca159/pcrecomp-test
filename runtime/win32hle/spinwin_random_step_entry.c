@@ -5,6 +5,7 @@
 #include "win32hle.h"
 
 #include <stdint.h>
+#include <string.h>
 
 #define SPINWIN_RANDOM_TABLE       UINT32_C(0x008ECCC8)
 #define SPINWIN_RANDOM_COUNTER     UINT32_C(0x008ECD54)
@@ -90,9 +91,9 @@ void sub_0040F2B0(void)
     if (value_address != 0U) {
         const uint64_t bits = ((uint64_t)high_word << 32) | low_word;
         double fraction;
-        __builtin_memcpy(&fraction, &bits, sizeof fraction);
-        fp_push(fraction);
-        _ST(0) -= 1.0; /* PE constant at 0x0041D448 is exactly 1.0. */
+        memcpy(&fraction, &bits, sizeof fraction);
+        fp_push_impl(g_st, &g_fp_top, fraction);
+        g_st[0] -= 1.0; /* PE constant at 0x0041D448 is exactly 1.0. */
     }
 
     mach_leave();

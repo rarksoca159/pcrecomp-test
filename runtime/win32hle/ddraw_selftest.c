@@ -3563,7 +3563,7 @@ static void test_spinwin_random_step_text_copy_escape_gate(void)
            g_esp == stack_va + 4U);
         ok("F2B0 returns the expected x87 fraction",
            g_fp_top == fp_before + 1);
-        actual_fraction = fp_pop();
+        actual_fraction = fp_pop_impl(g_st, &g_fp_top);
         ok("F2B0 x87 result matches the PE's subtract-one step",
            actual_fraction == expected_fraction &&
            g_fp_top == fp_before);
@@ -3582,7 +3582,7 @@ static void test_spinwin_random_step_text_copy_escape_gate(void)
     ok("F2B0 wraps both zero indices to slot 16",
        MEM32(UINT32_C(0x008ECD54)) == 16U &&
        MEM32(UINT32_C(0x008ECD58)) == 16U);
-    (void)fp_pop();
+    (void)fp_pop_impl(g_st, &g_fp_top);
 
     /* Non-NULL F350 input copies the whole string, including the NUL byte. */
     {
