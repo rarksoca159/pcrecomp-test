@@ -2692,6 +2692,8 @@ static void test_overlap_safe_memory_move(void)
     check("memmove returns with a balanced cdecl stack",
           g_esp == STACK_VA + 4U);
 
+    for (uint32_t i = 0U; i < 24U; ++i)
+        guest_ptr(UINT32_C(0x00920A00))[i] = (uint8_t)i;
     prepare_stack();
     write_u32(STACK_VA + 4U, UINT32_C(0x00920A00));
     write_u32(STACK_VA + 8U, UINT32_C(0x00920A04));
