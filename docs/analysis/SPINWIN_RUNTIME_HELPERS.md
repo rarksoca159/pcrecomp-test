@@ -1,8 +1,8 @@
 # Spin & Win runtime helpers: sub_00411420–sub_004115D0
 
-This batch reconstructs the next ten consecutive entry points in PE address
-order. The generated instruction bodies are replaced by Android HLE C
-implementations and portable helper functions.
+This note records two consecutive ten-entry reconstruction batches in PE
+address order. Their generated instruction bodies are replaced by Android HLE
+C implementations and portable helper functions.
 
 ## Function-by-function recovery
 
@@ -51,9 +51,9 @@ implementations and portable helper functions.
 19. **sub_004115C0 — table D cleanup callback.** Uses the same per-record
     payload and backing-array cleanup as the earlier table callbacks.
 20. **sub_004115D0 — selected table-B record teardown.** Resolves the current
-    record using the signed index at table offset `+0x0C). It clears the
-    shared active-object pointer at `0x008EDE58) when it names the nested
-    object at record offset `+8), releases nested allocations at object
+    record using the signed index at table offset `+0x0C`. It clears the
+    shared active-object pointer at `0x008EDE58` when it names the nested
+    object at record offset `+8`, releases nested allocations at object
     offsets `+0x14` and `+0x18`, frees the nested object, then removes the
     record. Record removal frees the payload at record offset `+0`, shifts
     later 16-byte records left, decrements the count, and decrements the
