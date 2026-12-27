@@ -3493,44 +3493,7 @@ L_004110AA:
 
 }
 
-void sub_004110D0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004110D0u);
-
-L_004110D0:
-    PUSH32(esp, ecx); /* 0x004110D0: push ecx */
-    eax = MEM32(esp + 0x14); /* 0x004110D1: mov eax, dword ptr [esp + 0x14] */
-    ecx = MEM32(esp + 0x10); /* 0x004110D5: mov ecx, dword ptr [esp + 0x10] */
-    PUSH32(esp, 0); /* 0x004110D9: push 0 */
-    PUSH32(esp, eax); /* 0x004110DB: push eax */
-    eax = MEM32(esp + 0x10); /* 0x004110DC: mov eax, dword ptr [esp + 0x10] */
-    PUSH32(esp, 1); /* 0x004110E0: push 1 */
-    PUSH32(esp, 1); /* 0x004110E2: push 1 */
-    PUSH32(esp, 1); /* 0x004110E4: push 1 */
-    edx = esp + 0x20; /* 0x004110E6: lea edx, [esp + 0x20] */
-    PUSH32(esp, ecx); /* 0x004110EA: push ecx */
-    PUSH32(esp, edx); /* 0x004110EB: push edx */
-    PUSH32(esp, 1); /* 0x004110EC: push 1 */
-    ecx = esp + 0x20; /* 0x004110EE: lea ecx, [esp + 0x20] */
-    PUSH32(esp, eax); /* 0x004110F2: push eax */
-    PUSH32(esp, ecx); /* 0x004110F3: push ecx */
-    MEM32(esp + 0x28) = 0; /* 0x004110F4: mov dword ptr [esp + 0x28], 0 */
-    RECOMP_CALL(sub_004102B0); /* 0x004110FC: call 0x4102b0 */
-    RECOMP_FLAGS_IN();
-    eax = MEM32(esp + 0x28); /* 0x00411101: mov eax, dword ptr [esp + 0x28] */
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x2Cu);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 0x2Cu; /* 0x00411105: add esp, 0x2c */
-    _flag_k = FK_ADD;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00411108: ret  */
-
-}
-
+/* sub_004110D0 is reconstructed in runtime/win32hle/spinwin_pixel_convert_one_entry.c. */
 void sub_00411110(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
