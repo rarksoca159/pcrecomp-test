@@ -33,6 +33,21 @@ void sub_00410200(void)
         have_arguments = 1;
     }
 
+    if (have_arguments && format == 32U) {
+        /* The table permits index 24, but its byte is 0x90. The indirect
+         * jump reads 0xF824078A from 0x004104B8: this is not a color mode. */
+        g_eax = 24U;
+        g_ecx = UINT32_C(0x90);
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        mach_leave();
+        RECOMP_FLAGS_OUT();
+        RECOMP_ITAIL(UINT32_C(0xF824078A));
+        return;
+    }
+
     if (have_arguments) {
         packed = spinwin_pixel_format_pack_rgb(red, green, blue, format);
         g_eax = packed;
