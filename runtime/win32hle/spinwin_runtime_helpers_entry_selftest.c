@@ -2861,12 +2861,12 @@ static void test_crt_exception_runtime_helpers(void)
     write_u32(STACK_VA + 16U, out_index);
     write_u32(STACK_VA + 20U, out_boundary);
     sub_00414A47();
-    check("exception-range lookup handles the negative-count sentinel path",
-          call_count == 0U &&
+    check("exception-range lookup rejects the one-past-end negative-count result",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00416FA2) &&
           MEM32(out_index) == 5U &&
           MEM32(out_boundary) == 4U &&
-          g_eax == records + 5U * 0x14U &&
-          g_esp == STACK_VA + 4U);
+          g_eax == 0U && g_esp == STACK_VA + 4U);
 }
 
 static void test_crt_bounded_string_and_stream_helpers(void)
