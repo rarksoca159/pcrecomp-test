@@ -2,13 +2,17 @@
 
 ## Recovered behavior
 
-This zero-argument cdecl helper performs one operation:
+These two zero-argument cdecl helpers manage the same context-state word:
 
 ```c
+/* sub_0040EE20 */
 *(uint32_t *)0x008ECB80 = UINT32_MAX;
+
+/* sub_0040EE30 */
+*(uint32_t *)0x008ECB80 = 0;
 ```
 
-It marks the shared context-state word with the all-bits-one sentinel. It does not call an imported API, modify any general-purpose register, or change arithmetic flags. Its epilogue is an ordinary `ret`; the guest stack advances by four bytes for the return address only.
+The first marks the shared state with the all-bits-one sentinel; the companion clears it. Neither calls an imported API, modifies any general-purpose register, or changes arithmetic flags. Both end in an ordinary `ret`; the guest stack advances by four bytes for the return address only.
 
 ## Call-site context
 
@@ -16,4 +20,4 @@ It marks the shared context-state word with the all-bits-one sentinel. It does n
 
 ## Integration and validation
 
-The generated body is replaced by `runtime/win32hle/spinwin_context_state_entry.c`. The HLE selftest reserves the guest global region, sets the word to zero, calls the adapter, and verifies the sentinel value, preserved guest registers and flags, and plain cdecl return behavior. It also repeats the call to verify idempotence.
+The generated bodies are replaced by `runtime/win32hle/spinwin_context_state_entry.c`. The HLE selftest reserves the guest global region, checks both values, verifies preserved guest registers and flags, checks plain cdecl return behavior, and repeats both operations to verify idempotence.

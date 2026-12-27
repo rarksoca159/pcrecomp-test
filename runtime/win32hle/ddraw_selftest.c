@@ -37,6 +37,7 @@ void sub_0040E5E0(void);
 void sub_0040E210(void);
 void sub_0040ED90(void);
 void sub_0040EE20(void);
+void sub_0040EE30(void);
 void sub_0040ED50(void);
 
 static uint32_t g_dd;
@@ -2587,6 +2588,39 @@ static void test_context_state_sentinel_sets_all_bits(void)
     sub_0040EE20();
     ok("repeated calls leave the sentinel set",
        MEM32(UINT32_C(0x008ECB80)) == UINT32_MAX &&
+       g_esp == stack_va + 4U &&
+       g_eax == UINT32_C(0x11223344) &&
+       g_flag_k == FK_TEST &&
+       g_flag_a == UINT32_C(0x89ABCDEF) &&
+       g_flag_b == UINT32_C(0x10293847) &&
+       g_flag_cf == 1U);
+
+    /* The companion setter clears the word without touching the caller's
+     * register file or flag snapshots either. */
+    g_esp = stack_va;
+    sub_0040EE30();
+    ok("context-state clearer stores zero",
+       MEM32(UINT32_C(0x008ECB80)) == 0U);
+    ok("clearer preserves general registers and flags",
+       g_eax == UINT32_C(0x11223344) &&
+       g_ecx == UINT32_C(0x22334455) &&
+       g_edx == UINT32_C(0x33445566) &&
+       g_ebx == UINT32_C(0x44556677) &&
+       g_esi == UINT32_C(0x55667788) &&
+       g_edi == UINT32_C(0x66778899) &&
+       g_ebp == UINT32_C(0x778899AA) &&
+       g_flag_k == FK_TEST &&
+       g_flag_a == UINT32_C(0x89ABCDEF) &&
+       g_flag_b == UINT32_C(0x10293847) &&
+       g_flag_cf == 1U);
+    ok("clearer uses a plain cdecl return",
+       g_esp == stack_va + 4U);
+
+    /* Zero is also stable when the clearer is called more than once. */
+    g_esp = stack_va;
+    sub_0040EE30();
+    ok("repeated clear leaves state zero",
+       MEM32(UINT32_C(0x008ECB80)) == 0U &&
        g_esp == stack_va + 4U &&
        g_eax == UINT32_C(0x11223344) &&
        g_flag_k == FK_TEST &&

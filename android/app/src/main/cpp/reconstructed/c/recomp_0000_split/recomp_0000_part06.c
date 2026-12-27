@@ -23,21 +23,6 @@ extern const char *hle_name(uint32_t va);
 /* Implemented by runtime/win32hle/spinwin_cursor_release_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_cursor_recenter_entry.c. */
 /* Implemented by runtime/win32hle/spinwin_context_state_entry.c. */
-void sub_0040EE30(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0040EE30u);
-
-L_0040EE30:
-    MEM32(0x8ECB80) = 0; /* 0x0040EE30: mov dword ptr [0x8ecb80], 0 */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0040EE3A: ret  */
-
-}
-
 void sub_0040EE40(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
