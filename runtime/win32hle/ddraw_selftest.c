@@ -1616,7 +1616,7 @@ static void test_backbuffer_text_measure_returns_gdi_text_width(void)
 
     /* Establish the expected width through the same GDI APIs, independently
      * of the adapter being tested. */
-    get_dc = MEM32(private_vtable[0x44U / 4U]);
+    get_dc = private_vtable[0x44U / 4U];
     {
         const uint32_t args[2] = { back, A(hdc_out) };
         (void)hle_call_guest(get_dc, 2, args);
