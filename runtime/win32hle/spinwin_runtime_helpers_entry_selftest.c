@@ -1085,7 +1085,7 @@ static void test_named_resource_constructor(void)
     mock_descriptor_alloc_result = 0U;
     sub_00411C20();
     check("named resource constructor stores a null descriptor and skips path duplication on allocation failure",
-          call_count == 2U && calls[1][0] == ALLOC_VA &&
+          call_count == 2U && calls[1][0] == ALLOC_DESCRIPTOR_VA &&
           MEM32(MAP_ENTRY_VA + 8U) == 0U &&
           g_eax == 0U && g_esp == STACK_VA + 4U);
 }
