@@ -35,6 +35,7 @@ void sub_0040DFB0(void);
 void sub_0040E0E0(void);
 void sub_0040E5E0(void);
 void sub_0040E210(void);
+void sub_0040ED90(void);
 void sub_0040ED50(void);
 
 static uint32_t g_dd;
@@ -2369,6 +2370,151 @@ static void test_cursor_release_entry_restores_saved_pointer(void)
 }
 
 
+
+static void test_cursor_recenter_entry_tracks_delta_and_recenters(void)
+{
+    const uint32_t globals =
+        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t stack_va = 0U;
+    uint32_t class_va = 0U, title_va = 0U, hwnd = 0U;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t saved_enabled, saved_window, saved_width, saved_height;
+    uint32_t saved_delta_x, saved_delta_y;
+    int saved_cursor_x = 0, saved_cursor_y = 0;
+
+    ok("reserve globals for cursor-recenter helper",
+       globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(128U);
+    class_va = hle_guest_strdup("Static");
+    title_va = hle_guest_strdup("SpinWin cursor test");
+    ok("allocate cursor-recenter guest storage",
+       guest_stack != NULL && class_va != 0U && title_va != 0U);
+    if (guest_stack == NULL || class_va == 0U || title_va == 0U)
+        goto cleanup_unlocked;
+
+    {
+        const uint32_t create_args[12] = {
+            0U, class_va, title_va, UINT32_C(0x80000000),
+            120U, 80U, 320U, 240U, 0U, 0U, 0U, 0U
+        };
+        hwnd = call("CreateWindowExA", 12, create_args);
+    }
+    ok("create borderless HLE window for coordinate conversion", hwnd != 0U);
+    if (hwnd == 0U) goto cleanup_unlocked;
+
+    hle_input_position(&saved_cursor_x, &saved_cursor_y);
+    saved_enabled = MEM32(UINT32_C(0x008ECE88));
+    saved_window = MEM32(UINT32_C(0x008ECBA4));
+    saved_width = MEM32(UINT32_C(0x008ECBA8));
+    saved_height = MEM32(UINT32_C(0x008ECE84));
+    saved_delta_x = MEM32(UINT32_C(0x008ECF34));
+    saved_delta_y = MEM32(UINT32_C(0x008ECF30));
+
+    /* The function has no arguments. Leave a recognizable return address
+     * at entry ESP and verify the original eight-byte local frame is removed. */
+    stack_va = A(guest_stack + 16);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    MEM32(UINT32_C(0x008ECBA4)) = hwnd;
+    MEM32(UINT32_C(0x008ECBA8)) = 320U;
+    MEM32(UINT32_C(0x008ECE84)) = 240U;
+    MEM32(UINT32_C(0x008ECF34)) = UINT32_C(0xAABBCCDD);
+    MEM32(UINT32_C(0x008ECF30)) = UINT32_C(0x11223344);
+
+    /* With the gate clear, the original function must not touch the cursor
+     * or the two output deltas. */
+    MEM32(UINT32_C(0x008ECE88)) = 0U;
+    {
+        const uint32_t seed[2] = { 45U, 55U };
+        (void)call("SetCursorPos", 2, seed);
+    }
+    g_esp = stack_va;
+    sub_0040ED90();
+    {
+        int x = 0, y = 0;
+        hle_input_position(&x, &y);
+        ok("disabled cursor tracking leaves pointer and outputs untouched",
+           x == 45 && y == 55 &&
+           MEM32(UINT32_C(0x008ECF34)) == UINT32_C(0xAABBCCDD) &&
+           MEM32(UINT32_C(0x008ECF30)) == UINT32_C(0x11223344) &&
+           g_eax == 0U && g_esp == stack_va + 4U);
+    }
+
+    /* The window origin is (120,80). Screen (340,230) therefore becomes
+     * client (220,150), 60 pixels right and 30 down from its midpoint. */
+    MEM32(UINT32_C(0x008ECE88)) = 1U;
+    {
+        const uint32_t seed[2] = { 340U, 230U };
+        (void)call("SetCursorPos", 2, seed);
+    }
+    g_esp = stack_va;
+    sub_0040ED90();
+    {
+        int x = 0, y = 0;
+        hle_input_position(&x, &y);
+        ok("cursor displacement is measured from the client midpoint",
+           MEM32(UINT32_C(0x008ECF34)) == 60U &&
+           MEM32(UINT32_C(0x008ECF30)) == 30U);
+        ok("cursor is moved to the client midpoint in screen coordinates",
+           x == 280 && y == 200 &&
+           g_eax == 1U && g_ecx == 160U && g_edx == 200U &&
+           g_esp == stack_va + 4U);
+    }
+
+    /* A point above and left of the midpoint checks signed negative deltas. */
+    {
+        const uint32_t seed[2] = { 130U, 85U };
+        (void)call("SetCursorPos", 2, seed);
+    }
+    g_esp = stack_va;
+    sub_0040ED90();
+    ok("negative cursor displacements retain their x86 signed bit patterns",
+       MEM32(UINT32_C(0x008ECF34)) == (uint32_t)-150 &&
+       MEM32(UINT32_C(0x008ECF30)) == (uint32_t)-115);
+
+    /* Restore register state, guest globals and cursor before other tests. */
+    {
+        const uint32_t restore_position[2] = {
+            (uint32_t)saved_cursor_x, (uint32_t)saved_cursor_y
+        };
+        (void)call("SetCursorPos", 2, restore_position);
+    }
+    MEM32(UINT32_C(0x008ECE88)) = saved_enabled;
+    MEM32(UINT32_C(0x008ECBA4)) = saved_window;
+    MEM32(UINT32_C(0x008ECBA8)) = saved_width;
+    MEM32(UINT32_C(0x008ECE84)) = saved_height;
+    MEM32(UINT32_C(0x008ECF34)) = saved_delta_x;
+    MEM32(UINT32_C(0x008ECF30)) = saved_delta_y;
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    (void)call("DestroyWindow", 1, &hwnd);
+
+cleanup_unlocked:
+    if (title_va != 0U) hle_free(hle_ptr(title_va));
+    if (class_va != 0U) hle_free(hle_ptr(class_va));
+    if (guest_stack != NULL) hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -2393,6 +2539,7 @@ int main(void) {
     test_backbuffer_text_renderer_uses_surface_dc();
     test_backbuffer_text_measure_returns_gdi_text_width();
     test_cursor_delta_helper_updates_and_clamps_targets();
+    test_cursor_recenter_entry_tracks_delta_and_recenters();
     test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
