@@ -65,7 +65,8 @@ void sub_0040EF10(void)
             map_virtual_key != 0U && to_ascii != 0U) {
             const uint32_t layout_args[1] = { 0U };
             const uint32_t layout =
-                spinwin_text_call_api(get_layout, 1, layout_args,\n                    &_flag_k, &_flag_a, &_flag_b, &_cf);
+                spinwin_text_call_api(get_layout, 1, layout_args,
+                    &_flag_k, &_flag_a, &_flag_b, &_cf);
 
             scratch_mark = hle_scratch_mark();
             key_state_va = hle_scratch(UINT32_C(0x100));
@@ -77,7 +78,8 @@ void sub_0040EF10(void)
                 uint32_t state_args[1] = { key_state_va };
 
                 MEM32(translated_word_va) = 0U;
-                if (spinwin_text_call_api(get_state, 1, state_args,\n                                          &_flag_k, &_flag_a, &_flag_b, &_cf) != 0U) {
+                if (spinwin_text_call_api(get_state, 1, state_args,
+                                          &_flag_k, &_flag_a, &_flag_b, &_cf) != 0U) {
                     const uint32_t map_args[3] = {
                         virtual_key, 0U, layout
                     };
@@ -90,7 +92,8 @@ void sub_0040EF10(void)
                     g_ecx = translated_word_va;
                     g_edx = key_state_va;
                     scan_code =
-                        spinwin_text_call_api(map_virtual_key, 3, map_args,\n                            &_flag_k, &_flag_a, &_flag_b, &_cf);
+                        spinwin_text_call_api(map_virtual_key, 3, map_args,
+                            &_flag_k, &_flag_a, &_flag_b, &_cf);
 
                     ascii_args[0] = virtual_key;
                     ascii_args[1] = scan_code;
@@ -99,7 +102,8 @@ void sub_0040EF10(void)
                     ascii_args[4] = 0U;
                     ascii_args[5] = layout;
 
-                    if (spinwin_text_call_api(to_ascii, 6, ascii_args,\n                                              &_flag_k, &_flag_a, &_flag_b, &_cf) != 0U) {
+                    if (spinwin_text_call_api(to_ascii, 6, ascii_args,
+                                              &_flag_k, &_flag_a, &_flag_b, &_cf) != 0U) {
                         const uint32_t word =
                             (uint32_t)MEM8(translated_word_va) |
                             ((uint32_t)MEM8(translated_word_va + 1U) << 8);
