@@ -1,21 +1,27 @@
-# Spin & Win resource registry reset
+# Spin & Win resource registry and active-object lifecycle
 
-## `sub_00412490` — clear resource registration counts
+This batch reconstructs ten consecutive entries from \`0x004124B0\` through \`0x00412D50\`.
 
-The routine clears five global counters and returns:
+## Registry removal and path geometry
 
-| Counter address | Reset value |
-|---|---:|
-| `0x008ED5C4` | `0` |
-| `0x00917768` | `0` |
-| `0x008ED5AC` | `0` |
-| `0x008EEE98` | `0` |
-| `0x008EEE88` | `0` |
+- \`sub_004124B0\` removes a resource pointer from the matching type-specific registry (types 1, 2, 4, 8, and 16), compacts that pointer array, decrements the registry count, and clears the object's five registration fields at \`+0xA0..+0xB0\`.
+- \`sub_00412660\` releases the prior expanded path buffer, builds a forward or closed/reversed point sequence from the record's source points, and caches the summed segment length at \`+0x2C\`.
 
-The disassembly is a straight-line sequence: `xor eax,eax`, five stores of EAX, then `ret`. In particular, this routine does not free the backing arrays or call per-record cleanup. The next routine, `sub_004124B0`, consumes these registries and their corresponding arrays.
+## Resource-manager initialization
 
-The HLE replacement preserves the original observable effects: all five counts become zero, EAX returns zero, the x86 TEST flags reflect zero, and the cdecl return advances ESP by four bytes.
+- \`sub_004127B0\` resolves the current table-B resource, refreshes its pixel buffer, and runs the shared resource-manager initialization tail.
+- \`sub_00412855\` is an alternate control-flow entry inside the previous routine (the original jumps into this block at \`0x0041292A\`). The HLE implementation shares the tail logic rather than copying the lifted block.
+- The shared tail initializes per-resource index arrays, records the timer, calls the state/cache reset hooks, expands each resource path, and creates eligible active-resource records.
+- \`sub_00412930\` is an unconditional tail-jump to the shared cleanup routine at \`0x0040A900\`.
+
+## Active-object pool
+
+- \`sub_00412940\` inserts a pooled record into the ordered doubly linked active list, sorting by resource key and, for the selected active key, by time.
+- \`sub_00412AC0\` unlinks a pooled record, updates neighboring links or the head/tail globals, and marks both links unused.
+- \`sub_00412B40\` finds a free slot in the 512-record pool, initializes the record from its source metadata, links its optional parent, inserts it into the active list, and invokes its initial callback.
+- \`sub_00412C80\` snapshots per-frame fields, advances the primary/secondary countdowns, invokes the update callback when due, and retires linked records.
+- \`sub_00412D50\` scans records belonging to the active key and reinserts those whose time has crossed the previous record's threshold.
 
 ## Verification
 
-The focused self-test seeds each counter with a distinct nonzero value and verifies that all five are cleared. It also checks the zero return value, unchanged unrelated registers, no guest-helper calls, and the one-DWORD stack return.
+The self-test covers pointer-array compaction and field clearing, expanded path data and length, empty manager initialization paths, cleanup-thunk delegation, doubly linked insertion and removal, pool allocation, update snapshots/countdowns, and the no-active-key reorder gate.

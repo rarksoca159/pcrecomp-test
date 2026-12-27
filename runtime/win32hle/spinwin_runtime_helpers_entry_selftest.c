@@ -119,6 +119,17 @@ void sub_004122A0(void);
 void sub_004122F0(void);
 void sub_004123E0(void);
 void sub_00412490(void);
+void sub_004124B0(void);
+void sub_00412660(void);
+void sub_004127B0(void);
+void sub_00412855(void);
+void sub_00412930(void);
+void sub_00412940(void);
+void sub_00412AC0(void);
+void sub_00412B40(void);
+void sub_00412C80(void);
+void sub_00412D50(void);
+
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -184,6 +195,13 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         if (count != 0U) MEM32(TABLE_B + 4U) = count - 1U;
         return UINT32_MAX;
     }
+    if (target == UINT32_C(0x0040CEF0) ||
+        target == UINT32_C(0x0040CF40)) return 0U;
+    if (target == UINT32_C(0x0040C910)) return 0U;
+    if (target == UINT32_C(0x0040A900)) return UINT32_C(0x13572468);
+    if (target == UINT32_C(0x0040F3B0)) return UINT32_C(0x87650001);
+    if (target == UINT32_C(0x00413620) ||
+        target == UINT32_C(0x0040A600)) return 0U;
     if (target == ATEXIT_VA) return 1U;
     if (target == READ_U32_SWAPPED) {
         const uint32_t value = swapped_index < 4U
@@ -1503,10 +1521,313 @@ static void test_resource_registry_reset(void)
     g_edi = saved_edi;
 }
 
+
+#define RESOURCE_POOL_BASE UINT32_C(0x008EF728)
+#define RESOURCE_POOL_STRIDE UINT32_C(0x140)
+#define RESOURCE_HEAD UINT32_C(0x008EEE84)
+#define RESOURCE_TAIL UINT32_C(0x00917764)
+#define RESOURCE_CURSOR UINT32_C(0x008ED5E0)
+#define RESOURCE_ACTIVE_ID UINT32_C(0x00424CA4)
+
+static uint32_t resource_record(unsigned int index)
+{
+    return RESOURCE_POOL_BASE + (uint32_t)index * RESOURCE_POOL_STRIDE;
+}
+
+static void test_resource_registry_remove(void)
+{
+    const uint32_t object = OBJECT_VA;
+    const uint32_t list = UINT32_C(0x008EDE64);
+    reset_calls();
+    write_u32(RESOURCE_POOL_BASE - 0x100U, 0U);
+    write_u32(UINT32_C(0x008EEE88), 3U);
+    write_u32(list, ALLOC_A);
+    write_u32(list + 4U, object);
+    write_u32(list + 8U, ALLOC_B);
+    memset(guest_ptr(object), 0, 0xB4U);
+    write_u32(object + 0xA0U, 16U);
+    write_u32(object + 0xA4U, 1U);
+    write_u32(object + 0xA8U, 2U);
+    write_u32(object + 0xACU, 3U);
+    write_u32(object + 0xB0U, 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    sub_004124B0();
+
+    check("resource registry removal deletes the matching pointer and compacts its table",
+          MEM32(UINT32_C(0x008EEE88)) == 2U &&
+          MEM32(list + 4U) == ALLOC_B);
+    check("resource registry removal clears the five type fields",
+          MEM32(object + 0xA0U) == 0U &&
+          MEM32(object + 0xA4U) == 0U &&
+          MEM32(object + 0xA8U) == 0U &&
+          MEM32(object + 0xACU) == 0U &&
+          MEM32(object + 0xB0U) == 0U);
+    check("resource registry removal returns zero and balances cdecl stack",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_path_build(void)
+{
+    reset_calls();
+    memset(guest_ptr(OBJECT_VA), 0, 0x40U);
+    write_u32(OBJECT_VA + 0x18U, 2U);
+    write_u32(OBJECT_VA + 0x1CU, ALLOC_A);
+    write_u32(OBJECT_VA + 0x24U, 0U);
+    write_u32(OBJECT_VA + 0x30U, ALLOC_B);
+    write_f32(OBJECT_VA, 0.0f);
+    write_f32(OBJECT_VA + 4U, 4.0f);
+    write_f32(ALLOC_A, 0.0f);
+    write_f32(ALLOC_A + 4U, 0.0f);
+    write_f32(ALLOC_A + 8U, 3.0f);
+    write_f32(ALLOC_A + 12U, 0.0f);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, OBJECT_VA);
+    sub_00412660();
+
+    check("path expansion releases the old work buffer and allocates the recovered expanded size",
+          free_count == 1U && freed[0] == ALLOC_B &&
+          allocation_size == 56U && MEM32(OBJECT_VA + 0x30U) == PIXEL_BUFFER_VA);
+    check("closed path expansion emits the source, origin, and reversed interior points",
+          read_f32(PIXEL_BUFFER_VA) == 0.0f &&
+          read_f32(PIXEL_BUFFER_VA + 4U) == 0.0f &&
+          read_f32(PIXEL_BUFFER_VA + 8U) == 0.0f &&
+          read_f32(PIXEL_BUFFER_VA + 12U) == 4.0f &&
+          read_f32(PIXEL_BUFFER_VA + 24U) == 3.0f &&
+          read_f32(PIXEL_BUFFER_VA + 40U) == 0.0f);
+    check("path expansion caches the sum of the recovered first four segments",
+          fabsf(read_f32(OBJECT_VA + 0x2CU) - 14.0f) < 0.001f);
+    check("path expansion returns with cdecl stack balance",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_manager_initialize(void)
+{
+    reset_calls();
+    memset(guest_ptr(TABLE_B), 0, 0x18U);
+    write_u32(RESOURCE_HEAD, UINT32_MAX);
+    write_u32(RESOURCE_TAIL, UINT32_MAX);
+    write_u32(RESOURCE_ACTIVE_CURSOR, 0U);
+    write_u32(RESOURCE_ACTIVE_ID, 7U);
+    write_u32(UINT32_C(0x008EDE58), ALLOC_A);
+    write_u32(UINT32_C(0x008EEE88), 0U);
+    write_u32(UINT32_C(0x008EEE98), 0U);
+    write_u32(UINT32_C(0x008ED5AC), 0U);
+    write_u32(UINT32_C(0x00917768), 0U);
+    write_u32(UINT32_C(0x008ED5C4), 0U);
+    write_u32(UINT32_C(0x008EE664), 0U);
+
+    prepare_stack();
+    sub_004127B0();
+
+    check("resource manager initialization resets the active group and resolves an empty current resource",
+          MEM32(RESOURCE_ACTIVE_ID) == UINT32_MAX &&
+          MEM32(UINT32_C(0x008EDE58)) == 0U);
+    check("resource manager initialization captures its timer and runs both reset hooks",
+          MEM32(UINT32_C(0x00917774)) == UINT32_C(0x87650001) &&
+          calls[1][0] == UINT32_C(0x0040F3B0) &&
+          calls[2][0] == UINT32_C(0x00413620) &&
+          calls[3][0] == UINT32_C(0x0040A600));
+    check("resource manager initialization returns cdecl",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_manager_tail_entry(void)
+{
+    reset_calls();
+    write_u32(TABLE_B + 4U, 0U);
+    write_u32(UINT32_C(0x008EEE84), UINT32_MAX);
+    write_u32(UINT32_C(0x008EE664), 0U);
+    prepare_stack();
+    sub_00412855();
+
+    check("resource manager tail entry runs timer and state reset hooks",
+          calls[0][0] == UINT32_C(0x0040F3B0) &&
+          calls[1][0] == UINT32_C(0x00413620) &&
+          calls[2][0] == UINT32_C(0x0040A600));
+    check("resource manager tail entry returns with cdecl stack balance",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_manager_cleanup_thunk(void)
+{
+    reset_calls();
+    prepare_stack();
+    sub_00412930();
+    check("resource manager cleanup thunk delegates to the original shared cleanup",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040A900) &&
+          g_eax == UINT32_C(0x13572468) &&
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_active_list_insert(void)
+{
+    const uint32_t first = resource_record(0U);
+    const uint32_t second = resource_record(1U);
+    reset_calls();
+    memset(guest_ptr(first), 0, RESOURCE_POOL_STRIDE);
+    memset(guest_ptr(second), 0, RESOURCE_POOL_STRIDE);
+    write_u32(first + 0x138U, UINT32_MAX);
+    write_u32(first + 0x13CU, UINT32_MAX);
+    write_u32(first + 0x28U, 20U);
+    write_f32(first + 0x78U, 5.0f);
+    write_u32(second + 0x138U, UINT32_MAX);
+    write_u32(second + 0x13CU, UINT32_MAX);
+    write_u32(second + 0x28U, 10U);
+    write_f32(second + 0x78U, 99.0f);
+    write_u32(RESOURCE_ACTIVE_ID, UINT32_MAX);
+    write_u32(RESOURCE_HEAD, UINT32_MAX);
+    write_u32(RESOURCE_TAIL, UINT32_MAX);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, first);
+    sub_00412940();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, second);
+    sub_00412940();
+
+    check("active-resource insertion orders lower keys at the head",
+          MEM32(RESOURCE_HEAD) == 1U && MEM32(RESOURCE_TAIL) == 0U);
+    check("active-resource insertion maintains both reciprocal list links",
+          MEM32(second + 0x138U) == UINT32_MAX &&
+          MEM32(second + 0x13CU) == 0U &&
+          MEM32(first + 0x138U) == 1U &&
+          MEM32(first + 0x13CU) == UINT32_MAX);
+}
+
+static void test_resource_active_list_unlink(void)
+{
+    const uint32_t previous = resource_record(0U);
+    const uint32_t middle = resource_record(1U);
+    const uint32_t next = resource_record(2U);
+    reset_calls();
+    write_u32(RESOURCE_HEAD, 0U);
+    write_u32(RESOURCE_TAIL, 2U);
+    write_u32(previous + 0x13CU, 1U);
+    write_u32(next + 0x138U, 1U);
+    write_u32(middle + 0x138U, 0U);
+    write_u32(middle + 0x13CU, 2U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, middle);
+    sub_00412AC0();
+
+    check("active-resource unlink connects the former neighbors",
+          MEM32(previous + 0x13CU) == 2U &&
+          MEM32(next + 0x138U) == 0U);
+    check("active-resource unlink marks the removed object's links unused",
+          MEM32(middle + 0x138U) == UINT32_MAX &&
+          MEM32(middle + 0x13CU) == UINT32_MAX);
+}
+
+static void test_resource_pool_allocate(void)
+{
+    const uint32_t source = OBJECT_VA;
+    const uint32_t record = resource_record(2U);
+    reset_calls();
+    memset(guest_ptr(source), 0, 0x30U);
+    memset(guest_ptr(record), 0xA5, RESOURCE_POOL_STRIDE);
+    write_u32(source, 0U);
+    write_u32(source + 4U, ALLOC_A);
+    write_u32(source + 8U, ALLOC_B);
+    write_u32(source + 0x0CU, 9U);
+    write_u32(source + 0x10U, 11U);
+    write_u32(source + 0x14U, 12U);
+    write_u32(source + 0x18U, 5U);
+    write_u32(ALLOC_B + 0x1CU, 1U);
+    write_u32(record + 0x138U, UINT32_MAX);
+    write_u32(record + 0x13CU, UINT32_MAX);
+    write_u32(RESOURCE_ACTIVE_CURSOR, 2U);
+    write_u32(RESOURCE_HEAD, UINT32_MAX);
+    write_u32(RESOURCE_TAIL, UINT32_MAX);
+    write_u32(RESOURCE_ACTIVE_ID, UINT32_MAX);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 3U);
+    write_u32(STACK_VA + 16U, 13U);
+    write_u32(STACK_VA + 20U, 0U);
+    sub_00412B40();
+
+    check("resource pool allocation selects the first free slot and advances the cursor",
+          g_eax == record && MEM32(RESOURCE_ACTIVE_CURSOR) == 3U);
+    check("resource pool allocation initializes source metadata and parent coordinates",
+          MEM32(record + 8U) == 13U &&
+          MEM32(record + 0x28U) == 5U &&
+          MEM32(record + 0x50U) == ALLOC_B &&
+          MEM32(record + 0x74U) == 2U &&
+          MEM32(record + 0x78U) == 3U &&
+          read_f32(record + 0x7CU) == 9.0f &&
+          MEM32(record + 0x80U) == 11U &&
+          MEM32(record + 0x84U) == 12U);
+    check("resource pool allocation links the new record as the active list head",
+          MEM32(RESOURCE_HEAD) == 2U && MEM32(RESOURCE_TAIL) == 2U &&
+          MEM32(record + 0x138U) == UINT32_MAX &&
+          MEM32(record + 0x13CU) == UINT32_MAX);
+    check("resource pool allocation returns with cdecl stack balance",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_active_update(void)
+{
+    const uint32_t record = resource_record(0U);
+    reset_calls();
+    memset(guest_ptr(record), 0, RESOURCE_POOL_STRIDE);
+    write_u32(RESOURCE_HEAD, 0U);
+    write_u32(RESOURCE_TAIL, 0U);
+    write_u32(record + 0x13CU, UINT32_MAX);
+    write_u32(record + 0x18U, 2U);
+    write_u32(record + 0x1CU, 0U);
+    write_u32(record + 0x24U, 1U);
+    write_u32(record + 0x74U, 100U);
+    write_u32(record + 0x78U, 200U);
+    write_u32(record + 0x88U, 300U);
+    write_u32(record + 0x8CU, 400U);
+    write_u32(record + 0x4CU, 0U);
+    write_u32(record + 0x14U, 0U);
+
+    prepare_stack();
+    sub_00412C80();
+
+    check("active-resource update snapshots the four per-frame values",
+          MEM32(record + 0x90U) == 100U &&
+          MEM32(record + 0x94U) == 200U &&
+          MEM32(record + 0x98U) == 300U &&
+          MEM32(record + 0x9CU) == 400U);
+    check("active-resource update decrements the primary countdown",
+          MEM32(record + 0x18U) == 1U &&
+          MEM32(record + 0x1CU) == 0U);
+    check("active-resource update returns with cdecl stack balance",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_active_reorder_gate(void)
+{
+    reset_calls();
+    write_u32(RESOURCE_ACTIVE_ID, UINT32_MAX);
+    prepare_stack();
+    sub_00412D50();
+    check("active-resource reorder exits when no active group is selected",
+          call_count == 0U && g_esp == STACK_VA + 4U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
     memset(guest_memory, 0, sizeof guest_memory);
+    test_resource_registry_remove();
+    test_resource_path_build();
+    test_resource_manager_initialize();
+    test_resource_manager_tail_entry();
+    test_resource_manager_cleanup_thunk();
+    test_resource_active_list_insert();
+    test_resource_active_list_unlink();
+    test_resource_pool_allocate();
+    test_resource_active_update();
+    test_resource_active_reorder_gate();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();

@@ -2593,3 +2593,818 @@ void sub_00412490(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+#define SPINWIN_RESOURCE_POOL_BASE UINT32_C(0x008EF728)
+#define SPINWIN_RESOURCE_POOL_STRIDE UINT32_C(0x140)
+#define SPINWIN_RESOURCE_POOL_CAPACITY UINT32_C(512)
+#define SPINWIN_RESOURCE_ACTIVE_HEAD UINT32_C(0x008EEE84)
+#define SPINWIN_RESOURCE_ACTIVE_TAIL UINT32_C(0x00917764)
+#define SPINWIN_RESOURCE_ACTIVE_CURSOR UINT32_C(0x008ED5E0)
+#define SPINWIN_RESOURCE_ACTIVE_ID UINT32_C(0x00424CA4)
+#define SPINWIN_RESOURCE_TABLE_B UINT32_C(0x00917748)
+#define SPINWIN_RESOURCE_TABLE_B_COUNT UINT32_C(0x0091774C)
+#define SPINWIN_RESOURCE_TABLE_B_RECORDS UINT32_C(0x0091775C)
+#define SPINWIN_RESOURCE_MANAGER_CURRENT UINT32_C(0x008EDE58)
+#define SPINWIN_RESOURCE_RECORDS UINT32_C(0x008ED5C8)
+#define SPINWIN_RESOURCE_RECORD_COUNT UINT32_C(0x008EE664)
+#define SPINWIN_RESOURCE_TIMER UINT32_C(0x00917774)
+
+#define SPINWIN_RESOURCE_MAP_FIND UINT32_C(0x0040CEF0)
+#define SPINWIN_RESOURCE_MAP_AT UINT32_C(0x0040CF40)
+#define SPINWIN_RESOURCE_TEXTURE_CREATE UINT32_C(0x0040C910)
+#define SPINWIN_RESOURCE_TIMER_READ UINT32_C(0x0040F3B0)
+#define SPINWIN_RESOURCE_MANAGER_RESET UINT32_C(0x0040A900)
+#define SPINWIN_RESOURCE_STATE_RESET UINT32_C(0x00413620)
+#define SPINWIN_RESOURCE_CACHE_RESET UINT32_C(0x0040A600)
+
+void sub_00412660(void);
+void sub_004127B0(void);
+void sub_00412855(void);
+void sub_00412930(void);
+void sub_00412940(void);
+void sub_00412AC0(void);
+void sub_00412B40(void);
+void sub_00412C80(void);
+void sub_00412D50(void);
+
+static uint32_t spinwin_resource_pool_entry(int32_t index)
+{
+    uint64_t address;
+    if (index < 0 || (uint32_t)index >= SPINWIN_RESOURCE_POOL_CAPACITY) {
+        return 0U;
+    }
+    address = (uint64_t)SPINWIN_RESOURCE_POOL_BASE +
+              (uint64_t)(uint32_t)index * SPINWIN_RESOURCE_POOL_STRIDE;
+    if (address > UINT32_MAX ||
+        !stack_range((uint32_t)address, SPINWIN_RESOURCE_POOL_STRIDE)) {
+        return 0U;
+    }
+    return (uint32_t)address;
+}
+
+static int32_t spinwin_resource_pool_index(uint32_t record)
+{
+    if (record < SPINWIN_RESOURCE_POOL_BASE) return -1;
+    const uint32_t offset = record - SPINWIN_RESOURCE_POOL_BASE;
+    if ((offset % SPINWIN_RESOURCE_POOL_STRIDE) != 0U) return -1;
+    const uint32_t index = offset / SPINWIN_RESOURCE_POOL_STRIDE;
+    return index < SPINWIN_RESOURCE_POOL_CAPACITY ? (int32_t)index : -1;
+}
+
+static void spinwin_resource_unlink(uint32_t record)
+{
+    if (!stack_range(record, SPINWIN_RESOURCE_POOL_STRIDE)) return;
+
+    const int32_t previous = (int32_t)MEM32(record + 0x138U);
+    const int32_t next = (int32_t)MEM32(record + 0x13CU);
+    const uint32_t previous_record = spinwin_resource_pool_entry(previous);
+    const uint32_t next_record = spinwin_resource_pool_entry(next);
+
+    if (previous_record != 0U) {
+        MEM32(previous_record + 0x13CU) = (uint32_t)next;
+    } else {
+        MEM32(SPINWIN_RESOURCE_ACTIVE_HEAD) = (uint32_t)next;
+    }
+
+    if (next_record != 0U) {
+        MEM32(next_record + 0x138U) = (uint32_t)previous;
+    } else {
+        MEM32(SPINWIN_RESOURCE_ACTIVE_TAIL) = (uint32_t)previous;
+    }
+
+    MEM32(record + 0x138U) = UINT32_MAX;
+    MEM32(record + 0x13CU) = UINT32_MAX;
+}
+
+static void spinwin_resource_insert(uint32_t record)
+{
+    const int32_t new_index = spinwin_resource_pool_index(record);
+    const int32_t active_id = (int32_t)MEM32(SPINWIN_RESOURCE_ACTIVE_ID);
+    const uint32_t key = MEM32(record + 0x28U);
+    const float time_value = *(const float *)hle_ptr(record + 0x78U);
+    int32_t current;
+    int32_t previous = -1;
+    uint32_t visits = 0U;
+    int before = 0;
+
+    if (new_index < 0 || !stack_range(record, SPINWIN_RESOURCE_POOL_STRIDE)) {
+        return;
+    }
+
+    current = (int32_t)MEM32(SPINWIN_RESOURCE_ACTIVE_HEAD);
+    while (current >= 0 && visits++ < SPINWIN_RESOURCE_POOL_CAPACITY) {
+        const uint32_t node = spinwin_resource_pool_entry(current);
+        if (node == 0U) break;
+
+        const uint32_t node_key = MEM32(node + 0x28U);
+        if (active_id >= 0 && key == (uint32_t)active_id) {
+            const float node_time = *(const float *)hle_ptr(node + 0x78U);
+            before = key < node_key ||
+                     (key == node_key && time_value < node_time);
+        } else {
+            before = key <= node_key;
+        }
+
+        if (before) break;
+        previous = current;
+        current = (int32_t)MEM32(node + 0x13CU);
+    }
+
+    MEM32(record + 0x138U) = (uint32_t)previous;
+    MEM32(record + 0x13CU) = (uint32_t)current;
+
+    if (previous >= 0) {
+        const uint32_t previous_record = spinwin_resource_pool_entry(previous);
+        if (previous_record != 0U) {
+            MEM32(previous_record + 0x13CU) = (uint32_t)new_index;
+        }
+    } else {
+        MEM32(SPINWIN_RESOURCE_ACTIVE_HEAD) = (uint32_t)new_index;
+    }
+
+    if (current >= 0) {
+        const uint32_t next_record = spinwin_resource_pool_entry(current);
+        if (next_record != 0U) {
+            MEM32(next_record + 0x138U) = (uint32_t)new_index;
+        }
+    } else {
+        MEM32(SPINWIN_RESOURCE_ACTIVE_TAIL) = (uint32_t)new_index;
+    }
+}
+
+static uint32_t spinwin_invoke_hle(void (*routine)(void),
+                                   const uint32_t *arguments,
+                                   uint32_t argument_count)
+{
+    const uint32_t saved_esp = g_esp;
+    const uint64_t frame_bytes = ((uint64_t)argument_count + 1U) * 4U;
+    if (routine == NULL || frame_bytes > UINT32_MAX ||
+        saved_esp < (uint32_t)frame_bytes) {
+        return 0U;
+    }
+
+    const uint32_t frame = saved_esp - (uint32_t)frame_bytes;
+    if (!stack_range(frame, (uint32_t)frame_bytes)) {
+        return 0U;
+    }
+
+    MEM32(frame) = UINT32_C(0xFFFFFFFF);
+    for (uint32_t i = 0U; i < argument_count; ++i) {
+        MEM32(frame + 4U + i * 4U) =
+            arguments != NULL ? arguments[i] : 0U;
+    }
+
+    g_esp = frame;
+    routine();
+    const uint32_t result = g_eax;
+    g_esp = saved_esp;
+    return result;
+}
+
+static void spinwin_resource_remove_from_registry(uint32_t object)
+{
+    static const uint32_t object_types[5] = {1U, 2U, 4U, 8U, 16U};
+    static const uint32_t count_addresses[5] = {
+        UINT32_C(0x008ED5C4), UINT32_C(0x00917768),
+        UINT32_C(0x008ED5AC), UINT32_C(0x008EEE98),
+        UINT32_C(0x008EEE88)
+    };
+    static const uint32_t list_addresses[5] = {
+        UINT32_C(0x008EE680), UINT32_C(0x008EEEE0),
+        UINT32_C(0x00917FD8), UINT32_C(0x00917784),
+        UINT32_C(0x008EDE64)
+    };
+
+    if (!stack_range(object, 0xB4U)) return;
+    const uint32_t type = MEM32(object + 0xA0U);
+
+    for (uint32_t table = 0U; table < 5U; ++table) {
+        if (type != object_types[table]) continue;
+
+        const int32_t count = (int32_t)MEM32(count_addresses[table]);
+        const uint32_t list = list_addresses[table];
+        if (count > 0 &&
+            stack_range(list, (uint32_t)count * 4U)) {
+            for (int32_t i = 0; i < count; ++i) {
+                if (MEM32(list + (uint32_t)i * 4U) == object) {
+                    const uint32_t trailing =
+                        (uint32_t)(count - i - 1);
+                    if (trailing != 0U) {
+                        memmove(hle_ptr(list + (uint32_t)i * 4U),
+                                hle_ptr(list + ((uint32_t)i + 1U) * 4U),
+                                (size_t)trailing * 4U);
+                    }
+                    MEM32(count_addresses[table]) = (uint32_t)(count - 1);
+                    break;
+                }
+            }
+        }
+        break;
+    }
+
+    MEM32(object + 0xA0U) = 0U;
+    MEM32(object + 0xA4U) = 0U;
+    MEM32(object + 0xA8U) = 0U;
+    MEM32(object + 0xACU) = 0U;
+    MEM32(object + 0xB0U) = 0U;
+}
+
+/* sub_004124B0: remove an object from its type-specific registry. */
+void sub_004124B0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004124B0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        spinwin_resource_remove_from_registry(MEM32(entry_esp + 4U));
+    }
+    g_eax = 0U;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412660: construct the expanded point path and cache its total length. */
+void sub_00412660(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t object, point_count, points, expanded_count, destination;
+    uint32_t cursor = 0U;
+    float total_length = 0.0f;
+
+    RECOMP_ENTER(UINT32_C(0x00412660));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 8U)) goto done;
+    object = MEM32(entry_esp + 4U);
+    if (!stack_range(object, 0x34U)) goto done;
+
+    const uint32_t old_buffer = MEM32(object + 0x30U);
+    if (old_buffer != 0U) {
+        const uint32_t free_args[1] = {old_buffer};
+        (void)hle_call_guest(SPINWIN_FREE, 1, free_args);
+        RECOMP_FLAGS_IN();
+        MEM32(object + 0x30U) = 0U;
+    }
+
+    point_count = MEM32(object + 0x18U);
+    if ((int32_t)point_count < 1) {
+        MEM32(object + 0x2CU) = 0U;
+        goto done;
+    }
+
+    points = MEM32(object + 0x1CU);
+    const uint32_t alternate = MEM32(object + 0x24U);
+    expanded_count = alternate != 0U
+        ? point_count + 1U : point_count * 2U;
+    MEM32(object + 0x28U) = expanded_count;
+
+    const uint64_t source_bytes = (uint64_t)point_count * 8U;
+    const uint64_t allocation_bytes =
+        (uint64_t)expanded_count * 8U + 0x18U;
+    if (source_bytes > UINT32_MAX || allocation_bytes > UINT32_MAX ||
+        !stack_range(points, (uint32_t)source_bytes)) {
+        MEM32(object + 0x2CU) = 0U;
+        goto done;
+    }
+
+    const uint32_t alloc_args[1] = {(uint32_t)allocation_bytes};
+    destination = hle_call_guest(SPINWIN_ALLOC, 1, alloc_args);
+    RECOMP_FLAGS_IN();
+    MEM32(object + 0x30U) = destination;
+    if (!stack_range(destination, (uint32_t)allocation_bytes)) {
+        MEM32(object + 0x2CU) = 0U;
+        goto done;
+    }
+
+    /* First point: the last source point for a one-way path, otherwise point 0. */
+    const uint32_t first = alternate != 0U
+        ? points + (point_count - 1U) * 8U : points;
+    MEM32(destination) = MEM32(first);
+    MEM32(destination + 4U) = MEM32(first + 4U);
+    cursor = destination + 8U;
+
+    /* The owning record's origin is inserted before the source point sequence. */
+    MEM32(cursor) = MEM32(object);
+    MEM32(cursor + 4U) = MEM32(object + 4U);
+    cursor += 8U;
+
+    for (uint32_t i = 0U; i < point_count; ++i) {
+        const uint32_t source = points + i * 8U;
+        MEM32(cursor) = MEM32(source);
+        MEM32(cursor + 4U) = MEM32(source + 4U);
+        cursor += 8U;
+    }
+
+    /* Closed paths append the interior vertices in reverse order. */
+    if (alternate == 0U && point_count > 1U) {
+        for (uint32_t i = point_count - 1U; i > 1U; --i) {
+            const uint32_t source = points + (i - 2U) * 8U;
+            MEM32(cursor) = MEM32(source);
+            MEM32(cursor + 4U) = MEM32(source + 4U);
+            cursor += 8U;
+        }
+    }
+
+    MEM32(cursor) = MEM32(object);
+    MEM32(cursor + 4U) = MEM32(object + 4U);
+    cursor += 8U;
+    MEM32(cursor) = MEM32(points);
+    MEM32(cursor + 4U) = MEM32(points + 4U);
+
+    /* The original sums exactly expanded_count adjacent segments. */
+    for (uint32_t i = 0U; i < expanded_count; ++i) {
+        float x1, y1, x2, y2;
+        const uint32_t a = destination + i * 8U;
+        const uint32_t b = a + 8U;
+        memcpy(&x1, hle_ptr(a), sizeof x1);
+        memcpy(&y1, hle_ptr(a + 4U), sizeof y1);
+        memcpy(&x2, hle_ptr(b), sizeof x2);
+        memcpy(&y2, hle_ptr(b + 4U), sizeof y2);
+        total_length += (float)spinwin_point_distance(x1, y1, x2, y2);
+    }
+
+    memcpy(hle_ptr(object + 0x2CU), &total_length, sizeof total_length);
+
+done:
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+static void spinwin_resource_manager_initialize_tail(void)
+{
+    const int32_t map_count =
+        stack_range(SPINWIN_RESOURCE_TABLE_B, 0x18U)
+            ? (int32_t)MEM32(SPINWIN_RESOURCE_TABLE_B_COUNT) : 0;
+
+    for (int32_t i = 0; i < map_count && i < 4096; ++i) {
+        const uint32_t index_arg[1] = {(uint32_t)i};
+        g_ecx = SPINWIN_RESOURCE_TABLE_B;
+        const uint32_t entry =
+            hle_call_guest(SPINWIN_RESOURCE_MAP_AT, 1, index_arg);
+        RECOMP_FLAGS_IN();
+        if (!stack_range(entry, 0x0CU)) continue;
+
+        const uint32_t descriptor = MEM32(entry + 8U);
+        if (!stack_range(descriptor, 0x48U) ||
+            MEM32(descriptor + 0x44U) != 0U) {
+            continue;
+        }
+
+        const uint32_t count = MEM32(descriptor + 0x38U);
+        const uint64_t bytes = (uint64_t)count * 2U;
+        if (bytes == 0U || bytes > UINT32_MAX) continue;
+
+        const uint32_t alloc_args[1] = {(uint32_t)bytes};
+        const uint32_t indices =
+            hle_call_guest(SPINWIN_ALLOC, 1, alloc_args);
+        RECOMP_FLAGS_IN();
+        MEM32(descriptor + 0x44U) = indices;
+        if (!stack_range(indices, (uint32_t)bytes)) continue;
+
+        for (uint32_t point = 0U; point < count; ++point) {
+            MEM16(indices + point * 2U) = (uint16_t)point;
+        }
+    }
+
+    const uint32_t timer = hle_call_guest(SPINWIN_RESOURCE_TIMER_READ, 0, NULL);
+    RECOMP_FLAGS_IN();
+    MEM32(SPINWIN_RESOURCE_TIMER) = timer;
+    (void)hle_call_guest(SPINWIN_RESOURCE_STATE_RESET, 0, NULL);
+    RECOMP_FLAGS_IN();
+    (void)hle_call_guest(SPINWIN_RESOURCE_CACHE_RESET, 0, NULL);
+    RECOMP_FLAGS_IN();
+
+    const int32_t record_count =
+        (int32_t)MEM32(SPINWIN_RESOURCE_RECORD_COUNT);
+    const uint32_t records = MEM32(SPINWIN_RESOURCE_RECORDS);
+    if (record_count <= 0) return;
+
+    const uint64_t record_bytes = (uint64_t)(uint32_t)record_count * 0x5CU;
+    if (record_bytes > UINT32_MAX ||
+        !stack_range(records, (uint32_t)record_bytes)) {
+        return;
+    }
+
+    for (int32_t i = 0; i < record_count; ++i) {
+        const uint32_t record = records + (uint32_t)i * 0x5CU;
+        const uint32_t call_args[1] = {record};
+        (void)spinwin_invoke_hle(sub_00412660, call_args, 1U);
+
+        const uint32_t resource = MEM32(record + 0x10U);
+        MEM32(record + 8U) = 0U;
+        MEM32(record + 0x14U) = 0U;
+
+        if (resource != 0U && (int32_t)MEM32(record + 0x38U) < 0) {
+            const uint32_t create_args[5] = {
+                resource,
+                MEM32(record),
+                MEM32(record + 4U),
+                MEM32(record + 0x0CU),
+                record
+            };
+            (void)spinwin_invoke_hle(sub_00412B40, create_args, 5U);
+        }
+    }
+}
+
+/* sub_004127B0: initialize the resource-manager cache and active records. */
+void sub_004127B0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t entry = 0U, descriptor = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x004127B0));
+    mach_enter();
+
+    MEM32(SPINWIN_RESOURCE_ACTIVE_ID) = UINT32_MAX;
+    g_ecx = SPINWIN_RESOURCE_TABLE_B;
+    const uint32_t key_arg[1] = {UINT32_C(0x00424CB0)};
+    entry = hle_call_guest(SPINWIN_RESOURCE_MAP_FIND, 1, key_arg);
+    RECOMP_FLAGS_IN();
+
+    if (stack_range(entry, 0x0CU)) {
+        descriptor = MEM32(entry + 8U);
+    } else {
+        const int32_t count = (int32_t)MEM32(SPINWIN_RESOURCE_TABLE_B_COUNT);
+        const uint32_t records = MEM32(SPINWIN_RESOURCE_TABLE_B_RECORDS);
+        if (count > 0 &&
+            stack_range(records, (uint32_t)count * 0x10U)) {
+            descriptor = MEM32(records + (uint32_t)(count - 1) * 0x10U + 8U);
+        }
+    }
+
+    MEM32(SPINWIN_RESOURCE_MANAGER_CURRENT) = descriptor;
+    if (stack_range(descriptor, 0x1CU)) {
+        const uint32_t old_pixels = MEM32(descriptor + 0x18U);
+        if (old_pixels != 0U) {
+            (void)hle_call_guest(SPINWIN_FREE, 1, &old_pixels);
+            RECOMP_FLAGS_IN();
+        }
+
+        const uint64_t pixel_bytes =
+            (uint64_t)MEM32(descriptor + 0x0CU) *
+            (uint64_t)MEM32(descriptor + 0x10U) * 2U;
+        if (pixel_bytes != 0U && pixel_bytes <= UINT32_MAX) {
+            const uint32_t alloc_args[1] = {(uint32_t)pixel_bytes};
+            const uint32_t pixels =
+                hle_call_guest(SPINWIN_ALLOC, 1, alloc_args);
+            RECOMP_FLAGS_IN();
+            MEM32(descriptor + 0x18U) = pixels;
+            const uint32_t source = MEM32(descriptor + 0x14U);
+            if (stack_range(source, (uint32_t)pixel_bytes) &&
+                stack_range(pixels, (uint32_t)pixel_bytes)) {
+                memcpy(hle_ptr(pixels), hle_ptr(source),
+                       (size_t)pixel_bytes);
+            }
+        } else {
+            MEM32(descriptor + 0x18U) = 0U;
+        }
+    }
+
+    spinwin_resource_manager_initialize_tail();
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00412855 is an alternate entry into the tail of sub_004127B0. The
+ * original control flow jumps here after the current-resource lookup. Keep
+ * the entrypoint, but share the tail implementation rather than duplicate it.
+ */
+void sub_00412855(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00412855));
+    mach_enter();
+    spinwin_resource_manager_initialize_tail();
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412930: tail-jump to the shared resource-manager cleanup routine. */
+void sub_00412930(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00412930));
+    mach_enter();
+    g_eax = hle_call_guest(SPINWIN_RESOURCE_MANAGER_RESET, 0, NULL);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412940: insert a pooled resource into the ordered active list. */
+void sub_00412940(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00412940));
+    mach_enter();
+    if (stack_range(entry_esp, 8U)) {
+        spinwin_resource_insert(MEM32(entry_esp + 4U));
+    }
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412AC0: unlink a pooled resource and mark its links unused. */
+void sub_00412AC0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00412AC0));
+    mach_enter();
+    if (stack_range(entry_esp, 8U)) {
+        spinwin_resource_unlink(MEM32(entry_esp + 4U));
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412B40: allocate and initialize one pooled active-resource record. */
+void sub_00412B40(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+    int32_t index;
+
+    RECOMP_ENTER(UINT32_C(0x00412B40));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 0x18U)) goto done;
+    const uint32_t source = MEM32(entry_esp + 4U);
+    const uint32_t parent = MEM32(entry_esp + 0x14U);
+    if (!stack_range(source, 0x1CU)) goto done;
+
+    index = (int32_t)MEM32(SPINWIN_RESOURCE_ACTIVE_CURSOR);
+    if (index < 0 || index >= (int32_t)SPINWIN_RESOURCE_POOL_CAPACITY - 1) {
+        goto done;
+    }
+
+    for (; index < (int32_t)SPINWIN_RESOURCE_POOL_CAPACITY; ++index) {
+        const uint32_t candidate = spinwin_resource_pool_entry(index);
+        if (candidate == 0U) break;
+        if (MEM32(candidate + 0x138U) == UINT32_MAX &&
+            MEM32(candidate + 0x13CU) == UINT32_MAX) {
+            break;
+        }
+    }
+    MEM32(SPINWIN_RESOURCE_ACTIVE_CURSOR) = (uint32_t)index;
+    if (index < 0 || index >= (int32_t)SPINWIN_RESOURCE_POOL_CAPACITY) {
+        goto done;
+    }
+
+    const uint32_t cached = MEM32(source + 8U);
+    if (cached == 0U) {
+        const uint32_t cache_args[2] = {MEM32(source + 4U), 0U};
+        const uint32_t new_cached =
+            hle_call_guest(SPINWIN_CACHE_STRING, 2, cache_args);
+        RECOMP_FLAGS_IN();
+        MEM32(source + 8U) = new_cached;
+    } else if (stack_range(cached, 0x20U) &&
+               MEM32(cached + 0x1CU) == 0U) {
+        (void)hle_call_guest(SPINWIN_RESOURCE_TEXTURE_CREATE, 1, &cached);
+        RECOMP_FLAGS_IN();
+    }
+
+    const uint32_t record = spinwin_resource_pool_entry(index);
+    if (record == 0U) goto done;
+    const uint32_t old_previous = MEM32(record + 0x138U);
+    const uint32_t old_next = MEM32(record + 0x13CU);
+    memset(hle_ptr(record), 0, SPINWIN_RESOURCE_POOL_STRIDE);
+    MEM32(record + 0x138U) = old_previous;
+    MEM32(record + 0x13CU) = old_next;
+
+    MEM32(record + 4U) = UINT32_MAX;
+    MEM32(record + 8U) = MEM32(entry_esp + 0x10U);
+    MEM32(record + 0x28U) = MEM32(source + 0x18U);
+    MEM32(record + 0x3CU) = UINT32_MAX;
+    MEM32(record + 0x40U) = UINT32_MAX;
+    MEM32(record + 0x44U) = UINT32_MAX;
+    MEM32(record + 0x48U) = UINT32_MAX;
+    MEM32(record + 0x4CU) = MEM32(source);
+    MEM32(record + 0x50U) = MEM32(source + 8U);
+    MEM32(record + 0x54U) = 4U;
+    MEM32(record + 0x6CU) = parent;
+    MEM32(record + 0x74U) = MEM32(entry_esp + 8U);
+    MEM32(record + 0x78U) = MEM32(entry_esp + 0x0CU);
+
+    const float scalar = (float)(int32_t)MEM32(source + 0x0CU);
+    memcpy(hle_ptr(record + 0x7CU), &scalar, sizeof scalar);
+    MEM32(record + 0x80U) = MEM32(source + 0x10U);
+    MEM32(record + 0x84U) = MEM32(source + 0x14U);
+
+    if (parent != 0U && stack_range(parent, 0x18U)) {
+        MEM32(parent + 0x14U) = record;
+        MEM32(parent + 8U) = UINT32_MAX;
+    }
+
+    const uint32_t insert_args[1] = {record};
+    (void)spinwin_invoke_hle(sub_00412940, insert_args, 1U);
+    MEM32(SPINWIN_RESOURCE_ACTIVE_CURSOR) = (uint32_t)index + 1U;
+
+    const uint32_t callback = MEM32(record + 0x4CU);
+    if (callback != 0U) {
+        const uint32_t callback_args[2] = {record, 0U};
+        (void)hle_call_guest(callback, 2, callback_args);
+        RECOMP_FLAGS_IN();
+    }
+
+    result = record;
+
+done:
+    g_eax = result;
+    g_ecx = saved_ecx;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412C80: advance timers and retire completed active resources. */
+void sub_00412C80(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int32_t index = (int32_t)MEM32(SPINWIN_RESOURCE_ACTIVE_HEAD);
+    uint32_t visits = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00412C80));
+    mach_enter();
+
+    while (index >= 0 && visits++ < SPINWIN_RESOURCE_POOL_CAPACITY) {
+        const uint32_t record = spinwin_resource_pool_entry(index);
+        if (record == 0U) break;
+        const int32_t next = (int32_t)MEM32(record + 0x13CU);
+
+        MEM32(record + 0x90U) = MEM32(record + 0x74U);
+        MEM32(record + 0x94U) = MEM32(record + 0x78U);
+        MEM32(record + 0x98U) = MEM32(record + 0x88U);
+        MEM32(record + 0x9CU) = MEM32(record + 0x8CU);
+
+        uint32_t countdown = MEM32(record + 0x18U);
+        if (countdown != 0U) {
+            MEM32(record + 0x18U) = countdown - 1U;
+        } else {
+            countdown = MEM32(record + 0x1CU);
+            if (countdown != 0U) {
+                MEM32(record + 0x1CU) = countdown - 1U;
+            } else {
+                countdown = MEM32(record + 0x24U);
+                if (countdown > 1U) {
+                    MEM32(record + 0x24U) = countdown - 1U;
+                }
+                const uint32_t callback = MEM32(record + 0x4CU);
+                if (callback != 0U) {
+                    const uint32_t callback_args[2] = {record, 1U};
+                    (void)hle_call_guest(callback, 2, callback_args);
+                    RECOMP_FLAGS_IN();
+                }
+            }
+        }
+
+        if (MEM32(record + 0x14U) != 0U) {
+            const uint32_t remove_args[1] = {record};
+            (void)spinwin_invoke_hle(sub_004124B0, remove_args, 1U);
+            const uint32_t parent = MEM32(record + 0x6CU);
+            if (parent != 0U && stack_range(parent, 0x18U)) {
+                MEM32(parent + 0x14U) = 0U;
+            }
+            const uint32_t unlink_args[1] = {record};
+            (void)spinwin_invoke_hle(sub_00412AC0, unlink_args, 1U);
+            if (MEM32(SPINWIN_RESOURCE_ACTIVE_CURSOR) > (uint32_t)index) {
+                MEM32(SPINWIN_RESOURCE_ACTIVE_CURSOR) = (uint32_t)index;
+            }
+            MEM32(record + 0x14U) = 0U;
+        }
+
+        index = next;
+    }
+
+    g_ebp = saved_ebp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412D50: reinsert active resources whose time passed their predecessor. */
+void sub_00412D50(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const int32_t active_id = (int32_t)MEM32(SPINWIN_RESOURCE_ACTIVE_ID);
+    uint32_t outer_visits = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00412D50));
+    mach_enter();
+
+    if (active_id < 0) goto done;
+
+restart:
+    {
+        int32_t index = (int32_t)MEM32(SPINWIN_RESOURCE_ACTIVE_HEAD);
+        while (index >= 0 && outer_visits++ < SPINWIN_RESOURCE_POOL_CAPACITY * 4U) {
+            const uint32_t current = spinwin_resource_pool_entry(index);
+            if (current == 0U) break;
+
+            if (MEM32(current + 0x28U) != (uint32_t)active_id) {
+                index = (int32_t)MEM32(current + 0x13CU);
+                continue;
+            }
+
+            const int32_t next_index = (int32_t)MEM32(current + 0x13CU);
+            if (next_index < 0) break;
+            const uint32_t next = spinwin_resource_pool_entry(next_index);
+            if (next == 0U ||
+                MEM32(next + 0x28U) != (uint32_t)active_id) {
+                break;
+            }
+
+            const int32_t previous_index = (int32_t)MEM32(next + 0x138U);
+            const uint32_t previous = spinwin_resource_pool_entry(previous_index);
+            if (previous == 0U) break;
+
+            const float next_time = *(const float *)hle_ptr(next + 0x78U);
+            const float previous_limit = *(const float *)hle_ptr(previous + 0xA0U);
+            if (next_time < previous_limit) {
+                const uint32_t args[1] = {next};
+                (void)spinwin_invoke_hle(sub_00412AC0, args, 1U);
+                (void)spinwin_invoke_hle(sub_00412940, args, 1U);
+                goto restart;
+            }
+
+            index = (int32_t)MEM32(next + 0x13CU);
+        }
+    }
+
+done:
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
