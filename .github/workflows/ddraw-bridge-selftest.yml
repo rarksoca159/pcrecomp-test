@@ -39,6 +39,11 @@ on:
       - "runtime/win32hle/spinwin_pixel_convert.h"
       - "runtime/win32hle/spinwin_pixel_convert_entry.c"
       - "runtime/win32hle/spinwin_pixel_convert_selftest.c"
+      - "runtime/win32hle/spinwin_rgb555_dither.c"
+      - "runtime/win32hle/spinwin_rgb555_dither.h"
+      - "runtime/win32hle/spinwin_rgb555_dither_entry.c"
+      - "runtime/win32hle/spinwin_rgb555_dither_selftest.c"
+      - "docs/analysis/SPINWIN_RGB555_DITHER.md"
       - "docs/analysis/SPINWIN_PIXEL_CONVERT.md"
       - "docs/analysis/SPINWIN_PIXEL_FORMAT.md"
       - "runtime/win32hle/spinwin_resource_reader_entry.c"
@@ -182,6 +187,14 @@ jobs:
             spinwin_pixel_convert.c spinwin_pixel_convert_selftest.c \
             -o /tmp/spinwin-pixel-convert-selftest
           /tmp/spinwin-pixel-convert-selftest
+
+      - name: Build and run Spin & Win RGB555 dithering tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_rgb555_dither.c spinwin_rgb555_dither_selftest.c \
+            -o /tmp/spinwin-rgb555-dither-selftest
+          /tmp/spinwin-rgb555-dither-selftest
 
       - name: Build strict-C11 surface restore tests
         run: |
