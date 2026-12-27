@@ -299,6 +299,15 @@ uint32_t spinwin_resource_raw_word_result(
  * helpers instead of reimplementing their file-descriptor semantics.
  */
 
+static void reader_push_x87_float(float value)
+{
+#ifdef RECOMP_X87_RING
+    fp_push_ring((double)value, 0);
+#else
+    fp_push_impl(g_st, &g_fp_top, (double)value);
+#endif
+}
+
 static uint32_t reader_read_stream_bytes(
     uint32_t stream, uint32_t destination, uint32_t byte_count)
 {
@@ -484,7 +493,7 @@ void sub_0040FCC0(void)
             float value;
         } converted;
         converted.bits = bits;
-        fp_push(converted.value);
+        reader_push_x87_float(converted.value);
     }
 
     if (entry_esp <= UINT32_MAX - 4U)
