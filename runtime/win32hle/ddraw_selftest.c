@@ -39,6 +39,9 @@ void sub_0040ED90(void);
 void sub_0040EE20(void);
 void sub_0040EE30(void);
 void sub_0040EE40(void);
+void sub_0040EED0(void);
+void sub_0040EE90(void);
+void sub_0040EE60(void);
 void sub_0040ED50(void);
 
 static uint32_t g_dd;
@@ -2693,6 +2696,193 @@ static void test_context_state_sentinel_sets_all_bits(void)
 }
 
 
+
+static void test_spinwin_input_state_queries_and_reset(void)
+{
+    const uint32_t globals =
+        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t stack_va = 0U;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    const uint32_t state_base = UINT32_C(0x008ECD74);
+    const uint32_t context_gate = UINT32_C(0x008ECB80);
+    const uint32_t active_gate = UINT32_C(0x008ED564);
+    const uint32_t clear_words[] = {
+        UINT32_C(0x008ECE7C), UINT32_C(0x008EE678),
+        UINT32_C(0x008EEE90), UINT32_C(0x008EE67C),
+        UINT32_C(0x008EEE94), UINT32_C(0x008ED554),
+        UINT32_C(0x008ECEA8), UINT32_C(0x008ECB84),
+        UINT32_C(0x008ECCB4)
+    };
+
+    ok("reserve globals for SpinWin input-state tests",
+       globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(128U);
+    ok("allocate input-state guest stack", guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(globals, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    stack_va = A(guest_stack + 16);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+    MEM32(stack_va + 4U) = 7U;
+    MEM32(context_gate) = 0U;
+    MEM32(active_gate) = 0U;
+    MEM8(state_base + 7U) = 1U;
+
+    g_ecx = UINT32_C(0x12345678);
+    g_esp = stack_va;
+    sub_0040EE60();
+    ok("EE60 returns -1 for state byte 1",
+       g_eax == UINT32_MAX && g_ecx == UINT32_C(0x12345678));
+    ok("EE60 state-1 path preserves DEC/NEG flags and cdecl stack",
+       g_flag_k == FK_DEC && g_flag_a == 0U &&
+       g_flag_b == 1U && g_flag_cf == 0U &&
+       g_esp == stack_va + 4U);
+
+    MEM8(state_base + 7U) = 0U;
+    g_esp = stack_va;
+    sub_0040EE60();
+    ok("EE60 rejects state byte 0",
+       g_eax == 0U && g_flag_k == FK_DEC &&
+       g_flag_a == 1U && g_flag_b == 1U &&
+       g_flag_cf == 1U && g_esp == stack_va + 4U);
+
+    MEM8(state_base + 7U) = 2U;
+    g_esp = stack_va;
+    sub_0040EE60();
+    ok("EE60 rejects state byte 2",
+       g_eax == 0U && g_flag_k == FK_DEC &&
+       g_flag_a == 1U && g_flag_b == 1U && g_flag_cf == 1U);
+
+    MEM8(state_base + 7U) = 1U;
+    MEM32(context_gate) = 1U;
+    g_esp = stack_va;
+    sub_0040EE60();
+    ok("EE60 is disabled by nonzero context-state gate",
+       g_eax == 0U && g_flag_k == FK_TEST &&
+       g_flag_a == 0U && g_flag_b == 0U && g_flag_cf == 0U);
+
+    MEM32(context_gate) = 0U;
+    MEM32(active_gate) = UINT32_C(0x100);
+    g_esp = stack_va;
+    sub_0040EE60();
+    ok("EE60 is disabled by nonzero active-state gate",
+       g_eax == 0U && g_flag_k == FK_TEST &&
+       g_flag_a == 0U && g_flag_b == 0U && g_flag_cf == 0U);
+
+    MEM32(active_gate) = 0U;
+    g_ecx = UINT32_C(0x87654321);
+    MEM8(state_base + 7U) = 1U;
+    g_esp = stack_va;
+    sub_0040EE90();
+    ok("EE90 accepts state byte 1",
+       g_eax == UINT32_MAX && g_ecx == UINT32_C(0x87654321) &&
+       g_flag_k == FK_TEST && g_flag_a == UINT32_MAX &&
+       g_flag_b == UINT32_MAX && g_flag_cf == 0U);
+
+    MEM8(state_base + 7U) = 2U;
+    g_esp = stack_va;
+    sub_0040EE90();
+    ok("EE90 also accepts state byte 2",
+       g_eax == UINT32_MAX && g_flag_k == FK_TEST &&
+       g_flag_a == UINT32_MAX && g_flag_b == UINT32_MAX);
+
+    MEM8(state_base + 7U) = 3U;
+    g_esp = stack_va;
+    sub_0040EE90();
+    ok("EE90 rejects state byte 3",
+       g_eax == 0U && g_flag_k == FK_TEST &&
+       g_flag_a == 0U && g_flag_b == 0U && g_flag_cf == 0U);
+
+    MEM8(state_base + 7U) = 0U;
+    g_esp = stack_va;
+    sub_0040EE90();
+    ok("EE90 rejects state byte 0", g_eax == 0U);
+
+    MEM8(state_base + 7U) = 1U;
+    MEM32(context_gate) = 1U;
+    g_esp = stack_va;
+    sub_0040EE90();
+    ok("EE90 is disabled by nonzero context-state gate",
+       g_eax == 0U && g_flag_a == 0U && g_flag_b == 0U);
+
+    MEM32(context_gate) = 0U;
+    MEM32(active_gate) = 1U;
+    g_esp = stack_va;
+    sub_0040EE90();
+    ok("EE90 is disabled by nonzero active-state gate",
+       g_eax == 0U && g_flag_a == 0U && g_flag_b == 0U);
+
+    /* EED0 clears exactly 64 DWORDs (256 bytes), then nine state words. */
+    MEM32(context_gate) = UINT32_MAX;
+    MEM32(active_gate) = UINT32_MAX;
+    for (uint32_t i = 0U; i < UINT32_C(0x100); ++i)
+        MEM8(state_base + i) = UINT8_C(0xA5);
+    for (size_t i = 0U; i < sizeof clear_words / sizeof clear_words[0]; ++i)
+        MEM32(clear_words[i]) = UINT32_C(0xA5A5A5A5);
+
+    g_eax = UINT32_C(0x11111111);
+    g_ecx = UINT32_C(0x22222222);
+    g_edx = UINT32_C(0x33333333);
+    g_ebx = UINT32_C(0x44444444);
+    g_esi = UINT32_C(0x55555555);
+    g_edi = UINT32_C(0x66666666);
+    g_ebp = UINT32_C(0x77777777);
+    g_flag_k = FK_DEC;
+    g_flag_a = UINT32_C(0x88888888);
+    g_flag_b = UINT32_C(0x99999999);
+    g_flag_cf = 1U;
+    g_esp = stack_va;
+    sub_0040EED0();
+
+    {
+        int array_zero = 1;
+        int words_zero = 1;
+        for (uint32_t i = 0U; i < UINT32_C(0x100); ++i)
+            if (MEM8(state_base + i) != 0U) array_zero = 0;
+        for (size_t i = 0U; i < sizeof clear_words / sizeof clear_words[0]; ++i)
+            if (MEM32(clear_words[i]) != 0U) words_zero = 0;
+
+        ok("EED0 clears all 256 input-state bytes", array_zero);
+        ok("EED0 clears all nine related state words", words_zero);
+    }
+    ok("EED0 returns EAX and ECX as zero",
+       g_eax == 0U && g_ecx == 0U);
+    ok("EED0 restores EDI and preserves other GPRs",
+       g_edx == UINT32_C(0x33333333) &&
+       g_ebx == UINT32_C(0x44444444) &&
+       g_esi == UINT32_C(0x55555555) &&
+       g_edi == UINT32_C(0x66666666) &&
+       g_ebp == UINT32_C(0x77777777));
+    ok("EED0 keeps plain cdecl stack and XOR flags",
+       g_esp == stack_va + 4U &&
+       g_flag_k == FK_TEST && g_flag_a == 0U &&
+       g_flag_b == 0U && g_flag_cf == 0U);
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -2719,6 +2909,7 @@ int main(void) {
     test_cursor_delta_helper_updates_and_clamps_targets();
     test_cursor_recenter_entry_tracks_delta_and_recenters();
     test_context_state_sentinel_sets_all_bits();
+    test_spinwin_input_state_queries_and_reset();
     test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
