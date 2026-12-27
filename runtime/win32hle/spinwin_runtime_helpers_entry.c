@@ -3962,6 +3962,7 @@ static uint32_t spinwin_resource_call0(uint32_t target)
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     const uint32_t result = hle_call_guest(target, 0, NULL);
     RECOMP_FLAGS_IN();
+    (void)_cf; (void)_flag_a; (void)_flag_b; (void)_flag_k;
     return result;
 }
 
@@ -3970,6 +3971,7 @@ static uint32_t spinwin_resource_call1(uint32_t target, uint32_t argument)
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     const uint32_t result = hle_call_guest(target, 1, &argument);
     RECOMP_FLAGS_IN();
+    (void)_cf; (void)_flag_a; (void)_flag_b; (void)_flag_k;
     return result;
 }
 
