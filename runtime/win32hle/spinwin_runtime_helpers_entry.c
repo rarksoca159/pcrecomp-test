@@ -1248,3 +1248,149 @@ done:
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+#define SPINWIN_RESOURCE_SURFACE_SETUP UINT32_C(0x0040C910)
+#define SPINWIN_REPEAT_VIEW_ORIGIN_X UINT32_C(0x008ED610)
+#define SPINWIN_REPEAT_VIEW_ORIGIN_Y UINT32_C(0x008ED60C)
+
+/*
+ * sub_00411AB0: draw a resource once or repeat it along either axis.
+ *
+ * The descriptor uses the same tile-grid object consumed by
+ * sub_00411850. Width and height are measured in 32-pixel tiles; +0x1C/+0x20
+ * hold the floating-point image position and +0x2C/+0x30 enable horizontal
+ * and vertical repetition.
+ */
+void sub_00411AB0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t object, tileset, surface_args[1];
+    int32_t width_tiles, height_tiles, width_pixels, height_pixels;
+    int32_t screen_width, screen_height;
+    int32_t horizontal_copies = 1, vertical_copies = 1;
+    float x, y, current_x, current_y;
+    int repeat_x, repeat_y;
+
+    RECOMP_ENTER(UINT32_C(0x00411AB0));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 8U)) {
+        goto done;
+    }
+
+    object = MEM32(entry_esp + 4U);
+    if (!stack_range(object, 0x34U) ||
+        MEM32(object + 0x14U) == 0U) {
+        goto done;
+    }
+
+    tileset = MEM32(object + 8U);
+    if (tileset == 0U || !stack_range(tileset, 0x48U)) {
+        goto done;
+    }
+
+    /* Ensure the primary DirectDraw surface exists before drawing. */
+    if (MEM32(tileset + 0x1CU) == 0U) {
+        surface_args[0] = tileset;
+        g_eax = hle_call_guest(
+            SPINWIN_RESOURCE_SURFACE_SETUP, 1, surface_args);
+        RECOMP_FLAGS_IN();
+    }
+
+    width_tiles = (int32_t)MEM32(object + 0x0CU);
+    height_tiles = (int32_t)MEM32(object + 0x10U);
+    if (width_tiles <= 0 || height_tiles <= 0 ||
+        width_tiles > INT32_MAX / 32 ||
+        height_tiles > INT32_MAX / 32) {
+        goto done;
+    }
+
+    width_pixels = width_tiles * 32;
+    height_pixels = height_tiles * 32;
+    screen_width = (int32_t)MEM32(SPINWIN_SCREEN_WIDTH);
+    screen_height = (int32_t)MEM32(SPINWIN_SCREEN_HEIGHT);
+    repeat_x = MEM32(object + 0x2CU) != 0U;
+    repeat_y = MEM32(object + 0x30U) != 0U;
+
+    memcpy(&x, hle_ptr(object + 0x1CU), sizeof x);
+    memcpy(&y, hle_ptr(object + 0x20U), sizeof y);
+
+    /*
+     * The original calls sub_004142EC, which temporarily selects x87
+     * round-toward-zero before converting the quotient to an integer.
+     */
+    if (repeat_x && x >= 0.0f) {
+        const int32_t quotient =
+            spinwin_float_to_i32(x / (float)width_pixels);
+        const uint32_t product_bits =
+            (uint32_t)quotient * (uint32_t)width_pixels;
+        const int32_t product = spinwin_i32_from_bits(product_bits);
+        x -= (float)product;
+    }
+    if (repeat_y && y >= 0.0f) {
+        const int32_t quotient =
+            spinwin_float_to_i32(y / (float)height_pixels);
+        const uint32_t product_bits =
+            (uint32_t)quotient * (uint32_t)height_pixels;
+        const int32_t product = spinwin_i32_from_bits(product_bits);
+        y -= (float)product;
+    }
+
+    if (repeat_x) {
+        horizontal_copies = screen_width / width_pixels + 2;
+    }
+    if (repeat_y) {
+        vertical_copies = screen_height / height_pixels + 2;
+    }
+    if (horizontal_copies <= 0 || vertical_copies <= 0) {
+        goto done;
+    }
+
+    current_y = y;
+    for (int32_t row = 0; row < vertical_copies; ++row) {
+        current_x = x;
+
+        for (int32_t column = 0; column < horizontal_copies; ++column) {
+            const uint32_t nested_esp = entry_esp - 16U;
+            const float draw_x =
+                current_x - (float)MEM32(SPINWIN_REPEAT_VIEW_ORIGIN_X);
+            const float draw_y =
+                current_y - (float)MEM32(SPINWIN_REPEAT_VIEW_ORIGIN_Y);
+            uint32_t return_address = UINT32_C(0x00411BE5);
+
+            /* Recreate the original cdecl call frame for sub_00411850. */
+            if (entry_esp < 16U || !stack_range(nested_esp, 16U)) {
+                goto done;
+            }
+            memcpy(hle_ptr(nested_esp), &return_address,
+                   sizeof return_address);
+            MEM32(nested_esp + 4U) = object;
+            memcpy(hle_ptr(nested_esp + 8U), &draw_x, sizeof draw_x);
+            memcpy(hle_ptr(nested_esp + 12U), &draw_y, sizeof draw_y);
+
+            g_esp = nested_esp;
+            sub_00411850();
+            /* The caller removes the three arguments after the nested ret. */
+            g_esp = entry_esp;
+
+            current_x -= (float)width_pixels;
+        }
+
+        current_y -= (float)height_pixels;
+    }
+
+done:
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

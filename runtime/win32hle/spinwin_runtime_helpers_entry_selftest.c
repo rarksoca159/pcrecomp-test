@@ -90,6 +90,7 @@ void sub_00411640(void);
 void sub_00411670(void);
 void sub_00411770(void);
 void sub_00411850(void);
+void sub_00411AB0(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -879,6 +880,113 @@ static void test_tile_renderer_origin_past_viewport(void)
           call_count == 0U);
 }
 
+
+static void test_repeat_renderer_horizontal(void)
+{
+    static const uint32_t expected_x[4] = {UINT32_C(0xFFFFFFFA), 26U, 58U, 90U};
+    reset_calls();
+    prepare_tile_renderer(1, 1, 96, 32);
+    write_f32(TILE_OBJECT_VA + 0x1CU, 70.0f);
+    write_f32(TILE_OBJECT_VA + 0x20U, 0.0f);
+    write_u32(TILE_OBJECT_VA + 0x2CU, 1U);
+    write_u32(TILE_OBJECT_VA + 0x30U, 0U);
+    write_u32(TILESET_VA + 0x1CU, UINT32_C(0x11223344));
+    write_u16(TILE_PRIMARY_VA, 1U);
+    set_tile_descriptor(1U, 2U, 7U, 9U);
+
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, TILE_OBJECT_VA);
+
+    sub_00411AB0();
+
+    check("repeat renderer wraps a positive horizontal position by the image period",
+          call_count == 4U && calls[0][0] == DRAW_TILE_TYPE_2);
+    check("horizontal repeat positions advance by the full image width",
+          call_count == 4U &&
+          calls[0][2] == expected_x[0] &&
+          calls[1][2] == expected_x[1] &&
+          calls[2][2] == expected_x[2] &&
+          calls[3][2] == expected_x[3]);
+    check("horizontal repeat keeps the vertical coordinate unchanged",
+          call_count == 4U &&
+          calls[0][3] == 0U && calls[1][3] == 0U &&
+          calls[2][3] == 0U && calls[3][3] == 0U);
+    check("repeat renderer preserves nonvolatile registers and balances the stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_repeat_renderer_vertical(void)
+{
+    static const uint32_t expected_y[4] = {UINT32_C(0xFFFFFFFA), 26U, 58U, 90U};
+    reset_calls();
+    prepare_tile_renderer(1, 1, 32, 96);
+    write_f32(TILE_OBJECT_VA + 0x1CU, 0.0f);
+    write_f32(TILE_OBJECT_VA + 0x20U, 70.0f);
+    write_u32(TILE_OBJECT_VA + 0x2CU, 0U);
+    write_u32(TILE_OBJECT_VA + 0x30U, 1U);
+    write_u32(TILESET_VA + 0x1CU, UINT32_C(0x11223344));
+    write_u16(TILE_PRIMARY_VA, 1U);
+    set_tile_descriptor(1U, 1U, 3U, 5U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, TILE_OBJECT_VA);
+    sub_00411AB0();
+
+    check("repeat renderer wraps a positive vertical position by the image period",
+          call_count == 4U && calls[0][0] == DRAW_TILE_TYPE_1);
+    check("vertical repeat positions advance by the full image height",
+          call_count == 4U &&
+          calls[0][3] == expected_y[0] &&
+          calls[1][3] == expected_y[1] &&
+          calls[2][3] == expected_y[2] &&
+          calls[3][3] == expected_y[3]);
+    check("vertical repeat keeps the horizontal coordinate unchanged",
+          call_count == 4U &&
+          calls[0][2] == 0U && calls[1][2] == 0U &&
+          calls[2][2] == 0U && calls[3][2] == 0U);
+}
+
+static void test_repeat_renderer_ensures_surface_once(void)
+{
+    reset_calls();
+    prepare_tile_renderer(1, 1, 32, 32);
+    write_u32(TILESET_VA + 0x1CU, 0U);
+    write_u16(TILE_PRIMARY_VA, 1U);
+    set_tile_descriptor(1U, 0U, 0U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, TILE_OBJECT_VA);
+
+    sub_00411AB0();
+
+    check("repeat renderer requests DirectDraw surface setup when the primary surface is absent",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0040C910) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == TILESET_VA);
+}
+
+static void test_repeat_renderer_ignores_missing_index_buffer(void)
+{
+    reset_calls();
+    prepare_tile_renderer(1, 1, 32, 32);
+    write_u32(TILE_OBJECT_VA + 0x14U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, TILE_OBJECT_VA);
+
+    sub_00411AB0();
+
+    check("repeat renderer returns without preparing surfaces when its index buffer is absent",
+          call_count == 0U && g_esp == STACK_VA + 4U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -897,6 +1005,10 @@ int main(void)
     test_tile_renderer_negative_origin_and_remapping();
     test_tile_renderer_clips_to_resource_bounds();
     test_tile_renderer_origin_past_viewport();
+    test_repeat_renderer_horizontal();
+    test_repeat_renderer_vertical();
+    test_repeat_renderer_ensures_surface_once();
+    test_repeat_renderer_ignores_missing_index_buffer();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;
