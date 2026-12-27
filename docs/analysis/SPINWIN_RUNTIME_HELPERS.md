@@ -83,6 +83,20 @@ C implementations and portable helper functions.
     copied unchanged. Outputs are stored at object offsets `+0x1C` and
     `+0x20`.
 
+
+24. **sub_00411850 — 32×32 image tile renderer.** Converts the resource's
+    floating-point screen position to signed tile coordinates, calculates
+    the clipped tile span, and limits that span to the resource dimensions.
+    It reads 16-bit tile IDs from the primary index buffer, or the alternate
+    buffer at object offset `+0x18` when present. Tile ID zero and IDs at or
+    beyond the tileset's count at `+0x38` are skipped. An optional 16-bit
+    remap table at tileset offset `+0x44` translates valid IDs before the
+    0x28-byte descriptor lookup through offset `+0x40`. Descriptor mode
+    `1` calls `sub_0040E0E0`; mode `2` calls `sub_0040DFB0`. Both paths
+    receive the destination position, surface, source rectangle, and 32×32
+    dimensions. Negative image origins shift the first destination tile into
+    the viewport while starting source traversal at resource tile zero.
+
 ## Tests
 
 The strict-C11 helper tests validate Euclidean distance and the x87
@@ -98,3 +112,6 @@ old-buffer release, allocation size, 16-bit pixel ordering, generic-stream
 float reads, raw-buffer cursor advancement, callee-saved registers, and stack
 balance. Coordinate-clipping tests cover disabled mode, exact and exceeded
 boundaries, independent axis opt-outs, negative inputs, and unordered values.
+Tile-renderer tests cover both DirectDraw dispatch modes, tile-grid iteration,
+transparent/unsupported entries, alternate index buffers, palette remapping,
+negative-origin clipping, resource bounds, callee-saved registers, and stack balance.

@@ -46,6 +46,16 @@
 #define COORD_OBJECT_VA UINT32_C(0x00902000)
 #define VIEW_ORIGIN_X UINT32_C(0x008ED5B8)
 #define VIEW_ORIGIN_Y UINT32_C(0x00917F90)
+#define TILE_OBJECT_VA UINT32_C(0x00903000)
+#define TILESET_VA UINT32_C(0x00904000)
+#define TILE_PRIMARY_VA UINT32_C(0x00905000)
+#define TILE_ALTERNATE_VA UINT32_C(0x00905100)
+#define TILE_DESCRIPTORS_VA UINT32_C(0x00906000)
+#define TILE_REMAP_VA UINT32_C(0x00907000)
+#define SCREEN_WIDTH_VA UINT32_C(0x008ECBA8)
+#define SCREEN_HEIGHT_VA UINT32_C(0x008ECE84)
+#define DRAW_TILE_TYPE_2 UINT32_C(0x0040DFB0)
+#define DRAW_TILE_TYPE_1 UINT32_C(0x0040E0E0)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_ebx, g_esi, g_edi, g_ebp;
@@ -79,11 +89,12 @@ void sub_004115D0(void);
 void sub_00411640(void);
 void sub_00411670(void);
 void sub_00411770(void);
+void sub_00411850(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
 static unsigned int passed, failed;
-static uint32_t calls[64][8];
+static uint32_t calls[64][10];
 static unsigned int call_count;
 static const uint32_t swapped_values[3] = {
     UINT32_C(0xABCDEF01), 3U, 2U
@@ -115,7 +126,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (call_count < 64U) {
         calls[call_count][0] = target;
         calls[call_count][1] = (uint32_t)nargs;
-        for (int i = 0; i < nargs && i < 6; ++i)
+        for (int i = 0; i < nargs && i < 8; ++i)
             calls[call_count][2U + (unsigned int)i] =
                 args != NULL ? args[i] : 0U;
         ++call_count;
@@ -726,6 +737,126 @@ static void test_resource_coordinate_clipping(void)
           isinf(read_f32(COORD_OBJECT_VA + 0x20U)));
 }
 
+
+static void prepare_tile_renderer(
+    int32_t width, int32_t height, int32_t screen_width, int32_t screen_height)
+{
+    memset(guest_ptr(TILE_OBJECT_VA), 0, 0x34U);
+    memset(guest_ptr(TILESET_VA), 0, 0x48U);
+    memset(guest_ptr(TILE_DESCRIPTORS_VA), 0, 5U * 0x28U);
+    memset(guest_ptr(TILE_PRIMARY_VA), 0, 0x100U);
+    memset(guest_ptr(TILE_ALTERNATE_VA), 0, 0x100U);
+    memset(guest_ptr(TILE_REMAP_VA), 0, 0x100U);
+
+    write_u32(TILE_OBJECT_VA + 8U, TILESET_VA);
+    write_u32(TILE_OBJECT_VA + 0x0CU, (uint32_t)width);
+    write_u32(TILE_OBJECT_VA + 0x10U, (uint32_t)height);
+    write_u32(TILE_OBJECT_VA + 0x14U, TILE_PRIMARY_VA);
+
+    write_u32(TILESET_VA + 0x1CU, UINT32_C(0x11223344));
+    write_u32(TILESET_VA + 0x38U, 5U);
+    write_u32(TILESET_VA + 0x40U, TILE_DESCRIPTORS_VA);
+
+    write_u32(SCREEN_WIDTH_VA, (uint32_t)screen_width);
+    write_u32(SCREEN_HEIGHT_VA, (uint32_t)screen_height);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, TILE_OBJECT_VA);
+    write_f32(STACK_VA + 8U, 0.0f);
+    write_f32(STACK_VA + 0x0CU, 0.0f);
+}
+
+static void set_tile_descriptor(
+    uint32_t index, uint32_t mode, uint32_t source_x, uint32_t source_y)
+{
+    const uint32_t descriptor = TILE_DESCRIPTORS_VA + index * 0x28U;
+    write_u32(descriptor, source_x);
+    write_u32(descriptor + 4U, source_y);
+    write_u32(descriptor + 0x20U, mode);
+}
+
+static void test_32_pixel_tile_renderer(void)
+{
+    reset_calls();
+    prepare_tile_renderer(2, 2, 64, 64);
+    write_u16(TILE_PRIMARY_VA, 1U);
+    write_u16(TILE_PRIMARY_VA + 2U, 2U);
+    write_u16(TILE_PRIMARY_VA + 4U, 3U);
+    write_u16(TILE_PRIMARY_VA + 6U, 4U);
+    set_tile_descriptor(1U, 2U, 10U, 20U);
+    set_tile_descriptor(2U, 1U, 30U, 40U);
+    set_tile_descriptor(3U, 2U, 50U, 60U);
+    set_tile_descriptor(4U, 0U, 70U, 80U);
+
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+
+    sub_00411850();
+
+    check("tile renderer dispatches descriptor mode 2 to the first DirectDraw path",
+          call_count == 3U && calls[0][0] == DRAW_TILE_TYPE_2);
+    check("tile renderer dispatches descriptor mode 1 to the second DirectDraw path",
+          calls[1][0] == DRAW_TILE_TYPE_1 &&
+          calls[2][0] == DRAW_TILE_TYPE_2);
+    check("tile renderer passes the 32x32 destination and source rectangle",
+          calls[0][1] == 7U &&
+          calls[0][2] == 0U && calls[0][3] == 0U &&
+          calls[0][4] == UINT32_C(0x11223344) &&
+          calls[0][5] == 10U && calls[0][6] == 20U &&
+          calls[0][7] == 32U && calls[0][8] == 32U);
+    check("tile renderer advances destination by one 32-pixel tile per column and row",
+          calls[1][2] == 32U && calls[1][3] == 0U &&
+          calls[2][2] == 0U && calls[2][3] == 32U);
+    check("tile renderer skips empty and unsupported descriptor entries",
+          call_count == 3U);
+    check("tile renderer preserves callee-saved registers and balances its stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_tile_renderer_negative_origin_and_remapping(void)
+{
+    reset_calls();
+    prepare_tile_renderer(1, 1, 32, 32);
+    write_f32(STACK_VA + 8U, -10.0f);
+    write_f32(STACK_VA + 0x0CU, -5.0f);
+    write_u32(TILE_OBJECT_VA + 0x18U, TILE_ALTERNATE_VA);
+    write_u16(TILE_PRIMARY_VA, 1U);
+    write_u16(TILE_ALTERNATE_VA, 2U);
+    write_u32(TILESET_VA + 0x44U, TILE_REMAP_VA);
+    write_u16(TILE_REMAP_VA + 4U, 3U);
+    set_tile_descriptor(1U, 0U, 11U, 12U);
+    set_tile_descriptor(3U, 1U, 33U, 44U);
+
+    sub_00411850();
+
+    check("tile renderer prefers the alternate index buffer when it is present",
+          call_count == 1U && calls[0][0] == DRAW_TILE_TYPE_1);
+    check("tile renderer remaps source tile IDs before descriptor lookup",
+          calls[0][5] == 33U && calls[0][6] == 44U);
+    check("negative image origins advance the first destination tile into the viewport",
+          calls[0][2] == 10U && calls[0][3] == 5U);
+}
+
+static void test_tile_renderer_clips_to_resource_bounds(void)
+{
+    reset_calls();
+    prepare_tile_renderer(2, 2, 64, 64);
+    write_f32(STACK_VA + 8U, 1000.0f);
+    set_tile_descriptor(1U, 2U, 1U, 2U);
+    write_u16(TILE_PRIMARY_VA, 1U);
+
+    sub_00411850();
+
+    check("tile renderer rejects a tile span that begins beyond the resource width",
+          call_count == 0U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -740,6 +871,9 @@ int main(void)
     test_image_resource_record_loader();
     test_image_resource_raw_float_stream();
     test_resource_coordinate_clipping();
+    test_32_pixel_tile_renderer();
+    test_tile_renderer_negative_origin_and_remapping();
+    test_tile_renderer_clips_to_resource_bounds();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;

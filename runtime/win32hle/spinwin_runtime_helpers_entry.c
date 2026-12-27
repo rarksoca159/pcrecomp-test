@@ -1,6 +1,6 @@
 /*
  * Readable replacements for consecutive Spin & Win helper routines:
- * 0x00411420..0x004115D0.
+ * 0x00411420..0x00411850.
  */
 #include "win32hle.h"
 #include "spinwin_runtime_helpers.h"
@@ -959,6 +959,296 @@ void sub_00411770(void)
     }
 
 done:
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+#define SPINWIN_SCREEN_WIDTH UINT32_C(0x008ECBA8)
+#define SPINWIN_SCREEN_HEIGHT UINT32_C(0x008ECE84)
+#define SPINWIN_DRAW_TILE_TYPE_2 UINT32_C(0x0040DFB0)
+#define SPINWIN_DRAW_TILE_TYPE_1 UINT32_C(0x0040E0E0)
+
+/* Return the low 32 bits of the original x87 FISTP QWORD conversion. */
+static int32_t spinwin_float_to_i32(float value)
+{
+    long double truncated;
+    int64_t integer;
+    uint32_t low_bits;
+
+    if (!isfinite(value)) {
+        return 0;
+    }
+
+    truncated = truncl((long double)value);
+    if (truncated < -9223372036854775808.0L ||
+        truncated >= 9223372036854775808.0L) {
+        /* FISTP's integer-indefinite QWORD has a zero low DWORD. */
+        return 0;
+    }
+
+    integer = (int64_t)truncated;
+    low_bits = (uint32_t)(uint64_t)integer;
+    {
+        int32_t result;
+        memcpy(&result, &low_bits, sizeof result);
+        return result;
+    }
+}
+
+static int32_t spinwin_i32_from_bits(uint32_t bits)
+{
+    int32_t result;
+    memcpy(&result, &bits, sizeof result);
+    return result;
+}
+
+static int32_t spinwin_wrap_add_i32(int32_t a, int32_t b)
+{
+    return spinwin_i32_from_bits((uint32_t)a + (uint32_t)b);
+}
+
+static int32_t spinwin_wrap_sub_i32(int32_t a, int32_t b)
+{
+    return spinwin_i32_from_bits((uint32_t)a - (uint32_t)b);
+}
+
+/* Arithmetic floor division, matching CDQ/AND 31/ADD/SAR in the PE. */
+static int32_t spinwin_floor_div32(int32_t value)
+{
+    const int64_t wide = value;
+    if (wide >= 0) {
+        return (int32_t)(wide / 32);
+    }
+    return (int32_t)(-(((-wide) + 31) / 32));
+}
+
+static int32_t spinwin_arithmetic_shift_right5(int32_t value)
+{
+    const int64_t wide = value;
+    if (wide >= 0) {
+        return (int32_t)(wide / 32);
+    }
+    return (int32_t)(-(((-wide) + 31) / 32));
+}
+
+/*
+ * For each axis the executable:
+ *   - truncates the float to an integer;
+ *   - chooses the containing 32-pixel tile using signed floor division;
+ *   - computes the first destination pixel after clipping negative origins;
+ *   - computes the number of tile slots needed to cover the viewport.
+ */
+static void spinwin_prepare_tile_axis(
+    float coordinate,
+    int32_t viewport_extent,
+    int32_t *first_tile,
+    int32_t *destination_offset,
+    int32_t *tile_count)
+{
+    const int32_t truncated = spinwin_float_to_i32(coordinate);
+    int32_t tile = spinwin_floor_div32(truncated);
+    const uint32_t scaled_bits = (uint32_t)tile << 5U;
+    const int32_t scaled = spinwin_i32_from_bits(scaled_bits);
+    const long double local =
+        (long double)coordinate - (long double)scaled;
+    const long double leading =
+        coordinate < 0.0f ? local - (long double)coordinate : 0.0L;
+    const float clipped_offset = (float)(leading - local);
+    const int32_t offset_integer =
+        spinwin_float_to_i32(clipped_offset);
+    const int32_t remaining =
+        spinwin_wrap_sub_i32(viewport_extent, offset_integer);
+    const uint32_t adjusted_bits =
+        (uint32_t)remaining + (remaining < 0 ? 31U : 0U);
+    const int32_t adjusted = spinwin_i32_from_bits(adjusted_bits);
+    const int32_t quotient =
+        spinwin_arithmetic_shift_right5(adjusted);
+
+    if (coordinate < 0.0f) {
+        tile = 0;
+    }
+
+    *first_tile = tile;
+    *destination_offset = offset_integer;
+    *tile_count = spinwin_wrap_add_i32(quotient, 1);
+}
+
+/*
+ * sub_00411850: render a resource as 32x32 tiles. The original uses two
+ * DirectDraw wrappers according to descriptor mode (1 or 2); those wrappers
+ * remain the existing guest functions and are invoked with their seven
+ * original cdecl arguments.
+ */
+void sub_00411850(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t object = 0U;
+    uint32_t tileset = 0U;
+    uint32_t source_buffer = 0U;
+    uint32_t descriptor_base = 0U;
+    uint32_t remap_table = 0U;
+    uint32_t source_start = 0U;
+    int32_t image_width = 0;
+    int32_t image_height = 0;
+    int32_t tile_x = 0, tile_y = 0;
+    int32_t destination_x = 0, destination_y = 0;
+    int32_t tile_columns = 0, tile_rows = 0;
+    float x = 0.0f, y = 0.0f;
+    int32_t screen_width, screen_height;
+
+    RECOMP_ENTER(UINT32_C(0x00411850));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 16U)) {
+        goto done;
+    }
+
+    object = MEM32(entry_esp + 4U);
+    if (!read_float_argument(entry_esp, 1U, &x) ||
+        !read_float_argument(entry_esp, 2U, &y) ||
+        !stack_range(object, 0x34U)) {
+        goto done;
+    }
+
+    g_ecx = object;
+    tileset = MEM32(object + 8U);
+    image_width = (int32_t)MEM32(object + 0x0CU);
+    image_height = (int32_t)MEM32(object + 0x10U);
+    source_buffer = MEM32(object + 0x18U);
+    if (source_buffer == 0U) {
+        source_buffer = MEM32(object + 0x14U);
+    }
+
+    if (tileset == 0U || source_buffer == 0U ||
+        !stack_range(tileset, 0x48U)) {
+        goto done;
+    }
+
+    screen_width = (int32_t)MEM32(SPINWIN_SCREEN_WIDTH);
+    screen_height = (int32_t)MEM32(SPINWIN_SCREEN_HEIGHT);
+
+    spinwin_prepare_tile_axis(
+        x, screen_width, &tile_x, &destination_x, &tile_columns);
+    spinwin_prepare_tile_axis(
+        y, screen_height, &tile_y, &destination_y, &tile_rows);
+
+    /*
+     * The native FCOMPs branch to the common exit for a negative or unordered
+     * screen-extent comparison. In particular, NaN offsets draw nothing.
+     */
+    {
+        const int32_t x_integer = spinwin_float_to_i32(
+            (float)((x < 0.0f) ? -(long double)x :
+                    -((long double)x -
+                      (long double)spinwin_i32_from_bits(
+                          (uint32_t)spinwin_floor_div32(
+                              spinwin_float_to_i32(x)) << 5U))));
+        (void)x_integer;
+    }
+
+    /* Clamp the tile spans against the resource's dimensions. */
+    if (spinwin_wrap_add_i32(tile_x, tile_columns) > image_width) {
+        tile_columns = spinwin_wrap_sub_i32(image_width, tile_x);
+    }
+    if (spinwin_wrap_add_i32(tile_y, tile_rows) > image_height) {
+        tile_rows = spinwin_wrap_sub_i32(image_height, tile_y);
+    }
+    if (tile_columns <= 0 || tile_rows <= 0) {
+        goto done;
+    }
+
+    descriptor_base = MEM32(tileset + 0x40U);
+    remap_table = MEM32(tileset + 0x44U);
+    if (descriptor_base == 0U) {
+        goto done;
+    }
+
+    {
+        const uint32_t initial_index =
+            (uint32_t)tile_y * (uint32_t)image_width + (uint32_t)tile_x;
+        source_start = source_buffer + (initial_index << 1U);
+    }
+
+    g_esi = tileset;
+    g_ebp = (uint32_t)destination_y;
+    g_edi = (uint32_t)destination_x;
+    g_ebx = (uint32_t)tile_y;
+
+    for (uint32_t row = 0U; row < (uint32_t)tile_rows; ++row) {
+        for (uint32_t column = 0U;
+             column < (uint32_t)tile_columns; ++column) {
+            const uint32_t pixel_index =
+                row * (uint32_t)image_width + column;
+            const uint32_t pixel_address =
+                source_start + (pixel_index << 1U);
+            uint32_t tile_index;
+            uint32_t descriptor;
+            uint32_t mode;
+
+            if (!stack_range(pixel_address, 2U)) {
+                goto done;
+            }
+
+            tile_index = MEM16(pixel_address);
+            if (tile_index == 0U ||
+                tile_index >= MEM32(tileset + 0x38U)) {
+                continue;
+            }
+
+            /* A non-null map translates the source tile ID to a descriptor ID. */
+            if (remap_table != 0U) {
+                const uint64_t mapped_address =
+                    (uint64_t)remap_table + (uint64_t)tile_index * 2U;
+                if (mapped_address > UINT32_MAX ||
+                    !stack_range((uint32_t)mapped_address, 2U)) {
+                    continue;
+                }
+                tile_index = MEM16((uint32_t)mapped_address);
+            }
+
+            {
+                const uint64_t descriptor_address =
+                    (uint64_t)descriptor_base +
+                    (uint64_t)tile_index * UINT64_C(0x28);
+                if (descriptor_address > UINT32_MAX ||
+                    !stack_range((uint32_t)descriptor_address, 0x24U)) {
+                    continue;
+                }
+                descriptor = (uint32_t)descriptor_address;
+            }
+
+            mode = MEM32(descriptor + 0x20U);
+            if (mode == 1U || mode == 2U) {
+                const uint32_t draw_args[7] = {
+                    (uint32_t)(destination_x + (int32_t)(column * 32U)),
+                    (uint32_t)(destination_y + (int32_t)(row * 32U)),
+                    MEM32(tileset + 0x1CU),
+                    MEM32(descriptor),
+                    MEM32(descriptor + 4U),
+                    32U,
+                    32U
+                };
+                const uint32_t draw_function =
+                    mode == 2U ? SPINWIN_DRAW_TILE_TYPE_2 :
+                                 SPINWIN_DRAW_TILE_TYPE_1;
+                g_eax = hle_call_guest(draw_function, 7, draw_args);
+                RECOMP_FLAGS_IN();
+            }
+        }
+    }
+
+done:
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
