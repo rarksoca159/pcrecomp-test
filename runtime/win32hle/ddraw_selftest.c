@@ -3978,14 +3978,26 @@ static void test_spinwin_f3b0_f5d0_entries(void)
     MEM8(UINT32_C(0x008ECF50)) = 0U;
     g_esp = frame;
     sub_0040F5D0();
-    ok("F5D0 invokes ShellExecute only for non-empty text",
-       spinwin_test_shell_calls == 1U && g_eax == 77U &&
+    fprintf(stderr,
+            "[spinwin shutdown test] first=%02x iat=%08x calls=%u eax=%08x args=%08x,%08x,%08x,%08x,%08x,%08x\\n",
+            MEM8(UINT32_C(0x008ECF4C)), MEM32(UINT32_C(0x0041D114)),
+            spinwin_test_shell_calls, g_eax,
+            spinwin_test_shell_args[0], spinwin_test_shell_args[1],
+            spinwin_test_shell_args[2], spinwin_test_shell_args[3],
+            spinwin_test_shell_args[4], spinwin_test_shell_args[5]);
+    ok("F5D0 sees a non-empty text buffer",
+       MEM8(UINT32_C(0x008ECF4C)) == (uint8_t)'h');
+    ok("F5D0 invokes ShellExecute once",
+       spinwin_test_shell_calls == 1U);
+    ok("F5D0 passes the expected ShellExecute HWND and file buffer",
        spinwin_test_shell_args[0] == UINT32_C(0x76543210) &&
        spinwin_test_shell_args[1] == 0U &&
-       spinwin_test_shell_args[2] == UINT32_C(0x008ECF4C) &&
+       spinwin_test_shell_args[2] == UINT32_C(0x008ECF4C));
+    ok("F5D0 passes the expected ShellExecute directory and show flag",
        spinwin_test_shell_args[3] == 0U &&
        spinwin_test_shell_args[4] == UINT32_C(0x008ED56C) &&
        spinwin_test_shell_args[5] == 1U);
+    ok("F5D0 leaves ShellExecute's return value in EAX", g_eax == 77U);
     ok("F5D0 ShellExecute path retains TEST AL flags and cdecl return",
        g_flag_k == FK_NARROW(FK_TEST, 24) &&
        g_esp == frame + 4U);
