@@ -4627,8 +4627,8 @@ void sub_00413F50(void)
         {0U, 128U, 255U}, {128U, 0U, 255U},
         {255U, 0U, 128U}, {128U, 255U, 0U},
         {0U, 255U, 128U}, {128U, 128U, 128U},
-        {255U, 255U, 255U}, {128U, 192U, 255U},
-        {255U, 192U, 128U}, {192U, 128U, 255U}
+        {255U, 255U, 255U}, {255U, 192U, 128U},
+        {128U, 192U, 255U}, {192U, 128U, 255U}
     };
     const uint32_t entry_esp = g_esp;
     const uint32_t pixel_depth = MEM32(UINT32_C(0x008ECCB0));
@@ -4829,7 +4829,7 @@ void sub_004142EC(void)
         converted = fp_st0_to_i64(value, shadow, g_fpu_cw);
     }
 
-    (void)fp_pop();
+    (void)fp_pop_impl(g_st, &g_fp_top);
     g_fpu_cw = saved_control;
     g_eax = (uint32_t)(uint64_t)converted;
     g_edx = (uint32_t)((uint64_t)converted >> 32U);
@@ -4914,7 +4914,7 @@ void sub_00414655(void)
         const uint32_t requested = capacity + 0x10U;
         const uint32_t new_base =
             spinwin_runtime_call2(UINT32_C(0x004150E3), base, requested);
-        if (new_base == 0U || new_base < GUEST_BASE) {
+        if (!stack_range(new_base, requested)) {
             g_eax = 0U;
             goto done;
         }
@@ -4949,9 +4949,8 @@ void sub_004146C2(void)
     mach_enter();
 
     if (stack_range(entry_esp, 8U)) {
-        (void)spinwin_invoke_hle(sub_00414655,
-                                 (const uint32_t *)&MEM32(entry_esp + 4U),
-                                 1U);
+        const uint32_t callback = MEM32(entry_esp + 4U);
+        (void)spinwin_invoke_hle(sub_00414655, &callback, 1U);
         RECOMP_FLAGS_IN();
         g_eax = g_eax != 0U ? 0U : UINT32_MAX;
     } else {
@@ -5056,13 +5055,13 @@ void sub_00414755(void)
             if ((flags & 0x40U) != 0U) {
                 result = UINT32_MAX;
             } else if ((flags & 0x83U) != 0U) {
-                const uint32_t object_arg[1] = {object};
                 result = spinwin_runtime_call1(UINT32_C(0x004163BA), object);
                 (void)spinwin_runtime_call1(UINT32_C(0x00416354), object);
-                (void)spinwin_runtime_call1(UINT32_C(0x004162A1),
-                                            MEM32(object + 0x10U));
+                const uint32_t close_status =
+                    spinwin_runtime_call1(UINT32_C(0x004162A1),
+                                          MEM32(object + 0x10U));
 
-                if ((int32_t)g_eax >= 0) {
+                if ((int32_t)close_status >= 0) {
                     const uint32_t buffer = MEM32(object + 0x1CU);
                     if (buffer != 0U) {
                         (void)spinwin_runtime_call1(UINT32_C(0x00415203),

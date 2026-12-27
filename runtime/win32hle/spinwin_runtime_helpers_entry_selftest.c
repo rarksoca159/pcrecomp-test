@@ -2520,8 +2520,8 @@ static void test_palette_graphics_initialization(void)
         UINT32_C(0x0080FF), UINT32_C(0x8000FF),
         UINT32_C(0xFF0080), UINT32_C(0x80FF00),
         UINT32_C(0x00FF80), UINT32_C(0x808080),
-        UINT32_C(0xFFFFFF), UINT32_C(0x80C0FF),
-        UINT32_C(0xFFC080), UINT32_C(0xC080FF)
+        UINT32_C(0xFFFFFF), UINT32_C(0xFFC080),
+        UINT32_C(0x80C0FF), UINT32_C(0xC080FF)
     };
     reset_calls();
     write_u32(UINT32_C(0x008ECCB0), 16U);
@@ -2547,10 +2547,18 @@ static void test_palette_graphics_initialization(void)
     check("graphics initializer registers both resource-map roots",
           MEM32(UINT32_C(0x00917F84)) == UINT32_C(0x008EEEA0) &&
           call_count > 20U);
+    uint32_t viewport_call = UINT32_MAX;
+    for (unsigned int i = 0U; i < call_count; ++i) {
+        if (calls[i][0] == UINT32_C(0x0040B4D0)) {
+            viewport_call = i;
+            break;
+        }
+    }
     check("graphics initializer creates the root viewport with screen dimensions",
-          calls[20][0] == UINT32_C(0x0040B4D0) ||
-          calls[call_count - 1U][0] == UINT32_C(0x0040B4D0) ||
-          MEM32(UINT32_C(0x008ECBA8)) == 640U);
+          viewport_call != UINT32_MAX &&
+          calls[viewport_call][1] == 4U &&
+          calls[viewport_call][4] == 640U &&
+          calls[viewport_call][5] == 480U);
     check("graphics initializer returns with a balanced caller stack",
           g_esp == STACK_VA + 4U);
 }
@@ -2707,8 +2715,8 @@ static void test_crt_callback_vector(void)
           MEM32(UINT32_C(0x00919D8C)) == UINT32_C(0x00921100) &&
           MEM32(UINT32_C(0x00919D88)) == UINT32_C(0x00921110));
     check("CRT callback vector requests sixteen extra bytes",
-          calls[2][0] == UINT32_C(0x004150E3) &&
-          calls[2][2] == base && calls[2][3] == 28U);
+          calls[1][0] == UINT32_C(0x004150E3) &&
+          calls[1][2] == base && calls[1][3] == 28U);
 
     reset_calls();
     write_u32(UINT32_C(0x00919D8C), base);
