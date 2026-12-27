@@ -194,6 +194,11 @@ static void write_u32(uint32_t address, uint32_t value)
     memcpy(guest_ptr(address), &value, sizeof value);
 }
 
+static void write_u16(uint32_t address, uint16_t value)
+{
+    memcpy(guest_ptr(address), &value, sizeof value);
+}
+
 static void write_f32(uint32_t address, float value)
 {
     memcpy(guest_ptr(address), &value, sizeof value);

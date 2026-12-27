@@ -1045,7 +1045,8 @@ static void spinwin_prepare_tile_axis(
     int32_t viewport_extent,
     int32_t *first_tile,
     int32_t *destination_offset,
-    int32_t *tile_count)
+    int32_t *tile_count,
+    float *clipped_offset_out)
 {
     const int32_t truncated = spinwin_float_to_i32(coordinate);
     int32_t tile = spinwin_floor_div32(truncated);
@@ -1073,6 +1074,7 @@ static void spinwin_prepare_tile_axis(
     *first_tile = tile;
     *destination_offset = offset_integer;
     *tile_count = spinwin_wrap_add_i32(quotient, 1);
+    *clipped_offset_out = clipped_offset;
 }
 
 /*
@@ -1101,6 +1103,7 @@ void sub_00411850(void)
     int32_t destination_x = 0, destination_y = 0;
     int32_t tile_columns = 0, tile_rows = 0;
     float x = 0.0f, y = 0.0f;
+    float clipped_x = 0.0f, clipped_y = 0.0f;
     int32_t screen_width, screen_height;
 
     RECOMP_ENTER(UINT32_C(0x00411850));
@@ -1135,22 +1138,14 @@ void sub_00411850(void)
     screen_height = (int32_t)MEM32(SPINWIN_SCREEN_HEIGHT);
 
     spinwin_prepare_tile_axis(
-        x, screen_width, &tile_x, &destination_x, &tile_columns);
+        x, screen_width, &tile_x, &destination_x, &tile_columns,
+        &clipped_x);
     spinwin_prepare_tile_axis(
-        y, screen_height, &tile_y, &destination_y, &tile_rows);
-
-    /*
-     * The native FCOMPs branch to the common exit for a negative or unordered
-     * screen-extent comparison. In particular, NaN offsets draw nothing.
-     */
-    {
-        const int32_t x_integer = spinwin_float_to_i32(
-            (float)((x < 0.0f) ? -(long double)x :
-                    -((long double)x -
-                      (long double)spinwin_i32_from_bits(
-                          (uint32_t)spinwin_floor_div32(
-                              spinwin_float_to_i32(x)) << 5U))));
-        (void)x_integer;
+        y, screen_height, &tile_y, &destination_y, &tile_rows,
+        &clipped_y);
+    if (!((long double)screen_width >= (long double)clipped_x) ||
+        !((long double)screen_height >= (long double)clipped_y)) {
+        goto done;
     }
 
     /* Clamp the tile spans against the resource's dimensions. */
