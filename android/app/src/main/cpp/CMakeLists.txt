@@ -119,6 +119,9 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/spinwin_random_step_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_text_buffer_copy_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_escape_gate_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_timer_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_file_enumeration_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_display_transition_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_windowed_present_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_extended_blit_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_rect_border_entry.c

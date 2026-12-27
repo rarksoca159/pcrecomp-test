@@ -54,6 +54,11 @@ void sub_0040F1F0(void);
 void sub_0040F3A0(void);
 void sub_0040F350(void);
 void sub_0040F2B0(void);
+void sub_0040F3B0(void);
+void sub_0040F440(void);
+void sub_0040F4B0(void);
+void sub_0040F520(void);
+void sub_0040F5D0(void);
 
 static uint32_t g_dd;
 static uint32_t g_dd4;
@@ -3684,12 +3689,330 @@ static void test_spinwin_random_step_text_copy_escape_gate(void)
     if (own_globals) hle_vm_release(globals, UINT32_C(0x10000));
 }
 
+
+/* Five consecutive Spin & Win PE helpers: timer, search, display and exit. */
+static uint32_t spinwin_test_trace[32];
+static uint32_t spinwin_test_trace_count;
+static uint32_t spinwin_test_pause_calls;
+static uint32_t spinwin_test_pause_args[4];
+static uint32_t spinwin_test_rect_calls;
+static uint32_t spinwin_test_show_calls;
+static uint32_t spinwin_test_show_arg;
+static uint32_t spinwin_test_shell_calls;
+static uint32_t spinwin_test_shell_args[6];
+
+static void spinwin_test_record(uint32_t event)
+{
+    if (spinwin_test_trace_count < 32U)
+        spinwin_test_trace[spinwin_test_trace_count++] = event;
+}
+
+void sub_0040CB80(void) { spinwin_test_record(1U); }
+void sub_0040D700(void) { spinwin_test_record(2U); }
+void sub_0040DA70(void) { spinwin_test_record(3U); }
+void sub_0040D3A0(void) { spinwin_test_record(4U); }
+void sub_0040D750(void) { spinwin_test_record(5U); }
+void sub_0040CB50(void) { spinwin_test_record(6U); }
+void sub_0040D290(void) { spinwin_test_record(7U); }
+void sub_00414190(void) { spinwin_test_record(8U); }
+
+static void spinwin_test_set_paused(void)
+{
+    const uint32_t n = spinwin_test_pause_calls * 2U;
+    if (n + 1U < 4U) {
+        spinwin_test_pause_args[n] = A32(0);
+        spinwin_test_pause_args[n + 1U] = A32(1);
+    }
+    ++spinwin_test_pause_calls;
+    RET(1U, 2);
+}
+
+static void spinwin_test_get_window_rect(void)
+{
+    const uint32_t rect = A32(1);
+    ++spinwin_test_rect_calls;
+    MEM32(rect) = UINT32_C(1234);
+    MEM32(rect + 4U) = UINT32_C(5678);
+    MEM32(rect + 8U) = UINT32_C(2234);
+    MEM32(rect + 12U) = UINT32_C(6678);
+    RET(1U, 2);
+}
+
+static void spinwin_test_show_cursor(void)
+{
+    ++spinwin_test_show_calls;
+    spinwin_test_show_arg = A32(0);
+    RET(0U, 1);
+}
+
+static void spinwin_test_shell_execute(void)
+{
+    for (uint32_t i = 0U; i < 6U; ++i)
+        spinwin_test_shell_args[i] = A32((int)i);
+    ++spinwin_test_shell_calls;
+    RET(77U, 6);
+}
+
+static const win32hle_shim spinwin_function_test_shims[] = {
+    { "SpinWinTestSetPaused", spinwin_test_set_paused },
+    { "SpinWinTestGetWindowRect", spinwin_test_get_window_rect },
+    { "SpinWinTestShowCursor", spinwin_test_show_cursor },
+    { "SpinWinTestShellExecute", spinwin_test_shell_execute },
+    { NULL, NULL }
+};
+
+static void test_spinwin_f3b0_f5d0_entries(void)
+{
+    const uint32_t globals_base = UINT32_C(0x008EC000);
+    const uint32_t iat_base = UINT32_C(0x0041D000);
+    const uint32_t flags_base = UINT32_C(0x00424000);
+    uint32_t globals_map = 0U, iat_map = 0U, flags_map = 0U;
+    int own_globals = 0, own_iat = 0, own_flags = 0;
+    uint32_t *guest_stack = (uint32_t *)hle_alloc(1024U);
+    char *pattern = (char *)hle_alloc(96U);
+    uint8_t *output = (uint8_t *)hle_alloc(320U);
+    uint32_t frame = 0U;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint32_t timer_first = 0U;
+    const char *filename = "SpinWinFindSelftest_4f1c.tmp";
+    FILE *file = NULL;
+    int fixture_created = 0;
+
+    if (!hle_vm_accessible(globals_base, UINT32_C(0x2000))) {
+        globals_map = hle_vm_reserve(globals_base, UINT32_C(0x2000));
+        own_globals = globals_map != 0U;
+    }
+    if (!hle_vm_accessible(iat_base, UINT32_C(0x200))) {
+        iat_map = hle_vm_reserve(iat_base, UINT32_C(0x1000));
+        own_iat = iat_map != 0U;
+    }
+    if (!hle_vm_accessible(flags_base, UINT32_C(0x1000))) {
+        flags_map = hle_vm_reserve(flags_base, UINT32_C(0x1000));
+        own_flags = flags_map != 0U;
+    }
+
+    ok("allocate SpinWin timer/file test buffers",
+       guest_stack != NULL && pattern != NULL && output != NULL);
+    ok("map SpinWin timer, global and import addresses",
+       hle_vm_accessible(globals_base, UINT32_C(0x2000)) &&
+       hle_vm_accessible(iat_base, UINT32_C(0x200)) &&
+       hle_vm_accessible(flags_base, UINT32_C(0x1000)));
+    if (guest_stack == NULL || pattern == NULL || output == NULL ||
+        !hle_vm_accessible(globals_base, UINT32_C(0x2000)) ||
+        !hle_vm_accessible(iat_base, UINT32_C(0x200)) ||
+        !hle_vm_accessible(flags_base, UINT32_C(0x1000))) {
+        if (output) hle_free(output);
+        if (pattern) hle_free(pattern);
+        if (guest_stack) hle_free(guest_stack);
+        if (own_flags) hle_vm_release(flags_map, UINT32_C(0x10000));
+        if (own_iat) hle_vm_release(iat_map, UINT32_C(0x10000));
+        if (own_globals) hle_vm_release(globals_map, UINT32_C(0x10000));
+        return;
+    }
+
+    MEM32(UINT32_C(0x0041D0D4)) = hle_resolve("QueryPerformanceCounter");
+    MEM32(UINT32_C(0x0041D0D8)) = hle_resolve("QueryPerformanceFrequency");
+    MEM32(UINT32_C(0x0041D1B4)) = hle_resolve("timeGetTime");
+    MEM32(UINT32_C(0x0041D0CC)) = hle_resolve("FindFirstFileA");
+    MEM32(UINT32_C(0x0041D0C8)) = hle_resolve("FindNextFileA");
+    MEM32(UINT32_C(0x0041D1C8)) = hle_resolve("SpinWinTestSetPaused");
+    MEM32(UINT32_C(0x0041D184)) = hle_resolve("SpinWinTestGetWindowRect");
+    MEM32(UINT32_C(0x0041D144)) = hle_resolve("SpinWinTestShowCursor");
+    MEM32(UINT32_C(0x0041D114)) = hle_resolve("SpinWinTestShellExecute");
+
+    frame = A(guest_stack + 64U);
+    MEM32(frame) = UINT32_C(0xDEADC0DE);
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    MEM32(UINT32_C(0x00424A18)) = 1U;
+    MEM32(UINT32_C(0x008ECB98)) = 0U;
+    MEM32(UINT32_C(0x008ECB9C)) = 0U;
+    MEM32(UINT32_C(0x008ECE98)) = 0U;
+    MEM32(UINT32_C(0x008ECE9C)) = 0U;
+    g_esi = UINT32_C(0x13572468);
+    g_esp = frame;
+    sub_0040F3B0();
+    timer_first = g_eax;
+    ok("F3B0 initializes and clears its one-shot performance timer flag",
+       MEM32(UINT32_C(0x00424A18)) == 0U &&
+       MEM32(UINT32_C(0x008ECB98)) == UINT32_C(1000000) &&
+       (MEM32(UINT32_C(0x008ECE98)) |
+        MEM32(UINT32_C(0x008ECE9C))) != 0U);
+    ok("F3B0 returns cdecl, preserves ESI and publishes ADD flags",
+       g_esp == frame + 4U && g_esi == UINT32_C(0x13572468) &&
+       g_flag_k == FK_ADD);
+    g_esp = frame;
+    sub_0040F3B0();
+    ok("F3B0 returns a nondecreasing elapsed millisecond count",
+       g_eax >= timer_first && g_esp == frame + 4U);
+
+    file = fopen(filename, "wb");
+    if (file != NULL) {
+        (void)fwrite("x", 1U, 1U, file);
+        fclose(file);
+        file = NULL;
+        fixture_created = 1;
+    }
+    ok("create one-file SpinWin search fixture", fixture_created);
+    if (fixture_created) {
+        strcpy(pattern, filename);
+        memset(output, 0xA5, 320U);
+        MEM32(frame + 4U) = A(pattern);
+        MEM32(frame + 8U) = A(output);
+        g_esi = UINT32_C(0x11112222);
+        g_edi = UINT32_C(0x33334444);
+        g_esp = frame;
+        sub_0040F440();
+        ok("F440 finds the fixture and stores its handle",
+           g_eax == UINT32_MAX &&
+           MEM32(UINT32_C(0x008ECF20)) != UINT32_MAX);
+        ok("F440 converts the result record and returns cdecl",
+           MEM32(A(output)) == 0U &&
+           strcmp((const char *)output + 4U, filename) == 0 &&
+           g_esp == frame + 4U);
+        ok("F440 preserves ESI/EDI and leaves REP MOVSB count at zero",
+           g_esi == UINT32_C(0x11112222) &&
+           g_edi == UINT32_C(0x33334444) && g_ecx == 0U);
+
+        {
+            const uint32_t old_word = MEM32(A(output));
+            const char old_name[32] = "SpinWinFindSelftest_4f1c.tmp";
+            MEM32(frame + 4U) = A(output);
+            g_esp = frame;
+            sub_0040F4B0();
+            ok("F4B0 reports end-of-search after the only entry",
+               g_eax == 0U && g_esp == frame + 4U &&
+               MEM32(A(output)) == old_word &&
+               strcmp((const char *)output + 4U, old_name) == 0);
+            {
+                uint32_t close_args[1] = { MEM32(UINT32_C(0x008ECF20)) };
+                (void)hle_call_guest(hle_resolve("FindClose"), 1, close_args);
+            }
+        }
+        (void)remove(filename);
+    }
+
+    spinwin_test_trace_count = 0U;
+    spinwin_test_pause_calls = 0U;
+    spinwin_test_rect_calls = 0U;
+    spinwin_test_show_calls = 0U;
+    MEM32(UINT32_C(0x008ED55C)) = 0U;
+    MEM32(UINT32_C(0x008ECCB0)) = 24U;
+    MEM32(UINT32_C(0x008ECBA4)) = UINT32_C(0x12345678);
+    MEM32(frame + 4U) = 32U;
+    MEM32(frame + 8U) = UINT32_MAX;
+    g_esi = UINT32_C(0xAABBCCDD);
+    g_esp = frame;
+    sub_0040F520();
+    ok("F520 windowed-to-fullscreen call order",
+       spinwin_test_trace_count == 4U &&
+       spinwin_test_trace[0] == 1U && spinwin_test_trace[1] == 3U &&
+       spinwin_test_trace[2] == 4U && spinwin_test_trace[3] == 6U);
+    ok("F520 saves the window origin and changes cursor visibility",
+       spinwin_test_rect_calls == 1U &&
+       MEM32(UINT32_C(0x00424A0C)) == 1234U &&
+       MEM32(UINT32_C(0x00424A10)) == 5678U &&
+       spinwin_test_show_calls == 1U && spinwin_test_show_arg == 0U);
+    ok("F520 pauses then resumes FMOD selector -1000",
+       spinwin_test_pause_calls == 2U &&
+       spinwin_test_pause_args[0] == UINT32_C(0xFFFFFC18) &&
+       spinwin_test_pause_args[1] == UINT32_MAX &&
+       spinwin_test_pause_args[2] == UINT32_C(0xFFFFFC18) &&
+       spinwin_test_pause_args[3] == 0U);
+    ok("F520 writes requested mode and preserves ESI/cdecl stack",
+       MEM32(UINT32_C(0x008ECCB0)) == 32U &&
+       MEM32(UINT32_C(0x008ED55C)) == UINT32_MAX &&
+       g_esi == UINT32_C(0xAABBCCDD) && g_esp == frame + 4U);
+
+    spinwin_test_trace_count = 0U;
+    spinwin_test_pause_calls = 0U;
+    spinwin_test_rect_calls = 0U;
+    spinwin_test_show_calls = 0U;
+    MEM32(UINT32_C(0x008ED55C)) = UINT32_MAX;
+    MEM32(frame + 4U) = 16U;
+    MEM32(frame + 8U) = 0U;
+    g_esp = frame;
+    sub_0040F520();
+    ok("F520 fullscreen-to-windowed selects the alternate setup path",
+       spinwin_test_trace_count == 4U &&
+       spinwin_test_trace[0] == 1U && spinwin_test_trace[1] == 2U &&
+       spinwin_test_trace[2] == 5U && spinwin_test_trace[3] == 6U &&
+       spinwin_test_rect_calls == 0U);
+    ok("F520 shows cursor when the final mode flag changes to zero",
+       spinwin_test_show_calls == 1U &&
+       spinwin_test_show_arg == UINT32_MAX &&
+       MEM32(UINT32_C(0x008ECCB0)) == 16U &&
+       MEM32(UINT32_C(0x008ED55C)) == 0U);
+
+    spinwin_test_trace_count = 0U;
+    spinwin_test_shell_calls = 0U;
+    MEM32(UINT32_C(0x008ED55C)) = 0U;
+    MEM32(UINT32_C(0x008ECF4C)) = 0U;
+    MEM32(UINT32_C(0x008ECBA4)) = UINT32_C(0x76543210);
+    g_eax = UINT32_C(0x12345678);
+    g_esp = frame;
+    sub_0040F5D0();
+    ok("F5D0 runs system cleanup and windowed teardown",
+       spinwin_test_trace_count == 3U &&
+       spinwin_test_trace[0] == 7U &&
+       spinwin_test_trace[1] == 8U &&
+       spinwin_test_trace[2] == 3U);
+    ok("F5D0 skips ShellExecute for an empty URL and returns cdecl",
+       spinwin_test_shell_calls == 0U &&
+       g_eax == UINT32_C(0x12345600) &&
+       g_esp == frame + 4U &&
+       g_flag_k == FK_NARROW(FK_TEST, 24));
+
+    spinwin_test_shell_calls = 0U;
+    MEM8(UINT32_C(0x008ECF4C)) = (uint8_t)'h';
+    MEM8(UINT32_C(0x008ECF4D)) = (uint8_t)'t';
+    MEM8(UINT32_C(0x008ECF4E)) = (uint8_t)'t';
+    MEM8(UINT32_C(0x008ECF4F)) = (uint8_t)'p';
+    MEM8(UINT32_C(0x008ECF50)) = 0U;
+    g_esp = frame;
+    sub_0040F5D0();
+    ok("F5D0 invokes ShellExecute only for non-empty text",
+       spinwin_test_shell_calls == 1U && g_eax == 77U &&
+       spinwin_test_shell_args[0] == UINT32_C(0x76543210) &&
+       spinwin_test_shell_args[1] == 0U &&
+       spinwin_test_shell_args[2] == UINT32_C(0x008ECF4C) &&
+       spinwin_test_shell_args[3] == 0U &&
+       spinwin_test_shell_args[4] == UINT32_C(0x008ED56C) &&
+       spinwin_test_shell_args[5] == 1U);
+    ok("F5D0 ShellExecute path retains TEST AL flags and cdecl return",
+       g_flag_k == FK_NARROW(FK_TEST, 24) &&
+       g_esp == frame + 4U);
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    if (output) hle_free(output);
+    if (pattern) hle_free(pattern);
+    if (guest_stack) hle_free(guest_stack);
+    if (own_flags) hle_vm_release(flags_map, UINT32_C(0x10000));
+    if (own_iat) hle_vm_release(iat_map, UINT32_C(0x10000));
+    if (own_globals) hle_vm_release(globals_map, UINT32_C(0x10000));
+}
+
 int main(void) {
     recomp_host_init();
     ok("register text-input completion selftest shim",
        win32hle_register(spinwin_text_test_shims) == 1);
     ok("register frame/joystick selftest shims",
        win32hle_register(spinwin_frame_joystick_test_shims) == 3);
+    ok("register SpinWin lifecycle import test shims",
+       win32hle_register(spinwin_function_test_shims) == 4);
     uint32_t *out = (uint32_t *)hle_alloc(4);
     uint32_t a0[3] = { 0, A(out), 0 };
     call("DirectDrawCreate", 3, a0);
@@ -3718,6 +4041,7 @@ int main(void) {
     test_spinwin_text_input_entries();
     test_spinwin_frame_joystick_random_entries();
     test_spinwin_random_step_text_copy_escape_gate();
+    test_spinwin_f3b0_f5d0_entries();
     test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
