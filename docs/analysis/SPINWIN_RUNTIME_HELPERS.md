@@ -1,4 +1,4 @@
-# Spin & Win runtime helpers: sub_00411420–sub_00411530
+# Spin & Win runtime helpers: sub_00411420–sub_004115D0
 
 This batch reconstructs the next ten consecutive entry points in PE address
 order. The generated instruction bodies are replaced by Android HLE C
@@ -31,14 +31,41 @@ implementations and portable helper functions.
 10. **sub_00411530 — table B callback registration.** Registers
     `sub_00411540` with the executable's callback dispatcher.
 
-The registered callback at `0x00411540` is the next function in address order
-and remains in its generated form; it applies the same cleanup routine to the
-second control object.
+11. **sub_00411540 — table B cleanup callback.** Applies the shared record
+    cleanup to the control block at `0x00917748`.
+12. **sub_00411550 — table C setup.** Clears the six-DWORD control block at
+    `0x008EDE30`, then registers `sub_00411580`.
+13. **sub_00411560 — table C initializer.** Clears the six-DWORD block at
+    `0x008EDE30`.
+14. **sub_00411570 — table C callback registration.** Registers
+    `sub_00411580`.
+15. **sub_00411580 — table C cleanup callback.** Frees each record payload,
+    frees the backing record array, then clears count, capacity, and array
+    pointer.
+16. **sub_00411590 — table D setup.** Clears the six-DWORD block at
+    `0x008ED5F0`, then registers `sub_004115C0`.
+17. **sub_004115A0 — table D initializer.** Clears the six-DWORD block at
+    `0x008ED5F0`.
+18. **sub_004115B0 — table D callback registration.** Registers
+    `sub_004115C0`.
+19. **sub_004115C0 — table D cleanup callback.** Uses the same per-record
+    payload and backing-array cleanup as the earlier table callbacks.
+20. **sub_004115D0 — selected table-B record teardown.** Resolves the current
+    record using the signed index at table offset `+0x0C). It clears the
+    shared active-object pointer at `0x008EDE58) when it names the nested
+    object at record offset `+8), releases nested allocations at object
+    offsets `+0x14` and `+0x18`, frees the nested object, then removes the
+    record. Record removal frees the payload at record offset `+0`, shifts
+    later 16-byte records left, decrements the count, and decrements the
+    current index when it is at or past the new end. Invalid current indices
+    return without modifying the table.
 
 ## Tests
 
 The strict-C11 helper tests validate Euclidean distance and the x87
-`FPATAN` operand order. The guest HLE tests cover configuration open/query/
-close ordering, default-value forwarding, x87 result-stack updates, both table
-initializers, callback registration targets, per-record freeing, table freeing,
-and clearing only the recovered fields.
+`FPATAN` operand order. The guest HLE tests cover configuration open/query/close ordering,
+default-value forwarding, x87 result-stack updates, all four table
+initialization/registration paths, the table-B/C/D cleanup callbacks,
+per-record freeing, and selected-record teardown. The teardown tests verify
+nested allocation release order, active-object invalidation, 16-byte record
+compaction, count/current-index updates, the no-record path, and stack balance.

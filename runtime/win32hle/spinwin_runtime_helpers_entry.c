@@ -1,6 +1,6 @@
 /*
- * Readable replacements for the next ten Spin & Win helper routines:
- * 0x00411420..0x00411530.
+ * Readable replacements for consecutive Spin & Win helper routines:
+ * 0x00411420..0x004115D0.
  */
 #include "win32hle.h"
 #include "spinwin_runtime_helpers.h"
@@ -16,6 +16,9 @@
 #define SPINWIN_ATEXIT_REGISTER UINT32_C(0x004146C2)
 #define SPINWIN_TABLE_A UINT32_C(0x00917728)
 #define SPINWIN_TABLE_B UINT32_C(0x00917748)
+#define SPINWIN_TABLE_C UINT32_C(0x008EDE30)
+#define SPINWIN_TABLE_D UINT32_C(0x008ED5F0)
+#define SPINWIN_CURRENT_RECORD UINT32_C(0x008EDE58)
 
 static int stack_range(uint32_t address, uint32_t size)
 {
@@ -319,6 +322,284 @@ void sub_00411530(void)
     RECOMP_ENTER(UINT32_C(0x00411530));
     mach_enter();
     (void)register_cleanup_callback(UINT32_C(0x00411540));
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * The following entries share the same six-DWORD table lifecycle helpers.
+ * Their small wrappers retain the original cdecl entry/return stack behavior.
+ */
+static void clear_table_entry(uint32_t table, uint32_t entrypoint)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(entrypoint);
+    mach_enter();
+    (void)clear_table_object(table);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+static void register_cleanup_entry(uint32_t callback, uint32_t entrypoint)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(entrypoint);
+    mach_enter();
+    (void)register_cleanup_callback(callback);
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+static void initialize_table_entry(uint32_t table, uint32_t callback,
+                                   uint32_t entrypoint)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(entrypoint);
+    mach_enter();
+    (void)clear_table_object(table);
+    RECOMP_FLAGS_IN();
+    (void)register_cleanup_callback(callback);
+    RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+static void cleanup_table_entry(uint32_t table, uint32_t entrypoint)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(entrypoint);
+    mach_enter();
+    (void)cleanup_table_object(table);
+    RECOMP_FLAGS_IN();
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0040CF60: resolve the record at the table's signed current index. */
+static uint32_t current_table_record(uint32_t table)
+{
+    if (!stack_range(table, 0x18U)) {
+        return 0U;
+    }
+
+    const int32_t index = (int32_t)MEM32(table + 0x0CU);
+    const int32_t count = (int32_t)MEM32(table + 4U);
+    const uint32_t records = MEM32(table + 0x14U);
+
+    if (index < 0 || count <= 0 || index >= count) {
+        return 0U;
+    }
+
+    const uint64_t bytes = (uint64_t)(uint32_t)count * 0x10U;
+    if (bytes > UINT32_MAX || !stack_range(records, (uint32_t)bytes)) {
+        return 0U;
+    }
+
+    const uint32_t record = records + (uint32_t)index * 0x10U;
+    return stack_range(record, 0x10U) ? record : 0U;
+}
+
+/*
+ * sub_0040CE30: release a table record's first pointer, compact following
+ * 16-byte entries, decrement the count, and clamp the current index.
+ */
+static uint32_t remove_table_record(uint32_t table, uint32_t record)
+{
+    if (!stack_range(table, 0x18U) || !stack_range(record, 0x10U)) {
+        return 0U;
+    }
+
+    const uint32_t records = MEM32(table + 0x14U);
+    const int32_t signed_count = (int32_t)MEM32(table + 4U);
+    if (signed_count <= 0 || record < records) {
+        return 0U;
+    }
+
+    const uint32_t count = (uint32_t)signed_count;
+    const uint32_t offset = record - records;
+    if ((offset & 0x0FU) != 0U) {
+        return 0U;
+    }
+
+    const uint32_t slot = offset >> 4U;
+    const uint64_t total_bytes = (uint64_t)count * 0x10U;
+    if (slot >= count || total_bytes > UINT32_MAX ||
+        !stack_range(records, (uint32_t)total_bytes)) {
+        return 0U;
+    }
+
+    const uint32_t payload = MEM32(record);
+    (void)hle_call_guest(SPINWIN_FREE, 1, &payload);
+
+    const uint32_t trailing = count - slot - 1U;
+    if (trailing != 0U) {
+        const size_t move_bytes = (size_t)trailing * 0x10U;
+        memmove(hle_ptr(record), hle_ptr(record + 0x10U), move_bytes);
+    }
+
+    const uint32_t new_count = count - 1U;
+    MEM32(table + 4U) = new_count;
+
+    int32_t current = (int32_t)MEM32(table + 0x0CU);
+    if (current >= (int32_t)new_count) {
+        --current;
+    }
+    MEM32(table + 0x0CU) = (uint32_t)current;
+
+    g_ecx = new_count;
+    g_edx = offset;
+    return UINT32_MAX;
+}
+
+/* sub_00411540: release the second table's records and backing array. */
+void sub_00411540(void)
+{
+    cleanup_table_entry(SPINWIN_TABLE_B, UINT32_C(0x00411540));
+}
+
+/* sub_00411550: initialize table C and register its cleanup callback. */
+void sub_00411550(void)
+{
+    initialize_table_entry(SPINWIN_TABLE_C, UINT32_C(0x00411580),
+                           UINT32_C(0x00411550));
+}
+
+/* sub_00411560: clear table C's six-DWORD control block. */
+void sub_00411560(void)
+{
+    clear_table_entry(SPINWIN_TABLE_C, UINT32_C(0x00411560));
+}
+
+/* sub_00411570: register table C's cleanup callback. */
+void sub_00411570(void)
+{
+    register_cleanup_entry(UINT32_C(0x00411580), UINT32_C(0x00411570));
+}
+
+/* sub_00411580: release table C's records and backing array. */
+void sub_00411580(void)
+{
+    cleanup_table_entry(SPINWIN_TABLE_C, UINT32_C(0x00411580));
+}
+
+/* sub_00411590: initialize table D and register its cleanup callback. */
+void sub_00411590(void)
+{
+    initialize_table_entry(SPINWIN_TABLE_D, UINT32_C(0x004115C0),
+                           UINT32_C(0x00411590));
+}
+
+/* sub_004115A0: clear table D's six-DWORD control block. */
+void sub_004115A0(void)
+{
+    clear_table_entry(SPINWIN_TABLE_D, UINT32_C(0x004115A0));
+}
+
+/* sub_004115B0: register table D's cleanup callback. */
+void sub_004115B0(void)
+{
+    register_cleanup_entry(UINT32_C(0x004115C0), UINT32_C(0x004115B0));
+}
+
+/* sub_004115C0: release table D's records and backing array. */
+void sub_004115C0(void)
+{
+    cleanup_table_entry(SPINWIN_TABLE_D, UINT32_C(0x004115C0));
+}
+
+/*
+ * sub_004115D0: destroy the selected table-B record. The nested object owns
+ * allocations at +0x14 and +0x18; the record owns that object at +8 and a
+ * separate payload at +0. The shared table-removal behavior then compacts
+ * the record array and adjusts the current index.
+ */
+void sub_004115D0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x004115D0));
+    mach_enter();
+
+    g_ecx = SPINWIN_TABLE_B;
+    const uint32_t record = current_table_record(SPINWIN_TABLE_B);
+    g_eax = record;
+    g_edi = record;
+    g_ebx = 0U;
+
+    _flag_a = record;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_CMP;
+
+    if (record != 0U) {
+        const uint32_t nested = MEM32(record + 8U);
+        g_esi = nested;
+
+        if (nested != 0U) {
+            if (stack_range(SPINWIN_CURRENT_RECORD, 4U) &&
+                MEM32(SPINWIN_CURRENT_RECORD) == nested) {
+                MEM32(SPINWIN_CURRENT_RECORD) = 0U;
+            }
+
+            if (stack_range(nested, 0x1CU)) {
+                const uint32_t first = MEM32(nested + 0x14U);
+                if (first != 0U) {
+                    (void)hle_call_guest(SPINWIN_FREE, 1, &first);
+                    MEM32(nested + 0x14U) = 0U;
+                }
+
+                const uint32_t second = MEM32(nested + 0x18U);
+                if (second != 0U) {
+                    (void)hle_call_guest(SPINWIN_FREE, 1, &second);
+                    MEM32(nested + 0x18U) = 0U;
+                }
+            }
+        }
+
+        /* The original calls free even when the nested pointer is NULL. */
+        (void)hle_call_guest(SPINWIN_FREE, 1, &nested);
+        MEM32(record + 8U) = 0U;
+
+        result = remove_table_record(SPINWIN_TABLE_B, record);
+        if (result != 0U) {
+            _flag_a = UINT32_MAX;
+            _flag_b = UINT32_MAX;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

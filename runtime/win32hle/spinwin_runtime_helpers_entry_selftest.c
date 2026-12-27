@@ -5,14 +5,21 @@
 #include <stdio.h>
 #include <string.h>
 
-#define GUEST_BASE UINT32_C(0x00916000)
-#define GUEST_BYTES UINT32_C(0x00002000)
+#define GUEST_BASE UINT32_C(0x008ED000)
+#define GUEST_BYTES UINT32_C(0x0002B000)
 #define STACK_VA UINT32_C(0x00916100)
 #define TABLE_A UINT32_C(0x00917728)
 #define TABLE_B UINT32_C(0x00917748)
+#define TABLE_C UINT32_C(0x008EDE30)
+#define TABLE_D UINT32_C(0x008ED5F0)
+#define CURRENT_RECORD UINT32_C(0x008EDE58)
+#define NESTED_OBJECT UINT32_C(0x008EF000)
 #define RECORDS_VA UINT32_C(0x00917000)
 #define ALLOC_A UINT32_C(0x00917100)
 #define ALLOC_B UINT32_C(0x00917200)
+#define ALLOC_C UINT32_C(0x00917300)
+#define ALLOC_D UINT32_C(0x00917400)
+#define ALLOC_E UINT32_C(0x00917500)
 #define CONFIG_OPEN UINT32_C(0x0040FB60)
 #define CONFIG_READ UINT32_C(0x00415232)
 #define CONFIG_CLOSE UINT32_C(0x0040FB80)
@@ -38,6 +45,16 @@ void sub_00411500(void);
 void sub_00411510(void);
 void sub_00411520(void);
 void sub_00411530(void);
+void sub_00411540(void);
+void sub_00411550(void);
+void sub_00411560(void);
+void sub_00411570(void);
+void sub_00411580(void);
+void sub_00411590(void);
+void sub_004115A0(void);
+void sub_004115B0(void);
+void sub_004115C0(void);
+void sub_004115D0(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -221,6 +238,54 @@ static void test_table_initializers_and_registration(void)
     check("table B registration thunk passes callback 0x00411540",
           call_count == 1U && calls[0][0] == ATEXIT_VA &&
           calls[0][2] == UINT32_C(0x00411540));
+
+    reset_calls();
+    memset(guest_ptr(TABLE_C), 0xA5, 0x18U);
+    prepare_stack();
+    sub_00411550();
+    check("table C combined initializer clears it and registers 0x00411580",
+          memcmp(guest_ptr(TABLE_C), (uint8_t[0x18]){0}, 0x18U) == 0 &&
+          call_count == 1U && calls[0][0] == ATEXIT_VA &&
+          calls[0][2] == UINT32_C(0x00411580));
+
+    reset_calls();
+    memset(guest_ptr(TABLE_C), 0xA5, 0x18U);
+    prepare_stack();
+    sub_00411560();
+    check("direct table C initializer clears six DWORDs",
+          memcmp(guest_ptr(TABLE_C), (uint8_t[0x18]){0}, 0x18U) == 0 &&
+          call_count == 0U);
+
+    reset_calls();
+    prepare_stack();
+    sub_00411570();
+    check("table C callback registration thunk uses 0x00411580",
+          call_count == 1U && calls[0][0] == ATEXIT_VA &&
+          calls[0][2] == UINT32_C(0x00411580));
+
+    reset_calls();
+    memset(guest_ptr(TABLE_D), 0xA5, 0x18U);
+    prepare_stack();
+    sub_00411590();
+    check("table D combined initializer clears it and registers 0x004115C0",
+          memcmp(guest_ptr(TABLE_D), (uint8_t[0x18]){0}, 0x18U) == 0 &&
+          call_count == 1U && calls[0][0] == ATEXIT_VA &&
+          calls[0][2] == UINT32_C(0x004115C0));
+
+    reset_calls();
+    memset(guest_ptr(TABLE_D), 0xA5, 0x18U);
+    prepare_stack();
+    sub_004115A0();
+    check("direct table D initializer clears six DWORDs",
+          memcmp(guest_ptr(TABLE_D), (uint8_t[0x18]){0}, 0x18U) == 0 &&
+          call_count == 0U);
+
+    reset_calls();
+    prepare_stack();
+    sub_004115B0();
+    check("table D callback registration thunk uses 0x004115C0",
+          call_count == 1U && calls[0][0] == ATEXIT_VA &&
+          calls[0][2] == UINT32_C(0x004115C0));
 }
 
 static void test_table_cleanup(void)
@@ -247,6 +312,119 @@ static void test_table_cleanup(void)
           MEM32(TABLE_A + 0x10U) == UINT32_C(0xA5A5A5A5));
 }
 
+
+static void prepare_table_with_two_records(uint32_t table)
+{
+    memset(guest_ptr(table), 0xA5, 0x18U);
+    write_u32(table + 4U, 2U);
+    write_u32(table + 8U, 8U);
+    write_u32(table + 0x14U, RECORDS_VA);
+    write_u32(RECORDS_VA, ALLOC_A);
+    write_u32(RECORDS_VA + 0x10U, ALLOC_B);
+}
+
+static void test_additional_table_cleanup_callbacks(void)
+{
+    reset_calls();
+    prepare_table_with_two_records(TABLE_B);
+    prepare_stack();
+    sub_00411540();
+    check("table B cleanup callback frees both payloads and the array",
+          free_count == 3U && freed[0] == ALLOC_A &&
+          freed[1] == ALLOC_B && freed[2] == RECORDS_VA);
+    check("table B cleanup clears its count, capacity, and array pointer",
+          MEM32(TABLE_B + 4U) == 0U && MEM32(TABLE_B + 8U) == 0U &&
+          MEM32(TABLE_B + 0x14U) == 0U);
+
+    reset_calls();
+    prepare_table_with_two_records(TABLE_C);
+    prepare_stack();
+    sub_00411580();
+    check("table C cleanup callback frees both payloads and the array",
+          free_count == 3U && freed[0] == ALLOC_A &&
+          freed[1] == ALLOC_B && freed[2] == RECORDS_VA);
+    check("table C cleanup clears its count, capacity, and array pointer",
+          MEM32(TABLE_C + 4U) == 0U && MEM32(TABLE_C + 8U) == 0U &&
+          MEM32(TABLE_C + 0x14U) == 0U);
+
+    reset_calls();
+    prepare_table_with_two_records(TABLE_D);
+    prepare_stack();
+    sub_004115C0();
+    check("table D cleanup callback frees both payloads and the array",
+          free_count == 3U && freed[0] == ALLOC_A &&
+          freed[1] == ALLOC_B && freed[2] == RECORDS_VA);
+    check("table D cleanup clears its count, capacity, and array pointer",
+          MEM32(TABLE_D + 4U) == 0U && MEM32(TABLE_D + 8U) == 0U &&
+          MEM32(TABLE_D + 0x14U) == 0U);
+}
+
+static void test_selected_record_cleanup(void)
+{
+    reset_calls();
+    memset(guest_ptr(TABLE_B), 0, 0x18U);
+    memset(guest_ptr(RECORDS_VA), 0, 0x30U);
+    memset(guest_ptr(NESTED_OBJECT), 0, 0x20U);
+    write_u32(TABLE_B + 4U, 3U);
+    write_u32(TABLE_B + 8U, 8U);
+    write_u32(TABLE_B + 0x0CU, 1U);
+    write_u32(TABLE_B + 0x14U, RECORDS_VA);
+    write_u32(RECORDS_VA, ALLOC_A);
+    write_u32(RECORDS_VA + 0x10U, ALLOC_B);
+    write_u32(RECORDS_VA + 0x18U, NESTED_OBJECT);
+    write_u32(RECORDS_VA + 0x20U, ALLOC_C);
+    write_u32(NESTED_OBJECT + 0x14U, ALLOC_D);
+    write_u32(NESTED_OBJECT + 0x18U, ALLOC_E);
+    write_u32(CURRENT_RECORD, NESTED_OBJECT);
+    prepare_stack();
+    sub_004115D0();
+
+    check("selected nested record releases children, object, then payload",
+          free_count == 4U && freed[0] == ALLOC_D &&
+          freed[1] == ALLOC_E && freed[2] == NESTED_OBJECT &&
+          freed[3] == ALLOC_B);
+    check("selected-record cleanup clears the current-object global and child fields",
+          MEM32(CURRENT_RECORD) == 0U &&
+          MEM32(NESTED_OBJECT + 0x14U) == 0U &&
+          MEM32(NESTED_OBJECT + 0x18U) == 0U);
+    check("selected-record cleanup compacts the remaining 16-byte records",
+          MEM32(RECORDS_VA + 0x10U) == ALLOC_C &&
+          MEM32(RECORDS_VA + 0x18U) == 0U);
+    check("selected-record cleanup decrements count but preserves the current slot",
+          MEM32(TABLE_B + 4U) == 2U &&
+          MEM32(TABLE_B + 8U) == 8U &&
+          MEM32(TABLE_B + 0x0CU) == 1U &&
+          MEM32(TABLE_B + 0x14U) == RECORDS_VA);
+    check("selected-record cleanup returns -1 and balances the guest stack",
+          g_eax == UINT32_MAX && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    memset(guest_ptr(TABLE_B), 0, 0x18U);
+    memset(guest_ptr(RECORDS_VA), 0, 0x20U);
+    write_u32(TABLE_B + 4U, 2U);
+    write_u32(TABLE_B + 0x0CU, 1U);
+    write_u32(TABLE_B + 0x14U, RECORDS_VA);
+    write_u32(RECORDS_VA + 0x10U, ALLOC_A);
+    prepare_stack();
+    sub_004115D0();
+    check("removing the final table record frees NULL nested pointer and payload",
+          free_count == 2U && freed[0] == 0U && freed[1] == ALLOC_A);
+    check("removing the final table record clamps the current index",
+          MEM32(TABLE_B + 4U) == 1U &&
+          MEM32(TABLE_B + 0x0CU) == 0U);
+
+    reset_calls();
+    write_u32(TABLE_B + 4U, 2U);
+    write_u32(TABLE_B + 0x0CU, 7U);
+    write_u32(TABLE_B + 0x14U, RECORDS_VA);
+    prepare_stack();
+    sub_004115D0();
+    check("invalid current index is a no-op",
+          free_count == 0U && g_eax == 0U &&
+          MEM32(TABLE_B + 4U) == 2U &&
+          MEM32(TABLE_B + 0x0CU) == 7U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -255,6 +433,8 @@ int main(void)
     test_math_helpers();
     test_table_initializers_and_registration();
     test_table_cleanup();
+    test_additional_table_cleanup_callbacks();
+    test_selected_record_cleanup();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;
