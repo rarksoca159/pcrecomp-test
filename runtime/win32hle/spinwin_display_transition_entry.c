@@ -181,7 +181,7 @@ void sub_0040F5D0(void)
             hle_vm_accessible(WINDOW_HANDLE, 4U) ? MEM32(WINDOW_HANDLE) : 0U,
             0U, TEXT_BUFFER, 0U, TEXT_DIRECTORY, 1U
         };
-        (void)display_import(IAT_SHELL_EXEC, 6, args);
+        g_eax = display_import(IAT_SHELL_EXEC, 6, args);
     }
 
     mach_leave();
