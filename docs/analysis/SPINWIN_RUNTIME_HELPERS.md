@@ -125,74 +125,99 @@ negative-origin clipping, resource bounds, callee-saved registers, and stack bal
 
 ## Next exception-runtime helpers: sub_004147DE–sub_00414ADC
 
-25. **sub_004147DE — non-local exception transfer.** Restores the previous
-    FS exception-chain head, then restores the saved guest ESP and EBP from
-    the supplied registration frame before jumping to the requested target.
-    It is deliberately kept as lifted guest code because its final jump is
-    non-returning and the target stack is caller-defined.
+26. **sub_004147DE — non-local exception transfer.** Restores the previous
+    FS exception-chain head, restores guest ESP from the supplied registration
+    frame, restores EBP from its saved slot, and tail-jumps to the requested
+    target. It remains lifted because the jump is non-returning and the target
+    stack is caller-defined.
 
-26. **sub_00414812 and sub_00414819 — exception transfer thunks.** Both
-    pop the target and an auxiliary register value, exchange the target with
-    the top of the guest stack, and tail-jump. Their exact instruction-level
-    stack effects are retained.
+27. **sub_00414812 — exception transfer thunk A.** Pops the target address
+    and an auxiliary register value, exchanges the target with the top of the
+    guest stack, and jumps through the popped target.
 
-27. **sub_00414820 and sub_00414848 — exception-frame registration and
-    cleanup.** The entry registers a frame through `0x0041C440`, with
-    `sub_00414848` as its continuation. The cleanup continuation clears
-    the handled-state bit in the exception record and restores the prior
-    FS-chain link. Both remain lifted because the second address is entered
-    with the first function's live frame.
+28. **sub_00414819 — exception transfer thunk B.** Performs the same
+    pop/pop/exchange/tail-jump sequence as `sub_00414812`, at a distinct
+    address used by another compiler-generated continuation.
 
-28. **sub_0041486F — exception-dispatch bridge.** Forwards four stack
-    arguments, the incoming EAX value, and three zero DWORDs to
-    `0x004166FB`. It stores the result into the fourth caller stack slot,
-    returns that result in EAX, and preserves EBX, ESI, and EDI. This wrapper
-    is now a readable HLE implementation with argument and stack tests.
+29. **sub_00414820 — exception-frame registration.** Saves the current
+    FS:[0] chain head, registers `sub_00414848` as the local continuation
+    through `0x0041C440`, and passes the two caller arguments plus a zero
+    flag to the runtime registration helper.
 
-29. **sub_004148A5 and sub_004148F9 — guarded exception dispatch.** The
-    first entry installs a temporary FS exception frame, increments its
-    range/count argument, and calls `0x00416F00`. The handler continuation
-    at `0x004148F9` forwards the captured exception context to
-    `0x004166FB`. These are kept lifted so the protected call and its
-    handler share the original guest frame.
+30. **sub_00414848 — exception-frame cleanup continuation.** Clears bit
+    `0x02` in the exception-state DWORD at the second argument's `+4)
+    field, then restores the prior FS-chain link and callee-saved registers.
+    It shares the live stack frame created by `sub_00414820`, so it remains
+    an instruction-level funclet.
 
-30. **sub_0041491E, sub_004149A4, and sub_004149CA — callback try/finally
-    frame.** The main entry creates a 0x34-byte local frame, links the
-    cleanup handler into FS:[0], and calls the callback stored at
-    `0x00918854`. Its cleanup funclet restores the previous exception
-    chain according to the frame-local completion flag; the common epilogue
-    restores registers and returns the saved status.
+31. **sub_0041486F — exception-dispatch bridge.** Forwards four stack
+    arguments, the incoming EAX value, and three trailing zero DWORDs to
+    `0x004166FB`. It stores the returned value into the fourth caller stack
+    slot, returns it in EAX, and preserves EBX, ESI, and EDI. This is now a
+    readable HLE implementation with argument, result-slot, register, and
+    stack-balance tests.
 
-31. **sub_004149D2 — exception-state handler.** Checks the exception flags
-    at the first argument's `+4` field. For handled states it marks the
-    context at the second argument's `+0x24` and returns one. Otherwise it
-    dispatches the exception, optionally registers the frame continuation,
-    then restores ESP/EBP and tail-jumps through the continuation stored in
-    the context object.
+32. **sub_004148A5 — guarded exception-dispatch wrapper.** Builds a local
+    exception frame with `sub_004148F9` as its handler, increments its
+    range/count value, and calls `0x00416F00` with the recovered arguments.
+    It restores the prior FS-chain head on normal completion.
 
-32. **sub_00414A47 — exception-range boundary lookup.** Walks backward
-    through 20-byte records using signed low/high comparisons, records the
-    boundary above each matching interval, writes the resulting index and
-    boundary to two output pointers, and returns the corresponding record
-    address. The negative search-count path returns the table-end sentinel.
-    This routine is now a readable HLE implementation with interval,
-    sentinel, register-preservation, and stack-balance tests.
+33. **sub_004148F9 — guarded-dispatch handler continuation.** On exceptional
+    exit from `sub_004148A5`, rebuilds the original eight-argument frame for
+    `0x004166FB` from the supplied exception context. It remains lifted so
+    the handler executes against the caller's live local frame.
 
-33. **sub_00414AC4 and sub_00414ADC — destructor exception-frame wrapper.**
-    The entry registers `sub_00414ADC` through `0x0041C440`; the
-    continuation restores the saved EBP/EDI/ESI/EBX state. They remain
-    instruction-lifted because the continuation consumes the entry's live
-    stack frame.
+34. **sub_0041491E — callback try/finally entry.** Allocates a 0x34-byte
+    local frame, records the prior FS:[0] chain, installs
+    `sub_004149A4` as its cleanup continuation, prepares two local callback
+    arguments, and calls the function pointer stored at `0x00918854`.
 
-The remaining exception funclets in this range intentionally stay in the
-generated translation. They are already instruction-reconstructed, and
-converting non-local transfers or frame-sharing continuations into ordinary
-returning HLE functions would change their control-flow semantics.
+35. **sub_004149A4 — callback cleanup funclet.** Checks the frame-local
+    completion flag. Depending on that flag, it either unlinks the nested
+    exception registration or restores the original FS-chain head, then
+    continues through the shared epilogue at `sub_004149CA`.
+
+36. **sub_004149CA — callback frame epilogue.** Returns the saved status
+    DWORD from the local frame, restores EDI/ESI/EBX and the caller's EBP,
+    and returns using the original cdecl stack convention.
+
+37. **sub_004149D2 — exception-state handler.** Tests the exception flags
+    at the first argument's `+4` field against mask `0x66`. If already
+    handled, it sets the second argument's `+0x24` state to one and returns
+    one. Otherwise it dispatches the exception, optionally registers the
+    continuation at `sub_00414820`, restores ESP/EBP from the context, and
+    tail-jumps through the context's `+0x18` target.
+
+38. **sub_00414A47 — exception-range boundary lookup.** Walks backward
+    through 20-byte records from the count at object offset `+0x0C`, using
+    signed comparisons against each record's low/high values at offsets
+    `+4` and `+8`. It writes the selected index and its upper boundary
+    through two output pointers and returns the corresponding record address.
+    This is now a readable HLE implementation with interval-match,
+    invalid-boundary, register-preservation, and stack-balance tests. A
+    negative search count forms a one-past-end index; the original bounds
+    check then invokes the invalid-parameter helper at `0x00416FA2`.
+
+39. **sub_00414AC4 — destructor exception-frame registration.** Saves the
+    callee-saved registers and calls `0x0041C440` with
+    `sub_00414ADC` as its continuation. The registration helper owns the
+    guest exception-chain setup.
+
+40. **sub_00414ADC — destructor exception-frame epilogue.** Restores the
+    saved EBP/EDI/ESI/EBX state and returns through the frame established by
+    `sub_00414AC4`. It remains lifted because it is entered as a
+    frame-sharing continuation.
+
+The 13 stack-sensitive exception entries and funclets remain in the generated
+translation, preserving their exact guest ESP/EBP changes, FS:[0] links,
+and tail-jump behavior. The two ordinary dispatch/search routines are
+replaced by readable HLE C.
 
 ## Exception-runtime tests
 
 The HLE tests verify the eight-argument dispatch bridge, including the
-incoming EAX value, the three trailing zero arguments, the caller-slot result,
+incoming EAX value, three trailing zero arguments, the caller-slot result,
 callee-saved registers, and cdecl stack balance. The range-lookup tests cover
-signed interval matching, output indices and boundaries, invalid-parameter handling for the negative-count
-one-past-end result, callee-saved registers, and stack balance.
+signed interval matching, output indices and boundaries, the invalid-parameter
+path for the negative-count one-past-end result, callee-saved registers, and
+stack balance.
