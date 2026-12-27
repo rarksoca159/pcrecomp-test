@@ -175,6 +175,8 @@ void sub_004147AB(void);
 void sub_004147CB(void);
 void sub_0041486F(void);
 void sub_00414A47(void);
+void sub_00414AE4(void);
+void sub_00414D40(void);
 
 void mach_enter(void) {}
 void mach_leave(void) {}
