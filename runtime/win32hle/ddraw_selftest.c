@@ -46,6 +46,9 @@ void sub_0040EF10(void);
 void sub_0040EE90(void);
 void sub_0040EE60(void);
 void sub_0040ED50(void);
+void sub_0040F000(void);
+void sub_0040F160(void);
+void sub_0040F1F0(void);
 
 static uint32_t g_dd;
 static uint32_t g_dd4;
@@ -3098,10 +3101,343 @@ static void test_spinwin_text_input_entries(void)
     hle_vm_release(globals, UINT32_C(0x2000));
 }
 
+
+static uint32_t g_frame_cursor_success;
+static uint32_t g_frame_cursor_x;
+static uint32_t g_frame_cursor_y;
+static uint32_t g_frame_screen_calls;
+static uint32_t g_frame_client_dx;
+static uint32_t g_frame_client_dy;
+
+static uint32_t g_joy_status;
+static uint32_t g_joy_x;
+static uint32_t g_joy_y;
+static uint32_t g_joy_buttons;
+static uint32_t g_joy_last_id;
+
+static void spinwin_frame_test_get_cursor_pos(void)
+{
+    const uint32_t point = A32(0);
+    if (g_frame_cursor_success != 0U && point != 0U) {
+        MEM32(point) = g_frame_cursor_x;
+        MEM32(point + 4U) = g_frame_cursor_y;
+    }
+    RET(g_frame_cursor_success, 1);
+}
+
+static void spinwin_frame_test_screen_to_client(void)
+{
+    const uint32_t hwnd = A32(0);
+    const uint32_t point = A32(1);
+    if (point != 0U && hwnd == UINT32_C(0x12345678)) {
+        MEM32(point) -= g_frame_client_dx;
+        MEM32(point + 4U) -= g_frame_client_dy;
+        ++g_frame_screen_calls;
+    }
+    RET(1U, 2);
+}
+
+static void spinwin_joy_test_get_pos(void)
+{
+    const uint32_t output = A32(1);
+    g_joy_last_id = A32(0);
+    if (g_joy_status == 0U && output != 0U) {
+        MEM32(output) = g_joy_x;
+        MEM32(output + 4U) = g_joy_y;
+        MEM32(output + 8U) = UINT32_C(0xFFFFFFFF);
+        MEM32(output + 12U) = g_joy_buttons;
+    }
+    RET(g_joy_status, 2);
+}
+
+static const win32hle_shim spinwin_frame_joystick_test_shims[] = {
+    { "SpinWinSelftestGetCursorPos", spinwin_frame_test_get_cursor_pos },
+    { "SpinWinSelftestScreenToClient", spinwin_frame_test_screen_to_client },
+    { "SpinWinSelftestJoyGetPos", spinwin_joy_test_get_pos },
+    { NULL, NULL }
+};
+
+static void test_spinwin_frame_joystick_random_entries(void)
+{
+    const uint32_t iat_page =
+        hle_vm_reserve(UINT32_C(0x0041D000), UINT32_C(0x1000));
+    const uint32_t globals =
+        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = (uint32_t *)hle_alloc(1024U);
+    uint32_t stack_va = 0U;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    uint16_t saved_fpu_cw;
+    uint32_t old_get_cursor_pos = 0U;
+    uint32_t old_screen_to_client = 0U;
+    uint32_t old_joy_get_pos = 0U;
+    const uint32_t key_state = UINT32_C(0x008ECD74);
+    const uint32_t text_buffer = UINT32_C(0x008EAF00);
+    static const uint32_t expected_random_words[34] = {
+        UINT32_C(0x84560B00), UINT32_C(0x4B03DA40),
+        UINT32_C(0xDF5F1200), UINT32_C(0x7CBF9040),
+        UINT32_C(0x56919480), UINT32_C(0xDAB453C0),
+        UINT32_C(0xFE57BDC0), UINT32_C(0xDF483A00),
+        UINT32_C(0x96217480), UINT32_C(0xDE793480),
+        UINT32_C(0xA1C959A0), UINT32_C(0xBFDDE200),
+        UINT32_C(0x7B1AE800), UINT32_C(0x397B4400),
+        UINT32_C(0xC293B380), UINT32_C(0x6753F8C0),
+        UINT32_C(0xE12A3E00), UINT32_C(0xE28C3D80),
+        UINT32_C(0x22543D80), UINT32_C(0x578B4700),
+        UINT32_C(0xA5522E00), UINT32_C(0xE30AB300),
+        UINT32_C(0xB7C74D40), UINT32_C(0x3B89F840),
+        UINT32_C(0xAECCCA00), UINT32_C(0x45369C00),
+        UINT32_C(0x4A5A8080), UINT32_C(0xF0BC5880),
+        UINT32_C(0xBE0D6940), UINT32_C(0xECEC3200),
+        UINT32_C(0x3BCF2F80), UINT32_C(0xE6F258C0),
+        UINT32_C(0x0105E300), UINT32_C(0x88754200)
+    };
+
+    ok("reserve frame/joystick import address page",
+       iat_page == UINT32_C(0x0041D000));
+    ok("reserve frame/joystick guest globals",
+       globals == UINT32_C(0x008EC000));
+    ok("allocate frame/joystick guest stack", guest_stack != NULL);
+    if (iat_page == 0U || globals == 0U || guest_stack == NULL) {
+        if (guest_stack != NULL) hle_free(guest_stack);
+        if (globals != 0U) hle_vm_release(globals, UINT32_C(0x2000));
+        if (iat_page != 0U) hle_vm_release(iat_page, UINT32_C(0x1000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+    saved_fpu_cw = g_fpu_cw;
+
+    stack_va = A(guest_stack + 32U);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+    old_get_cursor_pos = MEM32(UINT32_C(0x0041D140));
+    old_screen_to_client = MEM32(UINT32_C(0x0041D148));
+    old_joy_get_pos = MEM32(UINT32_C(0x0041D1B8));
+    MEM32(UINT32_C(0x0041D140)) =
+        hle_resolve("SpinWinSelftestGetCursorPos");
+    MEM32(UINT32_C(0x0041D148)) =
+        hle_resolve("SpinWinSelftestScreenToClient");
+    MEM32(UINT32_C(0x0041D1B8)) =
+        hle_resolve("SpinWinSelftestJoyGetPos");
+
+    /* F000 polls the screen cursor, converts to client coordinates only in
+     * windowed mode, then advances the 256-byte key-state transition table. */
+    g_frame_cursor_success = 1U;
+    g_frame_cursor_x = 320U;
+    g_frame_cursor_y = 240U;
+    g_frame_client_dx = 40U;
+    g_frame_client_dy = 50U;
+    g_frame_screen_calls = 0U;
+    MEM32(UINT32_C(0x008ECBA4)) = UINT32_C(0x12345678);
+    MEM32(UINT32_C(0x008ED55C)) = 0U;
+    MEM32(UINT32_C(0x008ED564)) = 0U;
+    MEM32(UINT32_C(0x008ECE7C)) = UINT32_MAX;
+    MEM8(key_state + 65U) = 1U;
+    MEM8(key_state + 66U) = 3U;
+    MEM8(key_state + 67U) = 2U;
+    MEM8(key_state + 68U) = 0U;
+    g_esi = UINT32_C(0x11223344);
+    g_ebx = UINT32_C(0x55667788);
+    g_esp = stack_va;
+    sub_0040F000();
+    ok("F000 converts the cursor to client coordinates in windowed mode",
+       MEM32(UINT32_C(0x008ECB88)) == 280U &&
+       MEM32(UINT32_C(0x008ECB8C)) == 190U &&
+       g_frame_screen_calls == 1U);
+    ok("F000 advances key down/release states and clears the changed flag",
+       MEM8(key_state + 65U) == 2U &&
+       MEM8(key_state + 66U) == 0U &&
+       MEM8(key_state + 67U) == 2U &&
+       MEM8(key_state + 68U) == 0U &&
+       MEM32(UINT32_C(0x008ECE7C)) == 0U);
+    ok("F000 preserves EBX/ESI and returns with cdecl stack",
+       g_ebx == UINT32_C(0x55667788) &&
+       g_esi == UINT32_C(0x11223344) &&
+       g_esp == stack_va + 4U);
+    ok("F000 exposes final ADD ESP,8 flags",
+       g_flag_k == FK_ADD && g_flag_b == 8U &&
+       g_flag_a == stack_va - 8U);
+
+    /* Fullscreen keeps the screen-space point. A failed GetCursorPos leaves
+     * the previous coordinates untouched. */
+    MEM32(UINT32_C(0x008ED55C)) = UINT32_MAX;
+    g_frame_cursor_x = 700U;
+    g_frame_cursor_y = 600U;
+    g_esp = stack_va;
+    sub_0040F000();
+    ok("F000 keeps screen coordinates in fullscreen mode",
+       MEM32(UINT32_C(0x008ECB88)) == 700U &&
+       MEM32(UINT32_C(0x008ECB8C)) == 600U &&
+       g_frame_screen_calls == 1U);
+    g_frame_cursor_success = 0U;
+    MEM32(UINT32_C(0x008ECB88)) = 123U;
+    MEM32(UINT32_C(0x008ECB8C)) = 456U;
+    g_esp = stack_va;
+    sub_0040F000();
+    ok("F000 preserves the previous cursor point when polling fails",
+       MEM32(UINT32_C(0x008ECB88)) == 123U &&
+       MEM32(UINT32_C(0x008ECB8C)) == 456U);
+
+    /* Text mode consumes a translated key into the caller's buffer. */
+    {
+        static const uint32_t max_length = 8U;
+        for (uint32_t i = 0U; i < 16U; ++i)
+            MEM8(text_buffer + i) = 0U;
+        MEM32(UINT32_C(0x008ED564)) = UINT32_MAX;
+        MEM32(UINT32_C(0x008ECF48)) = text_buffer;
+        MEM32(UINT32_C(0x008ECE74)) = max_length;
+        MEM32(UINT32_C(0x008ECEF0)) = 0U;
+        MEM32(UINT32_C(0x008ECEEC)) = UINT32_C(0xFF);
+        MEM8(SPINWIN_KEY_STATE + 66U) = 1U;
+        hle_input_text("B");
+        g_esp = stack_va;
+        sub_0040F000();
+        ok("F000 translates and appends printable text in key order",
+           MEM8(text_buffer) == (uint8_t)'B' &&
+           MEM8(text_buffer + 1U) == 0U &&
+           MEM32(UINT32_C(0x008ECEF0)) == 1U &&
+           MEM8(key_state + 66U) == 0U);
+    }
+
+    /* Backspace is checked before ordinary key translation and leaves other
+     * pressed bytes for the next frame. */
+    MEM8(text_buffer) = (uint8_t)'C';
+    MEM8(text_buffer + 1U) = (uint8_t)'D';
+    MEM8(text_buffer + 2U) = 0U;
+    MEM32(UINT32_C(0x008ECEF0)) = 2U;
+    MEM8(SPINWIN_KEY_STATE + 8U) = 1U;
+    MEM8(SPINWIN_KEY_STATE + 65U) = 1U;
+    g_esp = stack_va;
+    sub_0040F000();
+    ok("F000 backspace shortens text and returns before scanning other keys",
+       MEM32(UINT32_C(0x008ECEF0)) == 1U &&
+       MEM8(text_buffer + 1U) == 0U &&
+       MEM8(key_state + 8U) == 0U &&
+       MEM8(key_state + 65U) == 1U);
+
+    /* Return wins over Escape when both edge bytes are set, and dispatches
+     * the completion callback with result 0. */
+    {
+        const uint32_t old_calls = g_text_test_callback_calls;
+        MEM32(UINT32_C(0x008ECEF4)) =
+            hle_resolve("SpinWinSelftestTextCallback");
+        MEM8(SPINWIN_KEY_STATE + 13U) = 1U;
+        MEM8(SPINWIN_KEY_STATE + 27U) = 1U;
+        g_esp = stack_va;
+        sub_0040F000();
+        ok("F000 Return has priority and invokes the text completion callback",
+           g_text_test_callback_calls == old_calls + 1U &&
+           g_text_test_callback_argument == 0U &&
+           MEM32(UINT32_C(0x008ED564)) == 0U);
+    }
+
+    /* joyGetPos's error result is translated to no pressed joystick inputs.
+     * On success the comparisons are strict at both calibrated thresholds. */
+    {
+        const uint32_t args[1] = { 0U };
+        MEM32(stack_va + 4U) = args[0];
+        g_joy_status = 167U;
+        g_joy_last_id = UINT32_MAX;
+        g_esi = UINT32_C(0xABCDEF01);
+        g_esp = stack_va;
+        sub_0040F160();
+        ok("F160 returns a zero mask when WinMM reports no joystick",
+           g_eax == 0U && g_joy_last_id == 0U &&
+           g_esi == UINT32_C(0xABCDEF01) &&
+           g_esp == stack_va + 4U);
+    }
+    g_joy_status = 0U;
+    g_joy_x = UINT32_C(0x36AF);
+    g_joy_y = UINT32_C(0xC351);
+    g_joy_buttons = UINT32_C(0x05);
+    MEM32(stack_va + 4U) = 1U;
+    g_esp = stack_va;
+    sub_0040F160();
+    ok("F160 maps low/high axes and buttons 1/3 into bits 0/3/4/6",
+       g_eax == UINT32_C(0x59) && g_joy_last_id == 1U);
+    g_joy_x = UINT32_C(0x36B0);
+    g_joy_y = UINT32_C(0xC350);
+    g_joy_buttons = UINT32_C(0x02);
+    MEM32(stack_va + 4U) = 0U;
+    g_esp = stack_va;
+    sub_0040F160();
+    ok("F160 uses strict axis thresholds and reports button 2",
+       g_eax == UINT32_C(0x20) && g_joy_last_id == 0U);
+
+    /* The initializer stores 34 qwords at a four-byte stride. The resulting
+     * 17-word table therefore retains each generated qword's low DWORD. */
+    {
+        const double seed = 0.7;
+        const uint32_t random_table = UINT32_C(0x008ECCC8);
+        memcpy(hle_ptr(stack_va + 4U), &seed, sizeof seed);
+        memset(hle_ptr(random_table), 0xCC, SPINWIN_RANDOM_TABLE_BYTES);
+        MEM32(UINT32_C(0x008ECD54)) = UINT32_MAX;
+        MEM32(UINT32_C(0x008ECD58)) = 0U;
+        MEM32(UINT32_C(0x008ECD60)) = UINT32_MAX;
+        MEM32(UINT32_C(0x008ECD64)) = 0U;
+        g_fpu_cw = UINT16_C(0x027F);
+        g_esi = UINT32_C(0x13572468);
+        g_edi = UINT32_C(0x24681357);
+        g_ebp = UINT32_C(0xABCDEF01);
+        g_esp = stack_va;
+        sub_0040F1F0();
+
+        {
+            int all_words_match = 1;
+            for (uint32_t i = 0U; i < UINT32_C(34); ++i) {
+                if (MEM32(random_table + i * 4U) != expected_random_words[i])
+                    all_words_match = 0;
+            }
+            ok("F1F0 reproduces all 34 overlapping qword seed stores",
+               all_words_match);
+        }
+        ok("F1F0 resets the PRNG accumulator and range globals",
+           MEM32(UINT32_C(0x008ECD54)) == 0U &&
+           MEM32(UINT32_C(0x008ECD58)) == 10U &&
+           MEM32(UINT32_C(0x008ECD60)) == 0U &&
+           MEM32(UINT32_C(0x008ECD64)) == UINT32_C(0x3FF80000));
+        ok("F1F0 leaves the CRT round-down control word and preserves frame registers",
+           g_fpu_cw == UINT16_C(0x173F) &&
+           g_esi == UINT32_C(0x13572468) &&
+           g_edi == UINT32_C(0x24681357) &&
+           g_ebp == UINT32_C(0xABCDEF01) &&
+           g_esp == stack_va + 4U);
+        ok("F1F0 exits with the terminal table-bound comparison flags",
+           g_flag_k == FK_CMP &&
+           g_flag_a == UINT32_C(0x008ECD50) &&
+           g_flag_b == UINT32_C(0x008ECD50) &&
+           g_flag_cf == 0U);
+    }
+
+    MEM32(UINT32_C(0x0041D140)) = old_get_cursor_pos;
+    MEM32(UINT32_C(0x0041D148)) = old_screen_to_client;
+    MEM32(UINT32_C(0x0041D1B8)) = old_joy_get_pos;
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    g_fpu_cw = saved_fpu_cw;
+    mach_leave();
+
+    hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+    hle_vm_release(iat_page, UINT32_C(0x1000));
+}
+
 int main(void) {
     recomp_host_init();
     ok("register text-input completion selftest shim",
        win32hle_register(spinwin_text_test_shims) == 1);
+    ok("register frame/joystick selftest shims",
+       win32hle_register(spinwin_frame_joystick_test_shims) == 3);
     uint32_t *out = (uint32_t *)hle_alloc(4);
     uint32_t a0[3] = { 0, A(out), 0 };
     call("DirectDrawCreate", 3, a0);
@@ -3128,6 +3464,7 @@ int main(void) {
     test_context_state_sentinel_sets_all_bits();
     test_spinwin_input_state_queries_and_reset();
     test_spinwin_text_input_entries();
+    test_spinwin_frame_joystick_random_entries();
     test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
