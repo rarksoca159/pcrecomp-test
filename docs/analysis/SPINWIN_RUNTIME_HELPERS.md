@@ -194,5 +194,5 @@ returning HLE functions would change their control-flow semantics.
 The HLE tests verify the eight-argument dispatch bridge, including the
 incoming EAX value, the three trailing zero arguments, the caller-slot result,
 callee-saved registers, and cdecl stack balance. The range-lookup tests cover
-signed interval matching, output indices and boundaries, the negative-count
-sentinel path, callee-saved registers, and stack balance.
+signed interval matching, output indices and boundaries, invalid-parameter handling for the negative-count
+one-past-end result, callee-saved registers, and stack balance.
