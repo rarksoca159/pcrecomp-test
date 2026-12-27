@@ -628,7 +628,7 @@ void sub_00411640(void)
 
     _flag_a = count;
     _flag_b = 0U;
-    _cf = (uint32_t)(count < 0U);
+    _cf = 0U;
     _flag_k = FK_CMP;
 
     while (count != 0U) {
@@ -642,7 +642,7 @@ void sub_00411640(void)
         count = MEM32(SPINWIN_TABLE_B + 4U);
         _flag_a = count;
         _flag_b = 0U;
-        _cf = (uint32_t)(count < 0U);
+        _cf = 0U;
         _flag_k = FK_CMP;
     }
 

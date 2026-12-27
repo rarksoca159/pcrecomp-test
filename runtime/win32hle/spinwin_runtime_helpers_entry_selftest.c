@@ -26,7 +26,6 @@
 #define FREE_VA UINT32_C(0x004101E0)
 #define ATEXIT_VA UINT32_C(0x004146C2)
 #define REMOVE_SELECTED UINT32_C(0x004115D0)
-#define CURRENT_RECORD UINT32_C(0x008EDE58)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_ebx, g_esi, g_edi, g_ebp;
