@@ -165,8 +165,8 @@ jobs:
       - name: Build and run Spin & Win pixel-format tests
         working-directory: runtime/win32hle
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-            spinwin_pixel_format.c spinwin_pixel_format_selftest.c \\
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_pixel_format.c spinwin_pixel_format_selftest.c \
             -o /tmp/spinwin-pixel-format-selftest
           /tmp/spinwin-pixel-format-selftest
 
