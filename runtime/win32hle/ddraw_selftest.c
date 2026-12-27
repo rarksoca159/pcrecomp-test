@@ -1564,7 +1564,7 @@ static void test_windowed_present_entry_blits_backbuffer_to_client_rect(void)
     };
 
     ok("reserve guest globals for windowed present", globals == UINT32_C(0x008E0000));
-    ok("reserve the game's User32 import slots", iat_page == UINT32_C(0x0041D000));
+    ok("reserve the game's User32 import slots (64-KB allocation base)", iat_page == UINT32_C(0x00410000));
     if (globals == 0U || iat_page == 0U) {
         if (globals != 0U) hle_vm_release(globals, UINT32_C(0x2000));
         if (iat_page != 0U) hle_vm_release(iat_page, UINT32_C(0x1000));
