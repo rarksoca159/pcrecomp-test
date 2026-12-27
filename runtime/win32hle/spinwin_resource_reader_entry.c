@@ -1056,6 +1056,9 @@ void sub_00410060(void)
                 ++written;
                 terminated = 1;
                 g_eax = position;
+                _flag_a = position - 1U;
+                _flag_b = 1U;
+                _flag_k = FK_INC;
                 break;
             }
 
@@ -1091,6 +1094,13 @@ void sub_00410060(void)
                 break;
             }
         }
+        if (written != 0U) {
+            /* Final fwrite is followed by ADD ESP, 0x10 in the lifted code. */
+            _flag_a = entry_esp - 0x10U;
+            _flag_b = 0x10U;
+            _cf = (uint32_t)((_flag_a + 0x10U) < _flag_a);
+            _flag_k = FK_ADD;
+        }
     }
 
     (void)terminated;
@@ -1104,10 +1114,10 @@ void sub_00410060(void)
 }
 
 /* Shared implementation for the four relative-skip wrappers below. */
-static void reader_skip_relative(uint32_t stream, uint32_t byte_count)
+static void reader_skip_relative(
+    uint32_t stream, uint32_t byte_count, uint32_t entry_esp,
+    uint32_t *flag_a, uint32_t *flag_b, uint32_t *carry, uint32_t *flag_kind)
 {
-    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
-
     if (stream == RAW_STREAM_TAG) {
         const uint32_t position =
             hle_vm_accessible(STREAM_READ_POS, 4U)
@@ -1120,21 +1130,28 @@ static void reader_skip_relative(uint32_t stream, uint32_t byte_count)
 
         /* The raw path changes only the global cursor; EAX remains stream. */
         g_eax = stream;
-        _flag_a = position;
-        _flag_b = byte_count;
-        _cf = (uint32_t)(next < position);
-        _flag_k = FK_ADD;
+        *flag_a = position;
+        *flag_b = byte_count;
+        if (byte_count == 1U) {
+            /* INC preserves the incoming carry flag. */
+            *flag_kind = FK_INC;
+        } else {
+            *carry = (uint32_t)(next < position);
+            *flag_kind = FK_ADD;
+        }
     } else {
         /* 00414F66 is the original stream seek/position helper.
          * Its third argument is 1 (relative to the current position). */
         const uint32_t args[3] = { stream, byte_count, 1U };
+        const uint32_t before_cleanup = entry_esp - 0x0CU;
         g_eax = reader_call_guest(VA_STREAM_SEEK, 3, args);
-    }
 
-    (void)_cf;
-    (void)_flag_a;
-    (void)_flag_b;
-    (void)_flag_k;
+        /* The native wrapper's final instruction is ADD ESP, 0xC. */
+        *flag_a = before_cleanup;
+        *flag_b = 0x0CU;
+        *carry = (uint32_t)((before_cleanup + 0x0CU) < before_cleanup);
+        *flag_kind = FK_ADD;
+    }
 }
 
 /* 004100F0: skip one byte. */
@@ -1147,11 +1164,7 @@ void sub_004100F0(void)
     RECOMP_ENTER(UINT32_C(0x004100F0));
     mach_enter();
 
-    reader_skip_relative(stream, 1U);
-    _flag_a = 1U;
-    _flag_b = 1U;
-    _cf = 0U;
-    _flag_k = FK_ADD;
+    reader_skip_relative(stream, 1U, entry_esp, &_flag_a, &_flag_b, &_cf, &_flag_k);
 
     if (entry_esp <= UINT32_MAX - 4U)
         g_esp = entry_esp + 4U;
@@ -1169,11 +1182,7 @@ void sub_00410110(void)
     RECOMP_ENTER(UINT32_C(0x00410110));
     mach_enter();
 
-    reader_skip_relative(stream, 2U);
-    _flag_a = 2U;
-    _flag_b = 2U;
-    _cf = 0U;
-    _flag_k = FK_ADD;
+    reader_skip_relative(stream, 2U, entry_esp, &_flag_a, &_flag_b, &_cf, &_flag_k);
 
     if (entry_esp <= UINT32_MAX - 4U)
         g_esp = entry_esp + 4U;
@@ -1191,11 +1200,7 @@ void sub_00410140(void)
     RECOMP_ENTER(UINT32_C(0x00410140));
     mach_enter();
 
-    reader_skip_relative(stream, 4U);
-    _flag_a = 4U;
-    _flag_b = 4U;
-    _cf = 0U;
-    _flag_k = FK_ADD;
+    reader_skip_relative(stream, 4U, entry_esp, &_flag_a, &_flag_b, &_cf, &_flag_k);
 
     if (entry_esp <= UINT32_MAX - 4U)
         g_esp = entry_esp + 4U;
@@ -1214,11 +1219,7 @@ void sub_00410170(void)
     RECOMP_ENTER(UINT32_C(0x00410170));
     mach_enter();
 
-    reader_skip_relative(stream, byte_count);
-    _flag_a = byte_count;
-    _flag_b = 0U;
-    _cf = 0U;
-    _flag_k = FK_ADD;
+    reader_skip_relative(stream, byte_count, entry_esp, &_flag_a, &_flag_b, &_cf, &_flag_k);
 
     if (entry_esp <= UINT32_MAX - 4U)
         g_esp = entry_esp + 4U;
