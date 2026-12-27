@@ -73,7 +73,8 @@ void sub_004115A0(void);
 void sub_004115B0(void);
 void sub_004115C0(void);
 void sub_004115D0(void);
-void sub_00411640(void);\nvoid sub_00411670(void);
+void sub_00411640(void);
+void sub_00411670(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
