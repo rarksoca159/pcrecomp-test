@@ -164,6 +164,7 @@ void sub_00411460(void)
 {
     const uint32_t entry_esp = g_esp;
     float x1, y1, x2, y2;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
 
     RECOMP_ENTER(UINT32_C(0x00411460));
     mach_enter();
@@ -180,6 +181,7 @@ void sub_00411460(void)
 
     mach_leave();
     g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
 }
 
 /* sub_00411490: angle from the vertical axis to the point-to-point vector. */
@@ -187,6 +189,7 @@ void sub_00411490(void)
 {
     const uint32_t entry_esp = g_esp;
     float x1, y1, x2, y2;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
 
     RECOMP_ENTER(UINT32_C(0x00411490));
     mach_enter();
@@ -203,6 +206,7 @@ void sub_00411490(void)
 
     mach_leave();
     g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
 }
 
 /* sub_004114D0: initialize table A and register its cleanup callback. */
