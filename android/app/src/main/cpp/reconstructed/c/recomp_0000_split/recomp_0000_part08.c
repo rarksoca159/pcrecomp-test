@@ -3573,28 +3573,8 @@ void sub_004122F0(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_004123E0(void) { /* HLE replacement */ }
 
-void sub_00412490(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00412490u);
-
-L_00412490:
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x00412490: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    MEM32(0x8ED5C4) = eax; /* 0x00412492: mov dword ptr [0x8ed5c4], eax */
-    MEM32(0x917768) = eax; /* 0x00412497: mov dword ptr [0x917768], eax */
-    MEM32(0x8ED5AC) = eax; /* 0x0041249C: mov dword ptr [0x8ed5ac], eax */
-    MEM32(0x8EEE98) = eax; /* 0x004124A1: mov dword ptr [0x8eee98], eax */
-    MEM32(0x8EEE88) = eax; /* 0x004124A6: mov dword ptr [0x8eee88], eax */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004124AB: ret  */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_00412490(void) { /* HLE replacement */ }
 
 void sub_004124B0(void) {
     int _fpu_cmp = 0;

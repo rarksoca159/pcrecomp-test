@@ -118,6 +118,7 @@ void sub_00412200(void);
 void sub_004122A0(void);
 void sub_004122F0(void);
 void sub_004123E0(void);
+void sub_00412490(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -1448,10 +1449,52 @@ static void test_named_resource_cleanup(void)
           MEM32(TABLE_D + 0x14U) == 0U);
 }
 
+
+static void test_resource_registry_reset(void)
+{
+    const uint32_t counters[5] = {
+        UINT32_C(0x008ED5C4), UINT32_C(0x00917768),
+        UINT32_C(0x008ED5AC), UINT32_C(0x008EEE98),
+        UINT32_C(0x008EEE88)
+    };
+
+    reset_calls();
+    for (unsigned int i = 0U; i < 5U; ++i) {
+        write_u32(counters[i], UINT32_C(0xA5000000) + i);
+    }
+
+    prepare_stack();
+    g_eax = UINT32_C(0x11111111);
+    g_ecx = UINT32_C(0x22222222);
+    g_edx = UINT32_C(0x33333333);
+    g_ebx = UINT32_C(0x44444444);
+    g_ebp = UINT32_C(0x55555555);
+    g_esi = UINT32_C(0x66666666);
+    g_edi = UINT32_C(0x77777777);
+    sub_00412490();
+
+    check("resource registry reset clears all five registration counts",
+          MEM32(counters[0]) == 0U && MEM32(counters[1]) == 0U &&
+          MEM32(counters[2]) == 0U && MEM32(counters[3]) == 0U &&
+          MEM32(counters[4]) == 0U);
+    check("resource registry reset returns zero without calling guest helpers",
+          g_eax == 0U && call_count == 0U);
+    check("resource registry reset preserves nonvolatile and unrelated registers",
+          g_ecx == UINT32_C(0x22222222) &&
+          g_edx == UINT32_C(0x33333333) &&
+          g_ebx == UINT32_C(0x44444444) &&
+          g_ebp == UINT32_C(0x55555555) &&
+          g_esi == UINT32_C(0x66666666) &&
+          g_edi == UINT32_C(0x77777777));
+    check("resource registry reset performs the original one-dword return",
+          g_esp == STACK_VA + 4U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
     memset(guest_memory, 0, sizeof guest_memory);
+    test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
     test_table_initializers_and_registration();

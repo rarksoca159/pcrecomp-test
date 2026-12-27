@@ -2561,3 +2561,35 @@ done:
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_00412490: reset the five resource registries used by the following
+ * resource-unregister routine. The original only clears their live counts;
+ * it does not release the backing arrays or visit their entries.
+ */
+void sub_00412490(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00412490));
+    mach_enter();
+
+    MEM32(UINT32_C(0x008ED5C4)) = 0U;
+    MEM32(UINT32_C(0x00917768)) = 0U;
+    MEM32(UINT32_C(0x008ED5AC)) = 0U;
+    MEM32(UINT32_C(0x008EEE98)) = 0U;
+    MEM32(UINT32_C(0x008EEE88)) = 0U;
+
+    /* xor eax,eax at 0x00412490 sets the return value and TEST flags. */
+    g_eax = 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
