@@ -2094,6 +2094,7 @@ static void test_resource_map_set(void)
 
 static void test_resource_status_vector_reset(void)
 {
+    const uint32_t saved_edi = g_edi;
     reset_calls();
     memset(guest_ptr(UINT32_C(0x008ED62C)), 0xA5, 0x800U);
     write_u32(UINT32_C(0x00424C94), 1U);
@@ -2118,10 +2119,12 @@ static void test_resource_status_vector_reset(void)
           call_count == 2U &&
           calls[0][0] == UINT32_C(0x0040A900) &&
           calls[1][0] == UINT32_C(0x0040A600));
+    g_edi = saved_edi;
 }
 
 static void test_resource_viewport_coordinate_update(void)
 {
+    const uint32_t saved_esi = g_esi;
     reset_calls();
     write_u32(UINT32_C(0x008EDE58), OBJECT_VA);
     write_u32(OBJECT_VA + 0x2CU, 1U);
@@ -2163,6 +2166,7 @@ static void test_resource_viewport_coordinate_update(void)
           read_f32(UINT32_C(0x008ED620)) == 240.0f &&
           MEM32(UINT32_C(0x00917778)) == 320U &&
           MEM32(UINT32_C(0x0091777C)) == 240U);
+    g_esi = saved_esi;
 }
 
 static void test_resource_frame_pacing(void)
@@ -2203,6 +2207,10 @@ static void test_resource_frame_pacing(void)
 
 static void test_resource_update_and_alias_entries(void)
 {
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
     reset_calls();
     write_u32(UINT32_C(0x00424C94), 1U);
     write_u32(UINT32_C(0x00917780), 0U);
@@ -2239,6 +2247,10 @@ static void test_resource_update_and_alias_entries(void)
     check("alternate resource-update entry delegates to the shared refresh routine",
           call_count >= 20U && calls[0][0] == UINT32_C(0x0040F3B0) &&
           g_esp == STACK_VA + 4U);
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
 }
 
 static void test_resource_initialization_and_reset_entries(void)
