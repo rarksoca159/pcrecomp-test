@@ -32,6 +32,9 @@
 #define READ_PIXEL UINT32_C(0x0040FF30)
 #define CACHE_STRING UINT32_C(0x0040C510)
 #define ALLOC_VA UINT32_C(0x004101A0)
+#define ALLOC_DESCRIPTOR_VA UINT32_C(0x004101B0)
+#define MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
+#define DUPLICATE_STRING UINT32_C(0x004101F0)
 #define READ_STREAM_BYTES UINT32_C(0x00414D74)
 #define RAW_STREAM_TAG UINT32_C(0x00101010)
 #define STREAM_BUFFER UINT32_C(0x008ED574)
@@ -56,6 +59,11 @@
 #define SCREEN_HEIGHT_VA UINT32_C(0x008ECE84)
 #define DRAW_TILE_TYPE_2 UINT32_C(0x0040DFB0)
 #define DRAW_TILE_TYPE_1 UINT32_C(0x0040E0E0)
+#define MAP_ENTRY_VA UINT32_C(0x00908000)
+#define RESOURCE_DESCRIPTOR_VA UINT32_C(0x00908100)
+#define DUPLICATED_PATH_VA UINT32_C(0x00908200)
+#define RESOURCE_KEY_VA UINT32_C(0x00908300)
+#define RESOURCE_PATH_VA UINT32_C(0x00908400)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_ebx, g_esi, g_edi, g_ebp;
@@ -91,12 +99,17 @@ void sub_00411670(void);
 void sub_00411770(void);
 void sub_00411850(void);
 void sub_00411AB0(void);
+void sub_00411C20(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
 static unsigned int passed, failed;
 static uint32_t calls[64][10];
+static uint32_t call_ecx[64];
 static unsigned int call_count;
+static uint32_t mock_map_result = MAP_ENTRY_VA;
+static uint32_t mock_descriptor_alloc_result = RESOURCE_DESCRIPTOR_VA;
+static uint32_t mock_duplicate_result = DUPLICATED_PATH_VA;
 static const uint32_t swapped_values[3] = {
     UINT32_C(0xABCDEF01), 3U, 2U
 };
@@ -127,6 +140,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (call_count < 64U) {
         calls[call_count][0] = target;
         calls[call_count][1] = (uint32_t)nargs;
+        call_ecx[call_count] = g_ecx;
         for (int i = 0; i < nargs && i < 8; ++i)
             calls[call_count][2U + (unsigned int)i] =
                 args != NULL ? args[i] : 0U;
@@ -137,6 +151,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+    if (target == MAP_GET_OR_CREATE && nargs == 1 && args != NULL)
+        return mock_map_result;
+    if (target == DUPLICATE_STRING && nargs == 1 && args != NULL)
+        return mock_duplicate_result;
     if (target == CONFIG_OPEN) return mock_open_result;
     if (target == FREE_VA && nargs == 1 && args != NULL) {
         if (free_count < 16U) freed[free_count++] = args[0];
@@ -162,6 +180,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     }
     if (target == READ_STRING) return STRING_BUFFER_VA;
     if (target == CACHE_STRING) return UINT32_C(0x87654321);
+    if (target == ALLOC_DESCRIPTOR_VA) {
+        allocation_size = nargs == 1 && args != NULL ? args[0] : 0U;
+        return mock_descriptor_alloc_result;
+    }
     if (target == ALLOC_VA) {
         allocation_size = nargs == 1 && args != NULL ? args[0] : 0U;
         return PIXEL_BUFFER_VA;
@@ -221,6 +243,7 @@ static void check(const char *name, int condition)
 static void reset_calls(void)
 {
     memset(calls, 0, sizeof calls);
+    memset(call_ecx, 0, sizeof call_ecx);
     call_count = 0U;
     free_count = 0U;
     memset(freed, 0, sizeof freed);
@@ -229,11 +252,14 @@ static void reset_calls(void)
     pixel_index = 0U;
     float_index = 0U;
     allocation_size = 0U;
+    mock_map_result = MAP_ENTRY_VA;
+    mock_descriptor_alloc_result = RESOURCE_DESCRIPTOR_VA;
+    mock_duplicate_result = DUPLICATED_PATH_VA;
 }
 
 static void prepare_stack(void)
 {
-    memset(guest_ptr(STACK_VA), 0, 32U);
+    memset(guest_ptr(STACK_VA), 0, 40U);
     write_u32(STACK_VA, UINT32_C(0xDEADBEEF));
     g_esp = STACK_VA;
 }
@@ -987,6 +1013,83 @@ static void test_repeat_renderer_ignores_missing_index_buffer(void)
           call_count == 0U && g_esp == STACK_VA + 4U);
 }
 
+
+static void test_named_resource_constructor(void)
+{
+    const uint32_t callback = UINT32_C(0x004045C0);
+    const uint32_t value_10 = UINT32_C(0x3F000000);
+    const uint32_t value_14 = UINT32_C(0x3F800000);
+    const uint32_t value_18 = UINT32_C(0x55667788);
+    const uint32_t value_1C = 1U;
+
+    reset_calls();
+    memset(guest_ptr(MAP_ENTRY_VA), 0xA5, 0x0CU);
+    memset(guest_ptr(RESOURCE_DESCRIPTOR_VA), 0xA5, 0x24U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, RESOURCE_KEY_VA);
+    write_u32(STACK_VA + 8U, callback);
+    write_u32(STACK_VA + 0x0CU, RESOURCE_PATH_VA);
+    write_u32(STACK_VA + 0x10U, UINT32_C(0x10203040));
+    write_u32(STACK_VA + 0x14U, value_10);
+    write_u32(STACK_VA + 0x18U, value_14);
+    write_u32(STACK_VA + 0x1CU, value_18);
+    write_u32(STACK_VA + 0x20U, value_1C);
+    g_esi = UINT32_C(0x11112222);
+    g_edi = UINT32_C(0x33334444);
+
+    sub_00411C20();
+
+    check("named resource constructor requests a map entry using the resource key",
+          call_count == 3U && calls[0][0] == MAP_GET_OR_CREATE &&
+          calls[0][1] == 1U && calls[0][2] == RESOURCE_KEY_VA &&
+          call_ecx[0] == TABLE_D);
+    check("named resource constructor allocates a 0x24-byte descriptor",
+          call_count == 3U && calls[1][0] == ALLOC_DESCRIPTOR_VA &&
+          calls[1][1] == 1U && calls[1][2] == 0x24U &&
+          allocation_size == 0x24U);
+    check("named resource constructor duplicates the resource path",
+          call_count == 3U && calls[2][0] == DUPLICATE_STRING &&
+          calls[2][1] == 1U && calls[2][2] == RESOURCE_PATH_VA);
+    check("named resource constructor links the descriptor into its map entry",
+          MEM32(MAP_ENTRY_VA + 8U) == RESOURCE_DESCRIPTOR_VA);
+    check("named resource descriptor stores callback, copied path, and five values",
+          MEM32(RESOURCE_DESCRIPTOR_VA) == callback &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 4U) == DUPLICATED_PATH_VA &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x0CU) == UINT32_C(0x10203040) &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x10U) == value_10 &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x14U) == value_14 &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x18U) == value_18 &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x1CU) == value_1C);
+    check("named resource constructor leaves the two unassigned descriptor DWORDs untouched",
+          MEM32(RESOURCE_DESCRIPTOR_VA + 8U) == UINT32_C(0xA5A5A5A5) &&
+          MEM32(RESOURCE_DESCRIPTOR_VA + 0x20U) == UINT32_C(0xA5A5A5A5));
+    check("named resource constructor returns its descriptor and preserves nonvolatile state",
+          g_eax == RESOURCE_DESCRIPTOR_VA &&
+          g_ecx == value_1C && g_edx == value_14 &&
+          g_esi == UINT32_C(0x11112222) &&
+          g_edi == UINT32_C(0x33334444) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, RESOURCE_KEY_VA);
+    mock_map_result = 0U;
+    sub_00411C20();
+    check("named resource constructor skips allocation when map lookup fails",
+          call_count == 1U && calls[0][0] == MAP_GET_OR_CREATE &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, RESOURCE_KEY_VA);
+    mock_descriptor_alloc_result = 0U;
+    sub_00411C20();
+    check("named resource constructor stores a null descriptor and skips path duplication on allocation failure",
+          call_count == 2U && calls[1][0] == ALLOC_VA &&
+          MEM32(MAP_ENTRY_VA + 8U) == 0U &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -1009,6 +1112,7 @@ int main(void)
     test_repeat_renderer_vertical();
     test_repeat_renderer_ensures_surface_once();
     test_repeat_renderer_ignores_missing_index_buffer();
+    test_named_resource_constructor();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;

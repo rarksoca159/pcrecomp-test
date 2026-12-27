@@ -1,6 +1,6 @@
 /*
  * Readable replacements for consecutive Spin & Win helper routines:
- * 0x00411420..0x00411850.
+ * 0x00411420..0x00411C20.
  */
 #include "win32hle.h"
 #include "spinwin_runtime_helpers.h"
@@ -25,11 +25,14 @@
 #define SPINWIN_READ_PIXEL UINT32_C(0x0040FF30)
 #define SPINWIN_CACHE_STRING UINT32_C(0x0040C510)
 #define SPINWIN_ALLOC UINT32_C(0x004101A0)
+#define SPINWIN_ALLOC_DESCRIPTOR UINT32_C(0x004101B0)
 #define SPINWIN_READ_STREAM_BYTES UINT32_C(0x00414D74)
 #define SPINWIN_RAW_STREAM_TAG UINT32_C(0x00101010)
 #define SPINWIN_STREAM_BUFFER UINT32_C(0x008ED574)
 #define SPINWIN_STREAM_CURSOR UINT32_C(0x008ED594)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
+#define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
+#define SPINWIN_DUPLICATE_STRING UINT32_C(0x004101F0)
 
 static int stack_range(uint32_t address, uint32_t size)
 {
@@ -1388,6 +1391,116 @@ void sub_00411AB0(void)
 done:
     g_ebx = saved_ebx;
     g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00411C20: create a named resource descriptor in table D.
+ *
+ * The first argument is the map key. The next two arguments are the callback
+ * and resource path; the path is duplicated by the game's string allocator.
+ * Five trailing DWORDs are copied verbatim into the descriptor.
+ */
+void sub_00411C20(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t key, callback, resource_path;
+    uint32_t descriptor_flags, value_10, value_14, value_18, value_1C;
+    uint32_t map_entry = 0U, descriptor = 0U, duplicate_result = 0U;
+    uint32_t map_args[1], alloc_args[1], duplicate_args[1];
+
+    RECOMP_ENTER(UINT32_C(0x00411C20));
+    mach_enter();
+
+    /* Return address plus eight cdecl arguments. */
+    if (!stack_range(entry_esp, 0x24U)) {
+        goto done;
+    }
+
+    key = MEM32(entry_esp + 4U);
+    callback = MEM32(entry_esp + 8U);
+    resource_path = MEM32(entry_esp + 0x0CU);
+    descriptor_flags = MEM32(entry_esp + 0x10U);
+    value_10 = MEM32(entry_esp + 0x14U);
+    value_14 = MEM32(entry_esp + 0x18U);
+    value_18 = MEM32(entry_esp + 0x1CU);
+    value_1C = MEM32(entry_esp + 0x20U);
+
+    /*
+     * The map helper creates a fresh key when the supplied name is already
+     * present (using the original game's numeric suffix convention).
+     */
+    map_args[0] = key;
+    g_ecx = SPINWIN_TABLE_D;
+    map_entry = hle_call_guest(
+        SPINWIN_RESOURCE_MAP_GET_OR_CREATE, 1, map_args);
+    RECOMP_FLAGS_IN();
+
+    _flag_a = map_entry;
+    _flag_b = map_entry;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    if (map_entry == 0U || !stack_range(map_entry, 0x0CU)) {
+        goto failed;
+    }
+    g_edi = map_entry;
+
+    /* The returned map entry owns the new descriptor at offset +8. */
+    alloc_args[0] = 0x24U;
+    descriptor = hle_call_guest(SPINWIN_ALLOC_DESCRIPTOR, 1, alloc_args);
+    RECOMP_FLAGS_IN();
+    g_esi = descriptor;
+    MEM32(map_entry + 8U) = descriptor;
+
+    _flag_a = descriptor;
+    _flag_b = descriptor;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    if (descriptor == 0U || !stack_range(descriptor, 0x24U)) {
+        goto failed;
+    }
+
+    MEM32(descriptor) = callback;
+
+    duplicate_args[0] = resource_path;
+    duplicate_result = hle_call_guest(
+        SPINWIN_DUPLICATE_STRING, 1, duplicate_args);
+    RECOMP_FLAGS_IN();
+    MEM32(descriptor + 4U) = duplicate_result;
+
+    MEM32(descriptor + 0x0CU) = descriptor_flags;
+    MEM32(descriptor + 0x10U) = value_10;
+    MEM32(descriptor + 0x14U) = value_14;
+    MEM32(descriptor + 0x18U) = value_18;
+    MEM32(descriptor + 0x1CU) = value_1C;
+
+    g_eax = descriptor;
+    g_ecx = value_1C;
+    g_edx = value_14;
+
+    /* Match the ADD ESP,4 flag result after the temporary path argument. */
+    _flag_a = entry_esp - 12U;
+    _flag_b = 4U;
+    _cf = (uint32_t)((_flag_a + _flag_b) < _flag_a);
+    _flag_k = FK_ADD;
+    goto done;
+
+failed:
+    g_eax = 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+done:
     g_esi = saved_esi;
     g_edi = saved_edi;
     mach_leave();

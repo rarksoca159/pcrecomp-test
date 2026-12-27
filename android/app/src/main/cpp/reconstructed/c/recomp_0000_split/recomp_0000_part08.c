@@ -3537,83 +3537,8 @@ void sub_00411850(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_00411AB0(void) { /* HLE replacement */ }
 
-void sub_00411C20(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00411C20u);
-
-L_00411C20:
-    eax = MEM32(esp + 0x4); /* 0x00411C20: mov eax, dword ptr [esp + 4] */
-    PUSH32(esp, esi); /* 0x00411C24: push esi */
-    PUSH32(esp, edi); /* 0x00411C25: push edi */
-    PUSH32(esp, eax); /* 0x00411C26: push eax */
-    ecx = 0x008ED5F0u; /* 0x00411C27: mov ecx, 0x8ed5f0 */
-    RECOMP_CALL(sub_0040CD50); /* 0x00411C2C: call 0x40cd50 */
-    RECOMP_FLAGS_IN();
-    edi = eax; /* 0x00411C31: mov edi, eax */
-    /* test edi, edi */ /* 0x00411C33: test edi, edi */
-    _flag_a = (uint32_t)(edi); _flag_b = (uint32_t)(edi);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_Z(_flag_a, _flag_b)) goto L_00411C88; /* 0x00411C35: je 0x411c88 */
-
-L_00411C37:
-    PUSH32(esp, 0x24u); /* 0x00411C37: push 0x24 */
-    RECOMP_CALL(sub_004101B0); /* 0x00411C39: call 0x4101b0 */
-    RECOMP_FLAGS_IN();
-    esi = eax; /* 0x00411C3E: mov esi, eax */
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(4);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 4; /* 0x00411C40: add esp, 4 */
-    _flag_k = FK_ADD;
-    /* test esi, esi */ /* 0x00411C43: test esi, esi */
-    _flag_a = (uint32_t)(esi); _flag_b = (uint32_t)(esi);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    MEM32(edi + 0x8) = esi; /* 0x00411C45: mov dword ptr [edi + 8], esi */
-    if (TEST_Z(_flag_a, _flag_b)) goto L_00411C88; /* 0x00411C48: je 0x411c88 */
-
-L_00411C4A:
-    edx = MEM32(esp + 0x14); /* 0x00411C4A: mov edx, dword ptr [esp + 0x14] */
-    ecx = MEM32(esp + 0x10); /* 0x00411C4E: mov ecx, dword ptr [esp + 0x10] */
-    PUSH32(esp, edx); /* 0x00411C52: push edx */
-    MEM32(esi) = ecx; /* 0x00411C53: mov dword ptr [esi], ecx */
-    RECOMP_CALL(sub_004101F0); /* 0x00411C55: call 0x4101f0 */
-    RECOMP_FLAGS_IN();
-    ecx = MEM32(esp + 0x20); /* 0x00411C5A: mov ecx, dword ptr [esp + 0x20] */
-    edx = MEM32(esp + 0x24); /* 0x00411C5E: mov edx, dword ptr [esp + 0x24] */
-    MEM32(esi + 0x4) = eax; /* 0x00411C62: mov dword ptr [esi + 4], eax */
-    eax = MEM32(esp + 0x1C); /* 0x00411C65: mov eax, dword ptr [esp + 0x1c] */
-    MEM32(esi + 0xC) = eax; /* 0x00411C69: mov dword ptr [esi + 0xc], eax */
-    eax = MEM32(esp + 0x28); /* 0x00411C6C: mov eax, dword ptr [esp + 0x28] */
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(4);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 4; /* 0x00411C70: add esp, 4 */
-    _flag_k = FK_ADD;
-    MEM32(esi + 0x10) = ecx; /* 0x00411C73: mov dword ptr [esi + 0x10], ecx */
-    ecx = MEM32(esp + 0x28); /* 0x00411C76: mov ecx, dword ptr [esp + 0x28] */
-    MEM32(esi + 0x18) = eax; /* 0x00411C7A: mov dword ptr [esi + 0x18], eax */
-    MEM32(esi + 0x14) = edx; /* 0x00411C7D: mov dword ptr [esi + 0x14], edx */
-    MEM32(esi + 0x1C) = ecx; /* 0x00411C80: mov dword ptr [esi + 0x1c], ecx */
-    eax = esi; /* 0x00411C83: mov eax, esi */
-    edi = POP32_VAL(esp); /* 0x00411C85: pop edi */
-    esi = POP32_VAL(esp); /* 0x00411C86: pop esi */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00411C87: ret  */
-
-L_00411C88:
-    edi = POP32_VAL(esp); /* 0x00411C88: pop edi */
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x00411C89: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    esi = POP32_VAL(esp); /* 0x00411C8B: pop esi */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00411C8C: ret  */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_00411C20(void) { /* HLE replacement */ }
 
 void sub_00411C90(void) {
     int _fpu_cmp = 0;
