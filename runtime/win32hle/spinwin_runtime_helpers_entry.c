@@ -845,3 +845,121 @@ done:
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+#define SPINWIN_VIEW_ORIGIN_X UINT32_C(0x008ED5B8)
+#define SPINWIN_VIEW_ORIGIN_Y UINT32_C(0x00917F90)
+
+/*
+ * Apply the original x87 boundary test to one axis. The left-hand comparison
+ * uses the signed, 32-bit result of SHL position,5; the correction path
+ * multiplies the unshifted signed position by 32.0f in extended precision.
+ */
+static float clip_resource_coordinate(
+    float coordinate, int32_t position, int32_t origin, int axis_unbounded)
+{
+    if (!axis_unbounded) {
+        const uint32_t shifted_bits = (uint32_t)position << 5U;
+        int32_t shifted_position;
+        const double origin_plus_coordinate =
+            (double)origin + (double)coordinate;
+
+        memcpy(&shifted_position, &shifted_bits, sizeof shifted_position);
+
+        /* TEST AH,41 after FCOMPP branches for less, equal, and unordered. */
+        if (!((double)shifted_position > origin_plus_coordinate)) {
+            coordinate = (float)(
+                (double)position * 32.0 - origin_plus_coordinate);
+        }
+    }
+
+    /* FCOMP 0 followed by TEST AH,1 maps negative and unordered to zero. */
+    if (!(coordinate >= 0.0f)) {
+        coordinate = 0.0f;
+    }
+
+    return coordinate;
+}
+
+/* sub_00411770: optionally clip an image/resource position to its viewport. */
+void sub_00411770(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t object;
+    uint32_t enabled;
+    float x, y;
+
+    RECOMP_ENTER(UINT32_C(0x00411770));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 20U)) {
+        goto done;
+    }
+
+    object = MEM32(entry_esp + 4U);
+    x = 0.0f;
+    y = 0.0f;
+    memcpy(&x, hle_ptr(entry_esp + 8U), sizeof x);
+    memcpy(&y, hle_ptr(entry_esp + 0x0CU), sizeof y);
+    enabled = MEM32(entry_esp + 0x10U);
+    g_ecx = object;
+
+    if (!stack_range(object, 0x34U)) {
+        goto done;
+    }
+
+    _flag_a = enabled;
+    _flag_b = enabled;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    if (enabled != 0U) {
+        const int32_t x_position = (int32_t)MEM32(object + 0x0CU);
+        const int32_t y_position = (int32_t)MEM32(object + 0x10U);
+        const int32_t x_origin =
+            (int32_t)MEM32(SPINWIN_VIEW_ORIGIN_X);
+        const int32_t y_origin =
+            (int32_t)MEM32(SPINWIN_VIEW_ORIGIN_Y);
+        const int x_unbounded = MEM32(object + 0x2CU) != 0U;
+        const int y_unbounded = MEM32(object + 0x30U) != 0U;
+
+        x = clip_resource_coordinate(
+            x, x_position, x_origin, x_unbounded);
+        y = clip_resource_coordinate(
+            y, y_position, y_origin, y_unbounded);
+
+        /* Final flags come from TEST AH,1 after the y-coordinate FCOMP 0. */
+        {
+            uint32_t status_ah;
+            if (isnan(y)) {
+                status_ah = UINT32_C(0x45);
+            } else if (y < 0.0f) {
+                status_ah = UINT32_C(0x01);
+            } else if (y == 0.0f) {
+                status_ah = UINT32_C(0x40);
+            } else {
+                status_ah = 0U;
+            }
+            _flag_a = status_ah << 24U;
+            _flag_b = UINT32_C(1) << 24U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+        }
+    }
+
+    {
+        uint32_t x_bits, y_bits;
+        memcpy(&x_bits, &x, sizeof x_bits);
+        memcpy(&y_bits, &y, sizeof y_bits);
+        MEM32(object + 0x1CU) = x_bits;
+        MEM32(object + 0x20U) = y_bits;
+        g_eax = x_bits;
+        g_edx = y_bits;
+    }
+
+done:
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

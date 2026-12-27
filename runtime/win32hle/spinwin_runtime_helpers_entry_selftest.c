@@ -43,6 +43,9 @@
 #define STRING_BUFFER_VA UINT32_C(0x00901300)
 #define STREAM_DATA_VA UINT32_C(0x00901400)
 #define TEST_STREAM_HANDLE UINT32_C(0x00001234)
+#define COORD_OBJECT_VA UINT32_C(0x00902000)
+#define VIEW_ORIGIN_X UINT32_C(0x008ED5B8)
+#define VIEW_ORIGIN_Y UINT32_C(0x00917F90)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_ebx, g_esi, g_edi, g_ebp;
@@ -74,7 +77,7 @@ void sub_004115B0(void);
 void sub_004115C0(void);
 void sub_004115D0(void);
 void sub_00411640(void);
-void sub_00411670(void);
+void sub_00411670(void);\nvoid sub_00411770(void);
 void mach_enter(void) {}
 void mach_leave(void) {}
 
@@ -182,6 +185,13 @@ static void write_u32(uint32_t address, uint32_t value)
 static void write_f32(uint32_t address, float value)
 {
     memcpy(guest_ptr(address), &value, sizeof value);
+}
+
+static float read_f32(uint32_t address)
+{
+    float value;
+    memcpy(&value, guest_ptr(address), sizeof value);
+    return value;
 }
 
 static void check(const char *name, int condition)
@@ -631,6 +641,89 @@ static void test_image_resource_raw_float_stream(void)
           float_index == 0U);
 }
 
+
+static void prepare_coordinate_call(float x, float y, uint32_t enabled)
+{
+    memset(guest_ptr(COORD_OBJECT_VA), 0, 0x34U);
+    write_u32(COORD_OBJECT_VA + 0x0CU, 5U);
+    write_u32(COORD_OBJECT_VA + 0x10U, 4U);
+    write_u32(VIEW_ORIGIN_X, 100U);
+    write_u32(VIEW_ORIGIN_Y, 50U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, COORD_OBJECT_VA);
+    write_f32(STACK_VA + 8U, x);
+    write_f32(STACK_VA + 0x0CU, y);
+    write_u32(STACK_VA + 0x10U, enabled);
+}
+
+static void test_resource_coordinate_clipping(void)
+{
+    reset_calls();
+    prepare_coordinate_call(-5.5f, -2.25f, 0U);
+    sub_00411770();
+    check("disabled coordinate clipping copies negative values unchanged",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == -5.5f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == -2.25f);
+    check("disabled coordinate clipping leaves x87 depth and stack balanced",
+          g_fp_top == 0 && g_esp == STACK_VA + 4U);
+
+    prepare_coordinate_call(50.0f, 30.0f, 1U);
+    sub_00411770();
+    check("coordinates before both 32-pixel viewport limits remain unchanged",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 50.0f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == 30.0f);
+
+    prepare_coordinate_call(60.0f, 78.0f, 1U);
+    sub_00411770();
+    check("coordinates exactly at each viewport limit are clipped to zero",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 0.0f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == 0.0f);
+
+    prepare_coordinate_call(75.0f, 90.0f, 1U);
+    sub_00411770();
+    check("coordinates beyond both viewport limits are clipped to zero",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 0.0f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == 0.0f);
+
+    prepare_coordinate_call(-3.0f, -4.0f, 1U);
+    sub_00411770();
+    check("negative coordinates clamp to zero when clipping is enabled",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 0.0f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == 0.0f);
+
+    prepare_coordinate_call(75.0f, 90.0f, 1U);
+    write_u32(COORD_OBJECT_VA + 0x2CU, 1U);
+    sub_00411770();
+    check("x-axis opt-out bypasses its viewport limit only",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 75.0f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == 0.0f);
+
+    prepare_coordinate_call(75.0f, 90.0f, 1U);
+    write_u32(COORD_OBJECT_VA + 0x2CU, 1U);
+    write_u32(COORD_OBJECT_VA + 0x30U, 1U);
+    sub_00411770();
+    check("both per-axis opt-outs preserve positive coordinates",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 75.0f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == 90.0f);
+
+    prepare_coordinate_call(-1.0f, -2.0f, 1U);
+    write_u32(COORD_OBJECT_VA + 0x2CU, 1U);
+    write_u32(COORD_OBJECT_VA + 0x30U, 1U);
+    sub_00411770();
+    check("per-axis opt-outs still clamp negative coordinates",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 0.0f &&
+          read_f32(COORD_OBJECT_VA + 0x20U) == 0.0f);
+
+    prepare_coordinate_call(NAN, INFINITY, 1U);
+    write_u32(COORD_OBJECT_VA + 0x2CU, 1U);
+    write_u32(COORD_OBJECT_VA + 0x30U, 1U);
+    sub_00411770();
+    check("unordered and positive-infinite coordinates follow x87 zero test",
+          read_f32(COORD_OBJECT_VA + 0x1CU) == 0.0f &&
+          isinf(read_f32(COORD_OBJECT_VA + 0x20U)));
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -644,6 +737,7 @@ int main(void)
     test_table_b_full_drain();
     test_image_resource_record_loader();
     test_image_resource_raw_float_stream();
+    test_resource_coordinate_clipping();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;

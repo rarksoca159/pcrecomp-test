@@ -86,3 +86,13 @@ record tests verify parser call order, cached-string ownership, field offsets,
 old-buffer release, allocation size, 16-bit pixel ordering, generic-stream
 float reads, raw-buffer cursor advancement, callee-saved registers, and stack
 balance.
+
+23. **sub_00411770 — viewport coordinate clipping.** Accepts a resource-record
+    pointer, x/y floats, and an enable flag. When enabled, each axis checks its
+    coordinate against the corresponding integer position scaled by 32 and
+    the global viewport origin (`0x008ED5B8` for x, `0x00917F90` for y).
+    An axis flag at object offsets `+0x2C` and `+0x30` bypasses that axis'
+    viewport limit. Enabled processing always clamps negative and unordered
+    coordinates to zero. With the enable flag clear, the input floats are
+    copied unchanged. Outputs are stored at object offsets `+0x1C` and
+    `+0x20`.
