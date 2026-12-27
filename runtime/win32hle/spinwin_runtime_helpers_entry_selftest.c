@@ -2418,6 +2418,7 @@ static void test_crt_fp_initialization_and_conversion(void);
 static void test_overlap_safe_memory_move(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
+static void test_crt_exception_runtime_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
 int main(void)
