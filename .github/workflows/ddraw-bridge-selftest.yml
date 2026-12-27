@@ -39,6 +39,7 @@ on:
       - "runtime/win32hle/spinwin_pixel_convert.h"
       - "runtime/win32hle/spinwin_pixel_convert_entry.c"
       - "runtime/win32hle/spinwin_pixel_convert_one_entry.c"
+      - "runtime/win32hle/spinwin_pixel_convert_one_entry_selftest.c"
       - "docs/analysis/SPINWIN_PIXEL_SINGLE.md"
       - "android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part08.c"
       - "runtime/win32hle/spinwin_pixel_convert_selftest.c"
@@ -194,6 +195,16 @@ jobs:
             spinwin_pixel_convert.c spinwin_pixel_convert_selftest.c \
             -o /tmp/spinwin-pixel-convert-selftest
           /tmp/spinwin-pixel-convert-selftest
+
+      - name: Build and run single-pixel wrapper tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
+            -I../recomp32 -I. spinwin_pixel_convert.c \\
+            spinwin_pixel_convert_one_entry.c \\
+            spinwin_pixel_convert_one_entry_selftest.c \\
+            -o /tmp/spinwin-pixel-convert-one-selftest
+          /tmp/spinwin-pixel-convert-one-selftest
 
       - name: Build and run Spin & Win RGB555 dithering tests
         working-directory: runtime/win32hle
