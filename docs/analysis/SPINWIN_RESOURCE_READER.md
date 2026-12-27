@@ -25,7 +25,7 @@ checked against `recomp_0000_part06.c`.
 - `sub_0040FBF0`: reads one 16-bit value. The raw-stream tag reads from
   `0x008ED574 + 0x008ED594` and advances the position by two. Other streams
   use `0x00414D74` to read two bytes into the argument slot. When
-  `0x008ED57C == 1`, the result follows the original x86 byte-swap sequence.
+  `0x008ED57C == 1`, the original 32-bit `SHL EAX, 8` / `ADD EAX, ECX` sequence is used. It retains shifted upper-word bits rather than performing a masked 16-bit byte swap.
 
 ## Globals used
 

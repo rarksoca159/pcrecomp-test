@@ -29,8 +29,8 @@ int main(void)
           spinwin_resource_buffer_next_capacity(0xFFFFF000U, 0x2000U) == 0x5000U);
     check("normal word order is unchanged",
           spinwin_resource_word_after_byte_order(0x1234U, 0) == 0x1234U);
-    check("big-endian mode swaps the low word",
-          spinwin_resource_word_after_byte_order(0x1234U, 1) == 0x3412U);
+    check("byte-order mode follows the x86 shift-and-add sequence",
+          spinwin_resource_word_after_byte_order(0x1234U, 1) == 0x00123412U);
     check("byte-order conversion preserves the x86 high-word shift",
           spinwin_resource_word_after_byte_order(0xABCD1234U, 1) == 0xCD123412U);
     check("raw word load replaces only EAX's low word",
