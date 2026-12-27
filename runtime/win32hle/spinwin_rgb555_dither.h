@@ -10,4 +10,5 @@ typedef struct SpinWinRgb555Dither {
     uint32_t height;
 } SpinWinRgb555Dither;
 int spinwin_rgb555_dither(const SpinWinRgb555Dither *input);
+int spinwin_rgb565_dither(const SpinWinRgb555Dither *input);
 #endif
