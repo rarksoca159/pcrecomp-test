@@ -199,11 +199,7 @@ jobs:
       - name: Build and run single-pixel wrapper tests
         working-directory: runtime/win32hle
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -pedantic \\
-            -I../recomp32 -I. spinwin_pixel_convert.c \\
-            spinwin_pixel_convert_one_entry.c \\
-            spinwin_pixel_convert_one_entry_selftest.c \\
-            -o /tmp/spinwin-pixel-convert-one-selftest
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I../recomp32 -I. spinwin_pixel_convert.c spinwin_pixel_convert_one_entry.c spinwin_pixel_convert_one_entry_selftest.c -o /tmp/spinwin-pixel-convert-one-selftest
           /tmp/spinwin-pixel-convert-one-selftest
 
       - name: Build and run Spin & Win RGB555 dithering tests
