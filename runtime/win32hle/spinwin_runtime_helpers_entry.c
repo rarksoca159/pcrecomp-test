@@ -4536,6 +4536,8 @@ void sub_004146D4(void);
 void sub_00414703(void);
 void sub_00414755(void);
 void sub_004147AB(void);
+void sub_0041486F(void);
+void sub_00414A47(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -5154,3 +5156,159 @@ void sub_004147CB(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+/*
+ * sub_0041486F: bridge the caller's four arguments and incoming EAX to the
+ * MSVC exception dispatcher. The three trailing zero arguments are part of
+ * the original eight-DWORD call frame.
+ */
+void sub_0041486F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t incoming_eax = g_eax;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041486F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U)) {
+        const uint32_t args[8] = {
+            MEM32(entry_esp + 4U),
+            MEM32(entry_esp + 8U),
+            MEM32(entry_esp + 12U),
+            MEM32(entry_esp + 16U),
+            incoming_eax,
+            0U, 0U, 0U
+        };
+        const uint32_t result =
+            hle_call_guest(UINT32_C(0x004166FB), 8, args);
+        RECOMP_FLAGS_IN();
+        MEM32(entry_esp + 16U) = result;
+        g_eax = result;
+    } else {
+        g_eax = 0U;
+    }
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00414A47: resolve a boundary in a table of 20-byte exception ranges.
+ * The search walks backward from object.count, remembering the boundary
+ * immediately above each interval containing the requested signed value.
+ */
+void sub_00414A47(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00414A47));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 24U)) {
+        goto done;
+    }
+
+    {
+        const uint32_t object = MEM32(entry_esp + 4U);
+        int32_t remaining = (int32_t)MEM32(entry_esp + 8U);
+        const int32_t key = (int32_t)MEM32(entry_esp + 12U);
+        const uint32_t out_index = MEM32(entry_esp + 16U);
+        const uint32_t out_boundary = MEM32(entry_esp + 20U);
+
+        if (!stack_range(object, 0x14U) ||
+            !stack_range(out_index, 4U) ||
+            !stack_range(out_boundary, 4U)) {
+            goto done;
+        }
+
+        const int32_t record_count = (int32_t)MEM32(object + 0x0CU);
+        const uint32_t records = MEM32(object + 0x10U);
+        if (record_count < 0) {
+            (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+            RECOMP_FLAGS_IN();
+            goto done;
+        }
+
+        const uint64_t record_bytes = (uint64_t)(uint32_t)record_count * 0x14U;
+        if (record_bytes > UINT32_MAX ||
+            (record_count != 0 &&
+             !stack_range(records, (uint32_t)record_bytes))) {
+            (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+            RECOMP_FLAGS_IN();
+            goto done;
+        }
+
+        int32_t current = record_count;
+        uint32_t boundary = (uint32_t)record_count;
+
+        while (remaining >= 0) {
+            if (current < 0) {
+                (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+                RECOMP_FLAGS_IN();
+                goto done;
+            }
+
+            const int32_t candidate = current - 1;
+            const int64_t record_address =
+                (int64_t)(uint64_t)records +
+                (int64_t)candidate * INT64_C(0x14);
+            if (record_address < 0 || record_address > UINT32_MAX ||
+                !stack_range((uint32_t)record_address, 12U)) {
+                (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+                RECOMP_FLAGS_IN();
+                goto done;
+            }
+
+            const uint32_t low =
+                MEM32((uint32_t)record_address + 4U);
+            const uint32_t high =
+                MEM32((uint32_t)record_address + 8U);
+            if ((int32_t)low < key && key <= (int32_t)high) {
+                boundary = (uint32_t)current;
+                --remaining;
+            }
+
+            current = candidate;
+        }
+
+        const uint32_t index = (uint32_t)(current + 1);
+        const uint64_t returned_address =
+            (uint64_t)records + (uint64_t)index * 0x14U;
+        MEM32(out_index) = index;
+        MEM32(out_boundary) = boundary;
+
+        if (boundary > (uint32_t)record_count || index > boundary ||
+            returned_address > UINT32_MAX) {
+            (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+            RECOMP_FLAGS_IN();
+            goto done;
+        }
+
+        result = (uint32_t)returned_address;
+        g_ecx = index;
+        g_edx = boundary;
+    }
+
+done:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
