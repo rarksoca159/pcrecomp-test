@@ -2715,8 +2715,8 @@ static void test_crt_callback_vector(void)
           MEM32(UINT32_C(0x00919D8C)) == UINT32_C(0x00921100) &&
           MEM32(UINT32_C(0x00919D88)) == UINT32_C(0x00921110));
     check("CRT callback vector requests sixteen extra bytes",
-          calls[1][0] == UINT32_C(0x004150E3) &&
-          calls[1][2] == base && calls[1][3] == 28U);
+          calls[2][0] == UINT32_C(0x004150E3) &&
+          calls[2][2] == base && calls[2][3] == 28U);
 
     reset_calls();
     write_u32(UINT32_C(0x00919D8C), base);

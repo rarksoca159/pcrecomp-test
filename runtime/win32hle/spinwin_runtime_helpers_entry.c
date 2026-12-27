@@ -4911,6 +4911,8 @@ void sub_00414655(void)
     g_eax = capacity;
 
     if (capacity < used + 4U) {
+        /* The executable re-queries _msize immediately before realloc. */
+        capacity = spinwin_runtime_call1(UINT32_C(0x00415959), base);
         const uint32_t requested = capacity + 0x10U;
         const uint32_t new_base =
             spinwin_runtime_call2(UINT32_C(0x004150E3), base, requested);
@@ -5061,7 +5063,9 @@ void sub_00414755(void)
                     spinwin_runtime_call1(UINT32_C(0x004162A1),
                                           MEM32(object + 0x10U));
 
-                if ((int32_t)close_status >= 0) {
+                if ((int32_t)close_status < 0) {
+                    result = UINT32_MAX;
+                } else {
                     const uint32_t buffer = MEM32(object + 0x1CU);
                     if (buffer != 0U) {
                         (void)spinwin_runtime_call1(UINT32_C(0x00415203),
@@ -5069,7 +5073,6 @@ void sub_00414755(void)
                         MEM32(object + 0x1CU) = 0U;
                     }
                 }
-                (void)object_arg;
             }
             MEM32(object + 0x0CU) = 0U;
         }
