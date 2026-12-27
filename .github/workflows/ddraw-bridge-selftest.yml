@@ -17,6 +17,7 @@ on:
       - "runtime/win32hle/spinwin_frame_flip_entry.c"
       - "runtime/win32hle/spinwin_text_out_entry.c"
       - "runtime/win32hle/spinwin_text_measure_entry.c"
+      - "runtime/win32hle/spinwin_cursor_delta_entry.c"
       - "runtime/win32hle/gdi32.c"
       - "runtime/win32hle/gdidc.c"
       - "runtime/win32hle/spinwin_windowed_present_entry.c"

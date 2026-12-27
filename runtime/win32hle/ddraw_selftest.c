@@ -2038,6 +2038,160 @@ cleanup_unlocked:
     hle_vm_release(globals, UINT32_C(0x2000));
 }
 
+
+extern void sub_0040EC40(void);
+
+static int g_cursor_delta_hook_calls;
+static int g_cursor_delta_hook_x[4];
+static int g_cursor_delta_hook_y[4];
+
+static void cursor_delta_test_hook(int x, int y)
+{
+    const int index = g_cursor_delta_hook_calls;
+    if (index < 4) {
+        g_cursor_delta_hook_x[index] = x;
+        g_cursor_delta_hook_y[index] = y;
+    }
+    g_cursor_delta_hook_calls++;
+}
+
+static void test_cursor_delta_helper_updates_and_clamps_targets(void)
+{
+    const uint32_t globals =
+        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    int32_t *integer_target = NULL;
+    float *float_target = NULL;
+    uint32_t stack_va = 0U;
+    void (*old_cursor_hook)(int x, int y) = hle_cursor_hook;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+
+    ok("reserve globals for cursor-delta helper",
+       globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(256U);
+    integer_target = (int32_t *)hle_alloc(sizeof *integer_target);
+    float_target = (float *)hle_alloc(sizeof *float_target);
+    ok("allocate cursor-delta guest storage",
+       guest_stack != NULL && integer_target != NULL &&
+       float_target != NULL);
+    if (guest_stack == NULL || integer_target == NULL ||
+        float_target == NULL)
+        goto cleanup_unlocked;
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    /* The integer branch adds horizontal displacement times an integer
+     * scale, then clamps the resulting value to its configured limits. */
+    MEM32(UINT32_C(0x008ECEF8)) = A(integer_target);
+    MEM32(UINT32_C(0x008ECF38)) = 0U;
+    MEM32(UINT32_C(0x008ECBA8)) = 800U;
+    MEM32(UINT32_C(0x008ECE84)) = 600U;
+    MEM32(UINT32_C(0x008ECF24)) = 2U;
+    MEM32(UINT32_C(0x008ECCBC)) = (uint32_t)-50;
+    MEM32(UINT32_C(0x008ECF28)) = 50U;
+    *integer_target = 10;
+    hle_cursor_hook = NULL;
+    {
+        const uint32_t seed[2] = { 450U, 320U };
+        (void)call("SetCursorPos", 2, seed);
+    }
+    hle_cursor_hook = cursor_delta_test_hook;
+    g_cursor_delta_hook_calls = 0;
+    stack_va = A(guest_stack + 32);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+    g_esp = stack_va;
+    sub_0040EC40();
+    ok("integer cursor delta is accumulated and clamped",
+       *integer_target == 50);
+    ok("integer-only path recenters the cursor once",
+       g_cursor_delta_hook_calls == 1 &&
+       g_cursor_delta_hook_x[0] == 400 &&
+       g_cursor_delta_hook_y[0] == 300);
+    ok("integer-only path leaves EAX zero and returns cdecl",
+       g_eax == 0U && g_esp == stack_va + 4U);
+
+    /* The floating branch uses its own scale and float bounds. */
+    MEM32(UINT32_C(0x008ECEF8)) = 0U;
+    MEM32(UINT32_C(0x008ECF38)) = A(float_target);
+    {
+        const float start = 1.0f, scale = 0.25f;
+        const float minimum = -5.0f, maximum = 5.0f;
+        memcpy(float_target, &start, sizeof start);
+        memcpy(hle_ptr(UINT32_C(0x008ECF3C)), &scale, sizeof scale);
+        memcpy(hle_ptr(UINT32_C(0x008ECCAC)), &minimum, sizeof minimum);
+        memcpy(hle_ptr(UINT32_C(0x008ECCB8)), &maximum, sizeof maximum);
+    }
+    hle_cursor_hook = NULL;
+    {
+        const uint32_t seed[2] = { 460U, 300U };
+        (void)call("SetCursorPos", 2, seed);
+    }
+    hle_cursor_hook = cursor_delta_test_hook;
+    g_cursor_delta_hook_calls = 0;
+    g_esp = stack_va;
+    sub_0040EC40();
+    ok("floating cursor delta is accumulated and clamped",
+       *float_target == 5.0f);
+    ok("floating path recenters cursor and returns SetCursorPos",
+       g_cursor_delta_hook_calls == 1 &&
+       g_cursor_delta_hook_x[0] == 400 &&
+       g_cursor_delta_hook_y[0] == 300 &&
+       g_eax == 1U && g_esp == stack_va + 4U);
+
+    /* Both pointers can be active. The integer branch centers the cursor
+     * first, so the following float read sees zero horizontal displacement. */
+    MEM32(UINT32_C(0x008ECEF8)) = A(integer_target);
+    *integer_target = 0;
+    MEM32(UINT32_C(0x008ECF24)) = 1U;
+    MEM32(UINT32_C(0x008ECCBC)) = (uint32_t)-1000;
+    MEM32(UINT32_C(0x008ECF28)) = 1000U;
+    {
+        const float start = 1.0f;
+        memcpy(float_target, &start, sizeof start);
+    }
+    hle_cursor_hook = NULL;
+    {
+        const uint32_t seed[2] = { 450U, 330U };
+        (void)call("SetCursorPos", 2, seed);
+    }
+    hle_cursor_hook = cursor_delta_test_hook;
+    g_cursor_delta_hook_calls = 0;
+    g_esp = stack_va;
+    sub_0040EC40();
+    ok("both active branches preserve their original sequential recentering",
+       *integer_target == 50 && *float_target == 1.0f &&
+       g_cursor_delta_hook_calls == 2 &&
+       g_cursor_delta_hook_x[0] == 400 &&
+       g_cursor_delta_hook_y[0] == 300 &&
+       g_cursor_delta_hook_x[1] == 400 &&
+       g_cursor_delta_hook_y[1] == 300 &&
+       g_eax == 1U && g_esp == stack_va + 4U);
+
+    hle_cursor_hook = old_cursor_hook;
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+cleanup_unlocked:
+    if (float_target != NULL) hle_free(float_target);
+    if (integer_target != NULL) hle_free(integer_target);
+    if (guest_stack != NULL) hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
+
 int main(void) {
     recomp_host_init();
     uint32_t *out = (uint32_t *)hle_alloc(4);
@@ -2061,6 +2215,7 @@ int main(void) {
     test_frame_flip_entry_dispatches_primary_vtable();
     test_backbuffer_text_renderer_uses_surface_dc();
     test_backbuffer_text_measure_returns_gdi_text_width();
+    test_cursor_delta_helper_updates_and_clamps_targets();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
     test_single_surface_pool_record_release_entry();
