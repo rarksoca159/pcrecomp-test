@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define GUEST_BASE UINT32_C(0x008ED000)
-#define GUEST_BYTES UINT32_C(0x0002B000)
+#define GUEST_BASE UINT32_C(0x008EC000)
+#define GUEST_BYTES UINT32_C(0x0002C000)
 #define STACK_VA UINT32_C(0x00916100)
 #define TABLE_A UINT32_C(0x00917728)
 #define TABLE_B UINT32_C(0x00917748)
@@ -782,13 +782,14 @@ static void set_tile_descriptor(
 
 static void test_32_pixel_tile_renderer(void)
 {
-    printf("TRACE tile test 1 start\\n"); fflush(stdout);
     reset_calls();
-    prepare_tile_renderer(2, 2, 64, 64);
+    prepare_tile_renderer(2, 3, 64, 96);
     write_u16(TILE_PRIMARY_VA, 1U);
     write_u16(TILE_PRIMARY_VA + 2U, 2U);
     write_u16(TILE_PRIMARY_VA + 4U, 3U);
     write_u16(TILE_PRIMARY_VA + 6U, 4U);
+    write_u16(TILE_PRIMARY_VA + 8U, 0U);
+    write_u16(TILE_PRIMARY_VA + 10U, 6U);
     set_tile_descriptor(1U, 2U, 10U, 20U);
     set_tile_descriptor(2U, 1U, 30U, 40U);
     set_tile_descriptor(3U, 2U, 50U, 60U);
@@ -798,10 +799,8 @@ static void test_32_pixel_tile_renderer(void)
     g_ebp = UINT32_C(0x33334444);
     g_esi = UINT32_C(0x55556666);
     g_edi = UINT32_C(0x77778888);
-    printf("TRACE tile test 1 invoke\\n"); fflush(stdout);
 
     sub_00411850();
-    printf("TRACE tile test 1 returned\\n"); fflush(stdout);
 
     check("tile renderer dispatches descriptor mode 2 to the first DirectDraw path",
           call_count == 3U && calls[0][0] == DRAW_TILE_TYPE_2);
@@ -829,7 +828,6 @@ static void test_32_pixel_tile_renderer(void)
 
 static void test_tile_renderer_negative_origin_and_remapping(void)
 {
-    printf("TRACE tile test 2 start\\n"); fflush(stdout);
     reset_calls();
     prepare_tile_renderer(1, 1, 32, 32);
     write_f32(STACK_VA + 8U, -10.0f);
@@ -842,9 +840,7 @@ static void test_tile_renderer_negative_origin_and_remapping(void)
     set_tile_descriptor(1U, 0U, 11U, 12U);
     set_tile_descriptor(3U, 1U, 33U, 44U);
 
-    printf("TRACE tile test 2 invoke\\n"); fflush(stdout);
     sub_00411850();
-    printf("TRACE tile test 2 returned\\n"); fflush(stdout);
 
     check("tile renderer prefers the alternate index buffer when it is present",
           call_count == 1U && calls[0][0] == DRAW_TILE_TYPE_1);
@@ -856,18 +852,30 @@ static void test_tile_renderer_negative_origin_and_remapping(void)
 
 static void test_tile_renderer_clips_to_resource_bounds(void)
 {
-    printf("TRACE tile test 3 start\\n"); fflush(stdout);
     reset_calls();
     prepare_tile_renderer(2, 2, 64, 64);
     write_f32(STACK_VA + 8U, 1000.0f);
     set_tile_descriptor(1U, 2U, 1U, 2U);
     write_u16(TILE_PRIMARY_VA, 1U);
 
-    printf("TRACE tile test 3 invoke\\n"); fflush(stdout);
     sub_00411850();
-    printf("TRACE tile test 3 returned\\n"); fflush(stdout);
 
     check("tile renderer rejects a tile span that begins beyond the resource width",
+          call_count == 0U);
+}
+
+
+static void test_tile_renderer_origin_past_viewport(void)
+{
+    reset_calls();
+    prepare_tile_renderer(2, 1, 64, 32);
+    write_f32(STACK_VA + 8U, -90.0f);
+    write_u16(TILE_PRIMARY_VA, 1U);
+    set_tile_descriptor(1U, 2U, 1U, 2U);
+
+    sub_00411850();
+
+    check("tile renderer exits when a negative image origin begins beyond the viewport",
           call_count == 0U);
 }
 
@@ -888,6 +896,7 @@ int main(void)
     test_32_pixel_tile_renderer();
     test_tile_renderer_negative_origin_and_remapping();
     test_tile_renderer_clips_to_resource_bounds();
+    test_tile_renderer_origin_past_viewport();
     printf("Spin & Win runtime-helper HLE tests: %u passed, %u failed\n",
            passed, failed);
     return failed == 0U ? 0 : 1;
