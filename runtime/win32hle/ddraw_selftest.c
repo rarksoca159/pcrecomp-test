@@ -3161,10 +3161,10 @@ static const win32hle_shim spinwin_frame_joystick_test_shims[] = {
 
 static void test_spinwin_frame_joystick_random_entries(void)
 {
-    const uint32_t iat_page =
-        hle_vm_reserve(UINT32_C(0x0041D000), UINT32_C(0x1000));
-    const uint32_t globals =
-        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t iat_page = 0U;
+    uint32_t globals = 0U;
+    int own_iat_page = 0;
+    int own_globals = 0;
     uint32_t *guest_stack = (uint32_t *)hle_alloc(1024U);
     uint32_t stack_va = 0U;
     uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
@@ -3196,15 +3196,29 @@ static void test_spinwin_frame_joystick_random_entries(void)
         UINT32_C(0x0105E300), UINT32_C(0x88754200)
     };
 
-    ok("reserve frame/joystick import address page",
-       iat_page == UINT32_C(0x0041D000));
-    ok("reserve frame/joystick guest globals",
-       globals == UINT32_C(0x008EC000));
+    /* Earlier selftests may already have reserved the 64 KB regions that
+     * contain these PE addresses. Reuse live mappings; reserve only missing
+     * regions and release only those this test owns. */
+    if (!hle_vm_accessible(UINT32_C(0x0041D000), UINT32_C(0x1000))) {
+        iat_page = hle_vm_reserve(UINT32_C(0x0041D000), UINT32_C(0x1000));
+        own_iat_page = iat_page != 0U;
+    }
+    if (!hle_vm_accessible(UINT32_C(0x008EC000), UINT32_C(0x2000))) {
+        globals = hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+        own_globals = globals != 0U;
+    }
+
+    ok("frame/joystick import addresses are mapped",
+       hle_vm_accessible(UINT32_C(0x0041D000), UINT32_C(0x1000)));
+    ok("frame/joystick guest globals are mapped",
+       hle_vm_accessible(UINT32_C(0x008EC000), UINT32_C(0x2000)));
     ok("allocate frame/joystick guest stack", guest_stack != NULL);
-    if (iat_page == 0U || globals == 0U || guest_stack == NULL) {
+    if (!hle_vm_accessible(UINT32_C(0x0041D000), UINT32_C(0x1000)) ||
+        !hle_vm_accessible(UINT32_C(0x008EC000), UINT32_C(0x2000)) ||
+        guest_stack == NULL) {
         if (guest_stack != NULL) hle_free(guest_stack);
-        if (globals != 0U) hle_vm_release(globals, UINT32_C(0x2000));
-        if (iat_page != 0U) hle_vm_release(iat_page, UINT32_C(0x1000));
+        if (own_globals) hle_vm_release(globals, UINT32_C(0x10000));
+        if (own_iat_page) hle_vm_release(iat_page, UINT32_C(0x10000));
         return;
     }
 
@@ -3430,8 +3444,8 @@ static void test_spinwin_frame_joystick_random_entries(void)
     mach_leave();
 
     hle_free(guest_stack);
-    hle_vm_release(globals, UINT32_C(0x2000));
-    hle_vm_release(iat_page, UINT32_C(0x1000));
+    if (own_globals) hle_vm_release(globals, UINT32_C(0x10000));
+    if (own_iat_page) hle_vm_release(iat_page, UINT32_C(0x10000));
 }
 
 int main(void) {
