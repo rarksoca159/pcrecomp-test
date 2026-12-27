@@ -21,6 +21,7 @@ on:
       - "runtime/win32hle/spinwin_cursor_release_entry.c"
       - "runtime/win32hle/spinwin_cursor_recenter_entry.c"
       - "runtime/win32hle/spinwin_context_state_entry.c"
+      - "runtime/win32hle/spinwin_text_input_entry.c"
       - "runtime/win32hle/gdi32.c"
       - "runtime/win32hle/gdidc.c"
       - "runtime/win32hle/spinwin_windowed_present_entry.c"

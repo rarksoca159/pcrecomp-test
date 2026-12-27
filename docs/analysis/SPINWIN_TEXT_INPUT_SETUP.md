@@ -80,4 +80,12 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 The six tests cover the empty caller buffer, pre-existing text, all stored fields, the fifth-argument option, buffer immutability, unterminated input rejection, and null/zero-capacity arguments.
 
-This module is analysis-only and is not linked into the Android runtime.
+Runtime integration is provided by `runtime/win32hle/spinwin_text_input_entry.c`, with the generated bodies for `sub_0040EF80` and `sub_0040EFD0` replaced by the live HLE adapter.
+
+## Text-input completion: `sub_0040EFD0`
+
+The completion helper checks `0x008ED564`. If the session is inactive, it returns without resetting input state or invoking the callback. If active, it clears that flag, clears the 256-byte key-state table and the nine reset DWORDs documented in [SPINWIN_INPUT_RESET.md](SPINWIN_INPUT_RESET.md), then loads the callback at `0x008ECEF4`.
+
+When the callback pointer is nonzero, it invokes that guest function with the single cdecl argument supplied to `sub_0040EFD0`. The caller uses `0` for acceptance and `-1` for cancellation. After the callback, the helper restores ECX to the argument value and returns the callback's EAX and arithmetic flags. A null callback still completes the reset but skips the indirect call.
+
+The live HLE adapter uses `hle_call_guest` for this callback boundary. Its selftest covers inactive, active-with-callback, and active-with-null-callback paths, including reset side effects and callback argument/result propagation.

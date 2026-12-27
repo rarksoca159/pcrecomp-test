@@ -112,6 +112,7 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/spinwin_cursor_release_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_cursor_recenter_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_context_state_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_text_input_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_windowed_present_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_extended_blit_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_rect_border_entry.c

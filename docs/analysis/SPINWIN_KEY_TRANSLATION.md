@@ -68,4 +68,4 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 
 The helper tests cover API order, thread ID, mapping mode, shared keyboard layout, 256-byte keyboard-state propagation, early return when keyboard-state retrieval fails, a zero scan code, zero and negative nonzero `ToAsciiEx` returns, WORD boundary values, and missing/null adapters.
 
-This remains analysis-only C. It is not linked into the Android runtime or used to replace generated recomp code.
+The portable helper remains available for focused strict-C11 testing. The live runtime replacement is now wired through the Win32 HLE shims in `runtime/win32hle/spinwin_text_input_entry.c`. Its regression test sends committed text through the actual `GetKeyboardLayout`, `GetKeyboardState`, `MapVirtualKeyExA`, and `ToAsciiEx` shims.

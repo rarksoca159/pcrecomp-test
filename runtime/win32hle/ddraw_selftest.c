@@ -40,6 +40,9 @@ void sub_0040EE20(void);
 void sub_0040EE30(void);
 void sub_0040EE40(void);
 void sub_0040EED0(void);
+void sub_0040EFD0(void);
+void sub_0040EF80(void);
+void sub_0040EF10(void);
 void sub_0040EE90(void);
 void sub_0040EE60(void);
 void sub_0040ED50(void);
@@ -2884,8 +2887,221 @@ static void test_spinwin_input_state_queries_and_reset(void)
     hle_vm_release(globals, UINT32_C(0x2000));
 }
 
+
+static uint32_t g_text_test_callback_calls;
+static uint32_t g_text_test_callback_argument;
+
+static void spinwin_text_test_callback(void)
+{
+    g_text_test_callback_calls++;
+    g_text_test_callback_argument = MEM32(g_esp + 4U);
+    g_eax = UINT32_C(0x0000C0DE);
+    g_flag_k = FK_TEST;
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_esp += 4U; /* cdecl RET */
+}
+
+static const win32hle_shim spinwin_text_test_shims[] = {
+    { "SpinWinSelftestTextCallback", spinwin_text_test_callback },
+    { NULL, NULL }
+};
+
+static void test_spinwin_text_input_entries(void)
+{
+    const uint32_t globals =
+        hle_vm_reserve(UINT32_C(0x008EC000), UINT32_C(0x2000));
+    uint32_t *guest_stack = NULL;
+    uint32_t stack_va = 0U;
+    uint32_t saved_eax, saved_ecx, saved_edx, saved_ebx;
+    uint32_t saved_esp, saved_esi, saved_edi, saved_ebp;
+    uint32_t saved_flag_k, saved_flag_a, saved_flag_b, saved_flag_cf;
+    const uint32_t state_base = UINT32_C(0x008ECD74);
+    const uint32_t clear_words[] = {
+        UINT32_C(0x008ECE7C), UINT32_C(0x008EE678),
+        UINT32_C(0x008EEE90), UINT32_C(0x008EE67C),
+        UINT32_C(0x008EEE94), UINT32_C(0x008ED554),
+        UINT32_C(0x008ECEA8), UINT32_C(0x008ECB84),
+        UINT32_C(0x008ECCB4)
+    };
+
+    ok("reserve globals for text-input entry tests",
+       globals == UINT32_C(0x008E0000));
+    if (globals == 0U) return;
+
+    guest_stack = (uint32_t *)hle_alloc(256U);
+    ok("allocate text-input guest stack", guest_stack != NULL);
+    if (guest_stack == NULL) {
+        hle_vm_release(globals, UINT32_C(0x2000));
+        return;
+    }
+
+    mach_enter();
+    saved_eax = g_eax; saved_ecx = g_ecx; saved_edx = g_edx;
+    saved_ebx = g_ebx; saved_esp = g_esp; saved_esi = g_esi;
+    saved_edi = g_edi; saved_ebp = g_ebp;
+    saved_flag_k = g_flag_k; saved_flag_a = g_flag_a;
+    saved_flag_b = g_flag_b; saved_flag_cf = g_flag_cf;
+
+    stack_va = A(guest_stack + 32U);
+    MEM32(stack_va) = UINT32_C(0xDEADC0DE);
+
+    /* Translate a committed host text character through the actual USER32
+     * GetKeyboardState / MapVirtualKeyExA / ToAsciiEx HLE shims.
+     */
+    hle_input_text("A");
+    MEM32(stack_va + 4U) = (uint32_t)'A';
+    g_esi = UINT32_C(0x11223344);
+    g_edi = UINT32_C(0x55667788);
+    g_esp = stack_va;
+    sub_0040EF10();
+    ok("EF10 translates a queued key to one ANSI byte",
+       g_eax == (uint32_t)'A');
+    ok("EF10 preserves ESI and EDI and returns with cdecl stack",
+       g_esi == UINT32_C(0x11223344) &&
+       g_edi == UINT32_C(0x55667788) &&
+       g_esp == stack_va + 4U);
+    ok("EF10 publishes its final ADD ESP flags",
+       g_flag_k == FK_ADD &&
+       g_flag_a == stack_va - UINT32_C(0x104) &&
+       g_flag_b == UINT32_C(0x104) &&
+       g_flag_cf == (stack_va < UINT32_C(0x104) ? 1U : 0U));
+
+    MEM32(stack_va + 4U) = UINT32_C(0x70);
+    g_esp = stack_va;
+    sub_0040EF10();
+    ok("EF10 returns zero for a key with no character",
+       g_eax == 0U && g_esp == stack_va + 4U);
+
+    {
+        const uint32_t text_buffer = UINT32_C(0x008EAF00);
+        const char initial_text[] = "Hello";
+        for (size_t i = 0U; i < sizeof initial_text; ++i)
+            MEM8(text_buffer + (uint32_t)i) = (uint8_t)initial_text[i];
+
+        MEM32(stack_va + 4U) = text_buffer;
+        MEM32(stack_va + 8U) = 12U;
+        MEM32(stack_va + 0x0CU) = hle_resolve("SpinWinSelftestTextCallback");
+        MEM32(stack_va + 0x10U) = UINT32_C(0xFF);
+        MEM32(stack_va + 0x14U) = UINT32_C(0x1234);
+        g_esi = UINT32_C(0x22334455);
+        g_edi = UINT32_C(0x66778899);
+        g_esp = stack_va;
+
+        sub_0040EF80();
+        ok("EF80 activates text input and stores its buffer and length",
+           MEM32(UINT32_C(0x008ED564)) == UINT32_MAX &&
+           MEM32(UINT32_C(0x008ECF48)) == text_buffer &&
+           MEM32(UINT32_C(0x008ECE74)) == 12U &&
+           MEM32(UINT32_C(0x008ECEF0)) == 5U);
+        ok("EF80 stores callback, character limit and mouse option",
+           MEM32(UINT32_C(0x008ECEF4)) ==
+               hle_resolve("SpinWinSelftestTextCallback") &&
+           MEM32(UINT32_C(0x008ECEEC)) == UINT32_C(0xFF) &&
+           MEM32(UINT32_C(0x008ECF2C)) == UINT32_C(0x1234));
+        ok("EF80 returns option and callback values in EAX/ECX/EDX",
+           g_eax == UINT32_C(0x1234) &&
+           g_ecx == hle_resolve("SpinWinSelftestTextCallback") &&
+           g_edx == UINT32_C(0xFF));
+        ok("EF80 preserves ESI/EDI and uses cdecl return",
+           g_esi == UINT32_C(0x22334455) &&
+           g_edi == UINT32_C(0x66778899) &&
+           g_esp == stack_va + 4U);
+        ok("EF80 exposes the final NOT/DEC length flags",
+           g_flag_k == FK_DEC && g_flag_a == 6U &&
+           g_flag_b == 1U && g_flag_cf == 0U);
+    }
+
+    {
+        const uint32_t callback_argument = UINT32_C(0xFFFFFFFE);
+        for (uint32_t i = 0U; i < UINT32_C(0x100); ++i)
+            MEM8(state_base + i) = UINT8_C(0xA5);
+        for (size_t i = 0U; i < sizeof clear_words / sizeof clear_words[0]; ++i)
+            MEM32(clear_words[i]) = UINT32_C(0xA5A5A5A5);
+
+        MEM32(UINT32_C(0x008ED564)) = UINT32_MAX;
+        MEM32(UINT32_C(0x008ECEF4)) =
+            hle_resolve("SpinWinSelftestTextCallback");
+        MEM32(stack_va + 4U) = callback_argument;
+        g_esp = stack_va;
+        sub_0040EFD0();
+
+        {
+            int state_zero = 1;
+            int words_zero = 1;
+            for (uint32_t i = 0U; i < UINT32_C(0x100); ++i)
+                if (MEM8(state_base + i) != 0U) state_zero = 0;
+            for (size_t i = 0U; i < sizeof clear_words / sizeof clear_words[0]; ++i)
+                if (MEM32(clear_words[i]) != 0U) words_zero = 0;
+            ok("EFD0 clears the active flag and all key-state bytes",
+               MEM32(UINT32_C(0x008ED564)) == 0U && state_zero);
+            ok("EFD0 clears the nine input-state DWORDs", words_zero);
+        }
+        ok("EFD0 invokes callback once with the supplied result",
+           g_text_test_callback_calls == 1U &&
+           g_text_test_callback_argument == callback_argument);
+        ok("EFD0 returns callback EAX and restores ECX argument",
+           g_eax == UINT32_C(0x0000C0DE) &&
+           g_ecx == callback_argument);
+        ok("EFD0 preserves callback flags and uses cdecl return",
+           g_flag_k == FK_TEST &&
+           g_flag_a == UINT32_C(0x12345678) &&
+           g_flag_b == UINT32_C(0x87654321) &&
+           g_flag_cf == 1U &&
+           g_esp == stack_va + 4U);
+    }
+
+    {
+        const uint32_t untouched_state = UINT32_C(0x5A);
+        MEM32(UINT32_C(0x008ED564)) = 0U;
+        MEM32(UINT32_C(0x008ECEF4)) =
+            hle_resolve("SpinWinSelftestTextCallback");
+        MEM8(state_base + 3U) = (uint8_t)untouched_state;
+        MEM32(stack_va + 4U) = UINT32_C(0x87654321);
+        g_ecx = UINT32_C(0xABCDEF01);
+        g_esp = stack_va;
+        sub_0040EFD0();
+        ok("inactive EFD0 leaves the input table and callback untouched",
+           MEM8(state_base + 3U) == untouched_state &&
+           g_text_test_callback_calls == 1U);
+        ok("inactive EFD0 returns zero without changing ECX",
+           g_eax == 0U && g_ecx == UINT32_C(0xABCDEF01) &&
+           g_esp == stack_va + 4U);
+        ok("inactive EFD0 leaves its initial TEST flags",
+           g_flag_k == FK_TEST && g_flag_a == 0U &&
+           g_flag_b == 0U && g_flag_cf == 0U);
+    }
+
+    MEM32(UINT32_C(0x008ED564)) = UINT32_MAX;
+    MEM32(UINT32_C(0x008ECEF4)) = 0U;
+    MEM8(state_base + 9U) = UINT8_C(0xCC);
+    g_esp = stack_va;
+    sub_0040EFD0();
+    ok("EFD0 resets an active session with no callback",
+       MEM32(UINT32_C(0x008ED564)) == 0U &&
+       MEM8(state_base + 9U) == 0U &&
+       g_text_test_callback_calls == 1U &&
+       g_eax == 0U && g_ecx == 0U &&
+       g_flag_k == FK_TEST && g_flag_a == 0U &&
+       g_flag_b == 0U && g_flag_cf == 0U &&
+       g_esp == stack_va + 4U);
+
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_ebx = saved_ebx; g_esp = saved_esp; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mach_leave();
+
+    hle_free(guest_stack);
+    hle_vm_release(globals, UINT32_C(0x2000));
+}
+
 int main(void) {
     recomp_host_init();
+    ok("register text-input completion selftest shim",
+       win32hle_register(spinwin_text_test_shims) == 1);
     uint32_t *out = (uint32_t *)hle_alloc(4);
     uint32_t a0[3] = { 0, A(out), 0 };
     call("DirectDrawCreate", 3, a0);
@@ -2911,6 +3127,7 @@ int main(void) {
     test_cursor_recenter_entry_tracks_delta_and_recenters();
     test_context_state_sentinel_sets_all_bits();
     test_spinwin_input_state_queries_and_reset();
+    test_spinwin_text_input_entries();
     test_cursor_release_entry_restores_saved_pointer();
     test_windowed_present_entry_blits_backbuffer_to_client_rect();
     test_masked_backbuffer_blit_entry();
