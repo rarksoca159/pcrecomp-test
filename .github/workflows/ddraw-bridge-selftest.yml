@@ -136,23 +136,11 @@ jobs:
       - name: Build and run Spin & Win window-entry tests
         working-directory: runtime/win32hle
         run: |
-          CORE=$(ls *.c | grep -v _selftest.c)
-          SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
-          MANUAL_C=../../docs/analysis/manual_c
           cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
-            -I../recomp32 -I. -I$MANUAL_C $CORE spinwin_window_entry_selftest.c \
-            $MANUAL_C/spinwin_surface_pool.c \
-            $MANUAL_C/spinwin_surface_pool_release.c \
-            $MANUAL_C/spinwin_surface_restore.c \
-            $MANUAL_C/spinwin_rect_fill.c \
-            $MANUAL_C/spinwin_blit_clip.c \
-            $MANUAL_C/spinwin_bltfast.c \
-            $MANUAL_C/spinwin_mask_blit.c \
-            $MANUAL_C/spinwin_extended_blit.c \
-            $MANUAL_C/spinwin_mask_extended_blit.c \
-            $MANUAL_C/spinwin_rect_border.c \
-            $MANUAL_C/spinwin_directdraw_create_surface.c \
-            $SDL_FLAGS -lpthread -lm -o /tmp/spinwin-window-entry-selftest
+            -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            -I../recomp32 -I. spinwin_window_entry.c \
+            spinwin_window_entry_selftest.c \
+            -o /tmp/spinwin-window-entry-selftest
           /tmp/spinwin-window-entry-selftest
 
       - name: Build strict-C11 surface restore tests
