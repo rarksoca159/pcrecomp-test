@@ -660,6 +660,7 @@ static void prepare_coordinate_call(float x, float y, uint32_t enabled)
 
 static void test_resource_coordinate_clipping(void)
 {
+    const int original_fp_top = g_fp_top;
     reset_calls();
     prepare_coordinate_call(-5.5f, -2.25f, 0U);
     sub_00411770();
@@ -667,7 +668,7 @@ static void test_resource_coordinate_clipping(void)
           read_f32(COORD_OBJECT_VA + 0x1CU) == -5.5f &&
           read_f32(COORD_OBJECT_VA + 0x20U) == -2.25f);
     check("disabled coordinate clipping leaves x87 depth and stack balanced",
-          g_fp_top == 0 && g_esp == STACK_VA + 4U);
+          g_fp_top == original_fp_top && g_esp == STACK_VA + 4U);
 
     prepare_coordinate_call(50.0f, 30.0f, 1U);
     sub_00411770();
