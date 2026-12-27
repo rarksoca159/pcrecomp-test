@@ -44,6 +44,12 @@ on:
       - "runtime/win32hle/spinwin_planar_to_chunky_entry.c"
       - "runtime/win32hle/spinwin_planar_to_chunky_selftest.c"
       - "runtime/win32hle/spinwin_planar_to_chunky_entry_selftest.c"
+      - "runtime/win32hle/spinwin_byterun.h"
+      - "runtime/win32hle/spinwin_byterun.c"
+      - "runtime/win32hle/spinwin_byterun_entry.c"
+      - "runtime/win32hle/spinwin_byterun_selftest.c"
+      - "runtime/win32hle/spinwin_byterun_entry_selftest.c"
+      - "docs/analysis/SPINWIN_BYTERUN.md"
       - "docs/analysis/SPINWIN_PLANAR_TO_CHUNKY.md"
       - "runtime/win32hle/spinwin_pixel_convert_one_entry_selftest.c"
       - "docs/analysis/SPINWIN_PIXEL_SINGLE.md"
@@ -224,6 +230,23 @@ jobs:
             spinwin_planar_to_chunky_entry_selftest.c \
             -o /tmp/spinwin-planar-to-chunky-hle-selftest
           /tmp/spinwin-planar-to-chunky-hle-selftest
+
+      - name: Build and run Spin & Win ByteRun decoder tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            spinwin_byterun.c spinwin_byterun_selftest.c \
+            -o /tmp/spinwin-byterun-selftest
+          /tmp/spinwin-byterun-selftest
+
+      - name: Build and run Spin & Win ByteRun HLE tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -I../recomp32 -I. \
+            spinwin_byterun.c spinwin_byterun_entry.c \
+            spinwin_byterun_entry_selftest.c \
+            -o /tmp/spinwin-byterun-hle-selftest
+          /tmp/spinwin-byterun-hle-selftest
 
       - name: Build and run Spin & Win RGB555 dithering tests
         working-directory: runtime/win32hle
