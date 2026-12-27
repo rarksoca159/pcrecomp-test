@@ -1819,15 +1819,25 @@ int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
     memset(guest_memory, 0, sizeof guest_memory);
+    fprintf(stderr, "TRACE test_resource_registry_remove\n");
     test_resource_registry_remove();
+    fprintf(stderr, "TRACE test_resource_path_build\n");
     test_resource_path_build();
+    fprintf(stderr, "TRACE test_resource_manager_initialize\n");
     test_resource_manager_initialize();
+    fprintf(stderr, "TRACE test_resource_manager_tail_entry\n");
     test_resource_manager_tail_entry();
+    fprintf(stderr, "TRACE test_resource_manager_cleanup_thunk\n");
     test_resource_manager_cleanup_thunk();
+    fprintf(stderr, "TRACE test_resource_active_list_insert\n");
     test_resource_active_list_insert();
+    fprintf(stderr, "TRACE test_resource_active_list_unlink\n");
     test_resource_active_list_unlink();
+    fprintf(stderr, "TRACE test_resource_pool_allocate\n");
     test_resource_pool_allocate();
+    fprintf(stderr, "TRACE test_resource_active_update\n");
     test_resource_active_update();
+    fprintf(stderr, "TRACE test_resource_active_reorder_gate\n");
     test_resource_active_reorder_gate();
     test_resource_registry_reset();
     test_config_reader();
