@@ -4538,6 +4538,8 @@ void sub_00414755(void);
 void sub_004147AB(void);
 void sub_0041486F(void);
 void sub_00414A47(void);
+void sub_00414AE4(void);
+void sub_00414D40(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -5312,3 +5314,102 @@ done:
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/*
+ * sub_00414AE4: CRT exception-filter callback. The exception record's flags
+ * select the disposition; the unwind case also publishes the second argument
+ * through the fourth argument's output pointer.
+ */
+void sub_00414AE4(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414AE4));
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U)) {
+        const uint32_t record = MEM32(entry_esp + 4U);
+        const uint32_t output = MEM32(entry_esp + 16U);
+        if (stack_range(record, 8U)) {
+            const uint32_t flags = MEM32(record + 4U);
+            _flag_a = flags;
+            _flag_b = 6U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+            g_ecx = record;
+
+            if ((flags & 6U) == 0U) {
+                g_eax = 1U;
+            } else {
+                g_edx = output;
+                if (stack_range(output, 4U)) {
+                    MEM32(output) = MEM32(entry_esp + 8U);
+                }
+                g_eax = 3U;
+            }
+        } else {
+            g_eax = 1U;
+        }
+    } else {
+        g_eax = 1U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00414D40: MSVC-style 64-bit multiply helper. Four DWORD arguments form
+ * two unsigned 64-bit operands; the low/high result is returned in EDX:EAX.
+ */
+void sub_00414D40(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414D40));
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U)) {
+        const uint32_t left_low = MEM32(entry_esp + 4U);
+        const uint32_t left_high = MEM32(entry_esp + 8U);
+        const uint32_t right_low = MEM32(entry_esp + 12U);
+        const uint32_t right_high = MEM32(entry_esp + 16U);
+        const uint64_t left = ((uint64_t)left_high << 32) | left_low;
+        const uint64_t right = ((uint64_t)right_high << 32) | right_low;
+        const uint64_t product = left * right;
+
+        g_eax = (uint32_t)product;
+        g_edx = (uint32_t)(product >> 32);
+
+        if (left_high == 0U && right_high == 0U) {
+            const uint32_t overflow = g_edx != 0U;
+            _flag_a = overflow ? UINT32_C(0x801) : 0U;
+            _flag_b = 0U;
+            _cf = overflow;
+            _flag_k = FK_EFLAGS;
+        } else {
+            const uint32_t low_product_high =
+                (uint32_t)(((uint64_t)left_low * right_low) >> 32);
+            const uint32_t cross_terms =
+                (uint32_t)((uint64_t)left_high * right_low) +
+                (uint32_t)((uint64_t)left_low * right_high);
+            _flag_a = low_product_high;
+            _flag_b = cross_terms;
+            _cf = (uint32_t)((uint64_t)low_product_high + cross_terms > UINT32_MAX);
+            _flag_k = FK_ADD;
+        }
+    } else {
+        g_eax = 0U;
+        g_edx = 0U;
+    }
+
+    g_ebx = saved_ebx;
+    mach_leave();
+    g_esp = entry_esp + 20U;
+    RECOMP_FLAGS_OUT();
+}

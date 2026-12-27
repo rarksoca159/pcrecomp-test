@@ -795,34 +795,8 @@ L_00414ADC:
 
 }
 
-void sub_00414AE4(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00414AE4u);
-
-L_00414AE4:
-    ecx = MEM32(esp + 0x4); /* 0x00414AE4: mov ecx, dword ptr [esp + 4] */
-    /* test MEM32(ecx + 0x4), 6 */ /* 0x00414AE8: test dword ptr [ecx + 4], 6 */
-    _flag_a = (uint32_t)(MEM32(ecx + 0x4)); _flag_b = (uint32_t)(6);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    eax = 1; /* 0x00414AEF: mov eax, 1 */
-    if (TEST_Z(_flag_a, _flag_b)) goto L_00414B05; /* 0x00414AF4: je 0x414b05 */
-
-L_00414AF6:
-    eax = MEM32(esp + 0x8); /* 0x00414AF6: mov eax, dword ptr [esp + 8] */
-    edx = MEM32(esp + 0x10); /* 0x00414AFA: mov edx, dword ptr [esp + 0x10] */
-    MEM32(edx) = eax; /* 0x00414AFE: mov dword ptr [edx], eax */
-    eax = 3; /* 0x00414B00: mov eax, 3 */
-
-L_00414B05:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00414B05: ret  */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_00414AE4(void) { /* HLE replacement */ }
 
 void sub_00414B06(void) {
     int _fpu_cmp = 0;
@@ -1359,58 +1333,8 @@ L_00414D34:
 
 }
 
-void sub_00414D40(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00414D40u);
-
-L_00414D40:
-    eax = MEM32(esp + 0x8); /* 0x00414D40: mov eax, dword ptr [esp + 8] */
-    ecx = MEM32(esp + 0x10); /* 0x00414D44: mov ecx, dword ptr [esp + 0x10] */
-    _flag_a = (uint32_t)((ecx | eax)); _flag_b = (uint32_t)((ecx | eax));
-    ecx = ecx | eax; /* 0x00414D48: or ecx, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    ecx = MEM32(esp + 0xC); /* 0x00414D4A: mov ecx, dword ptr [esp + 0xc] */
-    if (TEST_NZ(_flag_a, _flag_b)) goto L_00414D59; /* 0x00414D4E: jne 0x414d59 */
-
-L_00414D50:
-    eax = MEM32(esp + 0x4); /* 0x00414D50: mov eax, dword ptr [esp + 4] */
-    { uint64_t _r = (uint64_t)eax * (uint32_t)(ecx); /* 0x00414D54: mul ecx */
-      eax = (uint32_t)_r; edx = (uint32_t)(_r >> 32); uint32_t _ov = edx != 0;
-      _flag_k = FK_EFLAGS; _flag_a = _ov ? 0x801u : 0u; _flag_b = 0; _cf = _ov; }
-    RECOMP_FLAGS_OUT(); esp += 20; return; /* 0x00414D56: ret 0x10 */
-
-L_00414D59:
-    PUSH32(esp, ebx); /* 0x00414D59: push ebx */
-    { uint64_t _r = (uint64_t)eax * (uint32_t)(ecx); /* 0x00414D5A: mul ecx */
-      eax = (uint32_t)_r; edx = (uint32_t)(_r >> 32); uint32_t _ov = edx != 0;
-      _flag_k = FK_EFLAGS; _flag_a = _ov ? 0x801u : 0u; _flag_b = 0; _cf = _ov; }
-    ebx = eax; /* 0x00414D5C: mov ebx, eax */
-    eax = MEM32(esp + 0x8); /* 0x00414D5E: mov eax, dword ptr [esp + 8] */
-    { uint64_t _r = (uint64_t)eax * (uint32_t)(MEM32(esp + 0x14)); /* 0x00414D62: mul dword ptr [esp + 0x14] */
-      eax = (uint32_t)_r; edx = (uint32_t)(_r >> 32); uint32_t _ov = edx != 0;
-      _flag_k = FK_EFLAGS; _flag_a = _ov ? 0x801u : 0u; _flag_b = 0; _cf = _ov; }
-    _flag_a = (uint32_t)(ebx); _flag_b = (uint32_t)(eax);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    ebx = ebx + eax; /* 0x00414D66: add ebx, eax */
-    _flag_k = FK_ADD;
-    eax = MEM32(esp + 0x8); /* 0x00414D68: mov eax, dword ptr [esp + 8] */
-    { uint64_t _r = (uint64_t)eax * (uint32_t)(ecx); /* 0x00414D6C: mul ecx */
-      eax = (uint32_t)_r; edx = (uint32_t)(_r >> 32); uint32_t _ov = edx != 0;
-      _flag_k = FK_EFLAGS; _flag_a = _ov ? 0x801u : 0u; _flag_b = 0; _cf = _ov; }
-    _flag_a = (uint32_t)(edx); _flag_b = (uint32_t)(ebx);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    edx = edx + ebx; /* 0x00414D6E: add edx, ebx */
-    _flag_k = FK_ADD;
-    ebx = POP32_VAL(esp); /* 0x00414D70: pop ebx */
-    RECOMP_FLAGS_OUT(); esp += 20; return; /* 0x00414D71: ret 0x10 */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_00414D40(void) { /* HLE replacement */ }
 
 void sub_00414D74(void) {
     int _fpu_cmp = 0;

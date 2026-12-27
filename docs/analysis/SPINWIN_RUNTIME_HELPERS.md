@@ -221,3 +221,106 @@ callee-saved registers, and cdecl stack balance. The range-lookup tests cover
 signed interval matching, output indices and boundaries, the invalid-parameter
 path for the negative-count one-past-end result, callee-saved registers, and
 stack balance.
+
+
+## Next CRT exception, arithmetic, and stream helpers: sub_00414AE4–sub_00414FF2
+
+41. **sub_00414AE4 — exception-filter callback.** Reads the exception-record
+    flags at argument one plus four. When neither unwind bit in mask `0x06`
+    is set, it returns disposition `1`. Otherwise it copies argument two
+    through the output pointer in argument four and returns disposition `3`.
+    This is now a readable HLE routine, with both branches covered by tests.
+
+42. **sub_00414B06 — C++ scope-unwind dispatcher.** Installs an FS:[0]
+    registration record using `sub_00414AE4` as its filter, then walks the
+    scope table in twelve-byte records. It updates the active try-level before
+    invoking each required cleanup funclet indirectly. It remains instruction
+    lifted because exception-chain and indirect-funclet execution are coupled.
+
+43. **sub_00414B6E — active-unwind filter.** Checks the current FS:[0] record
+    for handler `0x00414AE4`, follows its nested registration pointer, and
+    returns one only when the saved frame pointer matches. It remains lifted
+    to preserve the live guest exception-chain reads.
+
+44. **sub_00414B91 — exception metadata save entry.** Saves the incoming
+    ECX, EAX, and EBP values into the global exception metadata block at
+    `0x00424CF0`, then returns while consuming one stack argument.
+
+45. **sub_00414B9A — exception metadata save continuation.** Loads ECX from
+    the caller's frame at EBP+8, stores it alongside EAX and EBP in the same
+    global metadata block, and returns with the original one-argument cleanup.
+
+46. **sub_00414BA4 — shared metadata-save epilogue.** Performs the three
+    global stores and restores ECX/EBX from the shared frame. It remains
+    lifted because both preceding entries branch into this live epilogue.
+
+47. **sub_00414BB2 — CRT floating-point exception conversion.** Uses the
+    current CRT floating-point context and x87 value to classify exceptional
+    values, then selects the original math-error and conversion paths through
+    the helpers at `0x004176E8`, `0x004176AD`, `0x00416FF8`, and
+    `0x0041704B`. It remains lifted to preserve the x87 stack and status-word
+    branches.
+
+48. **sub_00414C90 — signed 64-bit division helper.** Computes a signed
+    64-bit quotient from two stack-passed 64-bit operands, returns the
+    quotient in EDX:EAX, and uses an unsigned magnitude-division path with
+    correction for a high divisor. It remains lifted to preserve x86 divide
+    fault and signed-overflow behavior.
+
+49. **sub_00414D40 — 64-bit multiplication helper.** Multiplies two unsigned
+    64-bit stack arguments and returns the low/high DWORDs in EDX:EAX. The
+    HLE implementation uses defined unsigned 64-bit arithmetic, preserves
+    nonvolatile registers, and reproduces the `ret 16` stack cleanup. Tests
+    cover the 32-by-32 fast path and the cross-product/carry path.
+
+50. **sub_00414D74 — buffered stream input.** Reads the requested byte count
+    (`count × element_size`) from the stream object. It consumes buffered
+    bytes first, uses direct block reads when possible, and falls back to
+    character reads for small requests. It updates buffer cursors and stream
+    EOF/error flags, returning the number of complete elements read. It remains
+    lifted because its buffer and stream-handle side effects span several CRT
+    helpers.
+
+51. **sub_00414E41 — stream-input shared epilogue.** Restores the saved
+    registers and frame on success, or updates the stream EOF/error bit before
+    computing the number of complete elements. It remains lifted as a
+    continuation that shares the caller's live frame.
+
+52. **sub_00414E5C — buffered stream output.** Writes `count × element_size`
+    bytes, copying into an existing stream buffer where possible, flushing
+    full buffers, using direct block writes for large requests, and falling
+    back to per-character output for small writes. It maintains stream status
+    flags and returns the number of complete elements written. It remains
+    lifted to preserve those CRT helper interactions.
+
+53. **sub_00414F4D — stream-output shared epilogue.** Calculates complete
+    elements written from the original request and remaining-byte count, then
+    restores the shared frame and nonvolatile registers. It remains lifted as
+    a frame-sharing continuation.
+
+54. **sub_00414F66 — stream flush/commit helper.** Validates the stream state
+    and requested operation, clears the pending output flag, optionally
+    prepares the buffer, synchronizes the stream through the CRT flush helper,
+    and returns zero or minus one. Invalid operation values set the global
+    stream error to `0x16`. It remains lifted because the operation combines
+    buffer mutation, helper-driven flushes, and CRT error state.
+
+55. **sub_00414FF2 — current-stream wrapper.** Pushes the current stream
+    pointer at `0x0091885C` and forwards it with the caller's first argument
+    to the shared stream setup helper at `0x00415004`. It remains lifted as
+    a small ABI-preserving wrapper.
+
+For this batch, two functions now have readable HLE implementations
+(`sub_00414AE4` and `sub_00414D40`). The remaining thirteen stay as
+instruction-level lifted code: the exception routines depend on the live
+FS:[0] chain and shared funclet frames, the division helper must retain x86
+fault semantics, and the stream routines preserve interdependent CRT buffer,
+handle, and status updates.
+
+## CRT exception and arithmetic tests
+
+The new exception-filter tests verify both disposition branches, output-pointer
+publication, ECX/EDX behavior, and caller-stack balance. The 64-bit multiply
+tests cover the optimized low-DWORD case, the general cross-product path,
+EDX:EAX return placement, nonvolatile-register preservation, and the original
+16-byte callee stack cleanup.

@@ -2419,6 +2419,7 @@ static void test_overlap_safe_memory_move(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
+static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
 int main(void)
@@ -2460,6 +2461,7 @@ int main(void)
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
     test_crt_exception_runtime_helpers();
+    test_crt_runtime_arithmetic_helpers();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
@@ -2871,6 +2873,74 @@ static void test_crt_exception_runtime_helpers(void)
           MEM32(out_index) == 5U &&
           MEM32(out_boundary) == 4U &&
           g_eax == 0U && g_esp == STACK_VA + 4U);
+
+
+    reset_calls();
+    const uint32_t exception_record = UINT32_C(0x00922300);
+    const uint32_t exception_output = UINT32_C(0x00922320);
+    write_u32(exception_record + 4U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, UINT32_C(0x11223344));
+    write_u32(STACK_VA + 12U, UINT32_C(0x55667788));
+    write_u32(STACK_VA + 16U, exception_output);
+    g_edx = UINT32_C(0xDEADBEEF);
+    sub_00414AE4();
+    check("CRT exception filter selects handler disposition when unwind flags are clear",
+          g_eax == 1U && g_ecx == exception_record &&
+          g_edx == UINT32_C(0xDEADBEEF) &&
+          g_esp == STACK_VA + 4U);
+
+    write_u32(exception_record + 4U, 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, UINT32_C(0x11223344));
+    write_u32(STACK_VA + 12U, UINT32_C(0x55667788));
+    write_u32(STACK_VA + 16U, exception_output);
+    sub_00414AE4();
+    check("CRT exception filter publishes the exception parameter on unwind and returns disposition three",
+          g_eax == 3U && g_edx == exception_output &&
+          MEM32(exception_output) == UINT32_C(0x11223344) &&
+          g_esp == STACK_VA + 4U);
+    g_ebx = original_ebx;
+    g_esi = original_esi;
+    g_edi = original_edi;
+}
+
+
+static void test_crt_runtime_arithmetic_helpers(void)
+{
+    const uint32_t original_ebx = g_ebx;
+    const uint32_t original_esi = g_esi;
+    const uint32_t original_edi = g_edi;
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xFFFFFFFF));
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, 0U);
+    g_ebx = UINT32_C(0xBBBBBBBB);
+    g_esi = UINT32_C(0xEEEEEEEE);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    sub_00414D40();
+    check("CRT 64-bit multiply handles the low-DWORD fast path",
+          g_eax == UINT32_C(0xFFFFFFFE) && g_edx == 1U);
+    check("CRT 64-bit multiply returns with ret-16 stack cleanup and preserves nonvolatile registers",
+          g_esp == STACK_VA + 20U &&
+          g_ebx == UINT32_C(0xBBBBBBBB) &&
+          g_esi == UINT32_C(0xEEEEEEEE) &&
+          g_edi == UINT32_C(0xDDDDDDDD));
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xABCDEF01));
+    write_u32(STACK_VA + 8U, UINT32_C(0x12345678));
+    write_u32(STACK_VA + 12U, UINT32_C(0xFEDCBA98));
+    write_u32(STACK_VA + 16U, UINT32_C(0x23456789));
+    sub_00414D40();
+    check("CRT 64-bit multiply combines both cross-products and the low-product carry",
+          g_eax == UINT32_C(0x04C8A298) &&
+          g_edx == UINT32_C(0x3AB44B1F) &&
+          g_esp == STACK_VA + 20U);
 
     g_ebx = original_ebx;
     g_esi = original_esi;
