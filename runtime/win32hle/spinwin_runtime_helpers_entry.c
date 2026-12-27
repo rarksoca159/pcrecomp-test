@@ -3589,7 +3589,6 @@ void sub_00412E00(void)
         (void)texture_offset;
         spinwin_resource_draw_animated(entry_esp, target, 1);
         RECOMP_FLAGS_IN();
-        RECOMP_FLAGS_IN();
     } else {
         g_eax = 0U;
     }
@@ -3651,6 +3650,7 @@ void sub_00413120(void)
             texture != 0U && extra != 0U
                 ? SPINWIN_DRAW_TILE_MASKED : SPINWIN_DRAW_TILE_SIMPLE;
         spinwin_resource_draw_animated(entry_esp, target, 1);
+        RECOMP_FLAGS_IN();
     } else {
         g_eax = 0U;
     }
