@@ -62,8 +62,20 @@ int main(void)
     check("byte result retains upper 24 bits for zero byte",
           spinwin_resource_string_byte_result(0xFEDCBA98U, 0U) == 0xFEDCBA00U);
 
+
+    check("relative skip advances one byte",
+          spinwin_resource_advance_position(0x120U, 1U) == 0x121U);
+    check("relative skip advances two bytes",
+          spinwin_resource_advance_position(0x120U, 2U) == 0x122U);
+    check("relative skip advances four bytes",
+          spinwin_resource_advance_position(0x120U, 4U) == 0x124U);
+    check("relative skip advances arbitrary byte counts",
+          spinwin_resource_advance_position(0x120U, 0x345U) == 0x465U);
+    check("relative skip wraps the raw cursor at 32 bits",
+          spinwin_resource_advance_position(0xFFFFFFFEU, 3U) == 1U);
+
     if (failures == 0) {
-        puts("Spin & Win resource-reader tests: 21 passed");
+        puts("Spin & Win resource-reader tests: 26 passed");
         return 0;
     }
     printf("Spin & Win resource-reader tests: %d failed\n", failures);

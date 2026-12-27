@@ -106,3 +106,26 @@ The selftest adds five checks for the generic word conversion result, including
 preservation of the unconverted high word, reversible dword conversion, and
 the byte-register semantics used by 0x0040FEF0. Combined resource-reader
 selftests now contain 21 cases.
+
+
+## String writer and relative-skip entries (0x00410060–0x00410170)
+
+The next five consecutive entry points are now readable HLE C adapters:
+
+- sub_00410060 writes a NUL-terminated string, including its final zero.
+  Raw streams store directly through the active stream handle and advance
+  0x008ED594 for every character. Generic streams call the original
+  fwrite-like helper 0x00414E5C once per character, including the NUL.
+- sub_004100F0 advances the current position by one byte for raw streams;
+  generic streams call 0x00414F66 with a relative offset of one.
+- sub_00410110 performs the same operation for two bytes.
+- sub_00410140 performs the same operation for four bytes.
+- sub_00410170 advances by the caller-supplied byte count.
+
+The generic skip path preserves the original call convention to 0x00414F66:
+(stream, byte_count, 1), where the final value selects a relative-to-current
+position operation. The adapter deliberately delegates that behavior to the
+original helper instead of treating it as a platform fseek call. Raw-stream
+skips use 32-bit cursor arithmetic. Five additional tests cover the 1/2/4-byte
+and arbitrary skip counts, including wraparound. The resource-reader suite
+now contains 26 cases.

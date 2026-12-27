@@ -30,6 +30,7 @@
 #define VA_STREAM_READ    UINT32_C(0x00414D74)
 #define VA_STRING_DUP     UINT32_C(0x004101F0)
 #define VA_STREAM_WRITE   UINT32_C(0x00414E5C)
+#define VA_STREAM_SEEK    UINT32_C(0x00414F66)
 
 static uint32_t reader_stack_argument(uint32_t entry_esp, uint32_t index)
 {
@@ -1005,4 +1006,222 @@ uint32_t spinwin_resource_stream_word_result(uint32_t value, int swap_bytes)
     if (!swap_bytes) return value;
     return ((value & UINT32_C(0x000000FF)) << 8) |
            ((value & UINT32_C(0x0000FF00)) >> 8);
+}
+
+
+/*
+ * NUL-terminated string writer and relative cursor skips (00410060–00410170).
+ */
+
+/* 00410060: write a NUL-terminated string, including its final zero byte. */
+void sub_00410060(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t source = reader_stack_argument(entry_esp, 1U);
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t written = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int terminated = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00410060));
+    mach_enter();
+
+    g_edi = stream;
+    g_esi = source;
+
+    if (stream == RAW_STREAM_TAG) {
+        uint32_t handle = hle_vm_accessible(STREAM_HANDLE, 4U)
+            ? MEM32(STREAM_HANDLE) : 0U;
+        uint32_t position = hle_vm_accessible(STREAM_READ_POS, 4U)
+            ? MEM32(STREAM_READ_POS) : 0U;
+
+        while (written < UINT32_C(0x00100000) &&
+               hle_vm_accessible(source, 1U)) {
+            const uint8_t byte = MEM8(source);
+            uint32_t address;
+
+            if (handle == 0U || handle > UINT32_MAX - position)
+                break;
+            address = handle + position;
+            if (!hle_vm_accessible(address, 1U))
+                break;
+
+            if (byte == 0U) {
+                MEM8(address) = 0U;
+                position = spinwin_resource_advance_position(position, 1U);
+                if (hle_vm_accessible(STREAM_READ_POS, 4U))
+                    MEM32(STREAM_READ_POS) = position;
+                ++written;
+                terminated = 1;
+                g_eax = position;
+                break;
+            }
+
+            MEM8(address) = byte;
+            position = spinwin_resource_advance_position(position, 1U);
+            if (hle_vm_accessible(STREAM_READ_POS, 4U))
+                MEM32(STREAM_READ_POS) = position;
+            ++source;
+            ++written;
+            g_esi = source;
+            g_ecx = position;
+            g_edx = handle;
+        }
+
+        if (!terminated) {
+            /* Do not synthesize a terminator if source or destination faults. */
+            g_eax = position;
+        }
+    } else {
+        while (written < UINT32_C(0x00100000) &&
+               hle_vm_accessible(source, 1U)) {
+            const uint8_t byte = MEM8(source);
+            const uint32_t args[4] = { source, 1U, 1U, stream };
+
+            /* The native wrapper calls fwrite once for each byte, then once
+             * more for the terminating zero. */
+            g_eax = reader_call_guest(VA_STREAM_WRITE, 4, args);
+            ++written;
+            ++source;
+            g_esi = source;
+            if (byte == 0U) {
+                terminated = 1;
+                break;
+            }
+        }
+    }
+
+    (void)terminated;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* Shared implementation for the four relative-skip wrappers below. */
+static void reader_skip_relative(uint32_t stream, uint32_t byte_count)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    if (stream == RAW_STREAM_TAG) {
+        const uint32_t position =
+            hle_vm_accessible(STREAM_READ_POS, 4U)
+                ? MEM32(STREAM_READ_POS) : 0U;
+        const uint32_t next =
+            spinwin_resource_advance_position(position, byte_count);
+
+        if (hle_vm_accessible(STREAM_READ_POS, 4U))
+            MEM32(STREAM_READ_POS) = next;
+
+        /* The raw path changes only the global cursor; EAX remains stream. */
+        g_eax = stream;
+        _flag_a = position;
+        _flag_b = byte_count;
+        _cf = (uint32_t)(next < position);
+        _flag_k = FK_ADD;
+    } else {
+        /* 00414F66 is the original stream seek/position helper.
+         * Its third argument is 1 (relative to the current position). */
+        const uint32_t args[3] = { stream, byte_count, 1U };
+        g_eax = reader_call_guest(VA_STREAM_SEEK, 3, args);
+    }
+
+    (void)_cf;
+    (void)_flag_a;
+    (void)_flag_b;
+    (void)_flag_k;
+}
+
+/* 004100F0: skip one byte. */
+void sub_004100F0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004100F0));
+    mach_enter();
+
+    reader_skip_relative(stream, 1U);
+    _flag_a = 1U;
+    _flag_b = 1U;
+    _cf = 0U;
+    _flag_k = FK_ADD;
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 00410110: skip two bytes. */
+void sub_00410110(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00410110));
+    mach_enter();
+
+    reader_skip_relative(stream, 2U);
+    _flag_a = 2U;
+    _flag_b = 2U;
+    _cf = 0U;
+    _flag_k = FK_ADD;
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 00410140: skip four bytes. */
+void sub_00410140(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00410140));
+    mach_enter();
+
+    reader_skip_relative(stream, 4U);
+    _flag_a = 4U;
+    _flag_b = 4U;
+    _cf = 0U;
+    _flag_k = FK_ADD;
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* 00410170: skip the caller-supplied number of bytes. */
+void sub_00410170(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t stream = reader_stack_argument(entry_esp, 0U);
+    const uint32_t byte_count = reader_stack_argument(entry_esp, 1U);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00410170));
+    mach_enter();
+
+    reader_skip_relative(stream, byte_count);
+    _flag_a = byte_count;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_ADD;
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
 }
