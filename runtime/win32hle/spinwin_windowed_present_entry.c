@@ -21,6 +21,8 @@
 void sub_0040E9F0(void)
 {
     const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     uint32_t result = SPINWIN_E_INVALIDARG;
     uint32_t rect_va = 0U;
     uint32_t vtable = 0U;
@@ -81,10 +83,10 @@ void sub_0040E9F0(void)
     /* The lifted epilogue is POP ESI; ADD ESP, 0x20; RET 4. */
     {
         const uint32_t frame_esp = entry_esp - UINT32_C(0x20);
-        uint32_t _cf = (uint32_t)((frame_esp + UINT32_C(0x20)) < frame_esp);
-        uint32_t _flag_a = frame_esp;
-        uint32_t _flag_b = UINT32_C(0x20);
-        uint32_t _flag_k = FK_ADD;
+        _cf = (uint32_t)((frame_esp + UINT32_C(0x20)) < frame_esp);
+        _flag_a = frame_esp;
+        _flag_b = UINT32_C(0x20);
+        _flag_k = FK_ADD;
         g_esp = entry_esp + 4U;
         RECOMP_FLAGS_OUT();
     }
