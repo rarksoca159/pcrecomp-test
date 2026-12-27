@@ -3413,3 +3413,528 @@ done:
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+#define SPINWIN_DRAW_AFFINE UINT32_C(0x0040E780)
+#define SPINWIN_DRAW_SPRITE UINT32_C(0x0040E210)
+#define SPINWIN_DRAW_TILE_AFFINE UINT32_C(0x0040DFB0)
+#define SPINWIN_DRAW_TILE_MASKED UINT32_C(0x0040E5E0)
+#define SPINWIN_DRAW_TILE_SIMPLE UINT32_C(0x0040E0E0)
+#define SPINWIN_RESOURCE_VIEWPORT_DISPATCH UINT32_C(0x00413700)
+#define SPINWIN_RESOURCE_MAP_REMOVE UINT32_C(0x0040CF80)
+#define SPINWIN_RESOURCE_PACKAGE_LOAD UINT32_C(0x00412010)
+#define SPINWIN_RESOURCE_REBUILD UINT32_C(0x00413DE0)
+#define SPINWIN_RESOURCE_MAP_TABLE_C UINT32_C(0x008EDE30)
+#define SPINWIN_RESOURCE_MAP_NAME UINT32_C(0x008EEE8C)
+#define SPINWIN_RESOURCE_VIEW_LEFT UINT32_C(0x008ECCC0)
+#define SPINWIN_RESOURCE_VIEW_TOP UINT32_C(0x008ECF1C)
+#define SPINWIN_RESOURCE_VIEW_RIGHT UINT32_C(0x008ECE78)
+#define SPINWIN_RESOURCE_VIEW_BOTTOM UINT32_C(0x008ECF40)
+#define SPINWIN_RESOURCE_VIEW_ORIGIN_X UINT32_C(0x008EDE60)
+#define SPINWIN_RESOURCE_VIEW_ORIGIN_Y UINT32_C(0x008EDE54)
+#define SPINWIN_RESOURCE_VIEW_MIN_X UINT32_C(0x008ED610)
+#define SPINWIN_RESOURCE_VIEW_MIN_Y UINT32_C(0x008ED60C)
+#define SPINWIN_RESOURCE_VIEW_WIDTH UINT32_C(0x008ED5B8)
+#define SPINWIN_RESOURCE_VIEW_HEIGHT UINT32_C(0x00917F90)
+
+void sub_00412490(void);
+void sub_00412E00(void);
+void sub_00412FC0(void);
+void sub_00413120(void);
+void sub_004132E0(void);
+void sub_00413320(void);
+void sub_00413370(void);
+void sub_004135D0(void);
+void sub_00413620(void);
+void sub_00413670(void);
+void sub_004136B0(void);
+
+static uint32_t spinwin_resource_frame(uint32_t font, int32_t index)
+{
+    return spinwin_font_glyph(font, index);
+}
+
+static int spinwin_resource_read_draw_arguments(uint32_t entry_esp,
+                                                float *x,
+                                                float *y,
+                                                uint32_t *font,
+                                                int32_t *frame,
+                                                float *scale_x,
+                                                float *scale_y,
+                                                uint32_t *mode,
+                                                uint32_t *extra)
+{
+    uint32_t frame_bits;
+    if (!stack_range(entry_esp, 36U) ||
+        !read_float_argument(entry_esp, 0U, x) ||
+        !read_float_argument(entry_esp, 1U, y)) {
+        return 0;
+    }
+
+    *font = MEM32(entry_esp + 12U);
+    frame_bits = MEM32(entry_esp + 16U);
+    *frame = (int32_t)frame_bits;
+    if (!read_float_argument(entry_esp, 4U, scale_x) ||
+        !read_float_argument(entry_esp, 5U, scale_y)) {
+        return 0;
+    }
+
+    *mode = MEM32(entry_esp + 28U);
+    *extra = MEM32(entry_esp + 32U);
+    return 1;
+}
+
+static void spinwin_resource_draw_animated(uint32_t entry_esp,
+                                           uint32_t draw_target,
+                                           int extended_geometry,
+                                           int alternate_origin)
+{
+    float x, y, scale_x, scale_y;
+    uint32_t font, mode, extra;
+    int32_t frame_index;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    if (!spinwin_resource_read_draw_arguments(entry_esp, &x, &y, &font,
+                                               &frame_index, &scale_x,
+                                               &scale_y, &mode, &extra)) {
+        g_eax = 0U;
+        return;
+    }
+
+    const uint32_t glyph = spinwin_resource_frame(font, frame_index);
+    if (glyph == 0U || !stack_range(font, 0x44U)) {
+        g_eax = 0U;
+        return;
+    }
+
+    const uint32_t texture = MEM32(font +
+        ((extended_geometry && mode != 0U && MEM32(font + 0x34U) != 0U)
+            ? 0x34U : 0x1CU));
+    if (texture == 0U) {
+        g_eax = 0U;
+        return;
+    }
+
+    const int32_t width = (int32_t)MEM32(glyph + 0x18U);
+    const int32_t height = (int32_t)MEM32(glyph + 0x1CU);
+    const float width_delta = (float)(width - 1);
+    const float height_delta = (float)(height - 1);
+    int32_t draw_x, draw_y;
+
+    if (extended_geometry) {
+        const float frame_shift_x = width_delta * (1.0f - scale_x) + 0.5f;
+        const float frame_shift_y = height_delta * scale_y + 0.5f;
+        draw_x = spinwin_wrap_sub_i32(
+            spinwin_wrap_add_i32(
+                spinwin_wrap_sub_i32(spinwin_float_to_i32(x),
+                                     spinwin_float_to_i32(frame_shift_x)),
+                width),
+            spinwin_wrap_add_i32(
+                spinwin_wrap_add_i32((int32_t)MEM32(glyph + 0x10U),
+                                     (int32_t)MEM32(glyph + 8U)),
+                (int32_t)MEM32(SPINWIN_RESOURCE_VIEW_ORIGIN_X)));
+        draw_y = spinwin_wrap_add_i32(
+            spinwin_wrap_sub_i32(
+                spinwin_wrap_sub_i32((int32_t)MEM32(glyph + 0x14U),
+                                     spinwin_float_to_i32(frame_shift_y)),
+                (int32_t)MEM32(SPINWIN_RESOURCE_VIEW_ORIGIN_Y)),
+            spinwin_float_to_i32(y));
+    } else {
+        const float frame_shift_x = width_delta * scale_x + 0.5f;
+        const float frame_shift_y = height_delta * scale_y + 0.5f;
+        draw_x = spinwin_wrap_add_i32(
+            spinwin_wrap_sub_i32(
+                spinwin_wrap_sub_i32((int32_t)MEM32(glyph + 0x10U),
+                                     spinwin_float_to_i32(frame_shift_x)),
+                (int32_t)MEM32(SPINWIN_RESOURCE_VIEW_ORIGIN_X)),
+            spinwin_float_to_i32(x));
+        draw_y = spinwin_wrap_add_i32(
+            spinwin_wrap_sub_i32(
+                spinwin_wrap_sub_i32((int32_t)MEM32(glyph + 0x14U),
+                                     spinwin_float_to_i32(frame_shift_y)),
+                (int32_t)MEM32(SPINWIN_RESOURCE_VIEW_ORIGIN_Y)),
+            spinwin_float_to_i32(y));
+    }
+
+    const uint32_t args[9] = {
+        (uint32_t)draw_x, (uint32_t)draw_y, texture,
+        MEM32(glyph), MEM32(glyph + 4U),
+        MEM32(glyph + 8U), MEM32(glyph + 0x0CU),
+        mode, extra
+    };
+    const int nargs = (draw_target == SPINWIN_DRAW_AFFINE ||
+                       draw_target == SPINWIN_DRAW_TILE_MASKED) ? 9 : 8;
+    g_eax = hle_call_guest(draw_target, nargs, args);
+    RECOMP_FLAGS_IN();
+}
+
+/* sub_00412E00: draw one interpolated resource frame with optional affine path. */
+void sub_00412E00(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00412E00));
+    mach_enter();
+    if (stack_range(entry_esp, 36U)) {
+        const uint32_t mode = MEM32(entry_esp + 28U);
+        const uint32_t font = MEM32(entry_esp + 12U);
+        const uint32_t texture_offset =
+            mode != 0U && stack_range(font, 0x38U) &&
+            MEM32(font + 0x34U) != 0U ? 0x34U : 0x1CU;
+        const uint32_t target =
+            MEM32(entry_esp + 32U) != 0U
+                ? SPINWIN_DRAW_AFFINE : SPINWIN_DRAW_SPRITE;
+        (void)texture_offset;
+        spinwin_resource_draw_animated(entry_esp, target, 1, 0);
+    } else {
+        g_eax = 0U;
+    }
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00412FC0: draw a frame using the legacy tile-affine path. */
+void sub_00412FC0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00412FC0));
+    mach_enter();
+    if (stack_range(entry_esp, 32U)) {
+        spinwin_resource_draw_animated(entry_esp, SPINWIN_DRAW_TILE_AFFINE,
+                                       0, 0);
+    } else {
+        g_eax = 0U;
+    }
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413120: draw a frame through the masked or ordinary tile renderer. */
+void sub_00413120(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00413120));
+    mach_enter();
+    if (stack_range(entry_esp, 36U)) {
+        const uint32_t font = MEM32(entry_esp + 12U);
+        const uint32_t mode = MEM32(entry_esp + 28U);
+        const uint32_t extra = MEM32(entry_esp + 32U);
+        const uint32_t texture =
+            stack_range(font, 0x38U)
+                ? MEM32(font + ((mode != 0U && MEM32(font + 0x34U) != 0U)
+                                ? 0x34U : 0x1CU))
+                : 0U;
+        const uint32_t target =
+            texture != 0U && extra != 0U
+                ? SPINWIN_DRAW_TILE_MASKED : SPINWIN_DRAW_TILE_SIMPLE;
+        spinwin_resource_draw_animated(entry_esp, target, 1, 0);
+    } else {
+        g_eax = 0U;
+    }
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+static void spinwin_resource_draw_indexed(uint32_t entry_esp,
+                                          int add_offsets)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    if (!stack_range(entry_esp, add_offsets ? 28U : 20U)) {
+        g_eax = 0U;
+        return;
+    }
+
+    const uint32_t font = MEM32(entry_esp + 12U);
+    const int32_t frame_index = (int32_t)MEM32(entry_esp + 16U);
+    const uint32_t glyph = spinwin_resource_frame(font, frame_index);
+    if (glyph == 0U || !stack_range(font, 0x44U)) {
+        g_eax = 0U;
+        return;
+    }
+
+    int32_t x = (int32_t)MEM32(entry_esp + 4U);
+    int32_t y = (int32_t)MEM32(entry_esp + 8U);
+    if (add_offsets) {
+        x = spinwin_wrap_add_i32(x, (int32_t)MEM32(entry_esp + 20U));
+        y = spinwin_wrap_add_i32(y, (int32_t)MEM32(entry_esp + 24U));
+    }
+
+    const uint32_t texture = MEM32(font + 0x1CU);
+    if (texture == 0U) {
+        g_eax = 0U;
+        return;
+    }
+
+    const uint32_t args[7] = {
+        (uint32_t)x, (uint32_t)y, texture,
+        MEM32(glyph), MEM32(glyph + 4U),
+        MEM32(glyph + 8U), MEM32(glyph + 0x0CU)
+    };
+    g_eax = hle_call_guest(SPINWIN_DRAW_TILE_SIMPLE, 7, args);
+    RECOMP_FLAGS_IN();
+}
+
+/* sub_004132E0: draw an indexed frame at an explicit origin. */
+void sub_004132E0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x004132E0));
+    mach_enter();
+    spinwin_resource_draw_indexed(entry_esp, 0);
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413320: draw an indexed frame with caller-provided x/y offsets. */
+void sub_00413320(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00413320));
+    mach_enter();
+    spinwin_resource_draw_indexed(entry_esp, 1);
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413370: update the active-resource viewport and draw visible records. */
+void sub_00413370(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const uint32_t saved_left = MEM32(SPINWIN_RESOURCE_VIEW_LEFT);
+    const uint32_t saved_top = MEM32(SPINWIN_RESOURCE_VIEW_TOP);
+    const uint32_t saved_right = MEM32(SPINWIN_RESOURCE_VIEW_RIGHT);
+    const uint32_t saved_bottom = MEM32(SPINWIN_RESOURCE_VIEW_BOTTOM);
+    int32_t index = (int32_t)MEM32(SPINWIN_RESOURCE_ACTIVE_HEAD);
+    uint32_t visits = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00413370));
+    mach_enter();
+
+    while (index >= 0 && visits++ < SPINWIN_RESOURCE_POOL_CAPACITY) {
+        const uint32_t record = spinwin_resource_pool_entry(index);
+        if (record == 0U) break;
+        const int32_t next = (int32_t)MEM32(record + 0x13CU);
+
+        if (MEM32(record) != 0U) {
+            MEM32(SPINWIN_RESOURCE_VIEW_ORIGIN_X) = 0U;
+            MEM32(SPINWIN_RESOURCE_VIEW_ORIGIN_Y) = 0U;
+
+            const uint32_t x0 = MEM32(record + 0x3CU);
+            const uint32_t y0 = MEM32(record + 0x40U);
+            const uint32_t x1 = MEM32(record + 0x44U);
+            const uint32_t y1 = MEM32(record + 0x48U);
+            if ((int32_t)x0 >= 0) {
+                MEM32(SPINWIN_RESOURCE_VIEW_LEFT) = x0;
+            }
+            if ((int32_t)y0 >= 0) {
+                MEM32(SPINWIN_RESOURCE_VIEW_TOP) = y0;
+            }
+            if ((int32_t)x1 >= 0) {
+                MEM32(SPINWIN_RESOURCE_VIEW_RIGHT) = x1;
+            }
+            if ((int32_t)y1 >= 0) {
+                MEM32(SPINWIN_RESOURCE_VIEW_BOTTOM) = y1;
+            }
+
+            const uint32_t font = MEM32(record + 0x50U);
+            if (font != 0U && MEM32(record + 4U) != 0U &&
+                (int32_t)MEM32(record + 0x18U) <= 0) {
+                float x, y, scale_x, scale_y;
+                memcpy(&x, hle_ptr(record + 0x74U), sizeof x);
+                memcpy(&y, hle_ptr(record + 0x78U), sizeof y);
+                memcpy(&scale_x, hle_ptr(record + 0x80U), sizeof scale_x);
+                memcpy(&scale_y, hle_ptr(record + 0x84U), sizeof scale_y);
+                const float frame_value =
+                    *(const float *)hle_ptr(record + 0x7CU);
+                const uint32_t args[8] = {
+                    0U, 0U, font, (uint32_t)spinwin_float_to_i32(frame_value),
+                    0U, 0U, MEM32(record + 8U), MEM32(record + 0x20U)
+                };
+                uint32_t draw_args[8];
+                memcpy(draw_args, args, sizeof args);
+                memcpy(&draw_args[0], &x, sizeof x);
+                memcpy(&draw_args[1], &y, sizeof y);
+                memcpy(&draw_args[4], &scale_x, sizeof scale_x);
+                memcpy(&draw_args[5], &scale_y, sizeof scale_y);
+
+                const uint32_t saved_esp = g_esp;
+                if (MEM32(record + 0x24U) > 0U) {
+                    (void)spinwin_invoke_hle(sub_00412E00, draw_args, 8U);
+                } else {
+                    (void)spinwin_invoke_hle(sub_00413120, draw_args, 8U);
+                }
+                g_esp = saved_esp;
+            }
+
+            const uint32_t callback = MEM32(record + 0x4CU);
+            if (callback != 0U) {
+                const uint32_t callback_args[2] = {record, 2U};
+                (void)hle_call_guest(callback, 2, callback_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            MEM32(SPINWIN_RESOURCE_VIEW_LEFT) = saved_left;
+            MEM32(SPINWIN_RESOURCE_VIEW_TOP) = saved_top;
+            MEM32(SPINWIN_RESOURCE_VIEW_RIGHT) = saved_right;
+            MEM32(SPINWIN_RESOURCE_VIEW_BOTTOM) = saved_bottom;
+        }
+
+        index = next;
+    }
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004135D0: reset resource registrations and all 512 active-pool slots. */
+void sub_004135D0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004135D0));
+    mach_enter();
+
+    (void)spinwin_invoke_hle(sub_00412490, NULL, 0U);
+    for (uint32_t i = 0U; i < SPINWIN_RESOURCE_POOL_CAPACITY; ++i) {
+        const uint32_t record = spinwin_resource_pool_entry((int32_t)i);
+        if (record == 0U) break;
+        memset(hle_ptr(record), 0, SPINWIN_RESOURCE_POOL_STRIDE);
+        MEM32(record + 0x138U) = UINT32_MAX;
+        MEM32(record + 0x13CU) = UINT32_MAX;
+    }
+
+    MEM32(SPINWIN_RESOURCE_ACTIVE_HEAD) = UINT32_MAX;
+    MEM32(SPINWIN_RESOURCE_ACTIVE_TAIL) = UINT32_MAX;
+    MEM32(SPINWIN_RESOURCE_ACTIVE_CURSOR) = 0U;
+
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413620: initialize the viewport dimensions and delegate clipping setup. */
+void sub_00413620(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t args[3];
+    float first = (float)(int32_t)MEM32(UINT32_C(0x00917778));
+    float second = (float)(int32_t)MEM32(UINT32_C(0x0091777C));
+
+    RECOMP_ENTER(UINT32_C(0x00413620));
+    mach_enter();
+
+    MEM32(SPINWIN_RESOURCE_VIEW_MIN_X) = 0U;
+    MEM32(SPINWIN_RESOURCE_VIEW_MIN_Y) = 0U;
+    MEM32(SPINWIN_RESOURCE_VIEW_WIDTH) = MEM32(UINT32_C(0x008ECBA8));
+    MEM32(SPINWIN_RESOURCE_VIEW_HEIGHT) = MEM32(UINT32_C(0x008ECE84));
+    memcpy(&args[0], &first, sizeof first);
+    memcpy(&args[1], &second, sizeof second);
+    args[2] = UINT32_MAX;
+    g_eax = hle_call_guest(SPINWIN_RESOURCE_VIEWPORT_DISPATCH, 3, args);
+    RECOMP_FLAGS_IN();
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00413670: reload the selected resource package if a map entry is pending. */
+void sub_00413670(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00413670));
+    mach_enter();
+
+    const uint32_t map_entry = MEM32(SPINWIN_RESOURCE_MAP_NAME);
+    if (map_entry != 0U && stack_range(map_entry, 4U)) {
+        const uint32_t remove_args[1] = {map_entry};
+        g_ecx = SPINWIN_RESOURCE_MAP_TABLE_C;
+        (void)hle_call_guest(SPINWIN_RESOURCE_MAP_REMOVE, 1, remove_args);
+        RECOMP_FLAGS_IN();
+
+        const uint32_t name = MEM32(map_entry);
+        (void)hle_call_guest(SPINWIN_RESOURCE_PACKAGE_LOAD, 1, &name);
+        RECOMP_FLAGS_IN();
+        (void)hle_call_guest(SPINWIN_RESOURCE_REBUILD, 0, NULL);
+        RECOMP_FLAGS_IN();
+        MEM32(SPINWIN_RESOURCE_MAP_NAME) = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004136B0: find or create the named resource-map entry. */
+void sub_004136B0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x004136B0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t name = MEM32(entry_esp + 4U);
+        g_ecx = SPINWIN_RESOURCE_MAP_TABLE_C;
+        result = hle_call_guest(SPINWIN_RESOURCE_MAP_FIND, 1, &name);
+        RECOMP_FLAGS_IN();
+        MEM32(SPINWIN_RESOURCE_MAP_NAME) = result;
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

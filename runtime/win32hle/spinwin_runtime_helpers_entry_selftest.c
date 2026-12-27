@@ -129,6 +129,17 @@ void sub_00412AC0(void);
 void sub_00412B40(void);
 void sub_00412C80(void);
 void sub_00412D50(void);
+void sub_00412E00(void);
+void sub_00412FC0(void);
+void sub_00413120(void);
+void sub_004132E0(void);
+void sub_00413320(void);
+void sub_00413370(void);
+void sub_004135D0(void);
+void sub_00413620(void);
+void sub_00413670(void);
+void sub_004136B0(void);
+
 
 void mach_enter(void) {}
 void mach_leave(void) {}
@@ -138,6 +149,7 @@ static uint32_t calls[64][10];
 static uint32_t call_ecx[64];
 static unsigned int call_count;
 static uint32_t mock_map_result = MAP_ENTRY_VA;
+static uint32_t mock_map_lookup_result;
 static uint32_t mock_descriptor_alloc_result = RESOURCE_DESCRIPTOR_VA;
 static uint32_t mock_duplicate_result = DUPLICATED_PATH_VA;
 static uint32_t swapped_values[4] = {
@@ -181,6 +193,17 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+    if (target == UINT32_C(0x0040CEF0) && nargs == 1 && args != NULL)
+        return mock_map_lookup_result;
+    if (target == UINT32_C(0x0040CF80) ||
+        target == UINT32_C(0x00412010) ||
+        target == UINT32_C(0x00413DE0) ||
+        target == UINT32_C(0x00413700) ||
+        target == UINT32_C(0x0040E780) ||
+        target == UINT32_C(0x0040E210) ||
+        target == UINT32_C(0x0040DFB0) ||
+        target == UINT32_C(0x0040E5E0) ||
+        target == UINT32_C(0x0040E0E0)) return 0U;
     if (target == MAP_GET_OR_CREATE && nargs == 1 && args != NULL)
         return mock_map_result;
     if (target == DUPLICATE_STRING && nargs == 1 && args != NULL)
@@ -294,6 +317,7 @@ static void reset_calls(void)
     float_index = 0U;
     allocation_size = 0U;
     mock_map_result = MAP_ENTRY_VA;
+    mock_map_lookup_result = 0U;
     mock_descriptor_alloc_result = RESOURCE_DESCRIPTOR_VA;
     mock_duplicate_result = DUPLICATED_PATH_VA;
 }
@@ -1815,6 +1839,236 @@ static void test_resource_active_reorder_gate(void)
           call_count == 0U && g_esp == STACK_VA + 4U);
 }
 
+
+static void seed_draw_font(uint32_t font)
+{
+    memset(guest_ptr(font), 0, 0x50U);
+    write_u32(font + 0x1CU, ALLOC_A);
+    write_u32(font + 0x34U, ALLOC_B);
+    write_u32(font + 0x38U, 1U);
+    write_u32(font + 0x40U, ALLOC_C);
+    memset(guest_ptr(ALLOC_C), 0, 0x28U);
+    write_u32(ALLOC_C, UINT32_C(0x100));
+    write_u32(ALLOC_C + 4U, UINT32_C(0x200));
+    write_u32(ALLOC_C + 8U, 3U);
+    write_u32(ALLOC_C + 0x0CU, 4U);
+    write_u32(ALLOC_C + 0x10U, 5U);
+    write_u32(ALLOC_C + 0x14U, 6U);
+    write_u32(ALLOC_C + 0x18U, 16U);
+    write_u32(ALLOC_C + 0x1CU, 12U);
+}
+
+static void test_resource_animated_drawers(void)
+{
+    reset_calls();
+    seed_draw_font(OBJECT_VA);
+    prepare_stack();
+    write_f32(STACK_VA + 4U, 100.0f);
+    write_f32(STACK_VA + 8U, 200.0f);
+    write_u32(STACK_VA + 12U, OBJECT_VA);
+    write_u32(STACK_VA + 16U, 0U);
+    write_f32(STACK_VA + 20U, 0.5f);
+    write_f32(STACK_VA + 24U, 0.5f);
+    write_u32(STACK_VA + 28U, 1U);
+    write_u32(STACK_VA + 32U, 1U);
+    sub_00412E00();
+    check("interpolated resource drawer selects the affine renderer for a textured frame",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040E780) &&
+          calls[0][1] == 9U);
+    check("interpolated resource drawer calculates its destination coordinates",
+          calls[0][2] == 100U && calls[0][3] == 200U);
+    check("interpolated resource drawer returns with cdecl stack balance",
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_f32(STACK_VA + 4U, 25.0f);
+    write_f32(STACK_VA + 8U, 35.0f);
+    write_u32(STACK_VA + 12U, OBJECT_VA);
+    write_u32(STACK_VA + 16U, 0U);
+    write_f32(STACK_VA + 20U, 0.0f);
+    write_f32(STACK_VA + 24U, 0.0f);
+    write_u32(STACK_VA + 28U, 0U);
+    write_u32(STACK_VA + 32U, 0U);
+    sub_00412E00();
+    check("interpolated resource drawer uses the legacy sprite renderer without extension flags",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040E210) &&
+          calls[0][1] == 8U);
+}
+
+static void test_resource_tile_affine_drawer(void)
+{
+    reset_calls();
+    seed_draw_font(OBJECT_VA);
+    prepare_stack();
+    write_f32(STACK_VA + 4U, 32.0f);
+    write_f32(STACK_VA + 8U, 48.0f);
+    write_u32(STACK_VA + 12U, OBJECT_VA);
+    write_u32(STACK_VA + 16U, 0U);
+    write_f32(STACK_VA + 20U, 0.0f);
+    write_f32(STACK_VA + 24U, 0.0f);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_00412FC0();
+    check("legacy tile drawer invokes the recovered affine tile backend",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040DFB0));
+    check("legacy tile drawer preserves its cdecl argument stack",
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_masked_tile_drawer(void)
+{
+    reset_calls();
+    seed_draw_font(OBJECT_VA);
+    prepare_stack();
+    write_f32(STACK_VA + 4U, 42.0f);
+    write_f32(STACK_VA + 8U, 64.0f);
+    write_u32(STACK_VA + 12U, OBJECT_VA);
+    write_u32(STACK_VA + 16U, 0U);
+    write_f32(STACK_VA + 20U, 0.25f);
+    write_f32(STACK_VA + 24U, 0.5f);
+    write_u32(STACK_VA + 28U, 1U);
+    write_u32(STACK_VA + 32U, 1U);
+    sub_00413120();
+    check("masked tile drawer chooses the masked tile backend when a second texture is supplied",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040E5E0));
+}
+
+static void test_resource_indexed_frame_drawers(void)
+{
+    reset_calls();
+    seed_draw_font(OBJECT_VA);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 10U);
+    write_u32(STACK_VA + 8U, 20U);
+    write_u32(STACK_VA + 12U, OBJECT_VA);
+    write_u32(STACK_VA + 16U, 0U);
+    sub_004132E0();
+    check("indexed frame drawer uses the simple tile renderer",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040E0E0) &&
+          calls[0][1] == 7U);
+    check("indexed frame drawer passes the explicit coordinates",
+          calls[0][2] == 10U && calls[0][3] == 20U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 10U);
+    write_u32(STACK_VA + 8U, 20U);
+    write_u32(STACK_VA + 12U, OBJECT_VA);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 3U);
+    write_u32(STACK_VA + 24U, 4U);
+    sub_00413320();
+    check("offset frame drawer adds both caller offsets before drawing",
+          call_count == 1U && calls[0][2] == 13U && calls[0][3] == 24U);
+}
+
+static void test_resource_viewport_empty_list(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x008EEE84), UINT32_MAX);
+    write_u32(UINT32_C(0x008ECCC0), 11U);
+    write_u32(UINT32_C(0x008ECF1C), 12U);
+    write_u32(UINT32_C(0x008ECE78), 320U);
+    write_u32(UINT32_C(0x008ECF40), 240U);
+    prepare_stack();
+    sub_00413370();
+    check("viewport pass leaves the clipping rectangle unchanged when the active list is empty",
+          MEM32(UINT32_C(0x008ECCC0)) == 11U &&
+          MEM32(UINT32_C(0x008ECF1C)) == 12U &&
+          MEM32(UINT32_C(0x008ECE78)) == 320U &&
+          MEM32(UINT32_C(0x008ECF40)) == 240U);
+    check("empty viewport pass performs no drawing callbacks",
+          call_count == 0U && g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_pool_full_reset(void)
+{
+    reset_calls();
+    for (uint32_t i = 0U; i < 512U; i += 127U) {
+        const uint32_t record = RESOURCE_POOL_BASE + i * RESOURCE_POOL_STRIDE;
+        memset(guest_ptr(record), 0xA5, RESOURCE_POOL_STRIDE);
+    }
+    write_u32(UINT32_C(0x008EEE84), 17U);
+    write_u32(UINT32_C(0x00917764), 19U);
+    write_u32(UINT32_C(0x008ED5E0), 21U);
+    write_u32(UINT32_C(0x008ED5C4), 9U);
+    write_u32(UINT32_C(0x00917768), 8U);
+    write_u32(UINT32_C(0x008ED5AC), 7U);
+    write_u32(UINT32_C(0x008EEE98), 6U);
+    write_u32(UINT32_C(0x008EEE88), 5U);
+    prepare_stack();
+    sub_004135D0();
+    check("full resource-pool reset clears all registration counters",
+          MEM32(UINT32_C(0x008ED5C4)) == 0U &&
+          MEM32(UINT32_C(0x00917768)) == 0U &&
+          MEM32(UINT32_C(0x008ED5AC)) == 0U &&
+          MEM32(UINT32_C(0x008EEE98)) == 0U &&
+          MEM32(UINT32_C(0x008EEE88)) == 0U);
+    check("full resource-pool reset marks every slot link unused",
+          MEM32(RESOURCE_POOL_BASE + 0x138U) == UINT32_MAX &&
+          MEM32(RESOURCE_POOL_BASE + 127U * RESOURCE_POOL_STRIDE + 0x13CU) == UINT32_MAX &&
+          MEM32(RESOURCE_POOL_BASE + 511U * RESOURCE_POOL_STRIDE + 0x138U) == UINT32_MAX);
+    check("full resource-pool reset clears head, tail, and allocation cursor",
+          MEM32(UINT32_C(0x008EEE84)) == UINT32_MAX &&
+          MEM32(UINT32_C(0x00917764)) == UINT32_MAX &&
+          MEM32(UINT32_C(0x008ED5E0)) == 0U);
+}
+
+static void test_resource_viewport_initialize(void)
+{
+    reset_calls();
+    write_u32(UINT32_C(0x008ECBA8), 640U);
+    write_u32(UINT32_C(0x008ECE84), 480U);
+    write_u32(UINT32_C(0x00917778), 320U);
+    write_u32(UINT32_C(0x0091777C), 240U);
+    prepare_stack();
+    sub_00413620();
+    float a, b;
+    memcpy(&a, &calls[0][2], sizeof a);
+    memcpy(&b, &calls[0][3], sizeof b);
+    check("viewport initializer resets offsets and stores screen dimensions",
+          MEM32(UINT32_C(0x008ED610)) == 0U &&
+          MEM32(UINT32_C(0x008ED60C)) == 0U &&
+          MEM32(UINT32_C(0x008ED5B8)) == 640U &&
+          MEM32(UINT32_C(0x00917F90)) == 480U);
+    check("viewport initializer forwards converted clipping limits and disabled mode",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00413700) &&
+          calls[0][1] == 3U && a == 320.0f && b == 240.0f &&
+          calls[0][4] == UINT32_MAX);
+}
+
+static void test_resource_map_reload(void)
+{
+    reset_calls();
+    write_u32(ALLOC_A, UINT32_C(0x00425500));
+    write_u32(UINT32_C(0x008EEE8C), ALLOC_A);
+    prepare_stack();
+    sub_00413670();
+    check("resource-map reload removes the old key and reloads its package",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x0040CF80) &&
+          calls[1][0] == UINT32_C(0x00412010) &&
+          calls[1][2] == UINT32_C(0x00425500) &&
+          calls[2][0] == UINT32_C(0x00413DE0));
+    check("resource-map reload clears the pending entry",
+          MEM32(UINT32_C(0x008EEE8C)) == 0U);
+}
+
+static void test_resource_map_set(void)
+{
+    reset_calls();
+    mock_map_lookup_result = ALLOC_B;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00425600));
+    sub_004136B0();
+    check("resource-map setter performs a lookup in table C",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040CEF0) &&
+          g_ecx == UINT32_C(0x008EDE30) &&
+          calls[0][2] == UINT32_C(0x00425600));
+    check("resource-map setter stores and returns the lookup result",
+          g_eax == ALLOC_B && MEM32(UINT32_C(0x008EEE8C)) == ALLOC_B);
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -1829,6 +2083,15 @@ int main(void)
     test_resource_pool_allocate();
     test_resource_active_update();
     test_resource_active_reorder_gate();
+    test_resource_animated_drawers();
+    test_resource_tile_affine_drawer();
+    test_resource_masked_tile_drawer();
+    test_resource_indexed_frame_drawers();
+    test_resource_viewport_empty_list();
+    test_resource_pool_full_reset();
+    test_resource_viewport_initialize();
+    test_resource_map_reload();
+    test_resource_map_set();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
