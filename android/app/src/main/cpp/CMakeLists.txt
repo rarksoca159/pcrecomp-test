@@ -122,6 +122,7 @@ add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/spinwin_timer_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_file_enumeration_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_display_transition_entry.c
+    ${SPINWIN_HLE_DIR}/spinwin_resource_reader_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_window_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_windowed_present_entry.c
     ${SPINWIN_HLE_DIR}/spinwin_extended_blit_entry.c

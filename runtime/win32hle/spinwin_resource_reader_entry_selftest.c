@@ -1,0 +1,47 @@
+#include <stdint.h>
+#include <stdio.h>
+
+#include "spinwin_resource_reader_entry.h"
+
+static int failures;
+
+static void check(const char *name, int condition)
+{
+    if (!condition) {
+        printf("FAIL: %s\n", name);
+        ++failures;
+    }
+}
+
+int main(void)
+{
+    check("no growth with ample spare room",
+          !spinwin_resource_buffer_needs_growth(0x100U, 0x100U, 0x4000U));
+    check("no growth when eight-byte margin is exact",
+          !spinwin_resource_buffer_needs_growth(0x3FF0U, 0U, 0x3FF8U));
+    check("growth when request crosses eight-byte margin",
+          spinwin_resource_buffer_needs_growth(0x3FF1U, 0U, 0x3FF8U));
+    check("growth when request ends beyond margin",
+          spinwin_resource_buffer_needs_growth(0x3000U, 0x1000U, 0x3FF8U));
+    check("capacity grows by request plus 0x4000",
+          spinwin_resource_buffer_next_capacity(0x4000U, 0x100U) == 0x8100U);
+    check("capacity arithmetic wraps like 32-bit x86",
+          spinwin_resource_buffer_next_capacity(0xFFFFF000U, 0x2000U) == 0x5000U);
+    check("normal word order is unchanged",
+          spinwin_resource_word_after_byte_order(0x1234U, 0) == 0x1234U);
+    check("big-endian mode swaps the low word",
+          spinwin_resource_word_after_byte_order(0x1234U, 1) == 0x3412U);
+    check("byte-order conversion preserves the x86 high-word shift",
+          spinwin_resource_word_after_byte_order(0xABCD1234U, 1) == 0xCD123412U);
+    check("raw word load replaces only EAX's low word",
+          spinwin_resource_raw_word_result(0x00010002U, 0xBEEFU) == 0x0001BEEFU);
+    check("raw word load preserves a zero upper word",
+          spinwin_resource_raw_word_result(0x00000002U, 0xBEEFU) == 0x0000BEEFU);
+
+    if (failures == 0) {
+        puts("Spin & Win resource-reader tests: 11 passed");
+        return 0;
+    }
+    printf("Spin & Win resource-reader tests: %d failed\n", failures);
+    return 1;
+}

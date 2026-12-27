@@ -31,6 +31,10 @@ on:
       - "runtime/win32hle/spinwin_timer_entry.c"
       - "runtime/win32hle/spinwin_file_enumeration_entry.c"
       - "runtime/win32hle/spinwin_display_transition_entry.c"
+      - "runtime/win32hle/spinwin_resource_reader_entry.c"
+      - "runtime/win32hle/spinwin_resource_reader_entry.h"
+      - "runtime/win32hle/spinwin_resource_reader_entry_selftest.c"
+      - "docs/analysis/SPINWIN_RESOURCE_READER.md"
       - "runtime/win32hle/spinwin_window_entry.c"
       - "runtime/win32hle/spinwin_window_entry.h"
       - "runtime/win32hle/spinwin_window_entry_selftest.c"
@@ -142,6 +146,16 @@ jobs:
             spinwin_window_entry_selftest.c \
             -o /tmp/spinwin-window-entry-selftest
           /tmp/spinwin-window-entry-selftest
+
+      - name: Build and run Spin & Win resource-reader tests
+        working-directory: runtime/win32hle
+        run: |
+          cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
+            -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            -I../recomp32 -I. spinwin_resource_reader_entry.c \
+            spinwin_resource_reader_entry_selftest.c \
+            -o /tmp/spinwin-resource-reader-selftest
+          /tmp/spinwin-resource-reader-selftest
 
       - name: Build strict-C11 surface restore tests
         run: |
