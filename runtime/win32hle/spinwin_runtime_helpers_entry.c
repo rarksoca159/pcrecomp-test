@@ -7543,6 +7543,25 @@ static void spinwin_crt_restore_saved_frame(uint32_t entry_esp,
     }
 }
 
+/* Restore the common CRT cleanup tail after two stack arguments. */
+static void spinwin_crt_restore_cleanup_frame(uint32_t entry_esp)
+{
+    if (stack_range(entry_esp, 28U)) {
+        const uint32_t restored_edi = MEM32(entry_esp);
+        const uint32_t restored_esi = MEM32(entry_esp + 4U);
+        const uint32_t restored_ebp = MEM32(entry_esp + 8U);
+        const uint32_t restored_ebx = MEM32(entry_esp + 12U);
+        const uint32_t restored_ecx = MEM32(entry_esp + 20U);
+
+        g_edi = restored_edi;
+        g_esi = restored_esi;
+        g_ebp = restored_ebp;
+        g_ebx = restored_ebx;
+        g_ecx = restored_ecx;
+        g_esp = entry_esp + 28U;
+    }
+}
+
 /*
  * sub_0041796D: stream-reader failure return.
  * OR EAX,-1; POP ESI; RET.
@@ -7873,6 +7892,37 @@ void sub_00419040(void)
         g_ebp = MEM32(entry_esp + 4U);
         g_esp = entry_esp + 12U;
     }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041950D: return zero, then run the shared CRT cleanup tail. */
+void sub_0041950D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041950D));
+    mach_enter();
+
+    g_eax = 0U;
+    spinwin_crt_restore_cleanup_frame(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041950F: common CRT cleanup tail; preserve the incoming EAX and flags. */
+void sub_0041950F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041950F));
+    mach_enter();
+
+    spinwin_crt_restore_cleanup_frame(entry_esp);
 
     mach_leave();
     RECOMP_FLAGS_OUT();

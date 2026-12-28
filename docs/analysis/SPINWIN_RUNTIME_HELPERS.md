@@ -2535,3 +2535,15 @@ Three small entries from the CRT/runtime helper region are now explicit HLEs:
 The focused self-tests cover the saved-register values, caller EBP, final ESP, EAX behavior, untouched registers, and absence of unintended helper calls. The adjacent **sub_00418DE0** (byte-range fill) and **sub_00419043** (12-byte CRT record lookup) were already implemented as HLEs and remain in place.
 
 The larger routines in this manifest window—including the allocator/object initializer, object-release wrapper, resource-state dispatcher, and string/parser helpers—remain in the instruction-level reconstruction. Their global-state and callback contracts were not replaced as part of this batch.
+
+
+## CRT cleanup tail after the file callback — 28 December 2026
+
+Two more safe entry points in manifest entries 701–715 are now explicit HLEs:
+
+- **sub_0041950D** executes the observed XOR EAX,EAX, then restores EDI, ESI, EBP, and EBX, discards the two stack-argument slots through ECX, and returns. EAX is zero.
+- **sub_0041950F** begins directly at that shared cleanup sequence. It preserves EAX and the incoming flags while restoring the same registers and consuming the same 28-byte stack frame including RET.
+
+Focused tests verify the saved-register values, final ECX and ESP, EAX behavior, flag behavior, preservation of EDX, and that the HLEs do not call unrelated helpers.
+
+The nearby parser continuation labels **sub_0041931C**, **sub_00419325**, **sub_0041934F**, and **sub_004193BC** remain in the generated instruction stream because they are overlapping entries inside the parser rather than independent high-level routines. The file-enumeration/open flow (**sub_004193E4** and **sub_004194C1**), file-state initializer (**sub_00419516**), callback/resource-state routines (**sub_004196CC**, **sub_004197A4**, and **sub_004197DD**), and floating-point control-word helpers (**sub_00419930** and **sub_00419965**) also remain instruction-reconstructed; their broader state and callback contracts are not replaced by these return-tail HLEs.

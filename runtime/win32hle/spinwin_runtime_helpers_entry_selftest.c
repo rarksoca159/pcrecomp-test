@@ -53,6 +53,8 @@ void sub_00418DD5(void);
 void sub_00418DE0(void);
 void sub_00419040(void);
 void sub_00419043(void);
+void sub_0041950D(void);
+void sub_0041950F(void);
 void sub_0041997B(void);
 void sub_00419A0D(void);
 void sub_00419D01(void);
@@ -3420,6 +3422,67 @@ static void test_crt_shared_epilogue_variants(void)
               g_edx == saved_edx && g_esi == saved_esi &&
               g_edi == saved_edi);
         check("CRT 19040 tail makes no helper calls", call_count == 0U);
+    }
+
+    /* 0x41950D zeros EAX; 0x41950F starts at the shared cleanup tail. */
+    {
+        static void (*const tails[2])(void) = {
+            sub_0041950D, sub_0041950F
+        };
+        const uint32_t entry_esp = UINT32_C(0x0092A000);
+        const uint32_t saved_edi_tail = UINT32_C(0x11110001);
+        const uint32_t saved_esi_tail = UINT32_C(0x22220002);
+        const uint32_t saved_ebp_tail = UINT32_C(0x33330003);
+        const uint32_t saved_ebx_tail = UINT32_C(0x44440004);
+        const uint32_t discarded_arg = UINT32_C(0x55550005);
+        const uint32_t final_ecx = UINT32_C(0x66660006);
+        const uint32_t return_address = UINT32_C(0x00401234);
+        const uint32_t incoming_eax = UINT32_C(0x89ABCDEF);
+        const uint32_t incoming_edx = UINT32_C(0x76543210);
+
+        for (unsigned int i = 0U; i < 2U; ++i) {
+            reset_calls();
+            write_u32(entry_esp, saved_edi_tail);
+            write_u32(entry_esp + 4U, saved_esi_tail);
+            write_u32(entry_esp + 8U, saved_ebp_tail);
+            write_u32(entry_esp + 12U, saved_ebx_tail);
+            write_u32(entry_esp + 16U, discarded_arg);
+            write_u32(entry_esp + 20U, final_ecx);
+            write_u32(entry_esp + 24U, return_address);
+            g_esp = entry_esp;
+            g_ebp = 0U;
+            g_edi = 0U; g_esi = 0U; g_ebx = 0U;
+            g_ecx = UINT32_C(0xAAAAAAAA);
+            g_eax = incoming_eax;
+            g_edx = incoming_edx;
+            g_flag_a = UINT32_C(0xA5A5A5A5);
+            g_flag_b = UINT32_C(0x5A5A5A5A);
+            g_flag_cf = 1U;
+            g_flag_k = FK_CMP;
+
+            tails[i]();
+
+            check("CRT 1950x tail restores EDI/ESI/EBP/EBX",
+                  g_edi == saved_edi_tail && g_esi == saved_esi_tail &&
+                  g_ebp == saved_ebp_tail && g_ebx == saved_ebx_tail);
+            check("CRT 1950x tail consumes args and returns",
+                  g_ecx == final_ecx && g_esp == entry_esp + 28U);
+            check("CRT 1950x tail sets or preserves EAX",
+                  g_eax == (i == 0U ? 0U : incoming_eax));
+            check("CRT 1950x tail preserves unrelated EDX",
+                  g_edx == incoming_edx);
+            check("CRT 1950x tail makes no helper calls", call_count == 0U);
+            if (i == 0U) {
+                check("CRT 1950D xor result updates zero flags",
+                      g_flag_a == 0U && g_flag_b == 0U &&
+                      g_flag_cf == 0U && g_flag_k == FK_TEST);
+            } else {
+                check("CRT 1950F preserves incoming flags",
+                      g_flag_a == UINT32_C(0xA5A5A5A5) &&
+                      g_flag_b == UINT32_C(0x5A5A5A5A) &&
+                      g_flag_cf == 1U && g_flag_k == FK_CMP);
+            }
+        }
     }
 
     g_eax = saved_eax; g_ebx = saved_ebx;
