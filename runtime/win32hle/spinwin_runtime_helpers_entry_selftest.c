@@ -46,6 +46,11 @@ void sub_0041AB9F(void);
 void sub_0041ADB3(void);
 void sub_0041ADE6(void);
 void sub_0041B040(void);
+void sub_0041B4AB(void);
+void sub_0041B4D6(void);
+void sub_0041B4F7(void);
+void sub_0041B555(void);
+void sub_0041B583(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
