@@ -3832,6 +3832,7 @@ static void test_crt_cpp_exception_type_matcher(void)
 
     reset_calls();
     guest_ptr(catchable)[0] = UINT8_C(0x02);
+    write_u32(exception_type, 0U);
     write_u32(attributes, 2U);
     prepare_stack();
     write_u32(STACK_VA + 4U, catchable);
