@@ -2241,82 +2241,113 @@ precision and range logic.
      the locale-aware digit classifier at 0x0041B825. It is a shared
      continuation, not an independent function.
 
+Manifest entries 821–835 (documentation entries 357–371) cover the
+middle of the owning parser's locale-digit and sign-state machine. The
+branches below reuse the live EBP frame and its EDI input cursor; in
+particular, the status values are fed back into the parent's character
+loop rather than returned to an independent caller.
+
 357. **sub_0041B825 — locale-aware digit classification and capture.**
-     Selects the active narrow-character or locale-table classification
-     path using global state at 0x00424FB0. The narrow path calls
-     sub_00419A96 with the current byte and ESI's classification mask;
-     the table path reads the corresponding byte from 0x00424FBC.
-     Matching digits are normalized by subtracting ASCII '0' and stored
-     in the temporary digit buffer, with a 25-digit bound and updates to
-     the parser's digit and scale counters.
+     Compares the global locale-mode value at 0x00424FB0 with EDX. The
+     narrow-character path calls sub_00419A96 with the current BL byte
+     and ESI classification mask; the alternate path reads the
+     two-byte-stride classification table at 0x00424FBC and masks its
+     byte with ESI. Both paths converge at 0x0041B84C. A matching byte
+     is normalized by subtracting ASCII '0'. If the digit count at
+     [EBP-4] is below 25, it is appended through the digit-buffer
+     pointer at [EBP-0x0C], and the count, pointer and decimal scale
+     [EBP-8] are updated. Once the 25-byte limit is reached, further
+     classified digits are still consumed but are not appended and do
+     not change those counters. The loop fetches the next byte from EDI.
 
 358. **sub_0041B84C — classified-character decision.** Tests the
-     classification result produced by the preceding branch. A match
-     enters the bounded digit-buffer append path; a miss leaves the digit
-     loop and tests the pending sign or punctuation states. It is a
-     shared decision block, not an independent predicate.
+     classification result in EAX. A nonzero result enters the bounded
+     append path and then loops to 0x0041B825. A zero result checks BL
+     for '+' or '-'; either sign branches to the earlier sign-state
+     continuation at 0x0041B77F. Other bytes return to the parser's
+     syntax-state classifier at 0x0041B758. This is a decision block
+     consuming the preceding lookup result, not an independent
+     predicate.
 
-359. **sub_0041B883 — alternate locale classification entry.** Saves the
-     current parser state and performs the corresponding narrow/locale
-     classification lookup for the alternate digit run. A matching
-     classification rejoins the shared digit test at 0x0041B8AD.
+359. **sub_0041B883 — alternate locale classification entry.** Repeats
+     the narrow-character versus locale-table lookup for the current
+     BL byte. It first saves EDX in the owning frame's [EBP-0x24] local.
+     The narrow path calls sub_00419A96; the table path reads
+     [0x00424FBC + 2*BL] and applies ESI. Both converge at 0x0041B8AD.
 
-360. **sub_0041B8AD — alternate classification result.** On a failed
-     match restores the previously saved input position and enters the
-     common completion path. On a match transfers the active mask to the
-     next parser state. It relies on the state saved by its parent frame.
+360. **sub_0041B8AD — alternate classification result.** A failed
+     classification restores the saved input cursor from [EBP+0x10]
+     through 0x0041B95F and enters shared parse completion at
+     0x0041B9EF. A successful classification copies ESI to EAX and
+     rejoins the parser loop through 0x0041B910, which backs EDI up by
+     one byte before the common character-fetch continuation. The
+     result therefore preserves the parser's selected classification
+     state and cursor position.
 
-361. **sub_0041B8B9 — syntax-byte/state selector.** Saves the input
-     cursor and classifies the current byte as a decimal digit, sign, or
-     another recognized syntax character. It maps recognized byte
-     values to parser status codes and transfers control to their
-     respective continuations.
+361. **sub_0041B8B9 — digit/sign/zero selector.** Saves EDI-2 in the
+     shared cursor local [EBP+0x10]. Bytes '1' through '9' branch
+     directly to the accepted-digit status path at 0x0041B90D.
+     Otherwise it maps '+' to the positive-sign status path at
+     0x0041B945, '-' to the negative-sign update at 0x0041B939, and
+     '0' to status 8 at 0x0041B8DE. Unrecognized bytes restore the
+     saved cursor through 0x0041B9ED. The selector depends on BL and
+     the parent's cursor; it is not a general-purpose character parser.
 
-362. **sub_0041B8DE — status-8 continuation.** Supplies parser status
-     value 8 to the common status-transfer block at 0x0041B947, then
-     returns to the main character-processing loop.
-
-363. **sub_0041B8E2 — zero-prefix state setup.** Saves the active state
-     value in the parser frame and enters the following zero-prefix
-     scanner. The saved value is consumed by the shared status and
-     cursor-restoration paths.
-
-364. **sub_0041B8E5 — zero-prefix scanner.** Consumes consecutive ASCII
-     zero bytes following the preceding syntax state, then checks
-     whether the next byte is a nonzero decimal digit. An invalid
-     character backs into the common input-position handling path.
-
-365. **sub_0041B903 — nonzero-digit range test.** Checks whether the
-     current character is between ASCII '1' and '9'. Bytes outside that
-     range are routed to the zero-prefix completion logic; valid digits
-     join the accepted-digit path.
-
-366. **sub_0041B90D — accepted-digit status setup.** Pushes status value
-     9 and transfers to the common status register block. It does not
-     return independently.
-
-367. **sub_0041B90F — parser status transfer.** Moves the status value
-     into EAX and resumes the shared character-fetch loop at
+362. **sub_0041B8DE — status-8 continuation.** Pushes status value 8
+     for the shared transfer block at 0x0041B947. That block places the
+     value in EAX and resumes the owning parser's character loop at
      0x0041B6CE.
 
-368. **sub_0041B910 — input-cursor rewind.** Decrements EDI by one
-     byte and re-enters the main character-fetch loop, so the parser
-     reprocesses the current delimiter rather than consuming it.
+363. **sub_0041B8E2 — zero-prefix state setup.** Saves EDX in the
+     parser-local state slot [EBP-0x20] and enters the zero-prefix
+     scanner. The saved value remains part of the same parser frame;
+     this label does not establish a new stack frame.
 
-369. **sub_0041B916 — zero check after cursor rewind.** Tests whether
-     the current byte is ASCII '0'. A nonzero byte restores the saved
-     cursor through 0x0041B95F; a zero byte enters the zero-prefix
-     handler at 0x0041B8DE.
+364. **sub_0041B8E5 — zero-prefix scanner.** While BL is ASCII '0',
+     fetches the next input byte from [EDI] and advances EDI. When
+     the first nonzero byte is found, it checks for ASCII '1' through
+     '9'. A valid nonzero digit joins the status-9 path at 0x0041B90D;
+     any other byte backs up into the shared cursor-rewind/completion
+     flow at 0x0041B9EA.
+
+365. **sub_0041B903 — nonzero-digit range test.** Checks BL against
+     the inclusive ASCII range '1'–'9'. A value in range falls through
+     to 0x0041B90D; a value outside the range branches to
+     0x0041B916, which distinguishes another zero from a delimiter.
+
+366. **sub_0041B90D — accepted-digit status setup.** Pushes status
+     value 9 and falls through to the transfer at 0x0041B90F. The
+     status marks the accepted nonzero-digit case for the owning
+     parser loop.
+
+367. **sub_0041B90F — parser status transfer.** Pops the pending value
+     into EAX and falls through to 0x0041B910. It is paired with the
+     preceding push and is not an independently callable operation.
+
+368. **sub_0041B910 — input-cursor rewind and loop transfer.** Decrements
+     EDI by one byte, then resumes the shared character-fetch loop at
+     0x0041B6CE. This makes the just-classified byte available to the
+     owning loop rather than losing it during the state transition.
+
+369. **sub_0041B916 — zero check after range failure.** Tests BL against
+     ASCII '0'. A zero branches to status 8 at 0x0041B8DE. A nonzero
+     byte restores the previously saved cursor at 0x0041B95F and
+     proceeds to shared completion at 0x0041B9EF.
 
 370. **sub_0041B91D — optional sign/status selector.** Checks the
-     caller-supplied option at [EBP+0x20], then maps the current sign
-     character into the appropriate parser status. The disabled-option
-     path selects status 10; recognized sign cases select status 7.
+     caller option at [EBP+0x20]. If disabled, it selects status 10,
+     rewinds EDI by one and enters the common status-10 check at
+     0x0041B951. If enabled, it saves EDI-1 in [EBP+0x10] and
+     distinguishes '+' from '-': plus selects status 7 without
+     changing the sign local, while minus branches to the negative
+     sign update at 0x0041B939. Other bytes use the saved-cursor
+     restoration/completion path at 0x0041B9ED.
 
-371. **sub_0041B939 — negative-sign state update.** Sets the sign
-     marker local to -1, supplies status 7, and returns to the main
-     parser loop. The sign marker is later applied during numeric
-     conversion.
+371. **sub_0041B939 — negative-sign state update.** ORs -1 into the
+     parser's sign local at [EBP-0x18], places status value 7 in EAX,
+     and resumes the owner's character loop at 0x0041B6CE. The sign
+     local is consumed later by the shared decimal conversion path;
+     this branch is not a standalone signed-number routine.
 
 372. **sub_0041B945 — status-7 transfer.** Supplies status value 7 to
      the shared status block and resumes scanning. It is an alternate
