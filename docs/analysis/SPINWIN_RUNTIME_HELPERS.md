@@ -2691,6 +2691,7 @@ entries in the 879-entry function manifest), eleven routines now have direct
 HLE implementations and focused tests:
 
 - sub_0041C0A6 — 12-byte runtime record lookup.
+- sub_0041C0F0 — guarded stack-page probe.
 - sub_0041C3BB — locale-table byte transform.
 - sub_0041C319 and sub_0041C33A — wide-converter output and epilogue continuations.
 - sub_0041C33F — exponent/scale conversion using the original lifted wide converter.
