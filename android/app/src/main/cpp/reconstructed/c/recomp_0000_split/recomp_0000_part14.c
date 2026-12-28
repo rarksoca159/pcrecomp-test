@@ -7313,24 +7313,8 @@ L_004161B0:
 
 }
 
-void sub_004161B0(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004161B0u);
-
-L_004161B0:
-    eax = MEM32(ebp + (-0x14)); /* 0x004161B0: mov eax, dword ptr [ebp - 0x14] */
-    edi = POP32_VAL(esp); /* 0x004161B3: pop edi */
-    esi = POP32_VAL(esp); /* 0x004161B4: pop esi */
-    ebx = POP32_VAL(esp); /* 0x004161B5: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x004161B6: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004161B7: ret  */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_004161B0(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_004161D8(void) { /* HLE replacement */ }

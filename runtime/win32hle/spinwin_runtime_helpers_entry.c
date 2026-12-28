@@ -4556,6 +4556,7 @@ void sub_00415895(void);
 void sub_0041593F(void);
 void sub_00415959(void);
 void sub_00415982(void);
+void sub_004161B0(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
 void sub_0041623E(void);
@@ -6260,6 +6261,44 @@ void sub_00415982(void)
     _flag_b = result;
     _cf = 0U;
     _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_004161B0: shared formatter epilogue. The current stack pointer addresses
+ * the saved EDI/ESI/EBX triplet; LEAVE then restores EBP and RET discards the
+ * enclosing formatter's return address. The formatter result is [EBP-0x14].
+ */
+void sub_004161B0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004161B0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) &&
+        frame_ebp >= 0x14U &&
+        stack_range(frame_ebp - 0x14U, 4U) &&
+        stack_range(frame_ebp, 8U)) {
+        const uint32_t result = MEM32(frame_ebp - 0x14U);
+        const uint32_t restored_edi = MEM32(entry_esp);
+        const uint32_t restored_esi = MEM32(entry_esp + 4U);
+        const uint32_t restored_ebx = MEM32(entry_esp + 8U);
+        const uint32_t restored_ebp = MEM32(frame_ebp);
+
+        g_eax = result;
+        g_edi = restored_edi;
+        g_esi = restored_esi;
+        g_ebx = restored_ebx;
+        g_ebp = restored_ebp;
+        g_esp = frame_ebp + 8U;
+    } else {
+        g_eax = UINT32_MAX;
+    }
+
+    mach_leave();
     RECOMP_FLAGS_OUT();
 }
 

@@ -657,3 +657,47 @@ the exact low-level write arguments, the error-bit behavior after short
 writes, and the function's preserved registers and cdecl return convention.
 The format-string engine and its twelve interior entries remain on their
 existing lifted implementation.
+
+
+# Manifest continuation: entries 566–580
+
+## Formatter continuations and epilogue
+
+- `sub_00415F87`, `sub_00415FB2`, `sub_00415FDA`,
+  `sub_00415FFF`, `sub_0041601B`, `sub_0041602B`,
+  `sub_0041609E`, `sub_004160A1`, `sub_004160D2`,
+  `sub_00416187`, and `sub_0041619F` are additional interior
+  entries into the formatter rooted at `sub_00415A97`. They re-enter its
+  established EBP frame and local conversion state; they are not standalone
+  C-callable routines.
+- `sub_004161B0` is the formatter's common epilogue. It loads the final
+  output count from `[EBP-0x14]`, restores EDI/ESI/EBX from the current
+  stack, performs `LEAVE`, and returns. It now has a compact HLE
+  implementation that reproduces the saved-register restoration and final
+  stack position. Its regression test seeds the formatter frame and verifies
+  EAX, the three restored registers, EBP, ESP, and absence of helper calls.
+
+## CRT stream output helpers
+
+- `sub_004161D8` emits one character. It decrements the stream's remaining
+  buffer count, stores directly when space is available, otherwise delegates
+  to `sub_00415982`; it updates the shared output-count pointer or marks it
+  EOF on failure.
+- `sub_0041620D` emits a repeated character count by repeatedly calling
+  `sub_004161D8`, stopping once the output counter becomes `0xFFFFFFFF`.
+- `sub_0041623E` emits a bounded byte span, sign-extending each source byte
+  before passing it through `sub_004161D8`; it stops on the shared EOF
+  sentinel and returns zero after a successful span.
+- These three stream-output helpers already had readable HLE replacements.
+  Their existing tests cover direct buffering, flush fallback, repeated
+  output, short-write termination, embedded NUL bytes, bounded-count handling,
+  register preservation, and cdecl stack cleanup. This batch records their
+  relationship to the formatter continuation entries and adds direct coverage
+  for the formatter's shared epilogue.
+
+## Verification
+
+The formatter's eleven interior entries remain on the lifted shared frame.
+The common epilogue is now a readable HLE replacement with an explicit frame
+restoration test. The existing stream-output HLE and regression tests remain
+in place for entries 578–580.

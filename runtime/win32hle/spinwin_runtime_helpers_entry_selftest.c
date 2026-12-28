@@ -58,6 +58,7 @@ void sub_00415857(void);
 void sub_0041593F(void);
 void sub_00415959(void);
 void sub_00415982(void);
+void sub_004161B0(void);
 
 #define GUEST_BASE UINT32_C(0x00400000)
 #define GUEST_BYTES UINT32_C(0x00530000)
@@ -2796,6 +2797,42 @@ static void test_crt_exception_context_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
 static void test_crt_callback_table_runner_and_heap_size(void);
+static void test_crt_formatter_shared_epilogue(void)
+{
+    const uint32_t frame = UINT32_C(0x00924000);
+    const uint32_t original_ebp = UINT32_C(0x00924400);
+    const uint32_t stack = frame - UINT32_C(0x254);
+    const uint32_t expected_result = UINT32_C(0x13572468);
+
+    reset_calls();
+    write_u32(frame - 0x14U, expected_result);
+    write_u32(stack, UINT32_C(0x1111EEEE));
+    write_u32(stack + 4U, UINT32_C(0x2222EEEE));
+    write_u32(stack + 8U, UINT32_C(0x3333EEEE));
+    write_u32(frame, original_ebp);
+    write_u32(frame + 4U, UINT32_C(0x00415A97));
+    g_esp = stack;
+    g_ebp = frame;
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_esi = UINT32_C(0xBBBBBBBB);
+    g_edi = UINT32_C(0xCCCCCCCC);
+    g_eax = 0U;
+
+    sub_004161B0();
+
+    check("CRT formatter shared epilogue returns the saved formatter result",
+          g_eax == expected_result);
+    check("CRT formatter shared epilogue restores EDI, ESI, and EBX",
+          g_edi == UINT32_C(0x1111EEEE) &&
+          g_esi == UINT32_C(0x2222EEEE) &&
+          g_ebx == UINT32_C(0x3333EEEE));
+    check("CRT formatter shared epilogue performs LEAVE and RET stack cleanup",
+          g_ebp == original_ebp &&
+          g_esp == frame + 8U);
+    check("CRT formatter shared epilogue does not dispatch additional helpers",
+          call_count == 0U);
+}
+
 static void test_crt_stream_flush_character(void)
 {
     const uint32_t stream = UINT32_C(0x00923B00);
@@ -3010,6 +3047,7 @@ int main(void)
     test_crt_heap_alloc_entry();
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
+    test_crt_formatter_shared_epilogue();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
     test_crt_variadic_argument_readers();
