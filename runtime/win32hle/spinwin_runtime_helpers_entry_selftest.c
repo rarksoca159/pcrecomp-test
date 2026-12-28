@@ -2965,13 +2965,13 @@ static void test_resource_shutdown_and_frame_timing(void)
     prepare_stack();
     sub_004141E0();
     {
-        const uint32_t expected[5] = {
+        const uint32_t expected[6] = {
             UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0),
             UINT32_C(0x0040B940), UINT32_C(0x0040F3B0),
-            UINT32_C(0x0040F3B0)
+            UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0)
         };
-        int matches = call_count == 5U;
-        for (unsigned int i = 0U; matches && i < 5U; ++i)
+        int matches = call_count == 6U;
+        for (unsigned int i = 0U; matches && i < 6U; ++i)
             if (calls[i][0] != expected[i]) matches = 0;
         check("frame boundary follows timer, tick pacing, maintenance and final timer samples in order",
               matches);
@@ -2991,14 +2991,14 @@ static void test_resource_shutdown_and_frame_timing(void)
     prepare_stack();
     sub_004141E0();
     {
-        const uint32_t expected[7] = {
+        const uint32_t expected[8] = {
             UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0),
             UINT32_C(0x0040DDE0), UINT32_C(0x0040C8E0),
             UINT32_C(0x0040B940), UINT32_C(0x0040F3B0),
-            UINT32_C(0x0040F3B0)
+            UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0)
         };
-        int matches = call_count == 7U;
-        for (unsigned int i = 0U; matches && i < 7U; ++i)
+        int matches = call_count == 8U;
+        for (unsigned int i = 0U; matches && i < 8U; ++i)
             if (calls[i][0] != expected[i]) matches = 0;
         check("display-change frame boundary restores then recreates display before maintenance",
               matches);
