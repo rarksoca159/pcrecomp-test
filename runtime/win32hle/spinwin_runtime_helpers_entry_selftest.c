@@ -7147,8 +7147,8 @@ static void test_crt_static_initializer_thunks(void)
           calls[0][7] == 0U && calls[0][8] == 0U &&
           calls[0][9] == 0U);
     check("0x41C518 returns the helper value and overwrites caller argument four",
-          g_eax == UINT32_C(0xA5A5A5A5) &&
-          MEM32(STACK_VA + 16U) == UINT32_C(0xA5A5A5A5));
+          g_eax == mock_exception_dispatch_result &&
+          MEM32(STACK_VA + 16U) == mock_exception_dispatch_result);
     check("0x41C518 restores callee-saved registers and cdecl frame",
           g_ebx == UINT32_C(0xB0B0B0B0) &&
           g_esi == UINT32_C(0x51515151) &&
@@ -7176,8 +7176,8 @@ static void test_crt_static_initializer_thunks(void)
           calls[0][7] == 0U && calls[0][8] == 0U &&
           calls[0][9] == 0U);
     check("0x41C538 returns the shared initializer result in EAX and arg four",
-          g_eax == UINT32_C(0xA5A5A5A5) &&
-          MEM32(STACK_VA + 16U) == UINT32_C(0xA5A5A5A5));
+          g_eax == mock_exception_dispatch_result &&
+          MEM32(STACK_VA + 16U) == mock_exception_dispatch_result);
     check("0x41C538 uses the original cdecl stack cleanup",
           g_esp == STACK_VA + 4U && g_flag_k == FK_ADD);
 
