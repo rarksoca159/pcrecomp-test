@@ -20,6 +20,14 @@ void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
 void sub_00416ED2(void);
+void sub_00417635(void);
+void sub_0041765B(void);
+void sub_00417680(void);
+void sub_004176AD(void);
+void sub_004176E8(void);
+void sub_00417803(void);
+void sub_00417811(void);
+void sub_00417820(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
