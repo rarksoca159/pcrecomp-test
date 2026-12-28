@@ -6805,11 +6805,6 @@ static void test_crt_stream_epilogues(void)
         static const uint32_t expected_eax[3] = {
             UINT32_MAX, UINT32_C(0x2468ACE0), UINT32_MAX
         };
-        static const char *const labels[3] = {
-            "CRT stream-read error epilogue",
-            "CRT stream-read common epilogue",
-            "CRT stream-flush error epilogue"
-        };
         const uint32_t frame = UINT32_C(0x00918000);
         const uint32_t caller_ebp = UINT32_C(0x00918100);
         const uint32_t saved_edi = UINT32_C(0x11112222);
