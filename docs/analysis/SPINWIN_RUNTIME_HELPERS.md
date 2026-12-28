@@ -2589,12 +2589,14 @@ batch.
      bounds/overflow checks and tests for first, middle, last, missing,
      empty, and invalid-count cases.
 
-403. **sub_0041C0F0 — stack-page probe.** Implements the compiler
-     stack-probing sequence: it steps through the requested allocation
-     in 0x1000-byte increments, touches each page, switches ESP to the
-     probed address, and restores the saved registers/return flow. It
-     is not a normal leaf routine and should remain tied to the host
-     stack/guard-page contract.
+403. **sub_0041C0F0 — stack-page probe.** Reproduces the compiler's
+     page-probing sequence with volatile guest-memory reads at each
+     0x1000-byte boundary and at the final stack address. For a range
+     inside a live guest reservation, it restores ECX, resumes through
+     the saved return address in EAX, sets ESP to entry_ESP + 4 minus
+     the requested allocation, and preserves the final TEST operands.
+     Bounds checks reject wrapping or unreserved ranges before any
+     guest read; host-specific guard-page growth is not emulated.
 
 404. **sub_0041C11F — wide numeric-record converter.** Owns a 0x24-byte
      local frame and converts the input record into the runtime's
@@ -2697,13 +2699,16 @@ HLE implementations and focused tests:
 - sub_0041C510 and sub_0041C530 — SEH vtable continuations.
 - sub_0041C518 and sub_0041C538 — static CRT initializer thunks.
 
-The stack-page probe at sub_0041C0F0 remains lifted because it touches the
-guest stack one page at a time and changes ESP. The wide converter at
-sub_0041C11F remains instruction-lifted pending end-to-end multiword
-precision, rounding, and error-record tests; sub_0041C319 and sub_0041C33A
-are converter continuations. The indirect thunk at sub_0041C440 retains
-its guest tail-jump behavior. The manifest ends at entry 879
-(sub_0041C538); entry 880 does not exist.
+The stack-page probe at sub_0041C0F0 now has a direct HLE for ranges
+inside live guest reservations. It performs the volatile page touches,
+restores ECX and the return flow, and updates ESP exactly for that valid
+range; unreserved or wrapping ranges are rejected safely rather than
+attempting a host fault. Host-specific guard-page growth is not emulated.
+The wide converter at sub_0041C11F remains instruction-lifted pending
+end-to-end multiword precision, rounding, and error-record tests;
+sub_0041C319 and sub_0041C33A are converter continuations. The indirect
+thunk at sub_0041C440 retains its guest tail-jump behavior. The manifest
+ends at entry 879 (sub_0041C538); entry 880 does not exist.
 
 
 ## Additional shared return tails — 28 December 2026
