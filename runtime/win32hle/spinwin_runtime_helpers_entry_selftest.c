@@ -3313,6 +3313,8 @@ static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_callback_table_finalizer(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
+static void test_crt_float_error_report_wrapper(void);
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
