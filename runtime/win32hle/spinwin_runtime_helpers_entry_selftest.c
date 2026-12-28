@@ -107,6 +107,7 @@ void sub_0041C518(void);
 void sub_0041C538(void);
 void sub_0041C510(void);
 void sub_0041C530(void);
+void sub_0041C33F(void);
 
 void sub_00415857(void);
 void sub_0041593F(void);
@@ -2882,6 +2883,7 @@ static void test_crt_locale_aware_string_compare(void);
 static void test_crt_string_duplication_wrapper(void);
 static void test_crt_static_initializer_thunks(void);
 static void test_crt_seh_vtable_continuations(void);
+static void test_crt_exponent_scale_helper(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3842,6 +3844,7 @@ int main(void)
     test_crt_string_duplication_wrapper();
     test_crt_static_initializer_thunks();
     test_crt_seh_vtable_continuations();
+    test_crt_exponent_scale_helper();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_callback_vector();
@@ -7253,6 +7256,129 @@ static void test_crt_seh_vtable_continuations(void)
           g_flag_b == UINT32_C(0x87654321) &&
           g_flag_cf == 1U && g_flag_k == FK_EFLAGS);
 
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
+static void test_crt_exponent_scale_helper(void)
+{
+    const uint32_t output = UINT32_C(0x00921800);
+    const uint32_t positive_one = UINT32_C(0x004256F0);
+    const uint32_t positive_next = UINT32_C(0x00425744);
+    const uint32_t negative_one = UINT32_C(0x00425850);
+    uint8_t saved_positive_one[12], saved_positive_next[12], saved_negative_one[12];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_positive_one, guest_ptr(positive_one), 12U);
+    memcpy(saved_positive_next, guest_ptr(positive_next), 12U);
+    memcpy(saved_negative_one, guest_ptr(negative_one), 12U);
+
+    /* A zero scale exits before touching the output word or calling C11F. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 0U);
+    write_u16(output, UINT16_C(0x5A5A));
+    g_eax = UINT32_C(0x1234ABCD);
+    g_ebx = UINT32_C(0xBBBBBBBB);
+    sub_0041C33F();
+    check("0x41C33F zero scale returns without dispatching the multiplier",
+          call_count == 0U && g_eax == UINT32_C(0x1234ABCD));
+    check("0x41C33F zero scale leaves the output word untouched",
+          MEM16(output) == UINT16_C(0x5A5A));
+    check("0x41C33F zero scale preserves EBX and cdecl stack balance",
+          g_ebx == UINT32_C(0xBBBBBBBB) && g_esp == STACK_VA + 4U);
+
+    /* Positive scale 9 is represented by octal digits 1,1 and uses two
+     * successive table groups. The first constant takes the copy/adjust path. */
+    memset(guest_ptr(positive_one), 0x11, 12U);
+    write_u16(positive_one, UINT16_C(0x8001));
+    write_u32(positive_one + 2U, UINT32_C(0x12345678));
+    memset(guest_ptr(positive_next), 0x22, 12U);
+    write_u16(positive_next, UINT16_C(0x7FFF));
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, 9U);
+    write_u32(STACK_VA + 12U, 1U);
+    write_u16(output, UINT16_C(0x6B6B));
+    g_ebx = UINT32_C(0xBBBBBBBB);
+    g_esi = UINT32_C(0x51515151);
+    g_edi = UINT32_C(0x61616161);
+    g_ebp = UINT32_C(0x00922000);
+    sub_0041C33F();
+
+    const uint32_t temporary = STACK_VA - 0x10U;
+    check("0x41C33F decomposes a positive scale into successive base-eight digits",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041C11F) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == output && calls[0][3] == temporary &&
+          calls[1][0] == UINT32_C(0x0041C11F) &&
+          calls[1][1] == 2U &&
+          calls[1][2] == output && calls[1][3] == positive_next);
+    check("0x41C33F copies and adjusts high-bit table records in its local frame",
+          MEM16(temporary) == UINT16_C(0x8001) &&
+          MEM32(temporary + 2U) == UINT32_C(0x12345677));
+    check("0x41C33F keeps the output exponent when initialization is requested off",
+          MEM16(output) == UINT16_C(0x6B6B));
+    check("0x41C33F returns the last multiplier result and restores saved registers",
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          g_ebx == UINT32_C(0xBBBBBBBB) &&
+          g_esi == UINT32_C(0x51515151) &&
+          g_edi == UINT32_C(0x61616161) &&
+          g_ebp == UINT32_C(0x00922000) &&
+          g_esp == STACK_VA + 4U && g_ecx == 0U);
+    check("0x41C33F finishes with the zero-remaining-scale comparison flags",
+          g_flag_k == FK_CMP &&
+          recomp_cond(g_flag_k, g_flag_a, g_flag_b, CC_E));
+
+    /* A negative scale selects the reciprocal table beginning at 0x425850. */
+    memset(guest_ptr(negative_one), 0x33, 12U);
+    write_u16(negative_one, UINT16_C(0x7FFF));
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, UINT32_MAX);
+    write_u32(STACK_VA + 12U, 1U);
+    sub_0041C33F();
+    check("0x41C33F negative scale uses the reciprocal-power table",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041C11F) &&
+          calls[0][2] == output && calls[0][3] == negative_one);
+    check("0x41C33F preserves the helper return from a negative-scale conversion",
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A zero initialize flag clears the destination's first word before the
+     * original multiplication call. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 0U);
+    write_u16(output, UINT16_C(0x7777));
+    sub_0041C33F();
+    check("0x41C33F clears the output word when its initialize flag is zero",
+          MEM16(output) == 0U && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041C11F));
+
+    memcpy(guest_ptr(positive_one), saved_positive_one, 12U);
+    memcpy(guest_ptr(positive_next), saved_positive_next, 12U);
+    memcpy(guest_ptr(negative_one), saved_negative_one, 12U);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
