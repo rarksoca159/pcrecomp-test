@@ -2163,3 +2163,180 @@ with and without carry-out; three-word addition with low-to-middle and
 middle-to-high carry propagation; full 96-bit overflow; and left/right
 one-bit shifts with inter-word bit propagation, nonvolatile-register
 preservation and cdecl stack cleanup.
+
+
+## Locale-aware numeric parser continuations: sub_0041B818–sub_0041BA1E
+
+The thirty entries below are split entry labels in the parser whose owning
+routine begins at **sub_0041B677**. That routine creates one 0x5C-byte
+EBP-local frame, keeps the input cursor and digit buffer in that frame, and
+dispatches through the locale-sensitive character-class path. The entry
+stubs in this range jump directly into that shared frame: they do not
+establish independent argument layouts or common return epilogues. For
+that reason these are documented as control-flow continuations, not
+replaced with standalone HLE functions.
+
+356. **sub_0041B818 — leading-zero scan.** When the current conversion
+     state permits it, consumes a run of ASCII zero digits, decrements
+     the parser's scale/count local for each skipped zero, and reloads
+     the next source byte. It then rejoins the locale-aware digit test
+     at 0x0041B825.
+
+357. **sub_0041B825 — locale-aware digit classification and capture.**
+     Selects the active narrow-character or locale-table classification
+     path using global state at 0x00424FB0. The narrow path calls
+     sub_00419A96 with the current byte and ESI's classification mask;
+     the table path reads the corresponding byte from 0x00424FBC.
+     Matching digits are normalized by subtracting ASCII '0' and stored
+     in the temporary digit buffer, with a 25-digit bound and updates to
+     the parser's digit and scale counters.
+
+358. **sub_0041B84C — classified-character decision.** Tests the
+     classification result produced by the preceding branch. A match
+     enters the bounded digit-buffer append path; a miss leaves the digit
+     loop and tests the pending sign or punctuation states. It is a
+     shared decision block, not an independent predicate.
+
+359. **sub_0041B883 — alternate locale classification entry.** Saves the
+     current parser state and performs the corresponding narrow/locale
+     classification lookup for the alternate digit run. A matching
+     classification rejoins the shared digit test at 0x0041B8AD.
+
+360. **sub_0041B8AD — alternate classification result.** On a failed
+     match restores the previously saved input position and enters the
+     common completion path. On a match transfers the active mask to the
+     next parser state. It relies on the state saved by its parent frame.
+
+361. **sub_0041B8B9 — syntax-byte/state selector.** Saves the input
+     cursor and classifies the current byte as a decimal digit, sign, or
+     another recognized syntax character. It maps recognized byte
+     values to parser status codes and transfers control to their
+     respective continuations.
+
+362. **sub_0041B8DE — status-8 continuation.** Supplies parser status
+     value 8 to the common status-transfer block at 0x0041B947, then
+     returns to the main character-processing loop.
+
+363. **sub_0041B8E2 — zero-prefix state setup.** Saves the active state
+     value in the parser frame and enters the following zero-prefix
+     scanner. The saved value is consumed by the shared status and
+     cursor-restoration paths.
+
+364. **sub_0041B8E5 — zero-prefix scanner.** Consumes consecutive ASCII
+     zero bytes following the preceding syntax state, then checks
+     whether the next byte is a nonzero decimal digit. An invalid
+     character backs into the common input-position handling path.
+
+365. **sub_0041B903 — nonzero-digit range test.** Checks whether the
+     current character is between ASCII '1' and '9'. Bytes outside that
+     range are routed to the zero-prefix completion logic; valid digits
+     join the accepted-digit path.
+
+366. **sub_0041B90D — accepted-digit status setup.** Pushes status value
+     9 and transfers to the common status register block. It does not
+     return independently.
+
+367. **sub_0041B90F — parser status transfer.** Moves the status value
+     into EAX and resumes the shared character-fetch loop at
+     0x0041B6CE.
+
+368. **sub_0041B910 — input-cursor rewind.** Decrements EDI by one
+     byte and re-enters the main character-fetch loop, so the parser
+     reprocesses the current delimiter rather than consuming it.
+
+369. **sub_0041B916 — zero check after cursor rewind.** Tests whether
+     the current byte is ASCII '0'. A nonzero byte restores the saved
+     cursor through 0x0041B95F; a zero byte enters the zero-prefix
+     handler at 0x0041B8DE.
+
+370. **sub_0041B91D — optional sign/status selector.** Checks the
+     caller-supplied option at [EBP+0x20], then maps the current sign
+     character into the appropriate parser status. The disabled-option
+     path selects status 10; recognized sign cases select status 7.
+
+371. **sub_0041B939 — negative-sign state update.** Sets the sign
+     marker local to -1, supplies status 7, and returns to the main
+     parser loop. The sign marker is later applied during numeric
+     conversion.
+
+372. **sub_0041B945 — status-7 transfer.** Supplies status value 7 to
+     the shared status block and resumes scanning. It is an alternate
+     branch of the sign-state handler.
+
+373. **sub_0041B947 — common parser status dispatch.** Transfers the
+     selected status code into EAX and resumes the main input loop.
+     The push sites that reach it determine the status; this label
+     has no independent caller contract.
+
+374. **sub_0041B94D — status-10 setup.** Supplies status value 10,
+     rewinds the input cursor by one byte, and enters the shared
+     status-dispatch path.
+
+375. **sub_0041B951 — status-10 continuation.** Compares the current
+     parser status against 10. That case proceeds to common completion;
+     other statuses resume character processing at 0x0041B6CE.
+
+376. **sub_0041B95F — saved-cursor restoration.** Reloads the saved
+     input cursor from [EBP+0x10] and enters the shared completion
+     block. It is used when the most recent character must remain
+     unconsumed.
+
+377. **sub_0041B967 — locale-aware digit accumulator initialization.**
+     Marks the digit-conversion state active and clears the decimal
+     accumulator before scanning the numeric run. It enters the
+     classification loop at 0x0041B970.
+
+378. **sub_0041B970 — decimal digit accumulator.** Obtains the current
+     byte's classification through sub_00419A96 or the active locale
+     table at 0x00424FBC. For each matching digit it updates the
+     accumulator as value times 10 plus digit, advances EDI, and enforces
+     the internal maximum 0x1450. Exceeding the bound saturates the
+     accumulator to 0x1451.
+
+379. **sub_0041B997 — digit-match continuation.** Tests the character
+     classification result. A match converts the current byte into a
+     decimal digit and continues the accumulator loop; a miss ends that
+     pass and stores the accumulated value in the parser's local record.
+
+380. **sub_0041B9BA — second locale digit scan.** Repeats the narrow or
+     locale-table class test for subsequent digits and advances EDI
+     while the digit class remains set. It joins the following
+     completion block when the next byte is not a digit.
+
+381. **sub_0041B9E1 — second-scan classification decision.** Tests the
+     result of the second digit-class lookup. It either consumes another
+     classified byte and repeats, or backs the cursor up and enters
+     common completion.
+
+382. **sub_0041B9EA — one-byte cursor rewind.** Decrements EDI and
+     joins 0x0041B9EF, preserving the first byte that does not belong
+     to the recognized numeric run.
+
+383. **sub_0041B9ED — alternate cursor restoration.** Copies the saved
+     cursor in ECX to EDI and enters the same completion path. This
+     preserves the caller-visible end position selected by the earlier
+     parser branch.
+
+384. **sub_0041B9EF — shared parse completion and end-pointer store.**
+     Writes EDI through the caller's end-pointer argument at
+     [EBP+0x0C], combines the accumulated digits with the sign and
+     scale locals, and selects the final numeric-conversion path.
+     It shares the owning parser's frame and output record.
+
+385. **sub_0041BA1E — decimal normalization and conversion dispatch.**
+     Removes trailing zero bytes from the temporary digit buffer while
+     adjusting the scale counter, then calls sub_0041B5B0 to convert the
+     remaining decimal text into the multiword significand. It applies
+     sign and caller scale adjustments, checks the conversion exponent
+     against the supported range, and uses sub_0041C33F for the
+     out-of-range conversion path. The shared epilogue writes the
+     converted 12-byte result record and returns the parser status.
+
+No standalone HLE entries or self-tests were added for this batch: these
+30 labels are all subordinate parser states whose EBP locals, EDI cursor,
+ESI classification mask, and pending status are established by
+sub_0041B677. Testing or replacing them as independent cdecl functions
+would create an invalid ABI and omit the surrounding state transitions.
+The existing full-runtime CI suite continues to exercise the previously
+reconstructed helpers, while direct end-to-end tests for this numeric
+parser remain future work.
