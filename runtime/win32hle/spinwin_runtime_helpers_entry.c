@@ -5558,7 +5558,7 @@ void sub_00415476(void)
                     if (previous != (uint8_t)'0') break;
                     --destination;
                 }
-                if (destination > suffix &&
+                if (destination > (uint64_t)string &&
                     MEM8((uint32_t)(destination - 1U)) == separator) {
                     --destination;
                 }
