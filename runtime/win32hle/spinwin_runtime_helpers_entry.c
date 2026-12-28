@@ -9729,6 +9729,7 @@ void sub_0041C3BB(void)
                         goto sub_0041C3BB_error;
                     }
 
+                    g_ecx = (table & UINT32_C(0xFFFFFF00)) | updated;
                     MEM8(slot) = updated;
                     result = (original & UINT8_C(0x80)) != 0U
                         ? UINT32_C(0x4000) : UINT32_C(0x8000);
