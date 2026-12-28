@@ -2598,12 +2598,16 @@ batch.
      Bounds checks reject wrapping or unreserved ranges before any
      guest read; host-specific guard-page growth is not emulated.
 
-404. **sub_0041C11F — wide numeric-record converter.** Owns a 0x24-byte
-     local frame and converts the input record into the runtime's
-     12-byte multiword representation. It validates exponent and
-     significand fields, uses checked addition and repeated 96-bit
-     shifts, normalizes the result, and writes the output words and
-     status fields through the destination pointer.
+404. **sub_0041C11F — 80-bit extended-precision multiply.** Owns a
+     0x24-byte local frame and multiplies two 80-bit significands using
+     the native 5+4+3+2+1 partial-product schedule in a 96-bit accumulator.
+     It handles zero/denormal operands, validates exponent bounds,
+     normalizes with left or right shifts, tracks discarded bits in a
+     sticky bit, rounds the retained 80-bit significand to nearest with
+     ties to even, and emits a signed extended-infinity record on exponent
+     overflow. The HLE preserves writes to both caller argument slots and
+     the cdecl frame/return behavior. Tests cover multi-limb multiplication,
+     sign XOR, right normalization, overflow saturation, and zero operands.
 
 405. **sub_0041C319 — low-word output continuation.** Stores AX at
      destination offset +0x0A, then enters the shared wide-converter
@@ -2619,7 +2623,7 @@ batch.
      signed decimal exponent into base-eight digits, selects the matching
      positive or reciprocal 12-byte power-of-ten records from the tables
      around 0x004256F0 and 0x00425850, and repeatedly delegates the
-     multiword multiply to the original sub_0041C11F. High-bit constants
+     multiword multiply to sub_0041C11F. High-bit constants
      are copied to its 12-byte local and adjusted before multiplication.
      The direct HLE preserves the optional output-word initialization,
      helper call order, saved registers, and cdecl return behavior. Tests
@@ -2638,9 +2642,10 @@ batch.
      implementation and regression coverage for both modes and
      rejection paths.
 
-409. **sub_0041C440 — indirect runtime thunk.** Tail-jumps through the
-     function pointer stored at 0x0041D10C. Its behavior is determined
-     by that runtime-selected target.
+409. **sub_0041C440 — RtlUnwind import thunk.** Executes an indirect
+     tail jump through the IAT slot at 0x0041D10C, which resolves to
+     Kernel32 RtlUnwind. It remains a guest tail transfer because RtlUnwind
+     performs a nonlocal stack/control transfer, not a normal returning call.
 
 410. **sub_0041C450 — locale-aware case-insensitive string compare.**
      Compares the two NUL-terminated arguments as unsigned bytes and
@@ -2695,7 +2700,7 @@ HLE implementations and focused tests:
 - sub_0041C11F — 80-bit extended-precision multiply.
 - sub_0041C3BB — locale-table byte transform.
 - sub_0041C319 and sub_0041C33A — wide-converter output and epilogue continuations.
-- sub_0041C33F — exponent/scale conversion using the original lifted wide converter.
+- sub_0041C33F — exponent/scale conversion using the wide-multiply HLE.
 - sub_0041C450 — locale-aware case-insensitive string comparison.
 - sub_0041C4DC — CRT string duplication.
 - sub_0041C510 and sub_0041C530 — SEH vtable continuations.
