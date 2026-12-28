@@ -4555,6 +4555,7 @@ void sub_00415884(void);
 void sub_00415895(void);
 void sub_0041593F(void);
 void sub_00415959(void);
+void sub_00415982(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
 void sub_0041623E(void);
@@ -6110,6 +6111,157 @@ void sub_00415959(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_00415982: CRT character output with buffered and unbuffered paths.
+ *
+ * The stream record uses ptr/count/base/flags/fd at offsets 0/4/8/0xC/0x10
+ * and the buffer capacity at 0x18. Pending bytes are flushed before the new
+ * character is stored at base, matching the original write-then-refill path.
+ */
+void sub_00415982(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415982));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t character_address = entry_esp + 4U;
+        const uint32_t character = MEM8(character_address);
+        const uint32_t stream = MEM32(entry_esp + 8U);
+
+        if (stack_range(stream, 0x1CU)) {
+            uint32_t flags = MEM32(stream + 0x0CU);
+            const uint32_t descriptor = MEM32(stream + 0x10U);
+            int rejected = (flags & 0x82U) == 0U ||
+                           (flags & 0x40U) != 0U;
+
+            if (!rejected && (flags & 1U) != 0U) {
+                MEM32(stream + 4U) = 0U;
+                if ((flags & 0x10U) != 0U) {
+                    MEM32(stream) = MEM32(stream + 8U);
+                    flags &= ~1U;
+                    MEM32(stream + 0x0CU) = flags;
+                } else {
+                    rejected = 1;
+                }
+            }
+
+            if (rejected) {
+                flags = MEM32(stream + 0x0CU) | 0x20U;
+                MEM32(stream + 0x0CU) = flags;
+            } else {
+                flags = MEM32(stream + 0x0CU);
+                MEM32(stream + 4U) = 0U;
+                flags = (flags & ~0x10U) | 2U;
+                MEM32(stream + 0x0CU) = flags;
+
+                if ((flags & 0x10CU) == 0U) {
+                    if (stream == UINT32_C(0x00425220)) {
+                        if (spinwin_runtime_call1(
+                                UINT32_C(0x0041A29E), descriptor) == 0U) {
+                            (void)spinwin_runtime_call1(
+                                UINT32_C(0x0041A25A), stream);
+                        }
+                    } else {
+                        (void)spinwin_runtime_call1(
+                            UINT32_C(0x0041A25A), stream);
+                    }
+                }
+
+                int write_failed = 0;
+                if ((flags & 0x108U) != 0U) {
+                    const uint32_t base = MEM32(stream + 8U);
+                    const uint32_t pointer = MEM32(stream);
+                    const uint32_t pending = pointer - base;
+                    uint32_t written = 0U;
+
+                    MEM32(stream) = base + 1U;
+                    MEM32(stream + 4U) = MEM32(stream + 0x18U) - 1U;
+
+                    if ((int32_t)pending > 0) {
+                        const uint32_t args[3] = {
+                            descriptor, base, pending
+                        };
+                        written = hle_call_guest(
+                            UINT32_C(0x00417EA5), 3, args);
+                        RECOMP_FLAGS_IN();
+                    } else {
+                        uint32_t descriptor_record = 0U;
+                        if (descriptor == UINT32_MAX) {
+                            descriptor_record = UINT32_C(0x00424F18);
+                        } else {
+                            const uint32_t slot =
+                                UINT32_C(0x00919C60) +
+                                ((descriptor >> 5U) * 4U);
+                            if (stack_range(slot, 4U)) {
+                                descriptor_record = MEM32(slot) +
+                                    ((descriptor & 0x1FU) * 8U);
+                            }
+                        }
+
+                        if (stack_range(descriptor_record + 4U, 1U) &&
+                            (MEM8(descriptor_record + 4U) & 0x20U) != 0U) {
+                            const uint32_t mode_args[3] = {
+                                descriptor, 0U, 2U
+                            };
+                            (void)hle_call_guest(
+                                UINT32_C(0x00418052), 3, mode_args);
+                            RECOMP_FLAGS_IN();
+                        }
+                    }
+
+                    if (stack_range(base, 1U)) {
+                        MEM8(base) = (uint8_t)character;
+                    } else {
+                        write_failed = 1;
+                    }
+                    if (written != pending) write_failed = 1;
+                } else {
+                    const uint32_t args[3] = {
+                        descriptor, character_address, 1U
+                    };
+                    const uint32_t written = hle_call_guest(
+                        UINT32_C(0x00417EA5), 3, args);
+                    RECOMP_FLAGS_IN();
+                    if (written != 1U) write_failed = 1;
+                }
+
+                if (write_failed) {
+                    flags = MEM32(stream + 0x0CU) | 0x20U;
+                    MEM32(stream + 0x0CU) = flags;
+                } else {
+                    result = character & 0xFFU;
+                }
+            }
+
+            if (rejected || result == UINT32_MAX) {
+                result = UINT32_MAX;
+            }
+        }
+    }
+
+    g_eax = result;
+    g_ebp = saved_ebp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+
+    _flag_a = result;
+    _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
 
 /*
  * sub_004161D8: emit one character through the CRT stream state. Use the

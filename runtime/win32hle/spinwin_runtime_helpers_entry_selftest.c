@@ -57,6 +57,7 @@ void sub_0041C0A6(void);
 void sub_00415857(void);
 void sub_0041593F(void);
 void sub_00415959(void);
+void sub_00415982(void);
 
 #define GUEST_BASE UINT32_C(0x00400000)
 #define GUEST_BYTES UINT32_C(0x00530000)
@@ -2795,6 +2796,150 @@ static void test_crt_exception_context_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
 static void test_crt_callback_table_runner_and_heap_size(void);
+static void test_crt_stream_flush_character(void)
+{
+    const uint32_t stream = UINT32_C(0x00923B00);
+    const uint32_t base = UINT32_C(0x00923C00);
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+
+    reset_calls();
+    write_u32(stream, base);
+    write_u32(stream + 4U, 6U);
+    write_u32(stream + 8U, base);
+    write_u32(stream + 12U, 0U);
+    write_u32(stream + 16U, 4U);
+    write_u32(stream + 24U, 8U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x41));
+    write_u32(STACK_VA + 8U, stream);
+    sub_00415982();
+    check("CRT stream character writer rejects a stream without write capability",
+          g_eax == UINT32_MAX &&
+          MEM32(stream + 12U) == UINT32_C(0x20) &&
+          call_count == 0U);
+    check("CRT stream rejection keeps the caller stack balanced",
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(stream, base);
+    write_u32(stream + 4U, 6U);
+    write_u32(stream + 8U, base);
+    write_u32(stream + 12U, UINT32_C(0x02));
+    write_u32(stream + 16U, 4U);
+    write_u32(stream + 24U, 8U);
+    mock_stream_write_result = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x42));
+    write_u32(STACK_VA + 8U, stream);
+    g_ebp = UINT32_C(0x00923D00);
+    g_ebx = UINT32_C(0xEEEE1598);
+    g_esi = UINT32_C(0xEEEE1599);
+    g_edi = UINT32_C(0xEEEE159A);
+    sub_00415982();
+    check("CRT unbuffered stream output writes one byte through the low-level writer",
+          g_eax == UINT32_C(0x42) &&
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041A25A) &&
+          calls[0][1] == 1U && calls[0][2] == stream &&
+          calls[1][0] == UINT32_C(0x00417EA5) &&
+          calls[1][1] == 3U &&
+          calls[1][2] == 4U &&
+          calls[1][3] == STACK_VA + 4U &&
+          calls[1][4] == 1U);
+    check("CRT unbuffered output preserves callee-saved registers and cdecl stack",
+          g_ebp == UINT32_C(0x00923D00) &&
+          g_ebx == UINT32_C(0xEEEE1598) &&
+          g_esi == UINT32_C(0xEEEE1599) &&
+          g_edi == UINT32_C(0xEEEE159A) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(stream, base);
+    write_u32(stream + 4U, 6U);
+    write_u32(stream + 8U, base);
+    write_u32(stream + 12U, UINT32_C(0x02));
+    write_u32(stream + 16U, 4U);
+    write_u32(stream + 24U, 8U);
+    mock_stream_write_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x43));
+    write_u32(STACK_VA + 8U, stream);
+    sub_00415982();
+    check("CRT unbuffered short writes set the stream error bit and return EOF",
+          g_eax == UINT32_MAX &&
+          MEM32(stream + 12U) == UINT32_C(0x22) &&
+          calls[1][0] == UINT32_C(0x00417EA5));
+
+    reset_calls();
+    write_u32(stream, base + 3U);
+    write_u32(stream + 4U, 12U);
+    write_u32(stream + 8U, base);
+    write_u32(stream + 12U, UINT32_C(0x10A));
+    write_u32(stream + 16U, 7U);
+    write_u32(stream + 24U, 8U);
+    mock_stream_write_result = 3U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x5A));
+    write_u32(STACK_VA + 8U, stream);
+    sub_00415982();
+    check("CRT buffered output flushes pending bytes before storing the next character",
+          g_eax == UINT32_C(0x5A) &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00417EA5) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == 7U &&
+          calls[0][3] == base &&
+          calls[0][4] == 3U &&
+          MEM8(base) == UINT8_C(0x5A) &&
+          MEM32(stream) == base + 1U &&
+          MEM32(stream + 4U) == 7U &&
+          MEM32(stream + 12U) == UINT32_C(0x10A));
+
+    reset_calls();
+    write_u32(stream, base + 3U);
+    write_u32(stream + 4U, 12U);
+    write_u32(stream + 8U, base);
+    write_u32(stream + 12U, UINT32_C(0x10A));
+    write_u32(stream + 16U, 7U);
+    write_u32(stream + 24U, 8U);
+    mock_stream_write_result = 2U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x5B));
+    write_u32(STACK_VA + 8U, stream);
+    sub_00415982();
+    check("CRT buffered short flushes set the stream error bit",
+          g_eax == UINT32_MAX &&
+          MEM32(stream + 12U) == UINT32_C(0x12A) &&
+          MEM8(base) == UINT8_C(0x5B));
+
+    reset_calls();
+    write_u32(stream, base);
+    write_u32(stream + 4U, 12U);
+    write_u32(stream + 8U, base);
+    write_u32(stream + 12U, UINT32_C(0x10A));
+    write_u32(stream + 16U, UINT32_MAX);
+    write_u32(stream + 24U, 8U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x66));
+    write_u32(STACK_VA + 8U, stream);
+    sub_00415982();
+    check("CRT buffered output accepts an empty buffer without issuing a write",
+          g_eax == UINT32_C(0x66) &&
+          call_count == 0U &&
+          MEM8(base) == UINT8_C(0x66) &&
+          MEM32(stream) == base + 1U &&
+          MEM32(stream + 4U) == 7U);
+
+    g_ebp = saved_ebp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+}
+
+
 static void test_crt_buffered_character_and_repeat_writers(void);
 static void test_crt_variadic_argument_readers(void);
 static void test_crt_bounded_byte_stream_writer(void);
@@ -2865,6 +3010,7 @@ int main(void)
     test_crt_heap_alloc_entry();
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
+    test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
     test_crt_variadic_argument_readers();
     test_crt_bounded_byte_stream_writer();

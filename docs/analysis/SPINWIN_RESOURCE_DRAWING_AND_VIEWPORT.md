@@ -606,3 +606,54 @@ optional callback is null. The conversion-heavy formatter bodies and shared
 stream state machine remain instruction-level implementations rather than
 speculative rewrites.
 
+
+
+# Manifest continuation: entries 551–565
+
+## CRT stream and allocator helpers
+
+- `sub_00415959` is the CRT allocation-size query. It first asks the private
+  allocation-descriptor lookup at `sub_004182D9`; when the pointer belongs to
+  the private allocator, it reads the stored DWORD immediately before the
+  buffer and subtracts the nine-byte allocator header. Otherwise it forwards
+  `HeapSize(process_heap, 0, buffer)` through the import slot
+  `0x0041D0AC`. The readable HLE and both-path regression coverage were
+  already present.
+- `sub_00415982` writes one character to a CRT stream. It validates the
+  stream's write-state flags, resets the write count and buffer cursor when
+  switching into output mode, performs the standard-stream helper check,
+  then either writes the character directly or flushes pending buffered bytes
+  through `sub_00417EA5` before placing the new byte at the start of the
+  buffer. A short write sets the stream error bit `0x20` and returns
+  `0xFFFFFFFF`. This entry now has a readable HLE replacement.
+- New tests cover invalid stream flags, the one-byte unbuffered write,
+  short-write error propagation, buffered flush argument order and cursor
+  reset, and the empty-buffer fast path. Callee-saved registers and cdecl
+  stack cleanup are checked as part of the unbuffered case.
+
+## Shared format-string engine and interior entries
+
+- `sub_00415A97` is the main CRT format-string interpreter. It scans the
+  format bytes, uses the character-classification tables at
+  `0x0041D498` and `0x0041D4B8`, dispatches conversion classes through
+  the jump table at `0x004161B8`, and emits characters or spans through
+  `sub_004161D8`, `sub_0041620D`, and `sub_0041623E`. Numeric conversions
+  call the existing CRT conversion helpers. This large frame-sharing routine
+  remains lifted.
+- `sub_00415AC3`, `sub_00415AEE`, `sub_00415B93`,
+  `sub_00415CC4`, `sub_00415D02`, `sub_00415DAC`,
+  `sub_00415E17`, `sub_00415E97`, `sub_00415EEA`,
+  `sub_00415EF9`, `sub_00415F1D`, and `sub_00415F70` are
+  interior entry addresses into that same formatter control-flow graph.
+  The split C files repeat the common frame and labels, then enter at the
+  selected label; they are not independent self-contained helpers. They
+  therefore remain lifted as shared continuations rather than receiving
+  separate speculative HLE implementations.
+
+## Verification
+
+The new stream-flush selftests assert the buffer layout and state transitions,
+the exact low-level write arguments, the error-bit behavior after short
+writes, and the function's preserved registers and cdecl return convention.
+The format-string engine and its twelve interior entries remain on their
+existing lifted implementation.
