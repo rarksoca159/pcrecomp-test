@@ -1490,3 +1490,179 @@ misses, safe handling of an empty or invalid region table, the low-byte fill
 semantics across aligned and unaligned destinations, byte tails and zero
 length, invalid guest ranges, bounded 12-byte record lookup, missing keys,
 count overflow, callee-saved register preservation, and cdecl stack cleanup.
+
+
+## Next CRT argument, exception, and bitmap helpers: sub_004192F3–sub_00419E35
+
+236. **sub_004192F3 — command-line tokenizer character loop.** Continues
+     whitespace, quote, and escape handling in the active tokenizer frame.
+     This is a continuation of sub_00419230 rather than an independent
+     routine, so it remains instruction-lifted.
+
+237. **sub_0041931C — tokenizer argument-state continuation.** Updates the
+     argument-state flag and rejoins the tokenizer's backslash/quote parser.
+     It remains lifted as a shared-frame continuation.
+
+238. **sub_00419325 — tokenizer escape-run continuation.** Counts backslashes
+     and tests quotation-mark state while sharing the parent tokenizer's
+     input/output pointers. It remains lifted.
+
+239. **sub_0041934F — tokenizer quote-state continuation.** Handles the
+     quoted/unquoted argument transition and falls through to the common
+     tokenizer exit. It remains lifted.
+
+240. **sub_004193BC — tokenizer final output continuation.** Completes the
+     argument pointer/count update and reaches the tokenizer's shared
+     register-restoring epilogue. It remains lifted.
+
+241. **sub_004193E4 — environment block and CRT startup initializer.**
+     Acquires the process environment block, counts its UTF-16 strings,
+     allocates CRT environment storage, creates the descriptor/variable
+     entries, and initializes the three standard descriptors through
+     indirect runtime callbacks. It remains lifted because it spans several
+     allocation/rollback paths and callback-owned state.
+
+242. **sub_004194C1 — environment setup secondary branch.** Continues the
+     parent environment initializer when the second startup mode is active,
+     converts the environment block to its CRT representation, and releases
+     the source block through an indirect callback. It remains lifted as a
+     shared-frame branch.
+
+243. **sub_00419502 — environment source-release continuation.** Calls the
+     environment-block release callback and joins the common initializer
+     epilogue. It remains lifted.
+
+244. **sub_0041950D — environment initialization failure continuation.**
+     Sets EAX to zero and joins the shared restoration of EDI, ESI, EBP,
+     EBX, and the two saved ECX values. It remains lifted.
+
+245. **sub_0041950F — environment initializer common epilogue.** Restores
+     the saved registers and returns to the startup caller. It remains
+     lifted as a shared-frame exit.
+
+246. **sub_00419516 — CRT descriptor-table and standard-handle initializer.**
+     Allocates and initializes the descriptor table, obtains the process
+     startup information, expands storage for the inherited descriptors,
+     populates the standard descriptor records, and invokes the associated
+     operating-system callbacks. It remains lifted because of its callback
+     lifecycle and global descriptor-table mutations.
+
+247. **sub_004196CC — Microsoft C++ exception catch-state matcher.** Checks
+     the exception flags, examines the active try-block/catchable-type
+     metadata, and uses RTTI helper callbacks to identify a matching handler.
+     It remains lifted because it updates the active exception frame and
+     invokes indirect handler callbacks.
+
+248. **sub_004197A4 — CRT invalid-parameter/termination dispatcher.**
+     Consults the process error state at 0x009187EC and the global mode at
+     0x00424D14, then invokes the registered handler and the cleanup helper
+     when applicable. It remains lifted because its behavior depends on
+     indirect callback registration and process-global state.
+
+249. **sub_004197DD — CRT error-message and diagnostic formatter.**
+     Reserves a 0x1A4-byte scratch frame, resolves a message category in
+     the table beginning at 0x00424F20, builds the localized diagnostic
+     string, and dispatches formatting/cleanup through runtime callbacks.
+     It remains lifted because it combines large mutable scratch state,
+     locale helpers, and indirect allocation/output calls.
+
+250. **sub_00419930 — x87 control-word exception-mask wrapper.** Saves the
+     current x87 control word, converts the requested mask through
+     sub_0041997B and sub_00419A0D, installs the resulting control word,
+     and returns the prior exception-mask value. It remains lifted because
+     it coordinates shared x87 state across both converters.
+
+251. **sub_00419965 — x87 exception-mask update wrapper.** Clears the
+     selected pending-status control bit and calls sub_00419930 with the
+     updated mask. It remains lifted as a wrapper around the shared x87
+     control-word state.
+
+252. **sub_0041997B — CRT-to-Win32 floating-point flag converter.** Maps the
+     low exception bits and selected control/status groups into the
+     executable's Win32-style exception mask. This now has readable HLE
+     with per-bit and grouped-bit tests, callee-saved register checks, and
+     cdecl stack verification.
+
+253. **sub_00419A0D — Win32-to-CRT floating-point flag converter.** Performs
+     the reverse mapping for the low exception flags and the 0x100/0x200,
+     0x10000/0x20000, and 0x40000 groups. This now has readable HLE with
+     individual and combined group tests, register preservation, and
+     cdecl stack verification.
+
+254. **sub_00419A96 — locale-dependent multibyte character classifier.**
+     Uses the active code-page table at 0x00424FBC for single-byte
+     characters and calls sub_0041B13E for multibyte conversions, returning
+     the converted character classification. It remains lifted because it
+     depends on the active locale table and conversion callback.
+
+255. **sub_00419B0B — locale multibyte character converter.** Handles
+     single-byte and DBCS input, checks the active locale lead-byte table,
+     and invokes sub_0041B287 for multi-byte conversion. It remains lifted
+     because it uses locale-dependent conversion state and a shared stack
+     frame.
+
+256. **sub_00419BD1 — multibyte conversion epilogue.** Restores EDI, ESI,
+     EBX, and EBP and returns the conversion result from the parent
+     locale-conversion frame. It remains lifted.
+
+257. **sub_00419BD6 — bitmap span/edge test.** Divides the supplied
+     horizontal and vertical coordinates into 32-bit bitmap word and bit
+     positions, tests the selected edge mask, and checks up to three
+     neighboring words. It remains lifted pending explicit bitmap-layout
+     test coverage.
+
+258. **sub_00419C1F — bitmap span update helper.** Computes the word index
+     and bit mask for the supplied coordinate and applies the selected
+     bitmap update through sub_0041B4D6. It remains lifted because the
+     write helper and bitmap frame state are shared.
+
+259. **sub_00419C75 — bitmap scan and range clear helper.** Computes the
+     covered word span, locates the first selected bit, calls the bitmap
+     helpers to adjust the range, and clears the remaining full words.
+     It remains lifted because it depends on the parent bitmap layout and
+     several shared bitmap operations.
+
+260. **sub_00419D01 — fixed three-DWORD copy helper.** Copies exactly
+     twelve bytes from the source argument to the destination argument in
+     forward DWORD order, preserves ESI, and returns source plus twelve.
+     This now has readable HLE with content, return-value, register, and
+     cdecl stack tests.
+
+261. **sub_00419D1C — fixed three-DWORD zero helper.** Clears exactly
+     twelve bytes at the supplied address, preserves EDI, and returns zero.
+     This now has readable HLE with surrounding-byte, return-value,
+     register, and cdecl stack tests.
+
+262. **sub_00419D28 — three-DWORD zero predicate.** Returns one only when
+     all three DWORDs at the supplied address are zero. This now has readable
+     HLE with zero, nonzero-middle, nonzero-final, invalid-range, and
+     cdecl stack tests.
+
+263. **sub_00419D43 — bitmap bit-range merge helper.** Builds a mask from
+     the starting bit and word offset, updates three words in the target
+     map, and copies/clears the adjacent word span as required. It remains
+     lifted because its coordinate and bitmap-boundary state span a larger
+     frame.
+
+264. **sub_00419DD0 — packed pixel/bitmap region converter.** Examines the
+     descriptor's format flags, validates its three-DWORD state, computes
+     bitmap extents, and dispatches the edge and interior operations through
+     sub_00419C75 and related helpers. It remains lifted because the
+     operation coordinates multiple bitmap transformations in one frame.
+
+265. **sub_00419E35 — bitmap row-mask continuation.** Builds the final
+     row mask from the active range and writes the accumulated bits through
+     the parent region-conversion frame. It remains lifted as a continuation.
+
+For this batch, five entries now have readable HLE replacements:
+sub_0041997B, sub_00419A0D, sub_00419D01, sub_00419D1C, and
+sub_00419D28. The other twenty-five remain instruction-lifted, including
+tokenizer/locale continuations, process startup and exception dispatch,
+and bitmap/descriptor operations.
+
+## CRT floating-point flag and fixed-width memory helper tests
+
+The new tests cover the CRT/Win32 floating-point mask mappings for each
+relevant low bit and grouped field, fixed 12-byte forward copy behavior,
+exact three-DWORD zeroing, the three-DWORD zero predicate, preserved
+callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.

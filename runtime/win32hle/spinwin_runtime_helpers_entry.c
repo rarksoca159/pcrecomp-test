@@ -6995,3 +6995,213 @@ void sub_00419043(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* sub_0041997B: translate the CRT floating-point status flags to Win32 bits. */
+void sub_0041997B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t input = 0U, result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041997B));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        input = MEM32(entry_esp + 4U);
+        g_ebx = input;
+
+        if ((input & 0x01U) != 0U) result |= 0x10U;
+        if ((input & 0x04U) != 0U) result |= 0x08U;
+        if ((input & 0x08U) != 0U) result |= 0x04U;
+        if ((input & 0x10U) != 0U) result |= 0x02U;
+        if ((input & 0x20U) != 0U) result |= 0x01U;
+        if ((input & 0x02U) != 0U) result |= 0x00080000U;
+
+        switch (input & 0x0C00U) {
+        case 0x0400U: result |= 0x00000100U; break;
+        case 0x0800U: result |= 0x00000200U; break;
+        case 0x0C00U: result |= 0x00000300U; break;
+        default: break;
+        }
+
+        result |= ((input & 0x0300U) == 0x0200U)
+            ? 0x00010000U : 0x00020000U;
+        if ((input & 0x00001000U) != 0U)
+            result |= 0x00040000U;
+
+        g_ecx = input & 0x0300U;
+        g_edx = input & 0x0C00U;
+    }
+
+    _flag_a = result;
+    _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    g_eax = result;
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_edi = saved_edi;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00419A0D: translate Win32 floating-point status bits back to CRT flags. */
+void sub_00419A0D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t input = 0U, result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419A0D));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        input = MEM32(entry_esp + 4U);
+        g_ebx = input;
+
+        if ((input & 0x10U) != 0U) result |= 0x01U;
+        if ((input & 0x08U) != 0U) result |= 0x04U;
+        if ((input & 0x04U) != 0U) result |= 0x08U;
+        if ((input & 0x02U) != 0U) result |= 0x10U;
+        if ((input & 0x01U) != 0U) result |= 0x20U;
+        if ((input & 0x00080000U) != 0U) result |= 0x02U;
+
+        switch (input & 0x0300U) {
+        case 0x0100U: result |= 0x00000400U; break;
+        case 0x0200U: result |= 0x00000800U; break;
+        case 0x0300U: result |= 0x00000C00U; break;
+        default: break;
+        }
+
+        if ((input & 0x00030000U) != 0U) {
+            result |= ((input & 0x00030000U) == 0x00010000U)
+                ? 0x00000200U : 0x00000300U;
+        }
+        if ((input & 0x00040000U) != 0U)
+            result |= 0x00001000U;
+
+        g_ecx = input & 0x00030000U;
+        g_edx = input & 0x00000300U;
+    }
+
+    _flag_a = result;
+    _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    g_eax = result;
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00419D01: copy exactly three DWORDs from source to destination. */
+void sub_00419D01(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t destination = 0U, source = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419D01));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        destination = MEM32(entry_esp + 4U);
+        source = MEM32(entry_esp + 8U);
+        if (stack_range(destination, 12U) && stack_range(source, 12U)) {
+            for (uint32_t offset = 0U; offset < 12U; offset += 4U) {
+                const uint32_t value = MEM32(source + offset);
+                g_esi = value;
+                MEM32(destination + offset) = value;
+            }
+            g_eax = source + 12U;
+            _flag_a = 0U;
+            _flag_b = 1U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00419D1C: clear exactly three DWORDs and return zero. */
+void sub_00419D1C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419D1C));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t destination = MEM32(entry_esp + 4U);
+        if (stack_range(destination, 12U)) {
+            memset(hle_ptr(destination), 0, 12U);
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = 0U;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00419D28: return one only when all three DWORDs are zero. */
+void sub_00419D28(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419D28));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t source = MEM32(entry_esp + 4U);
+        if (stack_range(source, 12U)) {
+            result = (MEM32(source) == 0U &&
+                      MEM32(source + 4U) == 0U &&
+                      MEM32(source + 8U) == 0U) ? 1U : 0U;
+            _flag_a = result;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

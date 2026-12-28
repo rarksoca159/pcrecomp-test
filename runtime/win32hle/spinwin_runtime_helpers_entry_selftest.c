@@ -32,6 +32,11 @@ void sub_00417B70(void);
 void sub_004182D9(void);
 void sub_00418DE0(void);
 void sub_00419043(void);
+void sub_0041997B(void);
+void sub_00419A0D(void);
+void sub_00419D01(void);
+void sub_00419D1C(void);
+void sub_00419D28(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -2526,6 +2531,8 @@ static void test_crt_stream_memory_move(void);
 static void test_crt_region_table_lookup(void);
 static void test_crt_memory_fill(void);
 static void test_crt_runtime_key_lookup(void);
+static void test_crt_status_flag_converters(void);
+static void test_crt_three_dword_memory_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
@@ -2583,6 +2590,8 @@ int main(void)
     test_crt_region_table_lookup();
     test_crt_memory_fill();
     test_crt_runtime_key_lookup();
+    test_crt_status_flag_converters();
+    test_crt_three_dword_memory_helpers();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -4540,4 +4549,130 @@ static void test_crt_runtime_key_lookup(void)
 
     write_u32(count_va, old_count);
     g_esi = old_esi;
+}
+
+
+static void test_crt_status_flag_converters(void)
+{
+    static const struct { uint32_t input, expected; } to_win32[] = {
+        {0x00000000U, 0x00020000U},
+        {0x00000001U, 0x00020010U},
+        {0x00000002U, 0x000A0000U},
+        {0x00000004U, 0x00020008U},
+        {0x00000008U, 0x00020004U},
+        {0x00000010U, 0x00020002U},
+        {0x00000020U, 0x00020001U},
+        {0x00000100U, 0x00020000U},
+        {0x00000200U, 0x00010000U},
+        {0x00000300U, 0x00020000U},
+        {0x00000400U, 0x00020100U},
+        {0x00000800U, 0x00020200U},
+        {0x00000C00U, 0x00020300U},
+        {0x00001000U, 0x00060000U}
+    };
+    static const struct { uint32_t input, expected; } to_crt[] = {
+        {0x00000000U, 0x00000000U},
+        {0x00000001U, 0x00000020U},
+        {0x00000002U, 0x00000010U},
+        {0x00000004U, 0x00000008U},
+        {0x00000008U, 0x00000004U},
+        {0x00000010U, 0x00000001U},
+        {0x00080000U, 0x00000002U},
+        {0x00000100U, 0x00000400U},
+        {0x00000200U, 0x00000800U},
+        {0x00000300U, 0x00000C00U},
+        {0x00010000U, 0x00000200U},
+        {0x00020000U, 0x00000300U},
+        {0x00030000U, 0x00000300U},
+        {0x00040000U, 0x00001000U}
+    };
+
+    for (size_t i = 0U; i < sizeof to_win32 / sizeof to_win32[0]; ++i) {
+        prepare_stack();
+        write_u32(STACK_VA + 4U, to_win32[i].input);
+        sub_0041997B();
+        check("0x41997B converts CRT floating-point flags to Win32 mask",
+              g_eax == to_win32[i].expected && g_esp == STACK_VA + 4U);
+    }
+
+    for (size_t i = 0U; i < sizeof to_crt / sizeof to_crt[0]; ++i) {
+        prepare_stack();
+        write_u32(STACK_VA + 4U, to_crt[i].input);
+        sub_00419A0D();
+        check("0x419A0D converts Win32 floating-point flags to CRT mask",
+              g_eax == to_crt[i].expected && g_esp == STACK_VA + 4U);
+    }
+}
+
+
+static void test_crt_three_dword_memory_helpers(void)
+{
+    const uint32_t source = UINT32_C(0x00923000);
+    const uint32_t destination = UINT32_C(0x00923040);
+    const uint32_t zero_target = UINT32_C(0x00923080);
+    const uint32_t old_esi = g_esi;
+    const uint32_t old_edi = g_edi;
+
+    write_u32(source, UINT32_C(0x11223344));
+    write_u32(source + 4U, UINT32_C(0x55667788));
+    write_u32(source + 8U, UINT32_C(0x99AABBCC));
+    write_u32(destination, 0U);
+    write_u32(destination + 4U, 0U);
+    write_u32(destination + 8U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, source);
+    g_esi = UINT32_C(0xA1B2C3D4);
+    sub_00419D01();
+    check("0x419D01 copies exactly three DWORDs",
+          MEM32(destination) == UINT32_C(0x11223344) &&
+          MEM32(destination + 4U) == UINT32_C(0x55667788) &&
+          MEM32(destination + 8U) == UINT32_C(0x99AABBCC));
+    check("0x419D01 preserves ESI and returns source plus twelve bytes",
+          g_esi == UINT32_C(0xA1B2C3D4) &&
+          g_eax == source + 12U && g_esp == STACK_VA + 4U);
+
+    memset(guest_ptr(zero_target), 0xA5, 16U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, zero_target);
+    g_edi = UINT32_C(0xD4C3B2A1);
+    sub_00419D1C();
+    check("0x419D1C clears exactly three DWORDs",
+          MEM32(zero_target) == 0U &&
+          MEM32(zero_target + 4U) == 0U &&
+          MEM32(zero_target + 8U) == 0U &&
+          MEM32(zero_target + 12U) == UINT32_C(0xA5A5A5A5));
+    check("0x419D1C preserves EDI and returns zero",
+          g_edi == UINT32_C(0xD4C3B2A1) &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, zero_target);
+    sub_00419D28();
+    check("0x419D28 recognizes three zero DWORDs",
+          g_eax == 1U && g_esp == STACK_VA + 4U);
+
+    write_u32(zero_target + 4U, 1U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, zero_target);
+    sub_00419D28();
+    check("0x419D28 rejects a nonzero middle DWORD",
+          g_eax == 0U);
+
+    write_u32(zero_target + 4U, 0U);
+    write_u32(zero_target + 8U, UINT32_C(0xFFFFFFFF));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, zero_target);
+    sub_00419D28();
+    check("0x419D28 rejects a nonzero final DWORD",
+          g_eax == 0U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_MAX - 3U);
+    sub_00419D28();
+    check("0x419D28 rejects an invalid guest range safely",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    g_esi = old_esi;
+    g_edi = old_edi;
 }
