@@ -2421,11 +2421,13 @@ loop rather than returned to an independent caller.
 
 384. **sub_0041B9EF — shared parse completion and end-pointer store.**
      Writes the final EDI cursor through the caller's end-pointer at
-     [EBP+0x0C]. If the parser's conversion-mode local is clear, it
-     selects the zero-result path at 0x0041BAD7. Otherwise it applies
-     the 24-digit retention/adjustment path when the digit count
-     exceeds 24, then dispatches to decimal normalization at
-     0x0041BA1E. It remains inside the owning parser frame.
+     [EBP+0x0C]. If the parser-state local at [EBP-0x10] is clear,
+     it selects the zero-result path at 0x0041BAD7. Otherwise, if the
+     digit count exceeds 24, it checks byte [EBP-0x45] against 5,
+     increments that byte when the threshold is met, clamps the count
+     to 24, and adjusts the tail pointer and decimal scale before
+     dispatching to normalization at 0x0041BA1E. It remains inside the
+     owning parser frame.
 
 385. **sub_0041BA1E — digit-count check and normalization dispatch.**
      Checks the local digit count [EBP-4]. An empty digit buffer goes
@@ -2449,7 +2451,7 @@ loop rather than returned to an independent caller.
      the supported range. This label is not a separate callable helper.
 
 No standalone HLE entries or isolated self-tests were added for manifest
-entries 806–850 (documentation entries 342–385). All 45 labels belong to
+entries 806–850 (documentation entries 342–386). All 45 labels belong to
 the same parser state machine. The existing instruction-lifted flow
 remains the behavior-preserving implementation until an end-to-end
 replacement can cover the complete syntax and conversion contract.
