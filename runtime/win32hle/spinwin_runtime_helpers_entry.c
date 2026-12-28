@@ -7205,3 +7205,231 @@ void sub_00419D28(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* Return the byte count, including NUL, for a bounded guest C string. */
+static int spinwin_guest_c_string_length(uint32_t address, uint32_t *byte_count)
+{
+    uint64_t cursor = address;
+    uint64_t length = 0U;
+
+    if (address == 0U || byte_count == NULL)
+        return 0;
+
+    for (;;) {
+        if (cursor > UINT32_MAX ||
+            !stack_range((uint32_t)cursor, 1U))
+            return 0;
+
+        if (MEM8((uint32_t)cursor) == 0U) {
+            if (length >= UINT32_MAX)
+                return 0;
+            *byte_count = (uint32_t)(length + 1U);
+            return 1;
+        }
+
+        ++cursor;
+        ++length;
+    }
+}
+
+/* sub_00419FD0: forward-copy a NUL-terminated string; return destination. */
+void sub_00419FD0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419FD0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t destination = MEM32(entry_esp + 4U);
+        const uint32_t source = MEM32(entry_esp + 8U);
+        uint32_t byte_count = 0U;
+
+        if (spinwin_guest_c_string_length(source, &byte_count) &&
+            stack_range(source, byte_count) &&
+            stack_range(destination, byte_count)) {
+            for (uint32_t i = 0U; i < byte_count; ++i) {
+                const uint8_t value = MEM8(source + i);
+                MEM8(destination + i) = value;
+                g_edx = value;
+            }
+            g_ecx = source + byte_count;
+            result = destination;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00419FE0: append a NUL-terminated string; return destination. */
+void sub_00419FE0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419FE0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t destination = MEM32(entry_esp + 4U);
+        const uint32_t source = MEM32(entry_esp + 8U);
+        uint32_t destination_bytes = 0U;
+        uint32_t source_bytes = 0U;
+
+        if (spinwin_guest_c_string_length(destination, &destination_bytes) &&
+            spinwin_guest_c_string_length(source, &source_bytes)) {
+            const uint64_t append_offset = (uint64_t)destination_bytes - 1U;
+            const uint64_t total_bytes = append_offset + source_bytes;
+            if (total_bytes <= UINT32_MAX &&
+                (uint64_t)destination + total_bytes <= UINT64_C(0x100000000) &&
+                stack_range(source, source_bytes) &&
+                stack_range(destination, (uint32_t)total_bytes)) {
+                const uint32_t append_at =
+                    destination + (uint32_t)append_offset;
+                for (uint32_t i = 0U; i < source_bytes; ++i) {
+                    const uint8_t value = MEM8(source + i);
+                    MEM8(append_at + i) = value;
+                    g_edx = value;
+                }
+                g_ecx = source + source_bytes;
+                result = destination;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        }
+    }
+
+    g_eax = result;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* Resolve the 8-byte allocator record for a page in the 32-page region table. */
+static uint32_t spinwin_allocator_page_record(uint32_t page_index)
+{
+    const uint64_t table_entry =
+        UINT64_C(0x00919C60) + (uint64_t)(page_index >> 5) * 4U;
+    if (table_entry > UINT32_MAX ||
+        !stack_range((uint32_t)table_entry, 4U))
+        return 0U;
+
+    const uint32_t region = MEM32((uint32_t)table_entry);
+    const uint64_t record =
+        (uint64_t)region + (uint64_t)(page_index & 31U) * 8U;
+    if (region == 0U || record > UINT32_MAX ||
+        !stack_range((uint32_t)record, 8U))
+        return 0U;
+
+    return (uint32_t)record;
+}
+
+/* sub_0041A29E: return the selected page record's 0x40 flag, or zero. */
+void sub_0041A29E(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041A29E));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t page_index = MEM32(entry_esp + 4U);
+        const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        _flag_a = page_index;
+        _flag_b = page_count;
+        _cf = (uint32_t)(page_index < page_count);
+        _flag_k = FK_CMP;
+        if (page_index < page_count) {
+            const uint32_t record =
+                spinwin_allocator_page_record(page_index);
+            if (record != 0U) {
+                const uint32_t flags = MEM8(record + 4U);
+                result = flags & 0x40U;
+                g_ecx = record;
+                _flag_a = flags << 24;
+                _flag_b = 0x40U << 24;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
+            }
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A6C2: return an allocated page's backing address or report error 9. */
+void sub_0041A6C2(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX;
+    int found = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A6C2));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t page_index = MEM32(entry_esp + 4U);
+        const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        _flag_a = page_index;
+        _flag_b = page_count;
+        _cf = (uint32_t)(page_index < page_count);
+        _flag_k = FK_CMP;
+
+        if (page_index < page_count) {
+            const uint32_t record =
+                spinwin_allocator_page_record(page_index);
+            if (record != 0U) {
+                const uint32_t flags = MEM8(record + 4U);
+                g_ecx = record;
+                _flag_a = flags << 24;
+                _flag_b = 1U << 24;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
+                if ((flags & 1U) != 0U) {
+                    result = MEM32(record);
+                    found = 1;
+                }
+            }
+        }
+    }
+
+    if (!found) {
+        if (stack_range(UINT32_C(0x00918804), 4U))
+            MEM32(UINT32_C(0x00918804)) = 0U;
+        if (stack_range(UINT32_C(0x00918800), 4U))
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        result = UINT32_MAX;
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

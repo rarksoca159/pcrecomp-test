@@ -1666,3 +1666,180 @@ The new tests cover the CRT/Win32 floating-point mask mappings for each
 relevant low bit and grouped field, fixed 12-byte forward copy behavior,
 exact three-DWORD zeroing, the three-DWORD zero predicate, preserved
 callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
+
+
+## CRT string, locale, and allocator-page helpers: sub_00419E37–sub_0041A756
+
+266. **sub_00419E37 — packed bitmap-mask continuation.** Starts in the
+     active descriptor frame, adjusts the selected edge mask, and joins the
+     common mask-write/restore path. It remains lifted as a continuation of
+     the preceding bitmap-region converter.
+
+267. **sub_00419EFE — packed bitmap-mask builder continuation.** Completes
+     the shifted edge mask and writes either one or two DWORDs to the caller's
+     output record according to the active bit width. It remains lifted
+     because it shares the descriptor frame and local mask state.
+
+268. **sub_00419F37 — bitmap-mask common epilogue.** Restores EDI, ESI, EBX,
+     and EBP, then returns through the parent descriptor frame. It remains
+     lifted as a shared epilogue.
+
+269. **sub_00419F3C — fixed bitmap-descriptor wrapper.** Calls
+     sub_00419DD0 with the descriptor constant at 0x004251C8 and forwards
+     its two input values. It remains lifted as a wrapper around the shared
+     descriptor converter.
+
+270. **sub_00419F52 — alternate bitmap-descriptor wrapper.** Calls
+     sub_00419DD0 with the descriptor constant at 0x004251E0. It remains
+     lifted for the same shared converter dependency.
+
+271. **sub_00419F68 — descriptor conversion/initialization wrapper.**
+     Builds a temporary three-DWORD result through sub_0041B677, then
+     forwards it through sub_00419F3C. It remains lifted because its
+     conversion helper and temporary output frame are coupled.
+
+272. **sub_00419F95 — alternate descriptor conversion wrapper.** Uses
+     sub_0041B677 and then sub_00419F52 to initialize the alternate bitmap
+     descriptor. It remains lifted as a stateful wrapper.
+
+273. **sub_00419FD0 — CRT strcpy helper.** Copies the source C string,
+     including its terminating NUL, into the destination and returns the
+     original destination pointer. This now has readable HLE with bounded
+     guest-memory validation, unaligned-string, empty-string, invalid-source,
+     terminator, register-preservation, and cdecl stack tests.
+
+274. **sub_00419FE0 — CRT strcat helper.** Finds the destination terminator,
+     appends the source C string including its NUL, and returns the original
+     destination pointer. This now has readable HLE with bounded validation,
+     append/empty-source, unterminated-destination, terminator, register, and
+     cdecl stack tests.
+
+275. **sub_0041A041 — shared string-copy alignment continuation.** Handles
+     the leading unaligned bytes before entering the word-at-a-time copy
+     path used by the string routines. It remains lifted as a shared basic
+     block.
+
+276. **sub_0041A061 — aligned string-copy word continuation.** Writes a
+     four-byte word and advances the destination before the next scan. It
+     remains lifted as a shared copy-loop block.
+
+277. **sub_0041A066 — word-at-a-time NUL-byte detector.** Uses the
+     0x7EFEFEFF/0x81010100 test to locate a zero byte within a DWORD and
+     enters the appropriate byte/word tail. It remains lifted as shared
+     string-loop code.
+
+278. **sub_0041A0C0 — decimal text conversion helper.** Creates a
+     NUL-terminated numeric text buffer, applies leading-zero/sign handling,
+     and delegates digit-count and conversion work to the common string
+     helpers. It remains lifted because the output and locale state are
+     supplied by its caller.
+
+279. **sub_0041A137 — runtime numeric-information initializer.** Converts
+     the supplied extended-precision value through sub_0041A19B, passes
+     the resulting fields to sub_0041BB48, and stores the resulting numeric
+     information in globals at 0x009189A0–0x009189AC. It remains lifted.
+
+280. **sub_0041A19B — 80-bit extended-float record converter.** Reads the
+     sign, exponent, and 64-bit significand from a ten-byte extended
+     floating-point value, normalizes the significand, and writes the
+     converted sign/exponent and high/low words to the output record. It
+     remains lifted because of its bit-normalization loop and caller-owned
+     output structure.
+
+281. **sub_0041A251 — CRT initialization selector.** Calls the shared
+     initializer sub_0041535A with mode value 2, then returns. It remains
+     lifted as an entry-specific initialization wrapper.
+
+282. **sub_0041A25A — CRT buffer/descriptor initializer.** Increments the
+     stream allocation counter, requests a 0x1000-byte buffer, and updates
+     the descriptor's buffer pointer, mode flags, and capacity according
+     to allocation success. It remains lifted because allocation results
+     drive object-state changes.
+
+283. **sub_0041A29E — allocator page-flag query.** Maps a page index through
+     the 32-entry region table and returns the record's 0x40 flag, or zero
+     when the index/table entry is unavailable. This now has readable HLE
+     with region-boundary, out-of-range, invalid-table, and cdecl tests.
+
+284. **sub_0041A2C4 — allocator region-table initializer.** Chooses a
+     minimum table capacity, allocates the page-pointer table, fills its
+     entries from the region metadata, and marks unavailable entries. It
+     remains lifted because its allocation/retry callbacks and global table
+     replacement are coupled.
+
+285. **sub_0041A369 — allocator cleanup dispatcher.** Calls the common
+     cleanup entry and, when the cleanup state requests it, enters the
+     page/region cleanup loop at 0x0041BDDB. It remains lifted because the
+     continuation releases resource records through callbacks.
+
+286. **sub_0041A37D — locale narrow-character conversion helper.** Uses the
+     direct one-byte path when multibyte conversion is inactive; otherwise
+     dispatches the character conversion through the configured code-page
+     callback and updates the conversion error global. It remains lifted.
+
+287. **sub_0041A3F0 — 64-bit integer division helper.** Handles the
+     zero-high-word divisor path with two 32-bit divides and uses a
+     normalized long-division path for a full-width divisor. It returns
+     the quotient in EDX:EAX and uses 16-byte argument cleanup. It remains
+     lifted pending exact divide-by-zero and overflow behavior tests.
+
+288. **sub_0041A460 — companion 64-bit division/remainder helper.** Uses
+     a fast path for a zero high divisor word and a normalized multiword
+     path with quotient correction for a full-width divisor. It remains
+     lifted because its full-width result semantics and edge conditions
+     need dedicated arithmetic coverage.
+
+289. **sub_0041A4D5 — CRT error-code mapper.** Searches the fixed
+     8-byte error translation table at 0x00425480 and writes the selected
+     runtime error category to 0x00918800, retaining the requested code
+     at 0x00918804. It remains lifted pending table-derived mapping tests.
+
+290. **sub_0041A53C — allocator region-record lookup/grower.** Scans the
+     region records in eight-byte increments, marks a reusable slot, and
+     grows/initializes a 0x100-byte record block when no free slot exists.
+     It remains lifted because it allocates and mutates region bookkeeping.
+
+291. **sub_0041A5D1 — allocator page-record update helper.** Validates the
+     page index, resolves its 8-byte record through the region table, and
+     stores the supplied value when the slot is in the expected free state.
+     Selected special indices trigger an indirect runtime callback. It
+     remains lifted because of the callback and shared allocator globals.
+
+292. **sub_0041A648 — allocator page-record release helper.** Validates
+     the page and record flags, invokes the optional release callback for
+     selected indices, marks the record's value as 0xFFFFFFFF, and returns
+     zero. It remains lifted because it modifies the allocator's active
+     page state and can invoke runtime callbacks.
+
+293. **sub_0041A6C2 — allocator page-backing lookup.** Resolves the page
+     record and returns its backing address only when the record's
+     allocation flag is set; otherwise it writes error category 9 and
+     returns -1. This now has readable HLE with first/next-region lookups,
+     missing-flag, out-of-range, invalid-table, error-state, and cdecl tests.
+
+294. **sub_0041A6FF — allocator page allocation dispatcher.** Checks the
+     page record, obtains its backing address through sub_0041A6C2, and
+     calls the allocation/registration callback with rollback handling.
+     It remains lifted because the callback and global error state are
+     interdependent.
+
+295. **sub_0041A756 — extended-precision numeric conversion routine.**
+     Decomposes sign/exponent and significand fields, handles special
+     exponent/mantissa cases, and builds a formatted numeric result through
+     its working buffer. It remains lifted pending numeric edge-case tests.
+
+For this batch, four entries now have readable HLE replacements:
+sub_00419FD0, sub_00419FE0, sub_0041A29E, and sub_0041A6C2. The other
+twenty-six remain instruction-lifted, including descriptor/bitmap
+continuations, locale and extended-float conversion, stateful allocator
+initialization/cleanup, and indirect callback paths.
+
+## CRT string and allocator page-helper tests
+
+The new tests cover forward string copy and append, unaligned buffers,
+empty strings, NUL terminators, invalid unterminated source/destination
+ranges, unchanged guard bytes, callee-saved register preservation, and cdecl
+stack cleanup. Allocator tests cover page indices on both sides of a
+32-record region boundary, the 0x40 metadata flag, backing-address lookup,
+missing allocation flags, invalid region pointers, out-of-range indices,
+error-category updates, and cdecl stack behavior.

@@ -37,6 +37,10 @@ void sub_00419A0D(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
+void sub_00419FD0(void);
+void sub_00419FE0(void);
+void sub_0041A29E(void);
+void sub_0041A6C2(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -2533,6 +2537,7 @@ static void test_crt_memory_fill(void);
 static void test_crt_runtime_key_lookup(void);
 static void test_crt_status_flag_converters(void);
 static void test_crt_three_dword_memory_helpers(void);
+static void test_crt_string_copy_and_allocator_page_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
@@ -2592,6 +2597,7 @@ int main(void)
     test_crt_runtime_key_lookup();
     test_crt_status_flag_converters();
     test_crt_three_dword_memory_helpers();
+    test_crt_string_copy_and_allocator_page_helpers();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -4675,4 +4681,207 @@ static void test_crt_three_dword_memory_helpers(void)
 
     g_esi = old_esi;
     g_edi = old_edi;
+}
+
+
+static void test_crt_string_copy_and_allocator_page_helpers(void)
+{
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+
+    /* strcpy: unaligned source/destination, terminator, return and registers. */
+    {
+        const uint32_t destination = UINT32_C(0x00921003);
+        const uint32_t source = UINT32_C(0x00921101);
+        static const char value[] = "Spin & Win CRT strings";
+        memset(guest_ptr(destination - 1U), 0xCC, 40U);
+        memcpy(guest_ptr(source), value, sizeof value);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        g_edi = UINT32_C(0x13572468);
+        g_ebx = UINT32_C(0x24681357);
+        g_esi = UINT32_C(0x89ABCDEF);
+        sub_00419FD0();
+        check("0x419FD0 copies the full string including its NUL",
+              memcmp(guest_ptr(destination), value, sizeof value) == 0 &&
+              guest_ptr(destination - 1U)[0] == 0xCCU &&
+              guest_ptr(destination + sizeof value)[0] == 0xCCU);
+        check("0x419FD0 returns destination, preserves nonvolatile registers and cdecl stack",
+              g_eax == destination && g_edi == UINT32_C(0x13572468) &&
+              g_ebx == UINT32_C(0x24681357) &&
+              g_esi == UINT32_C(0x89ABCDEF) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* Empty and unterminated source handling. */
+    {
+        const uint32_t destination = UINT32_C(0x00921180);
+        const uint32_t source = UINT32_C(0x009211C0);
+        guest_ptr(destination)[0] = 0xA5U;
+        guest_ptr(source)[0] = 0U;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        sub_00419FD0();
+        check("0x419FD0 copies an empty string as a single NUL byte",
+              g_eax == destination && guest_ptr(destination)[0] == 0U);
+
+        const uint32_t bad_source =
+            GUEST_BASE + GUEST_BYTES - 3U;
+        memset(guest_ptr(bad_source), 'Q', 3U);
+        memcpy(guest_ptr(destination), "keep", 5U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, bad_source);
+        sub_00419FD0();
+        check("0x419FD0 rejects an unterminated source without partial writes",
+              g_eax == 0U && memcmp(guest_ptr(destination), "keep", 5U) == 0);
+    }
+
+    /* strcat: append at the original terminator and preserve the caller state. */
+    {
+        const uint32_t destination = UINT32_C(0x00921203);
+        const uint32_t source = UINT32_C(0x00921301);
+        static const char expected[] = "prefix tail";
+        memset(guest_ptr(destination), 0xCC, 32U);
+        memcpy(guest_ptr(destination), "prefix", 7U);
+        memcpy(guest_ptr(source), " tail", 6U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        g_edi = UINT32_C(0x10293847);
+        g_ebx = UINT32_C(0x56473829);
+        g_esi = UINT32_C(0xA5A55A5A);
+        sub_00419FE0();
+        check("0x419FE0 appends source over the old NUL and keeps the new terminator",
+              memcmp(guest_ptr(destination), expected, sizeof expected) == 0 &&
+              guest_ptr(destination + sizeof expected)[0] == 0xCCU);
+        check("0x419FE0 returns the original destination and preserves registers/stack",
+              g_eax == destination && g_edi == UINT32_C(0x10293847) &&
+              g_ebx == UINT32_C(0x56473829) &&
+              g_esi == UINT32_C(0xA5A55A5A) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* An empty source is a no-op; unterminated destination fails safely. */
+    {
+        const uint32_t destination = UINT32_C(0x00921380);
+        const uint32_t source = UINT32_C(0x009213C0);
+        memcpy(guest_ptr(destination), "unchanged", 10U);
+        guest_ptr(source)[0] = 0U;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        sub_00419FE0();
+        check("0x419FE0 leaves a destination unchanged for an empty source",
+              g_eax == destination &&
+              memcmp(guest_ptr(destination), "unchanged", 10U) == 0);
+
+        const uint32_t bad_destination =
+            GUEST_BASE + GUEST_BYTES - 4U;
+        memset(guest_ptr(bad_destination), 'D', 4U);
+        memcpy(guest_ptr(source), "!", 2U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, bad_destination);
+        write_u32(STACK_VA + 8U, source);
+        sub_00419FE0();
+        check("0x419FE0 rejects an unterminated destination without writing",
+              g_eax == 0U &&
+              memcmp(guest_ptr(bad_destination), "DDDD", 4U) == 0);
+    }
+
+    /* The allocator page table has 32 eight-byte records per region. */
+    {
+        const uint32_t page_table = UINT32_C(0x00919C60);
+        const uint32_t page_count_va = UINT32_C(0x00919D60);
+        const uint32_t error_va = UINT32_C(0x00918800);
+        const uint32_t request_va = UINT32_C(0x00918804);
+        const uint32_t region_a = UINT32_C(0x00924000);
+        const uint32_t region_b = UINT32_C(0x00924200);
+        const uint32_t old_count = MEM32(page_count_va);
+        const uint32_t old_region_a = MEM32(page_table);
+        const uint32_t old_region_b = MEM32(page_table + 4U);
+        const uint32_t old_error = MEM32(error_va);
+        const uint32_t old_request = MEM32(request_va);
+
+        write_u32(page_count_va, 65U);
+        write_u32(page_table, region_a);
+        write_u32(page_table + 4U, region_b);
+        write_u32(region_a + 4U, 0x41U);
+        write_u32(region_a + 31U * 8U + 4U, 0x40U);
+        write_u32(region_a + 2U * 8U, UINT32_C(0x00926000));
+        write_u32(region_a + 2U * 8U + 4U, 1U);
+        write_u32(region_a + 3U * 8U, UINT32_C(0x00926100));
+        write_u32(region_a + 3U * 8U + 4U, 0U);
+        write_u32(region_b, UINT32_C(0x00927000));
+        write_u32(region_b + 4U, 1U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 0U);
+        sub_0041A29E();
+        check("0x41A29E returns the 0x40 flag from page zero",
+              g_eax == 0x40U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 31U);
+        sub_0041A29E();
+        check("0x41A29E indexes the final record in a 32-page region",
+              g_eax == 0x40U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 32U);
+        sub_0041A29E();
+        check("0x41A29E advances to the next region for page 32",
+              g_eax == 0U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 65U);
+        sub_0041A29E();
+        check("0x41A29E returns zero at the page-count boundary",
+              g_eax == 0U);
+        write_u32(page_table, UINT32_MAX);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 0U);
+        sub_0041A29E();
+        check("0x41A29E safely rejects an invalid region pointer",
+              g_eax == 0U);
+        write_u32(page_table, region_a);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 2U);
+        sub_0041A6C2();
+        check("0x41A6C2 returns the backing address for an allocated page",
+              g_eax == UINT32_C(0x00926000));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 32U);
+        sub_0041A6C2();
+        check("0x41A6C2 resolves an allocated page in the next region",
+              g_eax == UINT32_C(0x00927000));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 3U);
+        sub_0041A6C2();
+        check("0x41A6C2 reports error 9 for a page without the allocation flag",
+              g_eax == UINT32_MAX && MEM32(error_va) == 9U &&
+              MEM32(request_va) == 0U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 65U);
+        sub_0041A6C2();
+        check("0x41A6C2 reports error 9 for an out-of-range page",
+              g_eax == UINT32_MAX && MEM32(error_va) == 9U);
+        write_u32(page_table, UINT32_MAX);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 2U);
+        sub_0041A6C2();
+        check("0x41A6C2 safely rejects an invalid region table entry",
+              g_eax == UINT32_MAX && MEM32(error_va) == 9U);
+
+        write_u32(page_count_va, old_count);
+        write_u32(page_table, old_region_a);
+        write_u32(page_table + 4U, old_region_b);
+        write_u32(error_va, old_error);
+        write_u32(request_va, old_request);
+    }
+
+    g_edi = saved_edi;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
 }
