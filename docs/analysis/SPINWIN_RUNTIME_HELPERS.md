@@ -2644,11 +2644,13 @@ batch.
      implementation and tests for ASCII folding, ordering, prefix
      strings, high-bit bytes, locale-helper call order, and bounds.
 
-411. **sub_0041C4DC — resource/string release wrapper.** For a non-null
-     argument, calls the resource-release helper, derives the associated
-     secondary pointer, and passes the pair to the string-copy/release
-     helper. The null path returns zero. Its correctness depends on
-     the called helpers' allocation and ownership semantics.
+411. **sub_0041C4DC — CRT string duplication wrapper.** For a non-null
+     source, obtains its byte length through sub_00416680, requests
+     `length + 1` bytes from the CRT allocator at sub_00414FF2, and copies
+     the NUL-terminated text with sub_00419FD0. It returns the destination,
+     or zero for a null source or failed allocation; ESI is preserved and
+     the wrapper uses cdecl stack cleanup. The HLE tests cover allocation
+     sizing, copy arguments, null input, and allocation failure.
 
 412. **sub_0041C510 — exception-frame vtable continuation.** Loads the
      active object pointer from the parent frame's local at EBP-0x10
@@ -2671,18 +2673,19 @@ batch.
      sub_0041C518.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), three routines now have
+entries in the 879-entry function manifest), four routines now have
 direct HLE implementations and focused tests: sub_0041C0A6 (12-byte
 runtime record lookup), sub_0041C3BB (locale-table byte transform), and
-sub_0041C450 (locale-aware case-insensitive string comparison). The
+sub_0041C450 (locale-aware case-insensitive string comparison), and
+sub_0041C4DC (CRT string duplication). The
 stack-page probe at sub_0041C0F0 remains lifted because it touches the
 guest stack one page at a time and changes ESP. The wide converter at
 sub_0041C11F and exponent helper at sub_0041C33F remain lifted pending
 end-to-end multiword precision, rounding, exponent, and error-record
 tests; sub_0041C319 and sub_0041C33A are converter continuations. The
 indirect thunk at sub_0041C440 retains its guest tail-jump behavior.
-The resource/string release wrapper at sub_0041C4DC remains tied to
-resource and string ownership. The two exception-frame continuations
+The sub_0041C4DC duplicator now has a direct HLE reproducing the CRT
+length, allocation, and copy sequence. The two exception-frame continuations
 at sub_0041C510 and sub_0041C530 share their caller's SEH frame; the
 static initializer thunks at sub_0041C518 and sub_0041C538 continue
 to jump into the common CRT initializer. These remain instruction-
