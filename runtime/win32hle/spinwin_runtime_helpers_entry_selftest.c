@@ -108,6 +108,8 @@ void sub_0041C538(void);
 void sub_0041C510(void);
 void sub_0041C530(void);
 void sub_0041C33F(void);
+void sub_0041C319(void);
+void sub_0041C33A(void);
 
 void sub_00415857(void);
 void sub_0041593F(void);
@@ -2884,6 +2886,7 @@ static void test_crt_string_duplication_wrapper(void);
 static void test_crt_static_initializer_thunks(void);
 static void test_crt_seh_vtable_continuations(void);
 static void test_crt_exponent_scale_helper(void);
+static void test_crt_wide_converter_epilogues(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3845,6 +3848,7 @@ int main(void)
     test_crt_static_initializer_thunks();
     test_crt_seh_vtable_continuations();
     test_crt_exponent_scale_helper();
+    test_crt_wide_converter_epilogues();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_callback_vector();
@@ -7379,6 +7383,85 @@ static void test_crt_exponent_scale_helper(void)
     memcpy(guest_ptr(positive_one), saved_positive_one, 12U);
     memcpy(guest_ptr(positive_next), saved_positive_next, 12U);
     memcpy(guest_ptr(negative_one), saved_negative_one, 12U);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
+static void test_crt_wide_converter_epilogues(void)
+{
+    const uint32_t frame = UINT32_C(0x00922600);
+    const uint32_t destination = UINT32_C(0x00922700);
+    const uint32_t stack = frame - 12U;
+    const uint32_t caller_ebp = UINT32_C(0x00922900);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    write_u32(stack, UINT32_C(0x1111C319));
+    write_u32(stack + 4U, UINT32_C(0x2222C319));
+    write_u32(stack + 8U, UINT32_C(0x3333C319));
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x0041C1A5));
+    write_u16(destination + 10U, UINT16_C(0xAAAA));
+    g_esp = stack;
+    g_ebp = frame;
+    g_esi = destination;
+    g_eax = UINT32_C(0x1234BEEF);
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_edi = UINT32_C(0xBBBBBBBB);
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+
+    sub_0041C319();
+    check("0x41C319 writes AX to the result exponent word",
+          MEM16(destination + 10U) == UINT16_C(0xBEEF));
+    check("0x41C319 returns EAX unchanged and restores EDI/ESI/EBX",
+          g_eax == UINT32_C(0x1234BEEF) &&
+          g_edi == UINT32_C(0x1111C319) &&
+          g_esi == UINT32_C(0x2222C319) &&
+          g_ebx == UINT32_C(0x3333C319));
+    check("0x41C319 restores the parent's EBP and RET stack",
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+    check("0x41C319 preserves incoming lazy flags",
+          g_flag_a == UINT32_C(0x12345678) &&
+          g_flag_b == UINT32_C(0x87654321) &&
+          g_flag_cf == 1U && g_flag_k == FK_EFLAGS);
+
+    write_u32(stack, UINT32_C(0x1111C33A));
+    write_u32(stack + 4U, UINT32_C(0x2222C33A));
+    write_u32(stack + 8U, UINT32_C(0x3333C33A));
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x0041C31D));
+    write_u16(destination + 10U, UINT16_C(0xCAFE));
+    g_esp = stack;
+    g_ebp = frame;
+    g_esi = UINT32_C(0xDEADC0DE);
+    sub_0041C33A();
+    check("0x41C33A restores saved registers and the caller frame",
+          g_edi == UINT32_C(0x1111C33A) &&
+          g_esi == UINT32_C(0x2222C33A) &&
+          g_ebx == UINT32_C(0x3333C33A) &&
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+    check("0x41C33A preserves EAX and leaves the result exponent untouched",
+          g_eax == UINT32_C(0x1234BEEF) &&
+          MEM16(destination + 10U) == UINT16_C(0xCAFE));
+    check("0x41C33A preserves the parent's lazy flags",
+          g_flag_a == UINT32_C(0x12345678) &&
+          g_flag_b == UINT32_C(0x87654321) &&
+          g_flag_cf == 1U && g_flag_k == FK_EFLAGS);
+
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
