@@ -3577,13 +3577,21 @@ static void test_crt_bounded_byte_stream_writer(void)
     g_esi = UINT32_C(0xEEEE1623);
     g_edi = UINT32_C(0xDDDD1623);
     sub_0041623E();
-    check("CRT bounded byte writer forwards each source byte including embedded NUL",
-          call_count == 3U &&
+    check("CRT bounded byte writer emits exactly three byte calls",
+          call_count == 3U);
+    check("CRT bounded byte writer forwards the first byte and stream arguments",
+          call_count >= 1U &&
           calls[0][0] == UINT32_C(0x004161D8) &&
           calls[0][1] == 3U && calls[0][2] == UINT32_C(0x41) &&
-          calls[1][2] == 0U && calls[2][2] == UINT32_C(0x43) &&
-          calls[0][3] == stream && calls[0][4] == output_count &&
-          MEM32(output_count) == 9U && g_eax == 0U);
+          calls[0][3] == stream && calls[0][4] == output_count);
+    check("CRT bounded byte writer preserves an embedded NUL byte",
+          call_count >= 2U && calls[1][2] == 0U);
+    check("CRT bounded byte writer forwards the final byte",
+          call_count >= 3U && calls[2][2] == UINT32_C(0x43));
+    check("CRT bounded byte writer advances the shared output counter",
+          MEM32(output_count) == 9U);
+    check("CRT bounded byte writer returns zero after the requested bytes",
+          g_eax == 0U);
     check("CRT bounded byte writer preserves EBX/ESI/EDI and caller stack",
           g_ebx == UINT32_C(0xBBBB1623) &&
           g_esi == UINT32_C(0xEEEE1623) &&
