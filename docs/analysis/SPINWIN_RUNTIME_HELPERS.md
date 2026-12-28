@@ -1751,10 +1751,10 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      lifted as an entry-specific initialization wrapper.
 
 282. **sub_0041A25A — CRT buffer/descriptor initializer.** Increments the
-     stream allocation counter, requests a 0x1000-byte buffer, and updates
-     the descriptor's buffer pointer, mode flags, and capacity according
-     to allocation success. It remains lifted because allocation results
-     drive object-state changes.
+     stream allocation counter, requests a 0x1000-byte buffer, and selects
+     either the allocated buffer or the descriptor's inline fallback area.
+     It now has readable HLE with success/failure, descriptor flags, cursor,
+     capacity, callback argument, register and cdecl stack tests.
 
 283. **sub_0041A29E — allocator page-flag query.** Maps a page index through
      the 32-entry region table and returns the record's 0x40 flag, or zero
@@ -1768,9 +1768,9 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      replacement are coupled.
 
 285. **sub_0041A369 — allocator cleanup dispatcher.** Calls the common
-     cleanup entry and, when the cleanup state requests it, enters the
-     page/region cleanup loop at 0x0041BDDB. It remains lifted because the
-     continuation releases resource records through callbacks.
+     cleanup entry and, when byte 0x00918840 is nonzero, tail-dispatches
+     the page/region cleanup loop at 0x0041BDDB. It now has readable HLE
+     with both paths, call order, flags, result and stack tests.
 
 286. **sub_0041A37D — locale narrow-character conversion helper.** Uses the
      direct one-byte path when multibyte conversion is inactive; otherwise
@@ -1789,10 +1789,11 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      lifted because its full-width result semantics and edge conditions
      need dedicated arithmetic coverage.
 
-289. **sub_0041A4D5 — CRT error-code mapper.** Searches the fixed
-     8-byte error translation table at 0x00425480 and writes the selected
-     runtime error category to 0x00918800, retaining the requested code
-     at 0x00918804. It remains lifted pending table-derived mapping tests.
+289. **sub_0041A4D5 — CRT error-code mapper.** Searches the executable's
+     45-entry, 8-byte translation table at 0x00425480 and writes the
+     selected category to 0x00918800 while retaining the requested code
+     at 0x00918804. It now has readable HLE and table-hit, final-entry,
+     duplicate-key and fallback-range tests.
 
 290. **sub_0041A53C — allocator region-record lookup/grower.** Scans the
      region records in eight-byte increments, marks a reusable slot, and
@@ -1846,6 +1847,26 @@ error-category updates, and cdecl stack behavior.
 
 
 ## CRT string, locale, error-map, and exception helpers: sub_0041A7B2–sub_0041B397
+
+### CRT allocator and error-code helpers — manifest entries 746–760
+
+The next 15 manifest entries were checked against the Library `SpinWin.exe`:
+
+- **746 — `sub_0041A25A`:** now has readable HLE for its 0x1000-byte buffer request, descriptor initialization, allocation-success flags, inline-buffer fallback, counter and cursor updates.
+- **747 — `sub_0041A29E`:** existing readable page-flag query; its 32-entry region lookup remains covered by boundary and invalid-table tests.
+- **748 — `sub_0041A2C4`:** region-table allocation and initialization; remains instruction-lifted because allocation retry and global-table replacement are coupled.
+- **749 — `sub_0041A369`:** now has readable HLE for the shared allocator cleanup call and conditional dispatch to `0x0041BDDB`.
+- **750 — `sub_0041A37D`:** locale narrow-character conversion; remains instruction-lifted because multibyte conversion depends on runtime code-page callbacks.
+- **751–752 — `sub_0041A3F0` / `sub_0041A460`:** 64-bit quotient and remainder helpers. They remain instruction-lifted pending exact divide-by-zero exception and full-width edge-case coverage.
+- **753 — `sub_0041A4D5`:** now has readable HLE for the exact 45-record error translation table, including the original range fallbacks and result/register behavior.
+- **754–756 — `sub_0041A53C`, `sub_0041A5D1`, and `sub_0041A648`:** allocator region growth, page-record update and release; remain instruction-lifted because they allocate or mutate shared page state and may invoke indirect callbacks.
+- **757 — `sub_0041A6C2`:** existing readable page-backing lookup, with valid/invalid record and error-state tests.
+- **758 — `sub_0041A6FF`:** page allocation/registration dispatcher; remains instruction-lifted because callback results and rollback state are interdependent.
+- **759–760 — `sub_0041A756` / `sub_0041A7B2`:** extended-precision conversion and its failure continuation; remain instruction-lifted because they share a floating-point conversion frame.
+
+Three new HLEs were added in this window: `sub_0041A25A`, `sub_0041A369`, and `sub_0041A4D5`. Together with the existing `sub_0041A29E` and `sub_0041A6C2`, five of the 15 entries have readable HLE replacements. The ten remaining entries stay in generated instruction form.
+
+The focused tests cover buffer allocation success and fallback, descriptor fields and counter changes, cleanup dispatch with and without the global flag, and error-map hits plus both fallback ranges and the default category. The mapping tests seed the exact 45 key/category pairs from the Library executable, including the duplicate key whose first occurrence wins.
 
 296. **sub_0041A7B2 — extended-float conversion error continuation.**
      Stores internal error category 0x16 and saved error context, then
