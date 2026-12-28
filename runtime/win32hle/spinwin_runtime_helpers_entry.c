@@ -8712,6 +8712,255 @@ void sub_0041A6C2(void)
 }
 
 
+/* sub_0041A9EC: return conversion failure through the extended-float epilogue. */
+void sub_0041A9EC(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041A9EC));
+    mach_enter();
+
+    g_eax = UINT32_MAX;
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AA0A: restore EDI/ESI/EBX and the owning extended-float frame. */
+void sub_0041AA0A(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AA0A));
+    mach_enter();
+
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* Call an imported function through its relocated IAT slot. */
+static uint32_t spinwin_call_import_slot(uint32_t slot,
+                                         int argument_count,
+                                         const uint32_t *arguments)
+{
+    if (!stack_range(slot, 4U)) {
+        return 0U;
+    }
+
+    const uint32_t target = MEM32(slot);
+    if (target == 0U) {
+        return 0U;
+    }
+    return hle_call_guest(target, argument_count, arguments);
+}
+
+/* sub_0041AA75: install the game's unhandled-exception filter. */
+void sub_0041AA75(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t filter = UINT32_C(0x0041AA2F);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AA75));
+    mach_enter();
+
+    g_eax = spinwin_call_import_slot(UINT32_C(0x0041D048), 1, &filter);
+    RECOMP_FLAGS_IN();
+    if (stack_range(UINT32_C(0x009189B8), 4U))
+        MEM32(UINT32_C(0x009189B8)) = g_eax;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AA86: unregister the saved unhandled-exception filter. */
+void sub_0041AA86(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t registration = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AA86));
+    mach_enter();
+
+    if (stack_range(UINT32_C(0x009189B8), 4U))
+        registration = MEM32(UINT32_C(0x009189B8));
+    g_eax = spinwin_call_import_slot(UINT32_C(0x0041D048), 1, &registration);
+    RECOMP_FLAGS_IN();
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AA93: IsBadReadPtr wrapper, converted into a valid-pointer predicate. */
+void sub_0041AA93(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t arguments[2] = {0U, 0U};
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AA93));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        arguments[0] = MEM32(entry_esp + 4U);
+        arguments[1] = MEM32(entry_esp + 8U);
+    }
+    const uint32_t bad = spinwin_call_import_slot(
+        UINT32_C(0x0041D044), 2, arguments);
+    RECOMP_FLAGS_IN();
+
+    g_eax = (bad == 0U) ? 1U : 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AAAF: IsBadWritePtr wrapper, converted into a valid-pointer predicate. */
+void sub_0041AAAF(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t arguments[2] = {0U, 0U};
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AAAF));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        arguments[0] = MEM32(entry_esp + 4U);
+        arguments[1] = MEM32(entry_esp + 8U);
+    }
+    const uint32_t bad = spinwin_call_import_slot(
+        UINT32_C(0x0041D080), 2, arguments);
+    RECOMP_FLAGS_IN();
+
+    g_eax = (bad == 0U) ? 1U : 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AACB: IsBadCodePtr wrapper, converted into a valid-pointer predicate. */
+void sub_0041AACB(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t argument = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AACB));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U))
+        argument = MEM32(entry_esp + 4U);
+    const uint32_t bad = spinwin_call_import_slot(
+        UINT32_C(0x0041D040), 1, &argument);
+    RECOMP_FLAGS_IN();
+
+    g_eax = (bad == 0U) ? 1U : 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AB74: report the CRT error, raise its runtime message and notify the callback. */
+void sub_0041AB74(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t report_category = 0x0AU;
+    const uint32_t runtime_error = 0x16U;
+    const uint32_t callback_code = 3U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041AB74));
+    mach_enter();
+
+    (void)hle_call_guest(UINT32_C(0x004197DD), 1, &report_category);
+    RECOMP_FLAGS_IN();
+    (void)hle_call_guest(UINT32_C(0x0041BF79), 1, &runtime_error);
+    RECOMP_FLAGS_IN();
+    (void)hle_call_guest(UINT32_C(0x00415895), 1, &callback_code);
+    RECOMP_FLAGS_IN();
+
+    g_eax = 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AB8B: zero-return continuation following the CRT exception report. */
+void sub_0041AB8B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041AB8B));
+    mach_enter();
+
+    g_eax = 0U;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AB8E: classify a character with the CRT's fixed punctuation mask. */
+void sub_0041AB8E(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t arguments[3] = {0U, 0U, 4U};
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AB8E));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U))
+        arguments[0] = MEM32(entry_esp + 4U);
+    g_eax = hle_call_guest(UINT32_C(0x0041AB9F), 3, arguments);
+    RECOMP_FLAGS_IN();
+
+    /* The original ADD ESP,0x0C removes the three helper arguments. */
+    _flag_a = entry_esp - 12U;
+    _flag_b = 12U;
+    _cf = (uint32_t)((_flag_a + _flag_b) < _flag_a);
+    _flag_k = FK_ADD;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041AAF0: compare two NUL-terminated strings as unsigned bytes. */
 void sub_0041AAF0(void)
 {
