@@ -10096,6 +10096,44 @@ void sub_0041C33F(void)
 }
 
 
+
+/*
+ * sub_0041C319 and sub_0041C33A are tails inside sub_0041C11F's frame.
+ * C319 stores the final low exponent word, then both entries restore the
+ * parent's saved EDI/ESI/EBX and execute LEAVE; RET.
+ */
+void sub_0041C319(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C319));
+    mach_enter();
+
+    if (g_esi <= UINT32_MAX - 12U && stack_range(g_esi + 10U, 2U))
+        MEM16(g_esi + 10U) = (uint16_t)g_eax;
+
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041C33A: shared wide-converter POP/LEAVE/RET continuation. */
+void sub_0041C33A(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C33A));
+    mach_enter();
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 /*
  * Common body behind the two static CRT initializer thunks at 0x41C518 and
  * 0x41C538. The original saves EBX/ESI/EDI, forwards the four caller
