@@ -2232,7 +2232,6 @@ static void test_resource_viewport_empty_list(void)
 static void test_resource_viewport_draws_visible_record(void)
 {
     const uint32_t record = resource_record(0U);
-    float draw_x = 0.0f, draw_y = 0.0f;
 
     reset_calls();
     memset(guest_ptr(record), 0, RESOURCE_POOL_STRIDE);
@@ -2268,10 +2267,8 @@ static void test_resource_viewport_draws_visible_record(void)
 
     check("viewport pass renders an eligible active record through the masked tile backend",
           call_count == 1U && calls[0][0] == UINT32_C(0x0040E5E0));
-    memcpy(&draw_x, &calls[0][2], sizeof draw_x);
-    memcpy(&draw_y, &calls[0][3], sizeof draw_y);
-    check("viewport pass forwards the record position and restores the prior clip rectangle",
-          draw_x == 42.0f && draw_y == 64.0f &&
+    check("viewport pass applies glyph-anchor and frame-size compensation before drawing",
+          calls[0][2] == 50U && calls[0][3] == 59U &&
           MEM32(UINT32_C(0x008ECCC0)) == 11U &&
           MEM32(UINT32_C(0x008ECF1C)) == 12U &&
           MEM32(UINT32_C(0x008ECE78)) == 320U &&

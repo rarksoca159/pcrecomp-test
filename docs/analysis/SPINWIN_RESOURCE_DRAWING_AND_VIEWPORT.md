@@ -183,5 +183,5 @@ regression case for the signed descriptor-table count: the original uses a
 signed `JLE` guard, so a negative count must skip the descriptor walk rather
 than becoming a very large unsigned iteration count.
 
-The viewport integration test interprets the recorded renderer coordinates
-as IEEE-754 float arguments, matching the original x/y calling convention.
+The viewport integration test checks the final integer backend position after
+frame-size and glyph-anchor compensation (50, 59 for its seeded 16×12 frame).
