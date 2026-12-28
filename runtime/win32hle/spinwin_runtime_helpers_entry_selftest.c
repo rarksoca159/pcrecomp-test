@@ -2473,6 +2473,7 @@ static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
+static void test_crt_callback_table_runner_and_heap_size(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
@@ -2517,6 +2518,7 @@ int main(void)
     test_crt_exception_runtime_helpers();
     test_crt_runtime_arithmetic_helpers();
     test_crt_heap_release_and_initializer_helpers();
+    test_crt_callback_table_runner_and_heap_size();
     test_crt_float_and_stream_format_helpers();
     test_resource_registry_reset();
     test_config_reader();
@@ -3258,6 +3260,90 @@ static void test_crt_heap_release_and_initializer_helpers(void)
           g_eax == UINT32_C(0xA1B2C3D4) &&
           g_esp == STACK_VA + 4U);
 
+    g_esi = original_esi;
+}
+
+
+static void test_crt_callback_table_runner_and_heap_size(void)
+{
+    const uint32_t original_esi = g_esi;
+    const uint32_t table = UINT32_C(0x00922600);
+    const uint32_t buffer = UINT32_C(0x00922400);
+    const uint32_t descriptor = UINT32_C(0x00922420);
+    const uint32_t heap = UINT32_C(0x00922500);
+    const uint32_t heap_size_target = UINT32_C(0x0060ABCE);
+
+    reset_calls();
+    write_u32(table, UINT32_C(0x00424020));
+    write_u32(table + 4U, 0U);
+    write_u32(table + 8U, UINT32_C(0x00424030));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, table);
+    write_u32(STACK_VA + 8U, table + 12U);
+    g_esi = UINT32_C(0xEEEE1593);
+    sub_0041593F();
+    check("CRT callback-table walker invokes each non-null entry and skips null slots",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00424020) &&
+          calls[0][1] == 0U &&
+          calls[1][0] == UINT32_C(0x00424030) &&
+          calls[1][1] == 0U);
+    check("CRT callback-table walker preserves ESI and cdecl stack",
+          g_esi == UINT32_C(0xEEEE1593) &&
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, table + 12U);
+    write_u32(STACK_VA + 8U, table + 12U);
+    g_eax = UINT32_C(0x13579BDF);
+    g_esi = UINT32_C(0xEEEE1594);
+    sub_0041593F();
+    check("empty CRT callback range performs no calls and leaves EAX unchanged",
+          call_count == 0U && g_eax == UINT32_C(0x13579BDF));
+    check("empty callback range still preserves ESI and returns cdecl",
+          g_esi == UINT32_C(0xEEEE1594) && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_buffer_descriptor = descriptor;
+    write_u32(buffer - 4U, UINT32_C(0x70));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    g_esi = UINT32_C(0xEEEE1595);
+    sub_00415959();
+    check("CRT size query returns the private allocator's recorded size minus its nine-byte header",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == buffer &&
+          g_eax == UINT32_C(0x67));
+    check("private allocator size query preserves ESI and cdecl stack",
+          g_esi == UINT32_C(0xEEEE1595) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_buffer_descriptor = 0U;
+    write_u32(UINT32_C(0x00919D7C), heap);
+    write_u32(UINT32_C(0x0041D0AC), heap_size_target);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    g_esi = UINT32_C(0xEEEE1596);
+    sub_00415959();
+    check("CRT size query falls back to HeapSize(heap, 0, pointer)",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[1][0] == heap_size_target &&
+          calls[1][1] == 3U &&
+          calls[1][2] == heap &&
+          calls[1][3] == 0U &&
+          calls[1][4] == buffer &&
+          g_eax == UINT32_C(0xA5A5A5A5));
+    check("HeapSize fallback preserves ESI and cdecl stack",
+          g_esi == UINT32_C(0xEEEE1596) &&
+          g_esp == STACK_VA + 4U);
+
+    mock_buffer_descriptor = 0U;
     g_esi = original_esi;
 }
 

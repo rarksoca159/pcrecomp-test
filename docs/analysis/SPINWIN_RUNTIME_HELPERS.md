@@ -530,3 +530,104 @@ The new tests verify decimal-zero trimming and exponent preservation, the
 `2^33` double threshold including unordered values, scientific/fixed/general
 format dispatch and argument ordering, the guarded formatter flag reset,
 overlap-safe string-shift arguments, and both stream-character wrapper modes.
+
+
+## Next CRT callback-table, heap-size, and formatted-output helpers: sub_0041593F–sub_00415F1D
+
+86. **sub_0041593F — callback-table runner.** Walks the half-open DWORD
+    range supplied by its two arguments, skips null entries, and invokes
+    each non-null callback with no arguments. This is now a readable HLE
+    implementation. Tests cover multiple callbacks, null-slot skipping,
+    an empty range, ESI preservation, and cdecl stack balance.
+
+87. **sub_00415959 — allocation-size query.** Checks the private allocation
+    registry through sub_004182D9. For a registered block, it reads the
+    recorded size at pointer - 4 and subtracts the allocator's nine-byte
+    header. Otherwise it calls the imported HeapSize slot at 0x0041D0AC
+    with the process heap at 0x00919D7C, zero flags, and the original
+    pointer. This is now a readable HLE implementation with both allocator
+    and Win32 fallback paths tested.
+
+88. **sub_00415982 — CRT stream-buffer character output.** Validates stream
+    state and write mode, prepares or clears the buffer as required, updates
+    the stream's error flags, and forwards buffered or direct output through
+    CRT write helpers. It remains instruction-lifted because its stream
+    object mutations and multiple flush paths share state with the CRT I/O
+    implementation.
+
+89. **sub_00415A97 — variadic formatted-output parser.** Establishes the
+    0x248-byte local conversion workspace and parses the format string,
+    collecting flags, field width, precision, length modifiers, and the
+    conversion character. It remains instruction-lifted because the parser
+    and its conversion cases share a live stack frame and va_list cursor.
+
+90. **sub_00415AC3 — formatted-output parser loop continuation.** Reloads
+    the current conversion state, validates the remaining precision/count
+    state, classifies the next format character, and dispatches through the
+    conversion-state jump table. It remains lifted as an entry into the
+    parent's active parser frame.
+
+91. **sub_00415AEE — conversion-character dispatch continuation.** Uses
+    the CRT conversion table at 0x0041D4B8 and the character mapping at
+    0x0041D498 to select the relevant format parser branch. It remains
+    lifted because its state is held in the shared formatter frame.
+
+92. **sub_00415B93 — field-width digit continuation.** Continues parsing
+    a numeric width/precision field and handles the negative result from
+    a *-supplied width by setting the left-adjust flag and taking its
+    magnitude. It remains lifted because it updates the parser's shared
+    format flags and vararg position.
+
+93. **sub_00415CC4 — string/character conversion setup.** Normalizes an
+    unspecified precision, obtains the next variadic argument, and selects
+    the narrow/wide string or character conversion path. It remains lifted
+    as a shared-frame conversion entry.
+
+94. **sub_00415D02 — bounded wide-string scan.** Walks UTF-16 code units
+    until a NUL is found or the precision limit is exhausted, then returns
+    the measured character count to the formatter. It remains lifted
+    because it resumes the common formatter's local state.
+
+95. **sub_00415DAC — converted-character scratch-buffer setup.** Points
+    the formatter at its local conversion buffer, records the converted
+    byte count, and rejoins the common output path. It remains lifted as a
+    frame-sharing continuation.
+
+96. **sub_00415E17 — floating-point conversion dispatch.** Extracts the
+    variadic double and passes the conversion character, precision, width
+    flags, and scratch buffer to the configured floating formatter at
+    0x00424D18. It remains lifted because this call uses the active
+    va_list, shared formatting locals, and imported formatter state.
+
+97. **sub_00415E97 — formatted-string output continuation.** Sends the
+    prepared output buffer through the CRT string writer at 0x00416680
+    and rejoins the common width/padding path. It remains lifted because
+    output length and padding state live in the parent frame.
+
+98. **sub_00415EEA — null-string fallback continuation.** Selects the CRT
+    default null-string text at 0x00424D30 when a string argument is
+    null, then proceeds into the bounded length/output logic. It remains
+    lifted as a continuation sharing the formatter's argument cursor.
+
+99. **sub_00415EF9 — bounded narrow-string scan.** Measures a NUL-terminated
+    byte string up to the available precision, returning the measured
+    length for the formatting path. It remains lifted because the precision
+    and destination state belong to the active formatter frame.
+
+100. **sub_00415F1D — integer-prefix and field-format continuation.**
+     Prepares the numeric output width and prefix state, including the
+     alternate-form prefix handling used by integer conversions. It remains
+     lifted because it rejoins the formatter's common scratch-buffer and
+     padding path.
+
+For this batch, two functions now have readable HLE replacements:
+sub_0041593F and sub_00415959. The other thirteen entries retain their
+instruction-lifted translations: the stream writer and formatted-output
+parser depend on a shared CRT stream object, stack frame, variadic argument
+cursor, locale tables, and conversion scratch buffer.
+
+## Callback-table and allocation-size tests
+
+The new HLE tests verify callback ordering, null callback skipping, empty
+ranges, the private allocator's recorded-size calculation, the imported
+HeapSize fallback arguments, preservation of ESI, and caller stack balance.

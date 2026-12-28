@@ -4550,6 +4550,8 @@ void sub_004157E1(void);
 void sub_00415832(void);
 void sub_00415884(void);
 void sub_00415895(void);
+void sub_0041593F(void);
+void sub_00415959(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -5807,6 +5809,93 @@ void sub_00415895(void)
         g_eax = 0U;
     }
 
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_0041593F: invoke non-null callbacks in the half-open DWORD table
+ * [first, end), matching the CRT startup/cleanup callback walker.
+ */
+void sub_0041593F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041593F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        uint64_t cursor = MEM32(entry_esp + 4U);
+        const uint32_t end = MEM32(entry_esp + 8U);
+
+        while (cursor < (uint64_t)end && cursor <= UINT32_MAX) {
+            const uint32_t slot = (uint32_t)cursor;
+            if (!stack_range(slot, 4U)) break;
+
+            const uint32_t callback = MEM32(slot);
+            g_eax = callback;
+            if (callback != 0U) {
+                g_eax = spinwin_runtime_call0(callback);
+            }
+
+            cursor += 4U;
+        }
+    }
+
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00415959: return the runtime block's recorded usable size when the
+ * pointer belongs to the private allocator; otherwise ask Win32 HeapSize.
+ */
+void sub_00415959(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415959));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t buffer = MEM32(entry_esp + 4U);
+        const uint32_t descriptor =
+            spinwin_runtime_call1(UINT32_C(0x004182D9), buffer);
+
+        if (descriptor != 0U) {
+            if (buffer >= 4U && stack_range(buffer - 4U, 4U)) {
+                const uint32_t recorded = MEM32(buffer - 4U);
+                _flag_a = recorded;
+                _flag_b = 9U;
+                _cf = (uint32_t)(recorded < 9U);
+                _flag_k = FK_CMP;
+                g_eax = recorded - 9U;
+            } else {
+                g_eax = 0U;
+            }
+        } else {
+            const uint32_t args[3] = {
+                MEM32(UINT32_C(0x00919D7C)),
+                0U,
+                buffer
+            };
+            g_eax = hle_call_guest(
+                MEM32(UINT32_C(0x0041D0AC)), 3, args);
+            RECOMP_FLAGS_IN();
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_esi = saved_esi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
