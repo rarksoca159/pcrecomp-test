@@ -3616,15 +3616,15 @@ static void test_crt_fpu_flag_converters_and_bitmap_primitives(void)
     g_esp = stack;
     sub_0041997B();
     check("CRT 19997B publishes the final OR flags",
-          g_flag_k == FK_TEST && g_flag_a == UINT32_C(0x00040000) &&
-          g_flag_b == UINT32_C(0x00040000));
+          g_flag_k == FK_TEST && g_flag_a == UINT32_C(0x00060000) &&
+          g_flag_b == UINT32_C(0x00060000));
     write_u32(stack + 4U, UINT32_C(0x40000));
     g_esp = stack;
     sub_00419A0D();
     check("CRT 19A0D publishes the final AH OR flags",
           g_flag_k == FK_NARROW(FK_TEST, 16) &&
-          g_flag_a == UINT32_C(0x00100000) &&
-          g_flag_b == UINT32_C(0x00100000));
+          g_flag_a == UINT32_C(0x00130000) &&
+          g_flag_b == UINT32_C(0x00130000));
 
     /* 0x419BD6 rejects an occupied bit-range and scans empty following cells. */
     {
@@ -3680,7 +3680,7 @@ static void test_crt_fpu_flag_converters_and_bitmap_primitives(void)
               MEM32(destination) == UINT32_C(0x11223344) &&
               MEM32(destination + 4U) == UINT32_C(0x55667788) &&
               MEM32(destination + 8U) == UINT32_C(0x99AABBCC) &&
-              g_esi == UINT32_C(0xABCDEF01) &&
+              g_esi == UINT32_C(0xABCDEF01) && g_edx == 0U &&
               g_eax == source + 12U && g_ecx == destination - source);
 
         write_u32(overlap, UINT32_C(0xAABBCCDD));
