@@ -1589,11 +1589,14 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      individual and combined group tests, register preservation, and
      cdecl stack verification.
 
-254. **sub_00419A96 — locale-dependent multibyte character classifier.**
-     Uses the active code-page table at 0x00424FBC for single-byte
-     characters and calls sub_0041B13E for multibyte conversions, returning
-     the converted character classification. It remains lifted because it
-     depends on the active locale table and conversion callback.
+254. **sub_00419A96 — locale-dependent character-class lookup.**
+     Reads the active 16-bit ctype entry at 0x00424FBC for byte values
+     through 0xFF and applies the caller's classification mask. Larger
+     codepoints use the table's high-byte marker to select a one- or
+     two-byte source sequence, then delegate conversion to sub_0041B13E
+     and mask the returned WORD. It now has a readable HLE with tests for
+     the 0xFF fast-path boundary, both multibyte widths, exact forwarded
+     arguments and source bytes, masked results, and conversion failure.
 
 255. **sub_00419B0B — locale multibyte character converter.** Handles
      single-byte and DBCS input, checks the active locale lead-byte table,
@@ -2761,7 +2764,7 @@ The next consecutive runtime-helper window (manifest entries 716–730) was chec
 
 The focused suite covers the converter mappings, register and stack effects, final flag state, bit-range collision cases, forward overlapping-copy order, three-DWORD zeroing, and zero-record detection.
 
-Other entries in this manifest window remain as generated instructions: **sub_00419A96** and **sub_00419B0B** depend on the configured multibyte/code-page mapping tables and conversion callbacks; **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
+The readable **sub_00419A96** HLE now handles the configured single-byte ctype table and the one-/two-byte conversion fallback through sub_0041B13E. **sub_00419B0B** remains instruction-lifted because it builds on the locale conversion state and the sub_0041B287 callback. **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
 
 
 ### CRT descriptor-mask continuations and initialization selector — manifest entries 731–745
