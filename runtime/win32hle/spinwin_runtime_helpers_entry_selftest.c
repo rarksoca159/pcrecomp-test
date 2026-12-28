@@ -66,6 +66,16 @@ void sub_0041A251(void);
 void sub_0041A25A(void);
 void sub_0041A369(void);
 void sub_0041A4D5(void);
+void sub_0041A9EC(void);
+void sub_0041AA0A(void);
+void sub_0041AA75(void);
+void sub_0041AA86(void);
+void sub_0041AA93(void);
+void sub_0041AAAF(void);
+void sub_0041AACB(void);
+void sub_0041AB74(void);
+void sub_0041AB8B(void);
+void sub_0041AB8E(void);
 void sub_00419A0D(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
@@ -316,9 +326,16 @@ static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
 #define MOCK_HEAP_ALLOC_IMPORT UINT32_C(0x0060ACCE)
 #define HEAP_ALLOC_IAT UINT32_C(0x0041D108)
 #define PROCESS_HEAP_HANDLE UINT32_C(0x00919D7C)
+#define MOCK_SET_UNHANDLED_FILTER UINT32_C(0x0060ABD0)
+#define MOCK_IS_BAD_READ_PTR UINT32_C(0x0060ABD1)
+#define MOCK_IS_BAD_WRITE_PTR UINT32_C(0x0060ABD2)
+#define MOCK_IS_BAD_CODE_PTR UINT32_C(0x0060ABD3)
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
 static uint32_t mock_callback_alloc_result = UINT32_C(0x00920500);
 static uint32_t mock_callback_fallback_result = UINT32_C(0x00920600);
+static uint32_t mock_set_unhandled_filter_result = UINT32_C(0x13579BDF);
+static uint32_t mock_bad_pointer_result;
+static uint32_t mock_character_class_result = 1U;
 static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
@@ -386,6 +403,15 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x004150E3)) return mock_heap_realloc_result;
     if (target == UINT32_C(0x00414FF2)) return mock_callback_alloc_result;
     if (target == UINT32_C(0x0041535A)) return mock_callback_fallback_result;
+    if (target == MOCK_SET_UNHANDLED_FILTER && nargs == 1 && args != NULL)
+        return mock_set_unhandled_filter_result;
+    if ((target == MOCK_IS_BAD_READ_PTR ||
+         target == MOCK_IS_BAD_WRITE_PTR) && nargs == 2 && args != NULL)
+        return mock_bad_pointer_result;
+    if (target == MOCK_IS_BAD_CODE_PTR && nargs == 1 && args != NULL)
+        return mock_bad_pointer_result;
+    if (target == UINT32_C(0x0041AB9F) && nargs == 3 && args != NULL)
+        return mock_character_class_result;
     if (target == UINT32_C(0x00415A97)) return mock_string_convert_result;
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
     if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
@@ -3734,6 +3760,7 @@ static void test_crt_fpu_flag_converters_and_bitmap_primitives(void)
 
 static void test_crt_bitmap_mask_epilogue_and_init_selector(void);
 static void test_crt_allocator_helpers_and_error_mapper(void);
+static void test_crt_exception_filter_and_pointer_wrappers(void);
 static void test_crt_optional_callback_and_epilogues(void);
 
 int main(void)
@@ -3815,6 +3842,7 @@ int main(void)
     test_crt_optional_callback_and_epilogues();
     test_crt_bitmap_mask_epilogue_and_init_selector();
     test_crt_allocator_helpers_and_error_mapper();
+    test_crt_exception_filter_and_pointer_wrappers();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -7526,6 +7554,239 @@ static void test_crt_allocator_helpers_and_error_mapper(void)
     MEM32(error_category_va) = saved_error_category;
     MEM32(error_code_va) = saved_error_code;
     mock_callback_alloc_result = saved_alloc_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+static void test_crt_exception_filter_and_pointer_wrappers(void)
+{
+    const uint32_t frame = UINT32_C(0x00927000);
+    const uint32_t epilogue_esp = frame - 0x24U;
+    const uint32_t iat_set_filter = UINT32_C(0x0041D048);
+    const uint32_t iat_bad_read = UINT32_C(0x0041D044);
+    const uint32_t iat_bad_code = UINT32_C(0x0041D040);
+    const uint32_t iat_bad_write = UINT32_C(0x0041D080);
+    const uint32_t saved_filter = MEM32(UINT32_C(0x009189B8));
+    const uint32_t saved_set_filter_iat = MEM32(iat_set_filter);
+    const uint32_t saved_bad_read_iat = MEM32(iat_bad_read);
+    const uint32_t saved_bad_code_iat = MEM32(iat_bad_code);
+    const uint32_t saved_bad_write_iat = MEM32(iat_bad_write);
+    const uint32_t saved_set_filter_result = mock_set_unhandled_filter_result;
+    const uint32_t saved_bad_pointer_result = mock_bad_pointer_result;
+    const uint32_t saved_character_result = mock_character_class_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_frame[0x2CU];
+    uint8_t saved_stack[40];
+
+    memcpy(saved_frame, guest_ptr(epilogue_esp), sizeof saved_frame);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* The failed extended-float path ORs EAX with -1 before the shared exit. */
+    reset_calls();
+    write_u32(epilogue_esp, UINT32_C(0x11112222));
+    write_u32(epilogue_esp + 4U, UINT32_C(0x33334444));
+    write_u32(epilogue_esp + 8U, UINT32_C(0x55556666));
+    write_u32(frame, UINT32_C(0x77778888));
+    write_u32(frame + 4U, UINT32_C(0x00405678));
+    g_ebp = frame;
+    g_esp = epilogue_esp;
+    g_eax = UINT32_C(0x12345678);
+    sub_0041A9EC();
+    check("CRT 1A9EC returns -1 through the extended-float shared epilogue",
+          g_eax == UINT32_MAX &&
+          g_edi == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_ebx == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == frame + 8U);
+    check("CRT 1A9EC publishes the OR -1 flags without guest callbacks",
+          g_flag_k == FK_TEST &&
+          g_flag_a == UINT32_MAX && g_flag_b == UINT32_MAX &&
+          g_flag_cf == 0U && call_count == 0U);
+
+    /* The standalone shared epilogue preserves EAX and the incoming flags. */
+    write_u32(epilogue_esp, UINT32_C(0xA1A2A3A4));
+    write_u32(epilogue_esp + 4U, UINT32_C(0xB1B2B3B4));
+    write_u32(epilogue_esp + 8U, UINT32_C(0xC1C2C3C4));
+    write_u32(frame, UINT32_C(0xD1D2D3D4));
+    write_u32(frame + 4U, UINT32_C(0x00406789));
+    g_ebp = frame;
+    g_esp = epilogue_esp;
+    g_eax = UINT32_C(0x89ABCDEF);
+    g_ecx = UINT32_C(0x10203040);
+    g_edx = UINT32_C(0x50607080);
+    g_flag_a = UINT32_C(0x11223344);
+    g_flag_b = UINT32_C(0x55667788);
+    g_flag_cf = 1U;
+    g_flag_k = FK_CMP;
+    sub_0041AA0A();
+    check("CRT 1AA0A restores EDI, ESI, EBX and caller EBP",
+          g_edi == UINT32_C(0xA1A2A3A4) &&
+          g_esi == UINT32_C(0xB1B2B3B4) &&
+          g_ebx == UINT32_C(0xC1C2C3C4) &&
+          g_ebp == UINT32_C(0xD1D2D3D4) &&
+          g_esp == frame + 8U);
+    check("CRT 1AA0A preserves EAX, ECX, EDX and incoming flags",
+          g_eax == UINT32_C(0x89ABCDEF) &&
+          g_ecx == UINT32_C(0x10203040) &&
+          g_edx == UINT32_C(0x50607080) &&
+          g_flag_a == UINT32_C(0x11223344) &&
+          g_flag_b == UINT32_C(0x55667788) &&
+          g_flag_cf == 1U && g_flag_k == FK_CMP);
+
+    /* SetUnhandledExceptionFilter registration and removal share one IAT slot. */
+    MEM32(iat_set_filter) = MOCK_SET_UNHANDLED_FILTER;
+    MEM32(UINT32_C(0x009189B8)) = UINT32_C(0xABCDEF01);
+    mock_set_unhandled_filter_result = UINT32_C(0xCAFEBABE);
+    reset_calls();
+    prepare_stack();
+    sub_0041AA75();
+    check("CRT 1AA75 registers the C++ filter through the SetUnhandledExceptionFilter IAT",
+          call_count == 1U &&
+          calls[0][0] == MOCK_SET_UNHANDLED_FILTER &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x0041AA2F));
+    check("CRT 1AA75 stores and returns the previous filter registration",
+          MEM32(UINT32_C(0x009189B8)) == UINT32_C(0xCAFEBABE) &&
+          g_eax == UINT32_C(0xCAFEBABE) &&
+          g_esp == STACK_VA + 4U);
+
+    MEM32(UINT32_C(0x009189B8)) = UINT32_C(0x11223344);
+    mock_set_unhandled_filter_result = UINT32_C(0x87654321);
+    reset_calls();
+    prepare_stack();
+    sub_0041AA86();
+    check("CRT 1AA86 unregisters the previously saved filter value",
+          call_count == 1U &&
+          calls[0][0] == MOCK_SET_UNHANDLED_FILTER &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x11223344));
+    check("CRT 1AA86 returns the imported API result and balances the stack",
+          g_eax == UINT32_C(0x87654321) &&
+          g_esp == STACK_VA + 4U);
+
+    /* IsBadReadPtr and IsBadWritePtr take pointer/size and invert the result. */
+    MEM32(iat_bad_read) = MOCK_IS_BAD_READ_PTR;
+    mock_bad_pointer_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x12345678));
+    write_u32(STACK_VA + 8U, UINT32_C(0x40));
+    g_esi = UINT32_C(0x13572468);
+    sub_0041AA93();
+    check("CRT 1AA93 returns true for a readable pointer and forwards both arguments",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_IS_BAD_READ_PTR &&
+          calls[0][1] == 2U &&
+          calls[0][2] == UINT32_C(0x12345678) &&
+          calls[0][3] == UINT32_C(0x40));
+    check("CRT 1AA93 preserves ESI and performs caller-cleaned RET",
+          g_esi == UINT32_C(0x13572468) &&
+          g_esp == STACK_VA + 4U);
+
+    mock_bad_pointer_result = 1U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x12345678));
+    write_u32(STACK_VA + 8U, UINT32_C(0x40));
+    sub_0041AA93();
+    check("CRT 1AA93 returns false when IsBadReadPtr rejects the range",
+          g_eax == 0U);
+
+    MEM32(iat_bad_write) = MOCK_IS_BAD_WRITE_PTR;
+    mock_bad_pointer_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x87654321));
+    write_u32(STACK_VA + 8U, UINT32_C(0x80));
+    sub_0041AAAF();
+    check("CRT 1AAAF dispatches IsBadWritePtr with the original range",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_IS_BAD_WRITE_PTR &&
+          calls[0][1] == 2U &&
+          calls[0][2] == UINT32_C(0x87654321) &&
+          calls[0][3] == UINT32_C(0x80));
+
+    /* IsBadCodePtr is the single-argument variant. */
+    MEM32(iat_bad_code) = MOCK_IS_BAD_CODE_PTR;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00401234));
+    sub_0041AACB();
+    check("CRT 1AACB inverts IsBadCodePtr and forwards one function address",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_IS_BAD_CODE_PTR &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x00401234));
+
+    /* Three internal calls perform the CRT exception report. */
+    reset_calls();
+    prepare_stack();
+    sub_0041AB74();
+    check("CRT 1AB74 reports all three exception actions in executable order",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004197DD) &&
+          calls[0][1] == 1U && calls[0][2] == 0x0AU &&
+          calls[1][0] == UINT32_C(0x0041BF79) &&
+          calls[1][1] == 1U && calls[1][2] == 0x16U &&
+          calls[2][0] == UINT32_C(0x00415895) &&
+          calls[2][1] == 1U && calls[2][2] == 3U);
+    check("CRT 1AB74 returns zero after reporting and cleans only its RET",
+          g_eax == 0U && g_flag_k == FK_TEST &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    sub_0041AB8B();
+    check("CRT 1AB8B is the zero-return continuation",
+          g_eax == 0U && g_esp == STACK_VA + 4U &&
+          call_count == 0U);
+
+    /* The punctuation predicate forwards byte mask 4 with no locale fallback. */
+    mock_character_class_result = 1U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x2E));
+    sub_0041AB8E();
+    check("CRT 1AB8E calls the character classifier with mask 4",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041AB9F) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == UINT32_C(0x2E) &&
+          calls[0][3] == 0U &&
+          calls[0][4] == 4U);
+    check("CRT 1AB8E returns the classifier result and reproduces ADD ESP flags",
+          g_eax == 1U &&
+          g_flag_k == FK_ADD &&
+          g_flag_a == STACK_VA - 8U &&
+          g_flag_b == 12U &&
+          g_flag_cf == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    /* Restore the nonvolatile guest state and all touched memory/mock values. */
+    memcpy(guest_ptr(epilogue_esp), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(iat_set_filter) = saved_set_filter_iat;
+    MEM32(iat_bad_read) = saved_bad_read_iat;
+    MEM32(iat_bad_code) = saved_bad_code_iat;
+    MEM32(iat_bad_write) = saved_bad_write_iat;
+    MEM32(UINT32_C(0x009189B8)) = saved_filter;
+    mock_set_unhandled_filter_result = saved_set_filter_result;
+    mock_bad_pointer_result = saved_bad_pointer_result;
+    mock_character_class_result = saved_character_result;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
