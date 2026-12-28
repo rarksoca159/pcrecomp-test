@@ -6703,7 +6703,7 @@ static void test_crt_float_formatter_epilogues(void)
      */
     {
         const uint32_t frame = UINT32_C(0x00924000);
-        const uint32_t entry_stack = frame - 0x10U;
+        const uint32_t entry_stack = frame - 0x0CU;
         const uint32_t caller_ebp = UINT32_C(0x00924400);
         const uint32_t saved_esi = UINT32_C(0x55667788);
         const uint32_t exponent_output = UINT32_C(0x00924500);
