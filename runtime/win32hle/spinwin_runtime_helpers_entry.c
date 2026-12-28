@@ -9910,6 +9910,74 @@ void sub_0041C450(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_0041C4DC: duplicate a NUL-terminated guest string with the CRT heap.
+ * The original obtains strlen+1, allocates that many bytes, and copies the
+ * source into the returned block. A null source or failed allocation returns
+ * zero; the wrapper preserves ESI and uses cdecl stack cleanup.
+ */
+void sub_0041C4DC(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t source = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C4DC));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        source = MEM32(entry_esp + 4U);
+
+        if (source == 0U || !stack_range(source, 1U)) {
+            /* TEST ESI,ESI is the last flag-setting instruction on this path. */
+            _flag_a = source;
+            _flag_b = source;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            const uint32_t length_args[1] = {source};
+            g_esi = source;
+            const uint32_t length =
+                hle_call_guest(UINT32_C(0x00416680), 1, length_args);
+            RECOMP_FLAGS_IN();
+
+            const uint32_t allocation_size = length + 1U;
+            result = hle_call_guest(
+                UINT32_C(0x00414FF2), 1, &allocation_size);
+            RECOMP_FLAGS_IN();
+
+            /* The first POP ECX removes the allocator's size argument. */
+            g_ecx = allocation_size;
+            _flag_a = result;
+            _flag_b = result;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if (result != 0U) {
+                const uint32_t copy_args[2] = {result, source};
+                result = hle_call_guest(
+                    UINT32_C(0x00419FD0), 2, copy_args);
+                RECOMP_FLAGS_IN();
+                /* The two copy-argument POPs leave the original source. */
+                g_ecx = source;
+            } else {
+                /* The second POP ECX removes the saved source argument. */
+                g_ecx = source;
+                result = 0U;
+            }
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * Shared CRT stream epilogues. Each enters with the parent frame active:
  * POP EDI; POP ESI; POP EBX; LEAVE; RET. The checked helper restores those
