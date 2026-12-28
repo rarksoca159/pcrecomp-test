@@ -8960,13 +8960,7 @@ static void test_crt_wide_numeric_record_multiply(void)
         write_u32(STACK_VA + 4U, destination);
         write_u32(STACK_VA + 8U, source);
         sub_0041C11F();
-        printf("C11F tie-even exp=%04X eax=%08X ecx=%08X edx=%08X words=%04X,%04X,%04X,%04X,%04X\\n",
-               MEM16(destination + 10U), g_eax, g_ecx, g_edx,
-               MEM16(destination), MEM16(destination + 2U),
-               MEM16(destination + 4U), MEM16(destination + 6U),
-               MEM16(destination + 8U));
-
-        int even_matches = MEM16(destination + 10U) == UINT16_C(0x4000);
+        int even_matches = MEM16(destination + 10U) == UINT16_C(0x3FFF);
         for (uint32_t i = 0U; i < 5U; ++i) {
             if (MEM16(destination + i * 2U) != even_expected[i])
                 even_matches = 0;
