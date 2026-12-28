@@ -99,6 +99,7 @@ void sub_0041B4D6(void);
 void sub_0041B4F7(void);
 void sub_0041B555(void);
 void sub_0041B583(void);
+void sub_0041C0F0(void);
 void sub_0041C0A6(void);
 void sub_0041C3BB(void);
 void sub_0041C450(void);
@@ -3792,6 +3793,7 @@ static void test_crt_allocator_helpers_and_error_mapper(void);
 static void test_crt_exception_filter_and_pointer_wrappers(void);
 static void test_crt_optional_callback_and_epilogues(void);
 static void test_crt_decimal_extended_conversion_and_success_leaf(void);
+static void test_crt_stack_page_probe(void);
 static void test_crt_cleanup_initializer_and_success_returns(void);
 static void test_crt_locale_table_byte_transform(void);
 
@@ -3851,6 +3853,7 @@ int main(void)
     test_crt_wide_converter_epilogues();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
+    test_crt_stack_page_probe();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -8834,6 +8837,123 @@ static void test_crt_decimal_extended_conversion_and_success_leaf(void)
     }
 
     memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+
+/* sub_0041C0F0: compiler stack probe, including the post-RET stack value. */
+static void test_crt_stack_page_probe(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_stack[44];
+    static const uint32_t allocations[2] = {
+        UINT32_C(0x0200), UINT32_C(0x2345)
+    };
+    static const uint32_t probe_values[2] = {
+        UINT32_C(0xA55A3CC3), UINT32_C(0x5AA5C33C)
+    };
+    const uint32_t probe_addresses[4] = {
+        STACK_VA + 4U - UINT32_C(0x0200),
+        STACK_VA + 4U - UINT32_C(0x1000),
+        STACK_VA + 4U - UINT32_C(0x2000),
+        STACK_VA + 4U - UINT32_C(0x2345)
+    };
+    uint32_t saved_probe_values[4];
+
+    memcpy(saved_stack, guest_ptr(STACK_VA - 4U), sizeof saved_stack);
+    for (unsigned int i = 0U; i < 4U; ++i)
+        saved_probe_values[i] = MEM32(probe_addresses[i]);
+
+    for (unsigned int i = 0U; i < 2U; ++i) {
+        const uint32_t saved_guest_ecx =
+            UINT32_C(0xC0010000) + (uint32_t)i;
+        const uint32_t return_address =
+            UINT32_C(0x00401230) + (uint32_t)i * 0x10U;
+        const uint32_t target =
+            STACK_VA + 4U - allocations[i];
+
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA - 4U, saved_guest_ecx);
+        write_u32(STACK_VA, return_address);
+        write_u32(probe_addresses[i == 0U ? 0U : 1U],
+                  UINT32_C(0x11112222));
+        if (i == 1U) {
+            write_u32(probe_addresses[2], UINT32_C(0x33334444));
+            write_u32(probe_addresses[3], probe_values[i]);
+        } else {
+            write_u32(target, probe_values[i]);
+        }
+
+        g_eax = allocations[i];
+        g_ebx = UINT32_C(0x11111111);
+        g_ecx = UINT32_C(0x22222222);
+        g_edx = UINT32_C(0x33333333);
+        g_esi = UINT32_C(0x44444444);
+        g_edi = UINT32_C(0x55555555);
+        g_ebp = UINT32_C(0x66666666);
+        g_flag_a = UINT32_C(0x13572468);
+        g_flag_b = UINT32_C(0x24681357);
+        g_flag_cf = 1U;
+        g_flag_k = FK_INC;
+
+        sub_0041C0F0();
+
+        check("CRT stack probe restores ECX and resumes through the saved return address",
+              g_ecx == saved_guest_ecx && g_eax == return_address);
+        check("CRT stack probe consumes RET and reserves the requested stack bytes",
+              g_esp == target);
+        check("CRT stack probe preserves all other guest registers",
+              g_ebx == UINT32_C(0x11111111) &&
+              g_edx == UINT32_C(0x33333333) &&
+              g_esi == UINT32_C(0x44444444) &&
+              g_edi == UINT32_C(0x55555555) &&
+              g_ebp == UINT32_C(0x66666666));
+        check("CRT stack probe publishes the final TEST operands",
+              g_flag_k == FK_TEST &&
+              g_flag_a == probe_values[i] &&
+              g_flag_b == STACK_VA - 4U &&
+              g_flag_cf == 0U);
+        check("CRT stack probe does not dispatch nested guest calls",
+              call_count == 0U);
+    }
+
+    /* A request that would underflow the guest address space is rejected
+     * before changing the register file or the stack. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA - 4U, UINT32_C(0xCAFEBABE));
+    write_u32(STACK_VA, UINT32_C(0x00405678));
+    g_eax = UINT32_MAX;
+    g_ecx = UINT32_C(0x12345678);
+    g_esp = STACK_VA;
+    g_flag_a = UINT32_C(0xABCDEF01);
+    g_flag_b = UINT32_C(0x10203040);
+    g_flag_cf = 1U;
+    g_flag_k = FK_INC;
+    sub_0041C0F0();
+    check("CRT stack probe rejects a wrapping allocation without moving ESP",
+          g_eax == UINT32_MAX && g_ecx == UINT32_C(0x12345678) &&
+          g_esp == STACK_VA);
+    check("CRT stack probe leaves flags unchanged for rejected addresses",
+          g_flag_a == UINT32_C(0xABCDEF01) &&
+          g_flag_b == UINT32_C(0x10203040) &&
+          g_flag_cf == 1U && g_flag_k == FK_INC &&
+          call_count == 0U);
+
+    memcpy(guest_ptr(STACK_VA - 4U), saved_stack, sizeof saved_stack);
+    for (unsigned int i = 0U; i < 4U; ++i)
+        write_u32(probe_addresses[i], saved_probe_values[i]);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
