@@ -2980,6 +2980,7 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
         const uint32_t saved_ebx = UINT32_C(0x30313233);
         const uint32_t caller_ebp = UINT32_C(0x00928D00);
         const uint32_t return_value = UINT32_C(0x76543210);
+        const uint32_t saved_handler_state = MEM32(frame - 4U);
 
         g_fs_base = fs_head;
         write_u32(fs_head, UINT32_C(0x00922060));
@@ -2998,11 +2999,14 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
 
         check("CRT exception-dispatch epilogue restores the prior FS:[0] link",
               MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+        check("CRT exception-dispatch epilogue marks the handler-state local as handled",
+              MEM32(frame - 4U) == UINT32_MAX);
         check("CRT exception-dispatch epilogue restores EDI/ESI/EBX and preserves EAX",
               g_edi == saved_edi && g_esi == saved_esi &&
               g_ebx == saved_ebx && g_eax == return_value);
         check("CRT exception-dispatch epilogue restores the caller frame and stack",
               g_ebp == caller_ebp && g_esp == frame + 8U);
+        write_u32(frame - 4U, saved_handler_state);
         write_u32(fs_head, saved_fs_link);
     }
 

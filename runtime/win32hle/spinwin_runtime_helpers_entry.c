@@ -7040,6 +7040,7 @@ void sub_00416E4C(void)
         stack_range(FS_BASE, 4U)) {
         const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
 
+        MEM32(frame_ebp - 4U) = UINT32_MAX;
         g_ecx = previous_fs;
         MEM32(FS_BASE) = previous_fs;
         g_edi = MEM32(entry_esp);
