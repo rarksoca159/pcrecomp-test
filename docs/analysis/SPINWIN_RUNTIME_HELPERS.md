@@ -432,3 +432,101 @@ release, and the imported HeapFree fallback with exact argument order. They
 also verify ESI preservation and cdecl stack balance. The fixed-parameter
 initializer test checks both constants, the helper return value, and stack
 balance.
+
+
+## Next locale formatting and stream helpers: sub_0041541C–sub_004158A6
+
+71. **sub_0041541C — locale-aware numeric-string normalization.** Uses the CRT
+    character-classification helpers and locale table at `0x00424FBC` to
+    locate the numeric-run boundary. It then rotates the configured decimal
+    separator (`0x00424FB4`) through the remaining text. It remains lifted
+    because the byte rotation and locale-dependent classification are tightly
+    coupled to the executable's CRT state.
+
+72. **sub_00415476 — trim fractional trailing zeros.** Locates the configured
+    decimal separator, scans to the exponent marker or terminator, removes
+    trailing fractional zeroes, and removes the separator when the fractional
+    portion becomes empty. The exponent suffix is retained. This is now a
+    readable HLE implementation with tests for exponent preservation, empty
+    fractions, and significant trailing digits.
+
+73. **sub_004154C4 — large-double threshold check.** Compares the input double
+    against the constant at `0x0041D458` (`2^33`) and returns one when the
+    value is greater than or equal to the threshold. An unordered comparison
+    follows the original false-result path. This is now readable HLE with
+    below-boundary, exact-boundary, and NaN tests.
+
+74. **sub_004154DC — CRT numeric decomposition wrapper.** For a nonzero mode,
+    calls `0x00419F68` to produce a two-DWORD decomposition and copies both
+    words to the caller's output structure. For mode zero it calls
+    `0x00419F95` and copies one DWORD. It remains instruction lifted.
+
+75. **sub_0041551A — scientific numeric formatter.** Converts the input double
+    through the CRT decimal conversion helper at `0x0041A137`, reserves
+    output space, applies the configured sign and decimal separator, and
+    writes the exponent digits. It remains lifted because its conversion
+    helpers share global formatting state and x87-sensitive values.
+
+76. **sub_0041561E — fixed numeric formatter.** Converts the double to the
+    CRT decimal representation, emits the sign and integer part, then applies
+    the requested fractional precision with locale decimal-separator handling
+    and zero padding. It remains lifted because the decimal conversion result
+    and the shared formatter globals are coupled.
+
+77. **sub_004156FC — general numeric conversion preparer.** Builds the shared
+    decimal conversion record, stores the precision/exponent state in globals
+    at `0x009187F0`–`0x009187FC`, and chooses the appropriate fixed or
+    scientific output path. It remains lifted because it prepares state
+    consumed by both formatting engines.
+
+78. **sub_00415797 — guarded scientific-format wrapper.** Sets the formatter
+    recursion flag at `0x009187F4`, calls `sub_0041551A` with four arguments,
+    and clears the flag before returning. This is now a readable HLE wrapper;
+    tests verify its argument order, return value, and flag reset.
+
+79. **sub_004157BE — guarded fixed-format wrapper.** Sets the same recursion
+    flag, calls `sub_0041561E` with three arguments, then clears the flag.
+    This is now readable HLE with argument-forwarding and state-reset tests.
+
+80. **sub_004157E1 — numeric format dispatcher.** Routes `e` and `E` to
+    `sub_0041551A`, `f` to `sub_0041561E`, and other conversion letters
+    to `sub_004156FC`, preserving the original argument subsets and return
+    value. This is now readable HLE with one test for each dispatch branch.
+
+81. **sub_00415832 — prefix-space string shifter.** Measures the existing
+    NUL-terminated string, then uses overlap-safe `sub_00414320` to move it
+    right by the requested offset, including the terminator. A zero offset is
+    a no-op. This is now readable HLE, with the helper call arguments and
+    cdecl stack behavior tested.
+
+82. **sub_00415857 — startup callback and cleanup-table runner.** Invokes the
+    optional callback at `0x00424CDC` and walks two static callback ranges
+    through `sub_0041593F`. It remains lifted because it executes indirect
+    callbacks from executable-owned tables.
+
+83. **sub_00415884 — stream-character mode-zero wrapper.** Forwards
+    `(stream, 0, 0)` to `sub_004158A6`. This is now a readable HLE wrapper.
+
+84. **sub_00415895 — stream-character mode-one wrapper.** Forwards
+    `(stream, 1, 0)` to `sub_004158A6`. This is now a readable HLE wrapper.
+
+85. **sub_004158A6 — CRT stream character output.** Validates the stream flags,
+    performs buffer and error-state updates, and selects the imported stream
+    write/flush path. It also handles the line-buffered and callback-managed
+    stream cases. It remains instruction lifted because it mutates the CRT
+    stream object and performs indirect I/O calls.
+
+For this batch, eight functions now have readable HLE implementations:
+`sub_00415476`, `sub_004154C4`, `sub_00415797`, `sub_004157BE`,
+`sub_004157E1`, `sub_00415832`, `sub_00415884`, and
+`sub_00415895`. The remaining seven retain instruction-lifted code,
+including the locale table transform, both full numeric conversion engines,
+the shared decomposition and preparer routines, startup callback execution,
+and the CRT stream character writer.
+
+## Locale-formatting and stream-wrapper tests
+
+The new tests verify decimal-zero trimming and exponent preservation, the
+`2^33` double threshold including unordered values, scientific/fixed/general
+format dispatch and argument ordering, the guarded formatter flag reset,
+overlap-safe string-shift arguments, and both stream-character wrapper modes.

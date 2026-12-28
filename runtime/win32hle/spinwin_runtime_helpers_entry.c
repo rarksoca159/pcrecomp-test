@@ -4542,6 +4542,14 @@ void sub_00414AE4(void);
 void sub_00414D40(void);
 void sub_00415203(void);
 void sub_004153A3(void);
+void sub_00415476(void);
+void sub_004154C4(void);
+void sub_00415797(void);
+void sub_004157BE(void);
+void sub_004157E1(void);
+void sub_00415832(void);
+void sub_00415884(void);
+void sub_00415895(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -5482,6 +5490,322 @@ void sub_004153A3(void)
     mach_enter();
     g_eax = hle_call_guest(UINT32_C(0x00419965), 2, args);
     RECOMP_FLAGS_IN();
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00415476: remove insignificant trailing zeros from a localized
+ * fractional mantissa, preserving an optional exponent suffix.
+ */
+void sub_00415476(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415476));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t string = MEM32(entry_esp + 4U);
+        const uint8_t separator = MEM8(UINT32_C(0x00424FB4));
+        uint64_t cursor = string;
+        int found_separator = 0;
+        int valid = 1;
+
+        g_edx = (g_edx & UINT32_C(0xFFFFFF00)) | separator;
+
+        while (cursor <= UINT32_MAX &&
+               stack_range((uint32_t)cursor, 1U)) {
+            const uint8_t ch = MEM8((uint32_t)cursor);
+            if (ch == 0U) break;
+            if (ch == separator) {
+                found_separator = 1;
+                break;
+            }
+            ++cursor;
+        }
+        if (cursor > UINT32_MAX ||
+            !stack_range((uint32_t)cursor, 1U)) {
+            valid = 0;
+        }
+
+        if (valid && found_separator) {
+            uint64_t suffix = cursor + 1U;
+            uint64_t end = suffix;
+
+            while (end <= UINT32_MAX &&
+                   stack_range((uint32_t)end, 1U)) {
+                const uint8_t ch = MEM8((uint32_t)end);
+                if (ch == 0U || ch == (uint8_t)'e' ||
+                    ch == (uint8_t)'E') {
+                    break;
+                }
+                ++end;
+            }
+            if (end > UINT32_MAX ||
+                !stack_range((uint32_t)end, 1U)) {
+                valid = 0;
+            }
+
+            if (valid) {
+                uint64_t destination = end;
+                while (destination > suffix) {
+                    const uint8_t previous =
+                        MEM8((uint32_t)(destination - 1U));
+                    if (previous != (uint8_t)'0') break;
+                    --destination;
+                }
+                if (destination > suffix &&
+                    MEM8((uint32_t)(destination - 1U)) == separator) {
+                    --destination;
+                }
+
+                uint64_t source = suffix;
+                for (;;) {
+                    if (source > UINT32_MAX ||
+                        destination > UINT32_MAX ||
+                        !stack_range((uint32_t)source, 1U) ||
+                        !stack_range((uint32_t)destination, 1U)) {
+                        valid = 0;
+                        break;
+                    }
+                    const uint8_t ch = MEM8((uint32_t)source);
+                    MEM8((uint32_t)destination) = ch;
+                    ++source;
+                    ++destination;
+                    if (ch == 0U) {
+                        g_eax = (uint32_t)destination;
+                        break;
+                    }
+                }
+            }
+        } else if (valid) {
+            g_eax = (uint32_t)(cursor + 1U);
+        }
+
+        if (!valid) g_eax = 0U;
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004154C4: test whether a double is at least the CRT 2^33 cutoff. */
+void sub_004154C4(void)
+{
+    const uint32_t entry_esp = g_esp;
+    double value = 0.0;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004154C4));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t address = MEM32(entry_esp + 4U);
+        if (stack_range(address, 8U)) {
+            memcpy(&value, hle_ptr(address), sizeof value);
+            /* An unordered x87 comparison follows the original JB path. */
+            g_eax = value >= 8589934592.0 ? 1U : 0U;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00415797: guarded scientific-format wrapper. */
+void sub_00415797(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415797));
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U)) {
+        const uint32_t args[4] = {
+            MEM32(entry_esp + 4U), MEM32(entry_esp + 8U),
+            MEM32(entry_esp + 12U), MEM32(entry_esp + 16U)
+        };
+        MEM8(UINT32_C(0x009187F4)) = 1U;
+        g_eax = hle_call_guest(UINT32_C(0x0041551A), 4, args);
+        RECOMP_FLAGS_IN();
+        MEM8(UINT32_C(0x009187F4)) = 0U;
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004157BE: guarded fixed-format wrapper. */
+void sub_004157BE(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004157BE));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t args[3] = {
+            MEM32(entry_esp + 4U), MEM32(entry_esp + 8U),
+            MEM32(entry_esp + 12U)
+        };
+        MEM8(UINT32_C(0x009187F4)) = 1U;
+        g_eax = hle_call_guest(UINT32_C(0x0041561E), 3, args);
+        RECOMP_FLAGS_IN();
+        MEM8(UINT32_C(0x009187F4)) = 0U;
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004157E1: select the CRT numeric formatter from the conversion letter. */
+void sub_004157E1(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004157E1));
+    mach_enter();
+
+    if (stack_range(entry_esp, 24U)) {
+        const uint32_t value = MEM32(entry_esp + 4U);
+        const uint32_t output = MEM32(entry_esp + 8U);
+        const uint32_t format = MEM32(entry_esp + 12U);
+        const uint32_t precision = MEM32(entry_esp + 16U);
+        const uint32_t option = MEM32(entry_esp + 20U);
+
+        if (format == (uint32_t)'e' || format == (uint32_t)'E') {
+            const uint32_t args[4] = {value, output, precision, option};
+            g_eax = hle_call_guest(UINT32_C(0x0041551A), 4, args);
+        } else if (format == (uint32_t)'f') {
+            const uint32_t args[3] = {value, output, precision};
+            g_eax = hle_call_guest(UINT32_C(0x0041561E), 3, args);
+        } else {
+            const uint32_t args[4] = {value, output, precision, option};
+            g_eax = hle_call_guest(UINT32_C(0x004156FC), 4, args);
+        }
+        RECOMP_FLAGS_IN();
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00415832: reserve a prefix by moving the existing string right. */
+void sub_00415832(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415832));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t source = MEM32(entry_esp + 4U);
+        const uint32_t shift = MEM32(entry_esp + 12U);
+
+        if (shift != 0U) {
+            const uint32_t length =
+                spinwin_runtime_call1(UINT32_C(0x00416680), source);
+            if (length < UINT32_MAX) {
+                const uint32_t bytes = length + 1U;
+                const uint64_t destination =
+                    (uint64_t)source + (uint64_t)shift;
+                if (destination <= UINT32_MAX &&
+                    stack_range(source, bytes) &&
+                    stack_range((uint32_t)destination, bytes)) {
+                    const uint32_t args[3] = {
+                        (uint32_t)destination, source, bytes
+                    };
+                    g_eax = hle_call_guest(
+                        UINT32_C(0x00414320), 3, args);
+                    RECOMP_FLAGS_IN();
+                } else {
+                    g_eax = 0U;
+                }
+            } else {
+                g_eax = 0U;
+            }
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00415884: stream-character wrapper with (mode, flags) = (0, 0). */
+void sub_00415884(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415884));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t args[3] = {
+            MEM32(entry_esp + 4U), 0U, 0U
+        };
+        g_eax = hle_call_guest(UINT32_C(0x004158A6), 3, args);
+        RECOMP_FLAGS_IN();
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00415895: stream-character wrapper with (mode, flags) = (1, 0). */
+void sub_00415895(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415895));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t args[3] = {
+            MEM32(entry_esp + 4U), 1U, 0U
+        };
+        g_eax = hle_call_guest(UINT32_C(0x004158A6), 3, args);
+        RECOMP_FLAGS_IN();
+    } else {
+        g_eax = 0U;
+    }
+
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

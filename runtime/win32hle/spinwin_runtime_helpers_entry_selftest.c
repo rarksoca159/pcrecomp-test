@@ -179,6 +179,14 @@ void sub_00414AE4(void);
 void sub_00414D40(void);
 void sub_00415203(void);
 void sub_004153A3(void);
+void sub_00415476(void);
+void sub_004154C4(void);
+void sub_00415797(void);
+void sub_004157BE(void);
+void sub_004157E1(void);
+void sub_00415832(void);
+void sub_00415884(void);
+void sub_00415895(void);
 
 void mach_enter(void) {}
 void mach_leave(void) {}
@@ -222,6 +230,12 @@ static uint32_t mock_buffer_descriptor;
 static uint32_t mock_buffer_release_result;
 static uint32_t mock_heap_free_result;
 static uint32_t mock_fixed_initializer_result;
+static uint32_t mock_format_scientific_result;
+static uint32_t mock_format_fixed_result;
+static uint32_t mock_format_general_result;
+static uint32_t mock_string_length_result;
+static uint32_t mock_string_move_result;
+static uint32_t mock_stream_character_result;
 static unsigned int mock_invalid_parameter_count;
 
 int hle_vm_accessible(uint32_t address, uint32_t size)
@@ -270,6 +284,18 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_fixed_initializer_result;
     if (target == UINT32_C(0x0060ABCD) && nargs == 3 && args != NULL)
         return mock_heap_free_result;
+    if (target == UINT32_C(0x0041551A) && nargs == 4 && args != NULL)
+        return mock_format_scientific_result;
+    if (target == UINT32_C(0x0041561E) && nargs == 3 && args != NULL)
+        return mock_format_fixed_result;
+    if (target == UINT32_C(0x004156FC) && nargs == 4 && args != NULL)
+        return mock_format_general_result;
+    if (target == UINT32_C(0x00416680) && nargs == 1 && args != NULL)
+        return mock_string_length_result;
+    if (target == UINT32_C(0x00414320) && nargs == 3 && args != NULL)
+        return mock_string_move_result;
+    if (target == UINT32_C(0x004158A6) && nargs == 3 && args != NULL)
+        return mock_stream_character_result;
     if (target == UINT32_C(0x00415203)) return 0U;
     if (target == UINT32_C(0x0040CF80) ||
         target == UINT32_C(0x00412010) ||
@@ -422,6 +448,12 @@ static void reset_calls(void)
     mock_buffer_release_result = 0U;
     mock_heap_free_result = 0U;
     mock_fixed_initializer_result = 0U;
+    mock_format_scientific_result = UINT32_C(0x51515151);
+    mock_format_fixed_result = UINT32_C(0x61616161);
+    mock_format_general_result = UINT32_C(0x71717171);
+    mock_string_length_result = 0U;
+    mock_string_move_result = 0U;
+    mock_stream_character_result = UINT32_C(0x7F);
     mock_invalid_parameter_count = 0U;
     mock_map_result = MAP_ENTRY_VA;
     mock_map_lookup_result = 0U;
@@ -2441,6 +2473,7 @@ static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
+static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
 int main(void)
@@ -2484,6 +2517,7 @@ int main(void)
     test_crt_exception_runtime_helpers();
     test_crt_runtime_arithmetic_helpers();
     test_crt_heap_release_and_initializer_helpers();
+    test_crt_float_and_stream_format_helpers();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
@@ -2930,6 +2964,232 @@ static void test_crt_exception_runtime_helpers(void)
 }
 
 
+
+
+static void test_crt_float_and_stream_format_helpers(void)
+{
+    const uint32_t string = UINT32_C(0x00922600);
+    const uint32_t number = UINT32_C(0x00922700);
+    const uint32_t output = UINT32_C(0x00922800);
+    const uint32_t source = UINT32_C(0x00922900);
+    const uint32_t stream = UINT32_C(0x00922A00);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424FB4), (uint32_t)'.');
+    {
+        static const char before[] = "123.45000e+05";
+        memcpy(guest_ptr(string), before, sizeof before);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, string);
+    sub_00415476();
+    check("CRT decimal normalizer removes trailing fractional zeros and retains exponent",
+          strcmp((const char *)guest_ptr(string), "123.45e+05") == 0 &&
+          g_esp == STACK_VA + 4U);
+
+    {
+        static const char before[] = "12.000";
+        memcpy(guest_ptr(string), before, sizeof before);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, string);
+    sub_00415476();
+    check("CRT decimal normalizer removes the separator when the fraction becomes empty",
+          strcmp((const char *)guest_ptr(string), "12") == 0);
+
+    {
+        static const char before[] = "12.34";
+        memcpy(guest_ptr(string), before, sizeof before);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, string);
+    sub_00415476();
+    check("CRT decimal normalizer leaves significant fractional digits unchanged",
+          strcmp((const char *)guest_ptr(string), "12.34") == 0);
+
+    {
+        const double below = 8589934591.0;
+        memcpy(guest_ptr(number), &below, sizeof below);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    sub_004154C4();
+    check("CRT floating threshold rejects values below 2^33", g_eax == 0U);
+
+    {
+        const double boundary = 8589934592.0;
+        memcpy(guest_ptr(number), &boundary, sizeof boundary);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    sub_004154C4();
+    check("CRT floating threshold accepts exactly 2^33", g_eax == 1U);
+
+    {
+        const double not_a_number = NAN;
+        memcpy(guest_ptr(number), &not_a_number, sizeof not_a_number);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    sub_004154C4();
+    check("CRT floating threshold follows unordered comparison to the false result",
+          g_eax == 0U);
+
+    reset_calls();
+    mock_format_scientific_result = UINT32_C(0xA1A1A1A1);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 6U);
+    write_u32(STACK_VA + 16U, 1U);
+    sub_00415797();
+    check("scientific-format wrapper forwards four arguments and sets then clears its recursion flag",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041551A) &&
+          calls[0][1] == 4U &&
+          calls[0][2] == number &&
+          calls[0][3] == output &&
+          calls[0][4] == 6U &&
+          calls[0][5] == 1U &&
+          g_eax == UINT32_C(0xA1A1A1A1) &&
+          MEM8(UINT32_C(0x009187F4)) == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_format_fixed_result = UINT32_C(0xB2B2B2B2);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 3U);
+    sub_004157BE();
+    check("fixed-format wrapper forwards its three arguments and restores the recursion flag",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041561E) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == number &&
+          calls[0][3] == output &&
+          calls[0][4] == 3U &&
+          g_eax == UINT32_C(0xB2B2B2B2) &&
+          MEM8(UINT32_C(0x009187F4)) == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_format_scientific_result = UINT32_C(0xC3C3C3C3);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, (uint32_t)'e');
+    write_u32(STACK_VA + 16U, 8U);
+    write_u32(STACK_VA + 20U, 1U);
+    sub_004157E1();
+    check("format dispatcher routes e/E conversions to the scientific formatter",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041551A) &&
+          calls[0][1] == 4U &&
+          calls[0][2] == number &&
+          calls[0][3] == output &&
+          calls[0][4] == 8U &&
+          calls[0][5] == 1U &&
+          g_eax == UINT32_C(0xC3C3C3C3));
+
+    reset_calls();
+    mock_format_fixed_result = UINT32_C(0xD4D4D4D4);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, (uint32_t)'f');
+    write_u32(STACK_VA + 16U, 4U);
+    write_u32(STACK_VA + 20U, 0U);
+    sub_004157E1();
+    check("format dispatcher routes f conversions to the fixed formatter",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041561E) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == number &&
+          calls[0][3] == output &&
+          calls[0][4] == 4U &&
+          g_eax == UINT32_C(0xD4D4D4D4));
+
+    reset_calls();
+    mock_format_general_result = UINT32_C(0xE5E5E5E5);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, (uint32_t)'g');
+    write_u32(STACK_VA + 16U, 5U);
+    write_u32(STACK_VA + 20U, 0U);
+    sub_004157E1();
+    check("format dispatcher sends other conversion letters to the general formatter",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004156FC) &&
+          calls[0][1] == 4U &&
+          calls[0][2] == number &&
+          calls[0][3] == output &&
+          calls[0][4] == 5U &&
+          calls[0][5] == 0U &&
+          g_eax == UINT32_C(0xE5E5E5E5));
+
+    reset_calls();
+    mock_string_length_result = 3U;
+    mock_string_move_result = source + 5U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, UINT32_C(0xAAAAAAAA));
+    write_u32(STACK_VA + 12U, 5U);
+    sub_00415832();
+    check("CRT string-prefix helper shifts the source including its terminator",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00416680) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == source &&
+          calls[1][0] == UINT32_C(0x00414320) &&
+          calls[1][1] == 3U &&
+          calls[1][2] == source + 5U &&
+          calls[1][3] == source &&
+          calls[1][4] == 4U &&
+          g_eax == source + 5U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 0U);
+    g_eax = UINT32_C(0xABCD1234);
+    sub_00415832();
+    check("CRT string-prefix helper leaves EAX unchanged for a zero shift",
+          call_count == 0U && g_eax == UINT32_C(0xABCD1234));
+
+    reset_calls();
+    mock_stream_character_result = UINT32_C(0x11223344);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00415884();
+    check("CRT stream-character mode-zero wrapper forwards (stream, 0, 0)",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004158A6) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == stream &&
+          calls[0][3] == 0U &&
+          calls[0][4] == 0U &&
+          g_eax == UINT32_C(0x11223344) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_stream_character_result = UINT32_C(0x55667788);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00415895();
+    check("CRT stream-character mode-one wrapper forwards (stream, 1, 0)",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004158A6) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == stream &&
+          calls[0][3] == 1U &&
+          calls[0][4] == 0U &&
+          g_eax == UINT32_C(0x55667788) &&
+          g_esp == STACK_VA + 4U);
+}
 
 static void test_crt_heap_release_and_initializer_helpers(void)
 {
