@@ -2611,11 +2611,16 @@ batch.
      EBX, releases sub_0041C11F's local frame, and returns. It is not
      a stand-alone function.
 
-407. **sub_0041C33F — exponent/scale conversion helper.** Owns a small
-     local frame, consults the fixed conversion constants around
-     0x004256F0, normalizes the signed exponent, and delegates the
-     multiword conversion to sub_0041C11F. It returns a conversion
-     status through EAX.
+407. **sub_0041C33F — exponent/scale conversion helper.** Decomposes a
+     signed decimal exponent into base-eight digits, selects the matching
+     positive or reciprocal 12-byte power-of-ten records from the tables
+     around 0x004256F0 and 0x00425850, and repeatedly delegates the
+     multiword multiply to the original sub_0041C11F. High-bit constants
+     are copied to its 12-byte local and adjusted before multiplication.
+     The direct HLE preserves the optional output-word initialization,
+     helper call order, saved registers, and cdecl return behavior. Tests
+     cover zero, positive multi-chunk, negative, copied-constant, and
+     output-initialization paths.
 
 408. **sub_0041C3BB — locale-table byte transform.** Checks the
      unsigned index against the entry count at 0x00919D60, selects a
@@ -2678,18 +2683,18 @@ batch.
      the distinct object pointer and identical caller-stack effects.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), eight routines now have
+entries in the 879-entry function manifest), nine routines now have
 direct HLE implementations and focused tests: sub_0041C0A6 (12-byte
 runtime record lookup), sub_0041C3BB (locale-table byte transform),
 sub_0041C450 (locale-aware case-insensitive string comparison), and
-sub_0041C4DC (CRT string duplication), sub_0041C518 and
+sub_0041C4DC (CRT string duplication), sub_0041C33F (exponent/scale
+conversion), sub_0041C518 and
 sub_0041C538 (the two static CRT initializer thunks), and
 sub_0041C510 plus sub_0041C530 (the SEH vtable continuations). The
 stack-page probe at sub_0041C0F0 remains lifted because it touches the
-guest stack one page at a time and changes ESP. The wide converter at
-sub_0041C11F and exponent helper at sub_0041C33F remain lifted pending
-end-to-end multiword precision, rounding, exponent, and error-record
-tests; sub_0041C319 and sub_0041C33A are converter continuations. The
+guest stack one page at a time and changes ESP. The wide converter at sub_0041C11F remains instruction-lifted pending
+end-to-end multiword precision, rounding, and error-record tests;
+sub_0041C319 and sub_0041C33A are converter continuations. The
 indirect thunk at sub_0041C440 retains its guest tail-jump behavior.
  The
 manifest ends at entry 879 (sub_0041C538); entry 880 does not exist.
