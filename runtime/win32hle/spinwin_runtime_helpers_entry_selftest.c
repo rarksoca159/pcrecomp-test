@@ -89,6 +89,9 @@ void sub_0041AB9F(void);
 void sub_0041ADB3(void);
 void sub_0041ADE6(void);
 void sub_0041B040(void);
+void sub_0041AF94(void);
+void sub_0041B237(void);
+void sub_0041B397(void);
 void sub_0041B4AB(void);
 void sub_0041B4D6(void);
 void sub_0041B4F7(void);
@@ -3762,6 +3765,7 @@ static void test_crt_bitmap_mask_epilogue_and_init_selector(void);
 static void test_crt_allocator_helpers_and_error_mapper(void);
 static void test_crt_exception_filter_and_pointer_wrappers(void);
 static void test_crt_optional_callback_and_epilogues(void);
+static void test_crt_cleanup_initializer_and_success_returns(void);
 
 int main(void)
 {
@@ -3843,6 +3847,7 @@ int main(void)
     test_crt_bitmap_mask_epilogue_and_init_selector();
     test_crt_allocator_helpers_and_error_mapper();
     test_crt_exception_filter_and_pointer_wrappers();
+    test_crt_cleanup_initializer_and_success_returns();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -7892,6 +7897,104 @@ static void test_crt_optional_callback_and_epilogues(void)
 
     MEM32(predicate_va) = saved_predicate;
     mock_stream_character_result = saved_mock_character;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+
+static void test_crt_cleanup_initializer_and_success_returns(void)
+{
+    const uint32_t initialized_va = UINT32_C(0x00919D84);
+    const uint32_t saved_initialized = MEM32(initialized_va);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    reset_calls();
+    prepare_stack();
+    MEM32(initialized_va) = 0U;
+    g_eax = UINT32_C(0x11112222);
+    g_ecx = UINT32_C(0x33334444);
+    sub_0041AF94();
+    check("CRT 1AF94 calls the cleanup coordinator once with status -3",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041ABD0) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0xFFFFFFFD));
+    check("CRT 1AF94 marks initialization complete and returns the callee EAX",
+          MEM32(initialized_va) == 1U &&
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          g_ecx == UINT32_C(0xFFFFFFFD) &&
+          g_esp == STACK_VA + 4U);
+    check("CRT 1AF94 preserves the nested coordinator's return flags",
+          g_flag_k == FK_TEST &&
+          g_flag_a == UINT32_C(0x0041ABD0) &&
+          g_flag_b == UINT32_C(0x0041ABD0) &&
+          g_flag_cf == 0U);
+
+    reset_calls();
+    prepare_stack();
+    MEM32(initialized_va) = 1U;
+    g_eax = UINT32_C(0x55667788);
+    g_ecx = UINT32_C(0x99AABBCC);
+    sub_0041AF94();
+    check("CRT 1AF94 skips the cleanup coordinator after initialization",
+          call_count == 0U && MEM32(initialized_va) == 1U);
+    check("CRT 1AF94 preserves EAX and ECX on the initialized path",
+          g_eax == UINT32_C(0x55667788) &&
+          g_ecx == UINT32_C(0x99AABBCC) &&
+          g_esp == STACK_VA + 4U);
+    check("CRT 1AF94 returns the CMP initialization flags on the fast path",
+          g_flag_k == FK_CMP &&
+          g_flag_a == 1U && g_flag_b == 0U && g_flag_cf == 0U);
+
+    {
+        static void (*const success_returns[2])(void) = {
+            sub_0041B237, sub_0041B397
+        };
+        static const char *const labels[2] = {
+            "CRT 1B237", "CRT 1B397"
+        };
+        for (unsigned int i = 0U; i < 2U; ++i) {
+            reset_calls();
+            prepare_stack();
+            g_eax = UINT32_C(0xDEADBEEF);
+            g_ebx = UINT32_C(0x11112222);
+            g_ecx = UINT32_C(0x33334444);
+            g_edx = UINT32_C(0x55556666);
+            g_esi = UINT32_C(0x77778888);
+            g_edi = UINT32_C(0x9999AAAA);
+            g_ebp = UINT32_C(0xBBBBCCCC);
+            g_flag_a = UINT32_C(0x13572468);
+            g_flag_b = UINT32_C(0x24681357);
+            g_flag_cf = 1U;
+            g_flag_k = FK_INC;
+
+            success_returns[i]();
+
+            check(labels[i], g_eax == 1U && g_esp == STACK_VA + 4U);
+            check("CRT success leaf preserves the remaining registers and flags",
+                  g_ebx == UINT32_C(0x11112222) &&
+                  g_ecx == UINT32_C(0x33334444) &&
+                  g_edx == UINT32_C(0x55556666) &&
+                  g_esi == UINT32_C(0x77778888) &&
+                  g_edi == UINT32_C(0x9999AAAA) &&
+                  g_ebp == UINT32_C(0xBBBBCCCC) &&
+                  g_flag_a == UINT32_C(0x13572468) &&
+                  g_flag_b == UINT32_C(0x24681357) &&
+                  g_flag_cf == 1U && g_flag_k == FK_INC);
+            check("CRT success leaf performs no nested dispatch", call_count == 0U);
+        }
+    }
+
+    MEM32(initialized_va) = saved_initialized;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
