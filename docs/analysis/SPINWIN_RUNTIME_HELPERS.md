@@ -2027,7 +2027,7 @@ functions now have readable HLE replacements: sub_0041A9EC,
 sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
 sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AF94, sub_0041B040,
-sub_0041B237 and sub_0041B397. The remaining 13 entries stay
+sub_0041B237 and sub_0041B397. The remaining 12 entries stay
 instruction-lifted because they depend on the live FS:[0] chain, shared
 SEH frames, exception-state transitions or runtime-supplied callbacks.
 The latest strict-C11 workflow run passed all 36 steps; its runtime-helper
