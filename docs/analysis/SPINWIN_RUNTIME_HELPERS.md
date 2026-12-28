@@ -2683,21 +2683,24 @@ batch.
      the distinct object pointer and identical caller-stack effects.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), nine routines now have
-direct HLE implementations and focused tests: sub_0041C0A6 (12-byte
-runtime record lookup), sub_0041C3BB (locale-table byte transform),
-sub_0041C450 (locale-aware case-insensitive string comparison), and
-sub_0041C4DC (CRT string duplication), sub_0041C33F (exponent/scale
-conversion), sub_0041C518 and
-sub_0041C538 (the two static CRT initializer thunks), and
-sub_0041C510 plus sub_0041C530 (the SEH vtable continuations). The
-stack-page probe at sub_0041C0F0 remains lifted because it touches the
-guest stack one page at a time and changes ESP. The wide converter at sub_0041C11F remains instruction-lifted pending
-end-to-end multiword precision, rounding, and error-record tests;
-sub_0041C319 and sub_0041C33A are converter continuations. The
-indirect thunk at sub_0041C440 retains its guest tail-jump behavior.
- The
-manifest ends at entry 879 (sub_0041C538); entry 880 does not exist.
+entries in the 879-entry function manifest), nine routines now have direct
+HLE implementations and focused tests:
+
+- sub_0041C0A6 — 12-byte runtime record lookup.
+- sub_0041C3BB — locale-table byte transform.
+- sub_0041C33F — exponent/scale conversion using the original lifted wide converter.
+- sub_0041C450 — locale-aware case-insensitive string comparison.
+- sub_0041C4DC — CRT string duplication.
+- sub_0041C510 and sub_0041C530 — SEH vtable continuations.
+- sub_0041C518 and sub_0041C538 — static CRT initializer thunks.
+
+The stack-page probe at sub_0041C0F0 remains lifted because it touches the
+guest stack one page at a time and changes ESP. The wide converter at
+sub_0041C11F remains instruction-lifted pending end-to-end multiword
+precision, rounding, and error-record tests; sub_0041C319 and sub_0041C33A
+are converter continuations. The indirect thunk at sub_0041C440 retains
+its guest tail-jump behavior. The manifest ends at entry 879
+(sub_0041C538); entry 880 does not exist.
 
 
 ## Additional shared return tails — 28 December 2026
