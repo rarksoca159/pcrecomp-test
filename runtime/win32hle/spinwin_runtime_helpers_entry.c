@@ -8227,7 +8227,6 @@ void sub_00419D01(void)
     RECOMP_FLAGS_OUT();
 }
 
-/* sub_00419D1C:
 
 /* sub_00419D1C: clear exactly three DWORDs and return zero. */
 void sub_00419D1C(void)
@@ -8256,7 +8255,6 @@ void sub_00419D1C(void)
     RECOMP_FLAGS_OUT();
 }
 
-/* sub_00419D28:
 
 /* sub_00419D28: return one only when all three DWORDs are zero. */
 void sub_00419D28(void)
