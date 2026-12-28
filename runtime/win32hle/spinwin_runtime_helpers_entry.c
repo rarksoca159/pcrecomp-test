@@ -7651,3 +7651,254 @@ void sub_0041B040(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* sub_0041B4AB: bounded string length, returning min(strlen, count). */
+void sub_0041B4AB(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+    uint32_t remaining = 0U;
+    uint32_t end_byte = 0U;
+    int terminated = 0;
+    int invalid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B4AB));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t source = MEM32(entry_esp + 4U);
+        const uint32_t count = MEM32(entry_esp + 8U);
+        remaining = count - 1U;
+
+        for (uint32_t i = 0U; i < count; ++i) {
+            const uint64_t address = (uint64_t)source + i;
+            if (address > UINT32_MAX ||
+                !stack_range((uint32_t)address, 1U)) {
+                invalid = 1;
+                break;
+            }
+            end_byte = MEM8((uint32_t)address);
+            if (end_byte == 0U) {
+                result = i;
+                remaining = count - 1U - i;
+                terminated = 1;
+                break;
+            }
+        }
+
+        if (!terminated && !invalid) {
+            const uint64_t address = (uint64_t)source + count;
+            if (address > UINT32_MAX ||
+                !stack_range((uint32_t)address, 1U)) {
+                invalid = 1;
+            } else {
+                end_byte = MEM8((uint32_t)address);
+                result = count;
+                remaining = UINT32_MAX;
+            }
+        }
+
+        if (invalid) {
+            result = 0U;
+            remaining = UINT32_MAX;
+            _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+        } else if (terminated) {
+            const uint32_t cursor = source + result;
+            _flag_a = cursor;
+            _flag_b = source;
+            _cf = (uint32_t)(cursor < source);
+            _flag_k = FK_CMP;
+        } else {
+            _flag_a = end_byte << 24;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_CMP, 24);
+        }
+        g_ecx = remaining;
+        g_edx = count;
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B4D6: checked unsigned DWORD addition; writes the wrapped sum. */
+void sub_0041B4D6(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U, sum = 0U, destination = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041B4D6));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t left = MEM32(entry_esp + 4U);
+        const uint32_t right = MEM32(entry_esp + 8U);
+        destination = MEM32(entry_esp + 12U);
+        sum = left + right;
+        result = (sum < left || sum < right) ? 1U : 0U;
+        if (stack_range(destination, 4U))
+            MEM32(destination) = sum;
+
+        if (sum < left) {
+            _flag_a = sum;
+            _flag_b = left;
+            _cf = 1U;
+        } else {
+            _flag_a = sum;
+            _flag_b = right;
+            _cf = (uint32_t)(sum < right);
+        }
+        _flag_k = FK_CMP;
+    }
+
+    g_eax = result;
+    g_ecx = sum;
+    g_edx = destination;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B4F7: add two little-endian three-DWORD (96-bit) values. */
+void sub_0041B4F7(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U, high = 0U, destination = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041B4F7));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        destination = MEM32(entry_esp + 4U);
+        const uint32_t source = MEM32(entry_esp + 8U);
+        if (stack_range(destination, 12U) && stack_range(source, 12U)) {
+            const uint32_t a0 = MEM32(destination);
+            const uint32_t a1 = MEM32(destination + 4U);
+            const uint32_t a2 = MEM32(destination + 8U);
+            const uint32_t b0 = MEM32(source);
+            const uint32_t b1 = MEM32(source + 4U);
+            const uint32_t b2 = MEM32(source + 8U);
+            const uint64_t low_sum = (uint64_t)a0 + b0;
+            const uint64_t middle_sum =
+                (uint64_t)a1 + b1 + (low_sum >> 32U);
+            const uint64_t high_sum =
+                (uint64_t)a2 + b2 + (middle_sum >> 32U);
+
+            MEM32(destination) = (uint32_t)low_sum;
+            MEM32(destination + 4U) = (uint32_t)middle_sum;
+            MEM32(destination + 8U) = (uint32_t)high_sum;
+            high = (uint32_t)high_sum;
+            result = (uint32_t)(high_sum >> 32U);
+            _flag_a = high;
+            _flag_b = b2;
+            _cf = result;
+            _flag_k = FK_CMP;
+            g_ecx = high;
+            g_edx = destination + 8U;
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B555: shift a little-endian three-DWORD value left by one bit. */
+void sub_0041B555(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t pointer = 0U, middle_carry = 0U, high = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041B555));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        pointer = MEM32(entry_esp + 4U);
+        if (stack_range(pointer, 12U)) {
+            const uint32_t low = MEM32(pointer);
+            const uint32_t middle = MEM32(pointer + 4U);
+            const uint32_t old_high = MEM32(pointer + 8U);
+            const uint32_t new_low = low << 1U;
+            const uint32_t new_middle = (middle << 1U) | (low >> 31U);
+            middle_carry = middle >> 31U;
+            high = (old_high << 1U) | middle_carry;
+            MEM32(pointer) = new_low;
+            MEM32(pointer + 4U) = new_middle;
+            MEM32(pointer + 8U) = high;
+            _flag_a = high;
+            _flag_b = middle_carry;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = pointer;
+    g_ecx = high;
+    g_edx = middle_carry;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B583: shift a little-endian three-DWORD value right by one bit. */
+void sub_0041B583(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t pointer = 0U, low = 0U, high = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041B583));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        pointer = MEM32(entry_esp + 4U);
+        if (stack_range(pointer, 12U)) {
+            const uint32_t old_low = MEM32(pointer);
+            const uint32_t old_middle = MEM32(pointer + 4U);
+            const uint32_t old_high = MEM32(pointer + 8U);
+            low = (old_low >> 1U) | (old_middle << 31U);
+            const uint32_t middle =
+                (old_middle >> 1U) | (old_high << 31U);
+            high = old_high >> 1U;
+            MEM32(pointer) = low;
+            MEM32(pointer + 4U) = middle;
+            MEM32(pointer + 8U) = high;
+            _flag_a = low;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+            g_ecx = low;
+            g_edx = high;
+        }
+    }
+
+    g_eax = pointer;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

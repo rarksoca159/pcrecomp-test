@@ -2544,6 +2544,7 @@ static void test_crt_status_flag_converters(void);
 static void test_crt_three_dword_memory_helpers(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
 static void test_crt_string_locale_and_state_helpers(void);
+static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
@@ -2605,6 +2606,7 @@ int main(void)
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
     test_crt_string_locale_and_state_helpers();
+    test_crt_numeric_word_helpers();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -5124,6 +5126,152 @@ static void test_crt_string_locale_and_state_helpers(void)
     }
 
     g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+}
+
+
+static void test_crt_numeric_word_helpers(void)
+{
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+
+    {
+        const uint32_t source = UINT32_C(0x00921801);
+        memcpy(guest_ptr(source), "abcdef", 7U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, source);
+        write_u32(STACK_VA + 8U, 4U);
+        g_esi = UINT32_C(0x12345678);
+        sub_0041B4AB();
+        check("0x41B4AB returns the bound when no NUL is found within count",
+              g_eax == 4U && g_edx == 4U && g_esp == STACK_VA + 4U);
+        check("0x41B4AB preserves ESI",
+              g_esi == UINT32_C(0x12345678));
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, source);
+        write_u32(STACK_VA + 8U, 12U);
+        sub_0041B4AB();
+        check("0x41B4AB returns the source length when NUL is inside the bound",
+              g_eax == 6U && g_esp == STACK_VA + 4U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, source);
+        write_u32(STACK_VA + 8U, 0U);
+        sub_0041B4AB();
+        check("0x41B4AB returns zero for a zero bound",
+              g_eax == 0U && g_esp == STACK_VA + 4U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, UINT32_MAX);
+        write_u32(STACK_VA + 8U, 8U);
+        sub_0041B4AB();
+        check("0x41B4AB safely rejects an invalid guest string range",
+              g_eax == 0U && g_esp == STACK_VA + 4U);
+    }
+
+    {
+        const uint32_t output = UINT32_C(0x00921903);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, UINT32_MAX);
+        write_u32(STACK_VA + 8U, 1U);
+        write_u32(STACK_VA + 12U, output);
+        g_esi = UINT32_C(0xA1B2C3D4);
+        sub_0041B4D6();
+        check("0x41B4D6 reports unsigned overflow and stores the wrapped sum",
+              g_eax == 1U && MEM32(output) == 0U &&
+              g_ecx == 0U && g_edx == output);
+        check("0x41B4D6 preserves ESI and cdecl stack balance",
+              g_esi == UINT32_C(0xA1B2C3D4) && g_esp == STACK_VA + 4U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 17U);
+        write_u32(STACK_VA + 8U, 25U);
+        write_u32(STACK_VA + 12U, output);
+        sub_0041B4D6();
+        check("0x41B4D6 reports no overflow for an in-range sum",
+              g_eax == 0U && MEM32(output) == 42U);
+    }
+
+    {
+        const uint32_t destination = UINT32_C(0x00921A00);
+        const uint32_t source = UINT32_C(0x00921A20);
+        write_u32(destination, UINT32_MAX);
+        write_u32(destination + 4U, UINT32_MAX);
+        write_u32(destination + 8U, UINT32_C(0x7FFFFFFF));
+        write_u32(source, 1U);
+        write_u32(source + 4U, 0U);
+        write_u32(source + 8U, 0U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        g_esi = UINT32_C(0x01020304);
+        g_edi = UINT32_C(0x05060708);
+        sub_0041B4F7();
+        check("0x41B4F7 propagates carries across all three DWORDs",
+              MEM32(destination) == 0U &&
+              MEM32(destination + 4U) == 0U &&
+              MEM32(destination + 8U) == UINT32_C(0x80000000) &&
+              g_eax == 0U);
+        check("0x41B4F7 preserves ESI/EDI and balances the caller stack",
+              g_esi == UINT32_C(0x01020304) &&
+              g_edi == UINT32_C(0x05060708) &&
+              g_esp == STACK_VA + 4U);
+
+        write_u32(destination, UINT32_MAX);
+        write_u32(destination + 4U, UINT32_MAX);
+        write_u32(destination + 8U, UINT32_MAX);
+        write_u32(source, 1U);
+        write_u32(source + 4U, 0U);
+        write_u32(source + 8U, 0U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        sub_0041B4F7();
+        check("0x41B4F7 returns one when the 96-bit addition overflows",
+              MEM32(destination) == 0U &&
+              MEM32(destination + 4U) == 0U &&
+              MEM32(destination + 8U) == 0U &&
+              g_eax == 1U);
+    }
+
+    {
+        const uint32_t value = UINT32_C(0x00921A40);
+        write_u32(value, UINT32_C(0x80000001));
+        write_u32(value + 4U, UINT32_C(0x80000002));
+        write_u32(value + 8U, UINT32_C(0x40000003));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, value);
+        g_esi = UINT32_C(0x11223344);
+        g_edi = UINT32_C(0x55667788);
+        sub_0041B555();
+        check("0x41B555 shifts a 96-bit value left with inter-DWORD carries",
+              MEM32(value) == 2U &&
+              MEM32(value + 4U) == 5U &&
+              MEM32(value + 8U) == UINT32_C(0x80000007) &&
+              g_edx == 1U);
+        check("0x41B555 preserves ESI/EDI and balances the stack",
+              g_esi == UINT32_C(0x11223344) &&
+              g_edi == UINT32_C(0x55667788) &&
+              g_esp == STACK_VA + 4U);
+
+        write_u32(value, UINT32_C(0x80000000));
+        write_u32(value + 4U, 1U);
+        write_u32(value + 8U, UINT32_C(0x80000000));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, value);
+        sub_0041B583();
+        check("0x41B583 shifts a 96-bit value right with inter-DWORD carries",
+              MEM32(value) == UINT32_C(0xC0000000) &&
+              MEM32(value + 4U) == UINT32_C(0x40000000) &&
+              MEM32(value + 8U) == UINT32_C(0x40000000));
+        check("0x41B583 preserves ESI/EDI and balances the stack",
+              g_esi == UINT32_C(0x11223344) &&
+              g_edi == UINT32_C(0x55667788) &&
+              g_esp == STACK_VA + 4U);
+    }
+
     g_esi = saved_esi;
     g_edi = saved_edi;
 }

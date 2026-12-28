@@ -2012,3 +2012,154 @@ classification-table reset boundaries and exception-state globals; and
 bounded strncpy behavior with NUL padding, exact-count copies, zero
 count, invalid source ranges, callee-saved registers and cdecl stack
 balance.
+
+
+## CRT SEH continuations, bounded strings, and 96-bit arithmetic helpers: sub_0041B39B–sub_0041B80C
+
+326. **sub_0041B39B — exception-frame filter/cleanup dispatcher.** Uses
+     the active EBP frame and FS:[0] registration, asks the runtime filter
+     callback at 0x0041D04C, and coordinates cleanup/handler callbacks at
+     0x0041D0BC and 0x0041D0D0. It remains lifted because the callbacks
+     and saved frame state jointly determine the unwind path.
+
+327. **sub_0041B3AA — shared exception-filter continuation.** Re-enters
+     the filter path after its initial frame setup and reuses the parent's
+     local state. It remains lifted as a frame-dependent continuation.
+
+328. **sub_0041B415 — exception-handler failure return.** Sets EAX to zero
+     and enters the common SEH epilogue at 0x0041B417. It remains lifted
+     because it is a split return block of the owning handler.
+
+329. **sub_0041B417 — common SEH epilogue.** Restores the previous FS:[0]
+     link, EDI, ESI, EBX and EBP before returning through the active
+     exception frame. It remains lifted as a shared epilogue.
+
+330. **sub_0041B429 — alternate exception cleanup path.** Allocates
+     temporary stack state, invokes the runtime cleanup callback in a
+     loop, and dispatches a secondary callback for the selected record.
+     It remains lifted because its locals and callback outcomes belong to
+     the parent SEH frame.
+
+331. **sub_0041B44B — exception cleanup branch continuation.** Enters the
+     callback loop within the active handler frame and has no independent
+     prologue or argument contract. It remains lifted.
+
+332. **sub_0041B44F — alternate cleanup-loop entry.** Shares the callback
+     loop and handler locals established by the preceding SEH routine.
+     It remains lifted as a split control-flow entry.
+
+333. **sub_0041B45D — exception cleanup callback loop.** Repeats the
+     record callback while updating the active unwind state and follows
+     the parent's shared exit. It remains lifted.
+
+334. **sub_0041B48A — callback-argument continuation.** Builds the
+     secondary cleanup callback's argument block and joins the shared
+     completion path. It remains lifted.
+
+335. **sub_0041B4A4 — exception cleanup common return.** Selects the
+     callback result and enters the common frame-restoring epilogue.
+     It remains lifted as a shared continuation.
+
+336. **sub_0041B4AB — bounded string-length helper.** Reads at most the
+     supplied count and returns the first NUL offset, or the count when
+     no NUL occurs within that bound. It now has readable HLE and tests
+     for an early terminator, an exhausted bound, zero count, invalid
+     guest memory and preserved ESI.
+
+337. **sub_0041B4D6 — checked unsigned DWORD addition.** Adds the first
+     two arguments, stores the wrapped result through the third argument,
+     and returns one when the addition overflows. It now has readable HLE
+     and tests for both overflow and non-overflow results.
+
+338. **sub_0041B4F7 — three-DWORD (96-bit) addition.** Adds the
+     little-endian low, middle and high words, propagates carry between
+     words, and returns the final carry-out. It now has readable HLE
+     and tests for inter-word propagation and full-width overflow.
+
+339. **sub_0041B555 — three-DWORD left shift.** Shifts a little-endian
+     96-bit value left by one bit, forwarding each word's top bit into
+     the next word. It now has readable HLE and tests for both cross-word
+     carry and preserved ESI/EDI.
+
+340. **sub_0041B583 — three-DWORD right shift.** Shifts a little-endian
+     96-bit value right by one bit, forwarding each word's low bit into
+     the preceding word's top bit. It now has readable HLE and tests for
+     cross-word carry and preserved ESI/EDI.
+
+341. **sub_0041B5B0 — multiword text-conversion core.** Initializes a
+     three-DWORD accumulator and iterates over the source text while
+     invoking the shared shift/add and character-conversion helpers. It
+     remains lifted because parser progress, carry state and output
+     formatting are coupled across the loop.
+
+342. **sub_0041B677 — locale-aware numeric-text parser.** Dispatches
+     input characters through a jump table and coordinates digit,
+     separator, sign and range handling using shared conversion state.
+     It remains lifted because its parse states share one large stack
+     frame and several conversion continuations.
+
+343. **sub_0041B6CE — numeric-parser character continuation.** Loads the
+     next source byte and dispatches it through the parser's character
+     table. It remains lifted as a shared parser state.
+
+344. **sub_0041B6EB — numeric-parser digit branch.** Selects the digit
+     handling path within the active parser frame. It remains lifted as
+     a jump-table continuation.
+
+345. **sub_0041B6FA — numeric-parser locale-character branch.** Handles
+     the parser's configured locale separator/marker case and rejoins
+     the common character loop. It remains lifted.
+
+346. **sub_0041B758 — numeric-parser state continuation.** Enters a
+     jump-table-selected state and uses the parser's shared locals.
+     It remains lifted.
+
+347. **sub_0041B77F — numeric-parser state continuation.** Selects a
+     parser branch using the active character and accumulated numeric
+     state. It remains lifted.
+
+348. **sub_0041B787 — numeric-parser state continuation.** Handles one
+     of the jump-table's digit/sign states within the shared parser
+     frame. It remains lifted.
+
+349. **sub_0041B7AA — numeric-parser state continuation.** Updates the
+     parser accumulator and joins the common input loop. It remains
+     lifted.
+
+350. **sub_0041B7B1 — numeric-parser state continuation.** Handles a
+     jump-table-selected input state using the parent's frame. It remains
+     lifted.
+
+351. **sub_0041B7B4 — numeric-parser state continuation.** Completes a
+     character-classification branch and returns to shared parser state.
+     It remains lifted.
+
+352. **sub_0041B7DB — numeric-parser state continuation.** Performs a
+     parser-specific numeric/locale decision and joins the common state
+     loop. It remains lifted.
+
+353. **sub_0041B7F8 — numeric-parser state continuation.** Handles an
+     alternate character case using the same conversion locals. It
+     remains lifted.
+
+354. **sub_0041B805 — numeric-parser state continuation.** Dispatches
+     the selected character case and rejoins the parser's shared loop.
+     It remains lifted.
+
+355. **sub_0041B80C — numeric-parser state continuation.** Begins another
+     jump-table case within the same parent conversion frame. It remains
+     lifted.
+
+For this batch, five entries now have readable HLE replacements:
+sub_0041B4AB, sub_0041B4D6, sub_0041B4F7, sub_0041B555 and
+sub_0041B583. The other twenty-five remain instruction-lifted, including
+SEH callback continuations and the frame-coupled numeric-text parser.
+
+## Bounded string and 96-bit arithmetic helper tests
+
+The new tests cover bounded scans with and without a NUL terminator,
+zero-length bounds and invalid guest memory; checked 32-bit addition
+with and without carry-out; three-word addition with low-to-middle and
+middle-to-high carry propagation; full 96-bit overflow; and left/right
+one-bit shifts with inter-word bit propagation, nonvolatile-register
+preservation and cdecl stack cleanup.
