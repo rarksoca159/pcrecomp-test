@@ -2603,6 +2603,25 @@ The next 15 entries were checked against the Library `SpinWin.exe` disassembly:
 
 The focused self-test covers the `0x419F37` saved-register/frame restoration and flag preservation, plus the `0x41A251` callback target, mode argument, return value, ECX result, stack cleanup, and callback flags. The eleven continuation/wrapper/stateful entries above remain in generated instruction form rather than being approximated as standalone HLEs.
 
+### CRT exception filters and pointer-validation wrappers — manifest entries 761–775
+
+The next 15 manifest entries were checked against the Library `SpinWin.exe` disassembly:
+
+- **761 — `sub_0041A9EC`:** extended-float failure continuation. It now has readable HLE that sets EAX to `0xFFFFFFFF`, publishes the original OR flags, restores EDI/ESI/EBX and the parent EBP frame, then returns.
+- **762 — `sub_0041AA0A`:** shared extended-float epilogue. It now has readable HLE for the exact saved-register and `LEAVE; RET` behavior while preserving EAX and incoming flags.
+- **763 — `sub_0041AA2F`:** C++ exception filter. It remains instruction-lifted because it recognizes MSVC exception records and dispatches to the registered user filter/exception-cleanup path.
+- **764–765 — `sub_0041AA75` / `sub_0041AA86`:** now have readable HLE for installing and removing the unhandled-exception filter through the relocated `SetUnhandledExceptionFilter` IAT slot at `0x0041D048`. The install path stores the returned previous filter at `0x009189B8`.
+- **766–768 — `sub_0041AA93`, `sub_0041AAAF`, and `sub_0041AACB`:** now have readable HLE wrappers for `IsBadReadPtr`, `IsBadWritePtr`, and `IsBadCodePtr`, respectively. Each preserves the original arguments and converts the API's bad-pointer result into the executable's valid-pointer boolean.
+- **769 — `sub_0041AAF0`:** existing readable unsigned-byte `strcmp` HLE; its equality, mismatch, prefix, high-byte and invalid-range tests remain in place.
+- **770–771 — `sub_0041AB74` / `sub_0041AB8B`:** now have readable HLE for the ordered CRT error-report calls (category `0x0A`, runtime error `0x16`, follow-up callback value `3`) and the zero-return continuation.
+- **772 — `sub_0041AB8E`:** now has readable HLE for the fixed character-class wrapper, forwarding byte mask `4` and no locale-word fallback to `sub_0041AB9F`.
+- **773 — `sub_0041AB9F`:** existing readable byte/locale character-class predicate, with primary table, fallback table, miss, and disabled-fallback tests.
+- **774–775 — `sub_0041ABD0` / `sub_0041AD69`:** remain instruction-lifted. The former walks exception cleanup records and indirect handlers; the latter selects and tail-dispatches registered exception disposition handlers through the runtime callback table.
+
+Ten new HLEs were added in this window: `sub_0041A9EC`, `sub_0041AA0A`, `sub_0041AA75`, `sub_0041AA86`, `sub_0041AA93`, `sub_0041AAAF`, `sub_0041AACB`, `sub_0041AB74`, `sub_0041AB8B`, and `sub_0041AB8E`. Together with the existing `sub_0041AAF0` and `sub_0041AB9F`, twelve of the fifteen entries have readable HLE replacements. The three exception-filter/state-machine entries remain generated instruction code.
+
+The focused tests verify shared-frame restoration, preserved registers and flags, filter IAT target/argument and registration storage, both pointer-and-length validators, the single-pointer code validator, exception-report callback ordering, and the character-class wrapper's arguments and stack-add flags. The full runtime-helper HLE suite passed **684 tests with zero failures**; the complete CI workflow passed **36/36 steps**.
+
 ### Executable-derived FPU conversion edge cases
 
 The legacy vector tests for sub_0041997B and sub_00419A0D now follow the exact branch behavior in the Library executable. For sub_0041997B, the 0x300 subfield contributes 0x20000 only when zero, 0x10000 only when equal to 0x200, and no bits for 0x100 or 0x300. For sub_00419A0D, the 0x30000 field contributes 0x300 when zero, 0x200 when equal to 0x10000, and nothing for 0x20000 or 0x30000. These cases are covered by the updated vector tests and exhaustive HLE tests.
