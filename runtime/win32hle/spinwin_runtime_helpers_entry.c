@@ -9534,6 +9534,7 @@ void sub_00419A96(void)
                     0U,
                     1U
                 };
+                g_ecx = output_address;
                 result = hle_call_guest(UINT32_C(0x0041B13E), 7,
                                         convert_args);
 
@@ -9552,7 +9553,6 @@ void sub_00419A96(void)
                     _cf = 0U;
                     _flag_k = FK_TEST;
                 }
-                g_ecx = output_address;
             } else {
                 valid = 0;
             }
