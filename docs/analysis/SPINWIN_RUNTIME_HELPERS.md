@@ -2653,10 +2653,11 @@ batch.
      sizing, copy arguments, null input, and allocation failure.
 
 412. **sub_0041C510 — exception-frame vtable continuation.** Loads the
-     active object pointer from the parent frame's local at EBP-0x10
-     and enters the shared handler at 0x0040B4C0, which writes the
-     vtable value 0x0041D434. It is part of the surrounding exception
-     registration flow, not an independent cdecl routine.
+     object pointer from the active parent's EBP-0x10 local, then tail-jumps
+     to the leaf at 0x0040B4C0. The leaf writes vtable 0x0041D434 through
+     ECX and returns directly to the SEH owner. The direct HLE preserves
+     the parent's other registers and lazy flags; tests cover the pointer,
+     memory write, and continuation return.
 
 413. **sub_0041C518 — static CRT object initializer wrapper.** Uses
      object address 0x0041D9D8 and forwards the caller's four arguments,
@@ -2667,8 +2668,9 @@ batch.
      saved registers, and flags.
 
 414. **sub_0041C530 — second exception-frame vtable continuation.**
-     Uses the same parent-frame local and shared handler path as
-     sub_0041C510, installing the vtable value 0x0041D434.
+     Uses the same exact tail-continuation HLE as sub_0041C510. It loads
+     EBP-0x10, installs vtable 0x0041D434, and returns to its SEH owner
+     without changing the parent's lazy flags.
 
 415. **sub_0041C538 — second static CRT object initializer wrapper.**
      Uses the same shared HLE and call contract as sub_0041C518, but
@@ -2676,21 +2678,20 @@ batch.
      the distinct object pointer and identical caller-stack effects.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), six routines now have
+entries in the 879-entry function manifest), eight routines now have
 direct HLE implementations and focused tests: sub_0041C0A6 (12-byte
 runtime record lookup), sub_0041C3BB (locale-table byte transform),
 sub_0041C450 (locale-aware case-insensitive string comparison), and
 sub_0041C4DC (CRT string duplication), sub_0041C518 and
-sub_0041C538 (the two static CRT initializer thunks). The
+sub_0041C538 (the two static CRT initializer thunks), and
+sub_0041C510 plus sub_0041C530 (the SEH vtable continuations). The
 stack-page probe at sub_0041C0F0 remains lifted because it touches the
 guest stack one page at a time and changes ESP. The wide converter at
 sub_0041C11F and exponent helper at sub_0041C33F remain lifted pending
 end-to-end multiword precision, rounding, exponent, and error-record
 tests; sub_0041C319 and sub_0041C33A are converter continuations. The
 indirect thunk at sub_0041C440 retains its guest tail-jump behavior.
-The two exception-frame continuations at sub_0041C510 and
-sub_0041C530 still share their caller's SEH frame and remain
-instruction-lifted. The
+ The
 manifest ends at entry 879 (sub_0041C538); entry 880 does not exist.
 
 
