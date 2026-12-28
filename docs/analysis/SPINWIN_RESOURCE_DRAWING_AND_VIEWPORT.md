@@ -243,7 +243,7 @@ The jump destinations are resolved through the IAT at runtime. These entries do 
 
 # Manifest continuation: entries 476–490
 
-This range continues the CRT/import area. Twelve entries are represented by existing HLE replacements, one is a one-byte return epilogue, and the final exception-frame transfer remains in its lifted instruction-level body.
+This range contains two import thunks, eleven entries with existing HLE replacements, one one-byte return epilogue, and one exception-frame transfer preserved in its lifted instruction-level body.
 
 ## FMOD import thunks
 
