@@ -100,6 +100,7 @@ void sub_0041B4F7(void);
 void sub_0041B555(void);
 void sub_0041B583(void);
 void sub_0041C0A6(void);
+void sub_0041C3BB(void);
 
 void sub_00415857(void);
 void sub_0041593F(void);
@@ -3769,6 +3770,7 @@ static void test_crt_exception_filter_and_pointer_wrappers(void);
 static void test_crt_optional_callback_and_epilogues(void);
 static void test_crt_decimal_extended_conversion_and_success_leaf(void);
 static void test_crt_cleanup_initializer_and_success_returns(void);
+static void test_crt_locale_table_byte_transform(void);
 
 int main(void)
 {
@@ -3813,6 +3815,7 @@ int main(void)
     test_crt_memory_fill();
     test_crt_runtime_key_lookup();
     test_crt_runtime_cache_record_lookup();
+    test_crt_locale_table_byte_transform();
     test_crt_status_flag_converters();
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
@@ -7093,6 +7096,98 @@ static void test_crt_runtime_cache_record_lookup(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+}
+
+
+static void test_crt_locale_table_byte_transform(void)
+{
+    const uint32_t table_vector = UINT32_C(0x00919C60);
+    const uint32_t count_address = UINT32_C(0x00919D60);
+    const uint32_t state_address = UINT32_C(0x00918800);
+    const uint32_t index = 33U;
+    const uint32_t vector_slot = table_vector + 4U;
+    const uint32_t table = UINT32_C(0x00926000);
+    const uint32_t byte_slot = table + 12U;
+    const uint32_t saved_count = MEM32(count_address);
+    const uint32_t saved_vector = MEM32(vector_slot);
+    const uint32_t saved_state = MEM32(state_address);
+    const uint8_t saved_byte = guest_ptr(byte_slot)[0];
+    const uint32_t saved_eax = g_eax, saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx, saved_esi = g_esi;
+    const uint32_t saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    reset_calls();
+    write_u32(count_address, 64U);
+    write_u32(vector_slot, table);
+    guest_ptr(byte_slot)[0] = UINT8_C(0x01);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, index);
+    write_u32(STACK_VA + 8U, UINT32_C(0x4000));
+    g_esi = UINT32_C(0xE51A2B3C);
+    sub_0041C3BB();
+    check("locale table transform sets the byte's high-bit class in 0x4000 mode",
+          g_eax == UINT32_C(0x8000) &&
+          guest_ptr(byte_slot)[0] == UINT8_C(0x81));
+    check("locale table transform returns the prior class and preserves ESI",
+          g_ecx == ((table & UINT32_C(0xFFFFFF00)) | UINT32_C(0x81)) &&
+          g_edx == byte_slot && g_esi == UINT32_C(0xE51A2B3C) &&
+          g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, index);
+    write_u32(STACK_VA + 8U, UINT32_C(0x8000));
+    sub_0041C3BB();
+    check("locale table transform clears the byte's high-bit class in 0x8000 mode",
+          g_eax == UINT32_C(0x4000) &&
+          guest_ptr(byte_slot)[0] == UINT8_C(0x01));
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, index);
+    write_u32(STACK_VA + 8U, UINT32_C(0x2000));
+    sub_0041C3BB();
+    check("locale table transform rejects unsupported mode and sets EINVAL",
+          g_eax == UINT32_MAX &&
+          MEM32(state_address) == UINT32_C(0x16) &&
+          guest_ptr(byte_slot)[0] == UINT8_C(0x01));
+
+    write_u32(count_address, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, index);
+    write_u32(STACK_VA + 8U, UINT32_C(0x4000));
+    sub_0041C3BB();
+    check("locale table transform rejects an out-of-range locale index",
+          g_eax == UINT32_MAX &&
+          MEM32(state_address) == 9U);
+
+    write_u32(count_address, 64U);
+    guest_ptr(byte_slot)[0] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, index);
+    write_u32(STACK_VA + 8U, UINT32_C(0x4000));
+    sub_0041C3BB();
+    check("locale table transform rejects an unclassified locale byte",
+          g_eax == UINT32_MAX &&
+          MEM32(state_address) == 9U &&
+          guest_ptr(byte_slot)[0] == 0U);
+
+    check("locale table transform uses no nested helper calls",
+          call_count == 0U);
+
+    write_u32(count_address, saved_count);
+    write_u32(vector_slot, saved_vector);
+    write_u32(state_address, saved_state);
+    guest_ptr(byte_slot)[0] = saved_byte;
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
 }
 
 
