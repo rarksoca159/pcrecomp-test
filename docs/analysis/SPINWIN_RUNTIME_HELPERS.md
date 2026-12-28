@@ -2550,6 +2550,37 @@ end-pointer selection, and overflow/underflow status and result records.
      EBP for sub_0041BF79 and returns. It is a tail fragment of that
      function rather than a separately callable cleanup helper.
 
+**Manifest batch 851–865 review (documentation entries 387–401).** The
+original PE disassembly was checked across 0x0041BA76–0x0041C0A5. Entries
+851–853 (0x0041BA76, 0x0041BA82, and 0x0041BAFD) still execute inside
+the numeric parser's live EBP frame; the last label writes the final
+multiword result record and performs the parser's register/frame epilogue.
+Entries 854–861 (0x0041BB48 through 0x0041BDD2) are one formatter and
+its internal continuations: the zero/special-value branch, significand
+conversion, digit emission, rounding/carry propagation, leading-zero
+normalization, and shared completion all consume the same local frame.
+They are not separate ABI entries.
+
+Entry 862 (0x0041BDDB) is an independent table sweep, but its contract
+includes the global table at 0x00918C28, the live count at 0x00919C40,
+per-record flag checks, calls to 0x00414755, and the secondary cleanup
+at 0x00415203 for indices from 20 onward. Entry 863 (0x0041BE33) is a
+paged-resource operation that depends on the page-vector metadata at
+0x00919C60, global bounds/status, temporary 0x1000-byte buffers, and
+multiple mapping/read/release helpers. Entry 864 (0x0041BF79) dispatches
+runtime-state selectors through global locale/state fields and a
+callback selected from the 0x00424E90 record table; entry 865
+(0x0041C0A2) is only that dispatcher's shared epilogue.
+
+No new HLE or isolated self-test was added for manifest entries 851–865.
+The parser and formatter continuations have no independent call contract;
+the resource sweep, paged-resource manager, and selector dispatcher
+require their global-table, callback, allocation, and error-state effects
+to be exercised as complete operations. Their existing instruction-lifted
+translations remain the safest implementation. The separately implemented
+runtime record-key lookup at 0x0041C0A6 is manifest entry 866, outside this
+batch.
+
 402. **sub_0041C0A6 — runtime record-key lookup.** Reads the record count
      at 0x00424F10 and scans 12-byte records beginning at 0x00424E90.
      The key is the DWORD at record offset +4; the function returns the
