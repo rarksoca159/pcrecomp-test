@@ -9184,6 +9184,20 @@ void sub_0041B040(void)
 }
 
 
+/* sub_0041B44B: isolated exception-cleanup success leaf (PUSH 1; POP EAX; RET). */
+void sub_0041B44B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B44B));
+    mach_enter();
+    g_eax = 1U;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B4AB: bounded string length, returning min(strlen, count). */
 void sub_0041B4AB(void)
 {
@@ -9434,6 +9448,149 @@ void sub_0041B583(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* sub_0041B5B0: convert parser digits to a normalized 80-bit decimal value.
+ * The caller supplies binary digit bytes (0..9), not ASCII, and guarantees
+ * at least one nonzero digit after trimming trailing zeroes. */
+void sub_0041B5B0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result_eax = 0U;
+    uint32_t result_ecx = 0U;
+    uint32_t result_edx = 0U;
+    uint32_t result_high = 0U;
+    uint32_t result_exponent = UINT32_C(0x404E);
+    int converted = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B5B0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t source = MEM32(entry_esp + 4U);
+        const uint32_t count = MEM32(entry_esp + 8U);
+        const uint32_t output = MEM32(entry_esp + 12U);
+
+        /* The original parser caps the digit buffer at 0x18 bytes. */
+        if (count != 0U && count <= 0x18U &&
+            stack_range(source, count) && stack_range(output, 12U)) {
+            uint32_t low = 0U;
+            uint32_t middle = 0U;
+            uint32_t high = 0U;
+            uint32_t last_add_carry = 0U;
+            int valid_digits = 1;
+
+            MEM32(output) = 0U;
+            MEM32(output + 4U) = 0U;
+            MEM32(output + 8U) = 0U;
+
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t digit = MEM8(source + i);
+                if (digit > 9U) {
+                    valid_digits = 0;
+                    break;
+                }
+
+                /* Original sequence: (accumulator << 1) twice, add the
+                 * saved accumulator, then shift once more: accumulator*10. */
+                uint64_t product = (uint64_t)low * 10U;
+                low = (uint32_t)product;
+                uint64_t carry = product >> 32U;
+
+                product = (uint64_t)middle * 10U + carry;
+                middle = (uint32_t)product;
+                carry = product >> 32U;
+
+                product = (uint64_t)high * 10U + carry;
+                high = (uint32_t)product;
+
+                /* Add the next unpacked decimal digit as a 96-bit value. */
+                product = (uint64_t)low + digit;
+                low = (uint32_t)product;
+                carry = product >> 32U;
+
+                product = (uint64_t)middle + carry;
+                middle = (uint32_t)product;
+                carry = product >> 32U;
+
+                product = (uint64_t)high + carry;
+                high = (uint32_t)product;
+                last_add_carry = (uint32_t)(product >> 32U);
+            }
+
+            if (valid_digits && (low != 0U || middle != 0U || high != 0U)) {
+                /* The CRT stores the 96-bit accumulator as three DWORDs,
+                 * then aligns its leading one with bit 79. Each 16-bit
+                 * alignment step reduces the exponent by sixteen. */
+                result_eax = last_add_carry;
+                result_ecx = high;
+                while (high == 0U) {
+                    const uint32_t old_low = low;
+                    const uint32_t old_middle = middle;
+                    high = old_middle >> 16U;
+                    middle = (old_middle << 16U) | (old_low >> 16U);
+                    low = old_low << 16U;
+                    result_eax = old_low << 16U;
+                    result_ecx = old_middle << 16U;
+                    result_exponent -= 16U;
+                }
+
+                /* Finish with one-bit shifts. These correspond to calls to
+                 * sub_0041B555 and therefore leave EAX=output, ECX=high,
+                 * and EDX=the carry from the middle DWORD. */
+                while ((high & UINT32_C(0x8000)) == 0U) {
+                    const uint32_t old_middle = middle;
+                    const uint32_t middle_carry = old_middle >> 31U;
+                    high = (high << 1U) | middle_carry;
+                    middle = (middle << 1U) | (low >> 31U);
+                    low <<= 1U;
+                    result_eax = output;
+                    result_ecx = high;
+                    result_edx = middle_carry;
+                    result_exponent -= 1U;
+                }
+
+                MEM32(output) = low;
+                MEM32(output + 4U) = middle;
+                MEM32(output + 8U) = high;
+                MEM16(output + 10U) = (uint16_t)result_exponent;
+
+                /* MOV AX, exponent preserves the upper half of EAX. */
+                result_eax = (result_eax & UINT32_C(0xFFFF0000)) |
+                             (result_exponent & UINT32_C(0xFFFF));
+                result_high = high;
+                converted = 1;
+            }
+        }
+    }
+
+    g_eax = converted ? result_eax : 0U;
+    if (converted) {
+        g_ecx = result_ecx;
+        g_edx = result_edx;
+        _flag_a = result_high;
+        _flag_b = UINT32_C(0x8000);
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        g_ecx = 0U;
+        g_edx = 0U;
+    }
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 /* sub_0041C0A6: find a 12-byte runtime record by its DWORD key. */
 void sub_0041C0A6(void)
