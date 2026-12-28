@@ -2563,3 +2563,8 @@ The next consecutive runtime-helper window (manifest entries 716–730) was chec
 The focused suite covers the converter mappings, register and stack effects, final flag state, bit-range collision cases, forward overlapping-copy order, three-DWORD zeroing, and zero-record detection.
 
 Other entries in this manifest window remain as generated instructions: **sub_00419A96** and **sub_00419B0B** depend on the configured multibyte/code-page mapping tables and conversion callbacks; **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
+
+
+### Executable-derived FPU conversion edge cases
+
+The legacy vector tests for sub_0041997B and sub_00419A0D now follow the exact branch behavior in the Library executable. For sub_0041997B, the 0x300 subfield contributes 0x20000 only when zero, 0x10000 only when equal to 0x200, and no bits for 0x100 or 0x300. For sub_00419A0D, the 0x30000 field contributes 0x300 when zero, 0x200 when equal to 0x10000, and nothing for 0x20000 or 0x30000. These cases are covered by the updated vector tests and exhaustive HLE tests.
