@@ -7454,6 +7454,8 @@ void sub_004176BF(void)
         memcpy(hle_ptr(frame_ebp - 8U), &value, sizeof value);
         eax = (eax << 4U) | ecx;
         MEM16(frame_ebp - 2U) = (uint16_t)eax;
+        /* The packed word aliases the last two bytes of the local QWORD. */
+        memcpy(&value, hle_ptr(frame_ebp - 8U), sizeof value);
 
         g_eax = eax;
         g_ecx = ecx;

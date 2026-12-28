@@ -6684,9 +6684,12 @@ static void test_crt_float_formatter_epilogues(void)
         sub_004176BF();
 
         double stack_value = 0.0;
+        double expected_stack_value = input;
+        memcpy(&expected_stack_value, &expected_eax, sizeof(uint16_t));
         memcpy(&stack_value, guest_ptr(frame - 8U), sizeof stack_value);
-        check("CRT double packer returns the original input in ST(0)",
-              g_fp_top == 1 && g_st[0] == input && stack_value == input);
+        check("CRT double packer reloads the packed local QWORD into ST(0)",
+              g_fp_top == 1 && g_st[0] == stack_value &&
+              stack_value == expected_stack_value);
         check("CRT double packer preserves the unaligned exponent/sign packing",
               g_eax == expected_eax && g_ecx == expected_ecx &&
               MEM16(frame - 2U) == (uint16_t)expected_eax);
