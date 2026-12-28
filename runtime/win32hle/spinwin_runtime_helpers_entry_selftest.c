@@ -109,6 +109,7 @@ void sub_0041C538(void);
 void sub_0041C510(void);
 void sub_0041C530(void);
 void sub_0041C33F(void);
+void sub_0041C11F(void);
 void sub_0041C319(void);
 void sub_0041C33A(void);
 
@@ -2888,6 +2889,7 @@ static void test_crt_static_initializer_thunks(void);
 static void test_crt_seh_vtable_continuations(void);
 static void test_crt_exponent_scale_helper(void);
 static void test_crt_wide_converter_epilogues(void);
+static void test_crt_wide_numeric_record_multiply(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3851,6 +3853,7 @@ int main(void)
     test_crt_seh_vtable_continuations();
     test_crt_exponent_scale_helper();
     test_crt_wide_converter_epilogues();
+    test_crt_wide_numeric_record_multiply();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_stack_page_probe();
@@ -8845,6 +8848,160 @@ static void test_crt_decimal_extended_conversion_and_success_leaf(void)
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }
 
+
+
+/* sub_0041C11F: extended-precision multiply, normalization, and edge cases. */
+static void test_crt_wide_numeric_record_multiply(void)
+{
+    const uint32_t destination = UINT32_C(0x00926000);
+    const uint32_t source = UINT32_C(0x00926040);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_records[0x50];
+    uint8_t saved_frame[0x40];
+    static const uint16_t detailed_mantissa[5] = {
+        UINT16_C(0x0010), UINT16_C(0x0020), UINT16_C(0x0030),
+        UINT16_C(0x0040), UINT16_C(0x8000)
+    };
+    static const uint16_t expected_detailed[5] = {
+        UINT16_C(0x3020), UINT16_C(0x2040), UINT16_C(0x0060),
+        UINT16_C(0x0080), UINT16_C(0x8000)
+    };
+    static const uint16_t normalized_one[5] = {
+        0U, 0U, 0U, 0U, UINT16_C(0x8000)
+    };
+
+    memcpy(saved_records, guest_ptr(destination), sizeof saved_records);
+    memcpy(saved_frame, guest_ptr(STACK_VA - UINT32_C(0x34)),
+           sizeof saved_frame);
+
+    /* A nontrivial exact product exercises all fifteen triangular terms. */
+    for (uint32_t i = 0U; i < 5U; ++i) {
+        write_u16(destination + i * 2U, detailed_mantissa[i]);
+        write_u16(source + i * 2U, detailed_mantissa[i]);
+    }
+    write_u16(destination + 10U, UINT16_C(0x3FFF));
+    write_u16(source + 10U, UINT16_C(0x3FFF));
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, source);
+    g_ebx = UINT32_C(0xEB112233);
+    g_esi = UINT32_C(0xE5445566);
+    g_edi = UINT32_C(0xED778899);
+    g_ebp = UINT32_C(0x00926700);
+    sub_0041C11F();
+
+    check("wide multiply accumulates the complete 5+4+3+2+1 product",
+          MEM16(destination) == expected_detailed[0] &&
+          MEM16(destination + 2U) == expected_detailed[1] &&
+          MEM16(destination + 4U) == expected_detailed[2] &&
+          MEM16(destination + 6U) == expected_detailed[3] &&
+          MEM16(destination + 8U) == expected_detailed[4]);
+    check("wide multiply normalizes the product and preserves the signless exponent",
+          MEM16(destination + 10U) == UINT16_C(0x3FFF) &&
+          g_eax == UINT32_C(0x3FFF));
+    check("wide multiply retains the native frame argument-slot side effects",
+          MEM32(STACK_VA + 4U) == UINT32_C(0x13FFF) &&
+          MEM32(STACK_VA + 8U) == 0U);
+    check("wide multiply restores callee-saved registers and the parent frame",
+          g_ebx == UINT32_C(0xEB112233) &&
+          g_esi == UINT32_C(0xE5445566) &&
+          g_edi == UINT32_C(0xED778899) &&
+          g_ebp == UINT32_C(0x00926700) &&
+          g_esp == STACK_VA + 4U);
+    check("wide multiply exports the retained high accumulator and no guest helper calls",
+          g_ecx == UINT32_C(0x80000080) &&
+          g_edx == STACK_VA - UINT32_C(0x20) &&
+          call_count == 0U);
+
+    /* The sign bit is XORed while the finite mantissa remains unchanged. */
+    for (uint32_t i = 0U; i < 5U; ++i) {
+        write_u16(destination + i * 2U, normalized_one[i]);
+        write_u16(source + i * 2U, normalized_one[i]);
+    }
+    write_u16(destination + 10U, UINT16_C(0xBFFF));
+    write_u16(source + 10U, UINT16_C(0x3FFF));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, source);
+    sub_0041C11F();
+    check("wide multiply XORs operand signs into the result exponent word",
+          MEM16(destination + 10U) == UINT16_C(0xBFFF) &&
+          MEM16(destination + 8U) == UINT16_C(0x8000));
+
+    /* The signed-zero/underflow exponent branch uses right shifts and sticky. */
+    write_u16(destination + 10U, UINT16_C(0x1FE0));
+    write_u16(source + 10U, UINT16_C(0x1FE0));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, source);
+    sub_0041C11F();
+    check("wide multiply right-normalizes a negative exponent through the sticky path",
+          MEM16(destination) == UINT16_C(0x8000) &&
+          MEM16(destination + 2U) == 0U &&
+          MEM16(destination + 4U) == 0U &&
+          MEM16(destination + 6U) == 0U &&
+          MEM16(destination + 8U) == 0U &&
+          MEM16(destination + 10U) == 0U);
+
+    /* Invalid exponent sums produce a signed extended-infinity record. */
+    write_u16(destination + 10U, UINT16_C(0xF000));
+    write_u16(source + 10U, UINT16_C(0x7000));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, source);
+    sub_0041C11F();
+    check("wide multiply saturates an invalid exponent sum to signed infinity",
+          MEM32(destination) == 0U &&
+          MEM32(destination + 4U) == 0U &&
+          MEM32(destination + 8U) == UINT32_C(0xFFFF8000));
+
+    /* A zero first operand takes the C319 exponent-store continuation. */
+    memset(guest_ptr(destination), 0, 12U);
+    for (uint32_t i = 0U; i < 5U; ++i)
+        write_u16(source + i * 2U, normalized_one[i]);
+    write_u16(source + 10U, UINT16_C(0x3FFF));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, source);
+    sub_0041C11F();
+    check("wide multiply preserves a zero first operand and writes exponent zero",
+          MEM16(destination + 10U) == 0U &&
+          MEM32(destination) == 0U &&
+          g_eax == 0U &&
+          MEM32(STACK_VA + 4U) == UINT32_C(0x4000));
+
+    /* A zero second operand clears the full destination record. */
+    for (uint32_t i = 0U; i < 5U; ++i)
+        write_u16(destination + i * 2U, normalized_one[i]);
+    write_u16(destination + 10U, UINT16_C(0x3FFF));
+    memset(guest_ptr(source), 0, 12U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, source);
+    sub_0041C11F();
+    check("wide multiply clears all twelve bytes for a zero second operand",
+          MEM32(destination) == 0U &&
+          MEM32(destination + 4U) == 0U &&
+          MEM32(destination + 8U) == 0U &&
+          g_eax == 0U);
+
+    memcpy(guest_ptr(destination), saved_records, sizeof saved_records);
+    memcpy(guest_ptr(STACK_VA - UINT32_C(0x34)), saved_frame,
+           sizeof saved_frame);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
 
 /* sub_0041C0F0: compiler stack probe, including the post-RET stack value. */
 static void test_crt_stack_page_probe(void)
