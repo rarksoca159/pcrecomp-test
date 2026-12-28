@@ -63,6 +63,9 @@ void sub_00419D1C(void);
 void sub_00419D28(void);
 void sub_00419F37(void);
 void sub_0041A251(void);
+void sub_0041A25A(void);
+void sub_0041A369(void);
+void sub_0041A4D5(void);
 void sub_00419A0D(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
@@ -3730,6 +3733,7 @@ static void test_crt_fpu_flag_converters_and_bitmap_primitives(void)
 }
 
 static void test_crt_bitmap_mask_epilogue_and_init_selector(void);
+static void test_crt_allocator_helpers_and_error_mapper(void);
 static void test_crt_optional_callback_and_epilogues(void);
 
 int main(void)
@@ -3810,6 +3814,7 @@ int main(void)
     test_crt_fpu_flag_converters_and_bitmap_primitives();
     test_crt_optional_callback_and_epilogues();
     test_crt_bitmap_mask_epilogue_and_init_selector();
+    test_crt_allocator_helpers_and_error_mapper();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -7348,6 +7353,179 @@ static void test_crt_bitmap_mask_epilogue_and_init_selector(void)
     write_u32(frame + 4U, saved_frame_words[4]);
     memcpy(guest_ptr(STACK_VA), saved_stack_bytes, sizeof saved_stack_bytes);
     mock_callback_fallback_result = saved_fallback_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+static void test_crt_allocator_helpers_and_error_mapper(void)
+{
+    static const uint32_t error_pairs[45][2] = {
+        {0x01U, 0x16U}, {0x02U, 0x02U}, {0x03U, 0x02U},
+        {0x04U, 0x18U}, {0x05U, 0x0DU}, {0x06U, 0x09U},
+        {0x07U, 0x0CU}, {0x08U, 0x0CU}, {0x09U, 0x0CU},
+        {0x0AU, 0x07U}, {0x0BU, 0x08U}, {0x0CU, 0x16U},
+        {0x0DU, 0x16U}, {0x0FU, 0x02U}, {0x10U, 0x0DU},
+        {0x11U, 0x12U}, {0x12U, 0x02U}, {0x21U, 0x0DU},
+        {0x35U, 0x02U}, {0x41U, 0x0DU}, {0x43U, 0x02U},
+        {0x50U, 0x11U}, {0x52U, 0x0DU}, {0x53U, 0x0DU},
+        {0x57U, 0x16U}, {0x59U, 0x0BU}, {0x6CU, 0x0DU},
+        {0x6DU, 0x20U}, {0x70U, 0x1CU}, {0x72U, 0x09U},
+        {0x06U, 0x16U}, {0x80U, 0x0AU}, {0x81U, 0x0AU},
+        {0x82U, 0x09U}, {0x83U, 0x16U}, {0x84U, 0x0DU},
+        {0x91U, 0x29U}, {0x9EU, 0x0DU}, {0xA1U, 0x02U},
+        {0xA4U, 0x0BU}, {0xA7U, 0x0DU}, {0xB7U, 0x11U},
+        {0xCEU, 0x02U}, {0xD7U, 0x0BU}, {0x718U, 0x0CU}
+    };
+    const uint32_t descriptor = UINT32_C(0x00927000);
+    const uint32_t counter_va = UINT32_C(0x009189B0);
+    const uint32_t cleanup_flag_va = UINT32_C(0x00918840);
+    const uint32_t error_category_va = UINT32_C(0x00918800);
+    const uint32_t error_code_va = UINT32_C(0x00918804);
+    const uint32_t error_table_va = UINT32_C(0x00425480);
+    uint8_t saved_descriptor[0x1CU];
+    uint8_t saved_error_table[45U * 8U];
+    uint8_t saved_stack[40];
+    const uint32_t saved_counter = MEM32(counter_va);
+    const uint8_t saved_cleanup_flag = MEM8(cleanup_flag_va);
+    const uint32_t saved_error_category = MEM32(error_category_va);
+    const uint32_t saved_error_code = MEM32(error_code_va);
+    const uint32_t saved_alloc_result = mock_callback_alloc_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_descriptor, guest_ptr(descriptor), sizeof saved_descriptor);
+    memcpy(saved_error_table, guest_ptr(error_table_va), sizeof saved_error_table);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* The buffer initializer requests exactly 0x1000 bytes and marks success. */
+    memset(guest_ptr(descriptor), 0xA5, 0x1CU);
+    write_u32(descriptor + 0x0CU, UINT32_C(0x100));
+    mock_callback_alloc_result = UINT32_C(0x00920500);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    sub_0041A25A();
+    check("CRT 1A25A requests one 0x1000-byte stream buffer",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00414FF2) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x1000));
+    check("CRT 1A25A installs the allocated buffer and success flags",
+          MEM32(descriptor) == UINT32_C(0x00920500) &&
+          MEM32(descriptor + 8U) == UINT32_C(0x00920500) &&
+          MEM32(descriptor + 0x0CU) == UINT32_C(0x108) &&
+          MEM32(descriptor + 0x18U) == UINT32_C(0x1000));
+    check("CRT 1A25A resets the descriptor cursor and increments its counter",
+          MEM32(descriptor + 4U) == 0U &&
+          MEM32(counter_va) == saved_counter + 1U);
+    check("CRT 1A25A returns the descriptor buffer and balances the stack",
+          g_eax == UINT32_C(0x00920500) &&
+          g_ecx == descriptor && g_esp == STACK_VA + 4U);
+
+    /* Allocation failure uses the inline two-byte descriptor buffer. */
+    memset(guest_ptr(descriptor), 0x5A, 0x1CU);
+    write_u32(descriptor + 0x0CU, UINT32_C(0x100));
+    mock_callback_alloc_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    sub_0041A25A();
+    check("CRT 1A25A falls back to the inline descriptor buffer on allocation failure",
+          MEM32(descriptor) == descriptor + 0x14U &&
+          MEM32(descriptor + 8U) == descriptor + 0x14U &&
+          MEM32(descriptor + 0x0CU) == UINT32_C(0x104) &&
+          MEM32(descriptor + 0x18U) == 2U);
+    check("CRT 1A25A failure path resets the cursor and still increments the counter",
+          MEM32(descriptor + 4U) == 0U &&
+          MEM32(counter_va) == saved_counter + 2U &&
+          g_eax == descriptor + 0x14U &&
+          g_esp == STACK_VA + 4U);
+
+    /* The cleanup dispatcher returns directly unless the global sweep flag is set. */
+    MEM8(cleanup_flag_va) = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_0041A369();
+    check("CRT 1A369 always calls the shared allocator cleanup first",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00416416));
+    check("CRT 1A369 skips the page sweep when the global flag is clear",
+          g_eax == UINT32_C(0xA5A5A5A5) && g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_CMP && g_flag_a == 0U && g_flag_b == 0U);
+
+    MEM8(cleanup_flag_va) = 1U;
+    reset_calls();
+    prepare_stack();
+    sub_0041A369();
+    check("CRT 1A369 tail-dispatches the page sweep when requested",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00416416) &&
+          calls[1][0] == UINT32_C(0x0041BDDB));
+    check("CRT 1A369 returns the page-sweep result and consumes the caller RET",
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_TEST &&
+          g_flag_a == UINT32_C(0x0041BDDB));
+
+    /* Seed the exact 45-record error map extracted from the executable's .data. */
+    for (uint32_t i = 0U; i < 45U; ++i) {
+        write_u32(error_table_va + i * 8U, error_pairs[i][0]);
+        write_u32(error_table_va + i * 8U + 4U, error_pairs[i][1]);
+    }
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0x01U);
+    sub_0041A4D5();
+    check("CRT 1A4D5 maps the first executable errno pair",
+          g_eax == 0x16U && g_edx == 0U &&
+          MEM32(error_category_va) == 0x16U &&
+          MEM32(error_code_va) == 0x01U);
+    check("CRT 1A4D5 returns with the matching compare flags and cdecl stack",
+          g_flag_k == FK_CMP && g_flag_a == 0x01U &&
+          g_flag_b == 0x01U && g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0x718U);
+    sub_0041A4D5();
+    check("CRT 1A4D5 scans through the last record of the 45-entry table",
+          g_eax == 0x0CU && g_edx == 44U &&
+          MEM32(error_category_va) == 0x0CU);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0x24U);
+    sub_0041A4D5();
+    check("CRT 1A4D5 applies the 0x13–0x24 fallback category",
+          g_eax == UINT32_C(0x004255E8) &&
+          g_edx == 45U && MEM32(error_category_va) == 0x0DU);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0xBCU);
+    sub_0041A4D5();
+    check("CRT 1A4D5 applies the 0xBC–0xCA fallback category",
+          MEM32(error_category_va) == 8U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0xCBU);
+    sub_0041A4D5();
+    check("CRT 1A4D5 uses the default runtime error category otherwise",
+          MEM32(error_category_va) == 0x16U);
+
+    memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
+    memcpy(guest_ptr(error_table_va), saved_error_table, sizeof saved_error_table);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(counter_va) = saved_counter;
+    MEM8(cleanup_flag_va) = saved_cleanup_flag;
+    MEM32(error_category_va) = saved_error_category;
+    MEM32(error_code_va) = saved_error_code;
+    mock_callback_alloc_result = saved_alloc_result;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
