@@ -9462,6 +9462,7 @@ void sub_00419A96(void)
 {
     const uint32_t entry_esp = g_esp;
     const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx;
     const uint32_t saved_esi = g_esi;
     const uint32_t saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp;
@@ -9472,19 +9473,32 @@ void sub_00419A96(void)
     uint32_t mask = 0U;
     uint32_t high_index = 0U;
     uint32_t output_address = 0U;
+    uint32_t frame_ebp = 0U;
+    uint32_t local_bytes = 0U;
+    int valid_frame = 0;
     int valid = 0;
 
     RECOMP_ENTER(UINT32_C(0x00419A96));
     mach_enter();
 
-    if (stack_range(entry_esp, 12U) &&
-        entry_esp >= 8U &&
-        stack_range(entry_esp - 8U, 4U) &&
-        stack_range(UINT32_C(0x00424FBC), 4U)) {
-        character = MEM32(entry_esp + 4U);
-        mask = MEM32(entry_esp + 8U);
-        table = MEM32(UINT32_C(0x00424FBC));
-        valid = stack_range(table, 0x200U);
+    valid_frame = entry_esp >= 8U &&
+                  stack_range(entry_esp - 8U, 8U) &&
+                  stack_range(entry_esp, 12U);
+    if (valid_frame) {
+        /* PUSH EBP; MOV EBP,ESP; PUSH ECX. */
+        frame_ebp = entry_esp - 4U;
+        local_bytes = entry_esp - 8U;
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(local_bytes) = saved_ecx;
+        g_ebp = frame_ebp;
+        g_esp = local_bytes;
+
+        if (stack_range(UINT32_C(0x00424FBC), 4U)) {
+            character = MEM32(entry_esp + 4U);
+            mask = MEM32(entry_esp + 8U);
+            table = MEM32(UINT32_C(0x00424FBC));
+            valid = stack_range(table, 0x200U);
+        }
     }
 
     if (valid && character <= UINT32_C(0xFF)) {
@@ -9498,8 +9512,6 @@ void sub_00419A96(void)
         _cf = 0U;
         _flag_k = FK_TEST;
     } else if (valid) {
-        const uint32_t frame_ebp = entry_esp - 4U;
-        const uint32_t local_bytes = frame_ebp - 4U;
         const int32_t shifted_character = (int32_t)character >> 8;
         high_index = (uint32_t)shifted_character & 0xFFU;
         const uint32_t marker_address = table + high_index * 2U + 1U;
@@ -9520,7 +9532,6 @@ void sub_00419A96(void)
             } else {
                 MEM8(local_bytes) = (uint8_t)character;
                 MEM8(local_bytes + 1U) = 0U;
-                MEM8(local_bytes + 2U) = 0U;
             }
 
             output_address = frame_ebp + 0x0AU;
