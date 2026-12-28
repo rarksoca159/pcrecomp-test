@@ -3767,6 +3767,7 @@ static void test_crt_bitmap_mask_epilogue_and_init_selector(void);
 static void test_crt_allocator_helpers_and_error_mapper(void);
 static void test_crt_exception_filter_and_pointer_wrappers(void);
 static void test_crt_optional_callback_and_epilogues(void);
+static void test_crt_decimal_extended_conversion_and_success_leaf(void);
 static void test_crt_cleanup_initializer_and_success_returns(void);
 
 int main(void)
