@@ -2599,15 +2599,40 @@ static void test_resource_package_reload_entry(void)
     write_u32(UINT32_C(0x00424C94), 1U);
     write_u32(UINT32_C(0x008EDE34), 0U);
     write_u32(UINT32_C(0x008EDE44), 0U);
+    write_u32(MAP_ENTRY_VA, UINT32_C(0x00425700));
+    mock_map_lookup_result = MAP_ENTRY_VA;
+    prepare_stack();
+    sub_00413E30();
+    check("package reload follows a successful resource-map lookup",
+          call_count >= 4U &&
+          calls[0][0] == UINT32_C(0x0040CEF0) &&
+          calls[1][0] == UINT32_C(0x0040CF80) &&
+          calls[1][2] == MAP_ENTRY_VA &&
+          calls[2][0] == UINT32_C(0x00412010) &&
+          calls[2][2] == UINT32_C(0x00425700));
+    check("successful package reload rebuilds manager state and balances the stack",
+          MEM32(UINT32_C(0x00424C94)) == 0U &&
+          MEM32(UINT32_C(0x00424C98)) == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x008EDE34), 1U);
+    write_u32(UINT32_C(0x008EDE44), MAP_ENTRY_VA);
+    write_u32(MAP_ENTRY_VA, UINT32_C(0x00425800));
     mock_map_lookup_result = 0U;
     prepare_stack();
     sub_00413E30();
-    check("package reload checks the resource map and always rebuilds manager state",
+    check("package reload falls back to the cached map entry when lookup misses",
           call_count >= 4U &&
           calls[0][0] == UINT32_C(0x0040CEF0) &&
+          calls[1][0] == UINT32_C(0x0040CF80) &&
+          calls[1][2] == MAP_ENTRY_VA &&
+          calls[2][0] == UINT32_C(0x00412010) &&
+          calls[2][2] == UINT32_C(0x00425800));
+    check("cached-entry package reload also rebuilds manager state and balances the stack",
           MEM32(UINT32_C(0x00424C94)) == 0U &&
-          MEM32(UINT32_C(0x00424C98)) == 0U);
-    check("package reload returns with a balanced cdecl stack",
+          MEM32(UINT32_C(0x00424C98)) == 0U &&
           g_esp == STACK_VA + 4U);
 }
 
@@ -2840,19 +2865,32 @@ static void test_palette_graphics_initialization(void)
     sub_00413F50();
 
     int palette_ok = 1;
+    int palette_depth_ok = 1;
     uint32_t colour_calls = 0U;
+    uint32_t map_calls = 0U;
     for (uint32_t i = 0U; i < 16U; ++i) {
         if (MEM32(UINT32_C(0x008EF6E8) + i * 4U) != expected[i])
             palette_ok = 0;
     }
     for (unsigned int i = 0U; i < call_count; ++i) {
-        if (calls[i][0] == UINT32_C(0x00410200)) ++colour_calls;
+        if (calls[i][0] == UINT32_C(0x00410200)) {
+            ++colour_calls;
+            if (calls[i][1] != 4U || calls[i][5] != 16U)
+                palette_depth_ok = 0;
+        }
+        if (calls[i][0] == UINT32_C(0x0040CFE0)) {
+            const uint32_t expected_root = map_calls == 0U
+                ? UINT32_C(0x00424CC4) : UINT32_C(0x00424CB8);
+            if (calls[i][1] != 3U || calls[i][2] != expected_root)
+                palette_depth_ok = 0;
+            ++map_calls;
+        }
     }
-    check("graphics initializer converts all sixteen palette colours",
-          palette_ok && colour_calls == 16U);
-    check("graphics initializer registers both resource-map roots",
-          MEM32(UINT32_C(0x00917F84)) == UINT32_C(0x008EEEA0) &&
-          call_count > 20U);
+    check("graphics initializer converts all sixteen palette colours at the active depth",
+          palette_ok && palette_depth_ok && colour_calls == 16U);
+    check("graphics initializer registers both resource-map roots in order",
+          map_calls == 2U &&
+          MEM32(UINT32_C(0x00917F84)) == UINT32_C(0x008EEEA0));
     uint32_t viewport_call = UINT32_MAX;
     for (unsigned int i = 0U; i < call_count; ++i) {
         if (calls[i][0] == UINT32_C(0x0040B4D0)) {

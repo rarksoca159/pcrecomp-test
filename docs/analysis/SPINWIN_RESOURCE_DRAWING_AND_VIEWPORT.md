@@ -185,3 +185,23 @@ than becoming a very large unsigned iteration count.
 
 The viewport integration test checks the final integer backend position after
 frame-size and glyph-anchor compensation (50, 59 for its seeded 16×12 frame).
+
+
+# Manifest continuation: entries 446–460
+
+The ordered manifest window `0x00413BCB–0x00413F50` contains eleven callable HLE entries and four alternate/interior entries.
+
+- `sub_00413BCB` and `sub_00413CAC` are interior blocks of the resource-update routine. The first resumes the resource-group state/tick loop using live register and stack state; the second enters the shared frame-tail sequence for viewport bounds, descriptor transforms, viewport restoration, reordering, and rendering. Neither should be given a duplicate standalone HLE body: `sub_004138A0` already reconstructs the complete owning path.
+- `sub_00413DE0` resets manager/cache state and clears the two mode flags.
+- `sub_00413E00` is the one-time initializer guarded by `0x00424C98`.
+- `sub_00413E30` reloads the selected package: it first queries the map, falls back to the cached map entry when the query misses, removes the selected entry, loads its package, and resets the manager.
+- `sub_00413E80` and `sub_00413F00` are alternate wrappers into the shared resource-update tick at `sub_004138A0`.
+- `sub_00413E90` joins global-object construction and destructor registration. `sub_00413EA0` constructs the fixed manager object; `sub_00413EB0` registers `sub_00413EC0` with the executable's atexit helper; `sub_00413EC0` runs the destructor; `sub_00413ED0` installs the base-destructor vtable; and `sub_00413EE0` invokes the base constructor before installing the manager vtable.
+- `sub_00413F10` samples the timer, passes its QWORD double representation to the elapsed-time converter, then runs frame setup.
+- `sub_00413F50` resets resource registrations, converts the sixteen fixed RGB palette entries using the active pixel depth, registers both resource-map roots, creates the root viewport using the screen dimensions, and reloads the selected package.
+
+## Verification
+
+The existing HLE suite covers the shared resource tick, both alternate tick wrappers, the one-time manager guard, manager reset, global object construction/destruction, the QWORD timer-converter argument, all sixteen palette values, and root viewport dimensions. Additional regression checks now exercise both successful selected-map lookup and cached-entry fallback during package reload, including the remove/load call arguments. Palette checks also assert the active pixel depth passed to each conversion and the order of the two resource-map roots.
+
+These entries reuse the runtime replacements already present in `spinwin_runtime_helpers_entry.c`; no duplicate wrappers were added for the two interior blocks.
