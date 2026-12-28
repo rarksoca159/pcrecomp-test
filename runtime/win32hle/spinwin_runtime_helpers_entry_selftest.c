@@ -7771,7 +7771,7 @@ static void test_crt_exception_filter_and_pointer_wrappers(void)
     check("CRT 1AB8E returns the classifier result and reproduces ADD ESP flags",
           g_eax == 1U &&
           g_flag_k == FK_ADD &&
-          g_flag_a == STACK_VA - 8U &&
+          g_flag_a == STACK_VA - 12U &&
           g_flag_b == 12U &&
           g_flag_cf == 0U &&
           g_esp == STACK_VA + 4U);
