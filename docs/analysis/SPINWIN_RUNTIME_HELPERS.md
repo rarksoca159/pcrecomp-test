@@ -2687,11 +2687,12 @@ batch.
      the distinct object pointer and identical caller-stack effects.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), eleven routines now have direct
+entries in the 879-entry function manifest), twelve routines now have direct
 HLE implementations and focused tests:
 
 - sub_0041C0A6 — 12-byte runtime record lookup.
 - sub_0041C0F0 — guarded stack-page probe.
+- sub_0041C11F — 80-bit extended-precision multiply.
 - sub_0041C3BB — locale-table byte transform.
 - sub_0041C319 and sub_0041C33A — wide-converter output and epilogue continuations.
 - sub_0041C33F — exponent/scale conversion using the original lifted wide converter.
@@ -2705,10 +2706,14 @@ inside live guest reservations. It performs the volatile page touches,
 restores ECX and the return flow, and updates ESP exactly for that valid
 range; unreserved or wrapping ranges are rejected safely rather than
 attempting a host fault. Host-specific guard-page growth is not emulated.
-The wide converter at sub_0041C11F remains instruction-lifted pending
-end-to-end multiword precision, rounding, and error-record tests;
-sub_0041C319 and sub_0041C33A are converter continuations. The indirect
-thunk at sub_0041C440 retains its guest tail-jump behavior. The manifest
+The wide multiply at sub_0041C11F now has a direct HLE with regression
+coverage for multi-limb accumulation, normalization in both directions,
+sticky-bit handling, exponent saturation, sign propagation, and zero
+operands. Its tie-to-even rounding path is implemented from the lifted
+comparison and carry sequence; further dedicated rounding-boundary vectors
+remain useful. sub_0041C319 and sub_0041C33A remain separately tested
+continuation HLEs. The sub_0041C440 thunk is confirmed as the Kernel32
+RtlUnwind import and keeps its nonlocal guest tail-jump behavior. The manifest
 ends at entry 879 (sub_0041C538); entry 880 does not exist.
 
 
