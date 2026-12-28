@@ -2565,6 +2565,25 @@ The focused suite covers the converter mappings, register and stack effects, fin
 Other entries in this manifest window remain as generated instructions: **sub_00419A96** and **sub_00419B0B** depend on the configured multibyte/code-page mapping tables and conversion callbacks; **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
 
 
+
+
+### CRT descriptor-mask continuations and initialization selector — manifest entries 731–745
+
+The next 15 entries were checked against the Library `SpinWin.exe` disassembly:
+
+- **731 — `sub_00419EFE`:** completes the shifted edge mask and writes one or two DWORDs according to the active bit width. It remains a continuation of the parent descriptor frame.
+- **732 — `sub_00419F37`:** shared descriptor-mask epilogue. It now has readable HLE reproducing the exact `POP EDI`, `POP ESI`, `POP EBX`, `LEAVE`, `RET` sequence. The HLE restores the saved registers and caller frame while preserving EAX, ECX, EDX, and flags.
+- **733–734 — `sub_00419F3C` / `sub_00419F52`:** descriptor wrappers for constants `0x004251C8` and `0x004251E0`. They remain instruction-lifted around the shared `sub_00419DD0` converter.
+- **735–736 — `sub_00419F68` / `sub_00419F95`:** temporary-record conversion/initialization wrappers that depend on `sub_0041B677` and the descriptor wrappers. They remain instruction-lifted.
+- **737–738 — `sub_00419FD0` / `sub_00419FE0`:** the existing readable `strcpy` and `strcat` HLEs. Their bounded guest-memory, terminator, register, and cdecl-stack tests remain in place; no duplicate definitions were added.
+- **739–741 — `sub_0041A041`, `sub_0041A061`, and `sub_0041A066`:** shared string-copy alignment, word-copy, and DWORD NUL-byte-detection continuations. They remain instruction-lifted.
+- **742 — `sub_0041A0C0`:** locale-sensitive decimal text conversion; remains instruction-lifted because its formatting and conversion state are caller-owned.
+- **743 — `sub_0041A137`:** numeric-information initializer that coordinates the extended-float converter and numeric-information builder; remains instruction-lifted.
+- **744 — `sub_0041A19B`:** 80-bit extended-float record conversion and significand normalization; remains instruction-lifted.
+- **745 — `sub_0041A251`:** CRT initialization selector. It now has readable HLE that calls `sub_0041535A(2)`, returns the initializer's EAX value, reproduces the argument pop into ECX, and performs the wrapper's RET.
+
+The focused self-test covers the `0x419F37` saved-register/frame restoration and flag preservation, plus the `0x41A251` callback target, mode argument, return value, ECX result, stack cleanup, and callback flags. The eleven continuation/wrapper/stateful entries above remain in generated instruction form rather than being approximated as standalone HLEs.
+
 ### Executable-derived FPU conversion edge cases
 
 The legacy vector tests for sub_0041997B and sub_00419A0D now follow the exact branch behavior in the Library executable. For sub_0041997B, the 0x300 subfield contributes 0x20000 only when zero, 0x10000 only when equal to 0x200, and no bits for 0x100 or 0x300. For sub_00419A0D, the 0x30000 field contributes 0x300 when zero, 0x200 when equal to 0x10000, and nothing for 0x20000 or 0x30000. These cases are covered by the updated vector tests and exhaustive HLE tests.
