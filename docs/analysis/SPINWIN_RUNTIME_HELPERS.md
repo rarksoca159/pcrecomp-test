@@ -2658,37 +2658,39 @@ batch.
      vtable value 0x0041D434. It is part of the surrounding exception
      registration flow, not an independent cdecl routine.
 
-413. **sub_0041C518 — static CRT object initializer wrapper.** Supplies
-     the object address 0x0041D9D8 to the shared initializer beginning
-     at 0x0041486F. That common body allocates its local frame,
-     preserves EBX/ESI/EDI, and invokes the helper at 0x004166FB.
+413. **sub_0041C518 — static CRT object initializer wrapper.** Uses
+     object address 0x0041D9D8 and forwards the caller's four arguments,
+     that object pointer, and three zero DWORDs to sub_004166FB. It
+     writes the helper result over the fourth caller argument, returns
+     that result in EAX, and restores EBX/ESI/EDI and the caller frame.
+     The direct HLE has tests for argument order, the stack write-back,
+     saved registers, and flags.
 
 414. **sub_0041C530 — second exception-frame vtable continuation.**
      Uses the same parent-frame local and shared handler path as
      sub_0041C510, installing the vtable value 0x0041D434.
 
 415. **sub_0041C538 — second static CRT object initializer wrapper.**
-     Enters the shared initializer at 0x0041486F with object address
-     0x0041DA00. It shares the common CRT initialization body with
-     sub_0041C518.
+     Uses the same shared HLE and call contract as sub_0041C518, but
+     supplies object address 0x0041DA00. It also has focused tests for
+     the distinct object pointer and identical caller-stack effects.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), four routines now have
+entries in the 879-entry function manifest), six routines now have
 direct HLE implementations and focused tests: sub_0041C0A6 (12-byte
 runtime record lookup), sub_0041C3BB (locale-table byte transform),
 sub_0041C450 (locale-aware case-insensitive string comparison), and
-sub_0041C4DC (CRT string duplication). The
+sub_0041C4DC (CRT string duplication), sub_0041C518 and
+sub_0041C538 (the two static CRT initializer thunks). The
 stack-page probe at sub_0041C0F0 remains lifted because it touches the
 guest stack one page at a time and changes ESP. The wide converter at
 sub_0041C11F and exponent helper at sub_0041C33F remain lifted pending
 end-to-end multiword precision, rounding, exponent, and error-record
 tests; sub_0041C319 and sub_0041C33A are converter continuations. The
 indirect thunk at sub_0041C440 retains its guest tail-jump behavior.
-The two exception-frame continuations
-at sub_0041C510 and sub_0041C530 share their caller's SEH frame; the
-static initializer thunks at sub_0041C518 and sub_0041C538 continue
-to jump into the common CRT initializer. These remain instruction-
-lifted rather than exposing incomplete independent HLE contracts. The
+The two exception-frame continuations at sub_0041C510 and
+sub_0041C530 still share their caller's SEH frame and remain
+instruction-lifted. The
 manifest ends at entry 879 (sub_0041C538); entry 880 does not exist.
 
 
