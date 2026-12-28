@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+void sub_00415030(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
 void sub_0041623E(void);
@@ -273,6 +274,11 @@ static unsigned int free_count;
 static uint32_t mock_open_result = UINT32_C(0x55667788);
 static uint32_t mock_timer_value = UINT32_C(0x87650001);
 static uint32_t mock_heap_capacity = 0x100U;
+static uint32_t mock_heap_block_lookup_result;
+static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
+#define MOCK_HEAP_ALLOC_IMPORT UINT32_C(0x0060ABCE)
+#define HEAP_ALLOC_IAT UINT32_C(0x0041D108)
+#define PROCESS_HEAP_HANDLE UINT32_C(0x00919D7C)
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
 static uint32_t mock_callback_alloc_result = UINT32_C(0x00920500);
 static uint32_t mock_callback_fallback_result = UINT32_C(0x00920600);
@@ -326,6 +332,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return ((args[0] & 0xFFU) << 16U) |
                ((args[1] & 0xFFU) << 8U) | (args[2] & 0xFFU);
     if (target == UINT32_C(0x00415959)) return mock_heap_capacity;
+    if (target == UINT32_C(0x0041862F) && nargs == 1 && args != NULL)
+        return mock_heap_block_lookup_result;
+    if (target == MOCK_HEAP_ALLOC_IMPORT && nargs == 3 && args != NULL)
+        return mock_heap_alloc_result;
     if (target == UINT32_C(0x004150E3)) return mock_heap_realloc_result;
     if (target == UINT32_C(0x00414FF2)) return mock_callback_alloc_result;
     if (target == UINT32_C(0x0041535A)) return mock_callback_fallback_result;
@@ -2779,6 +2789,7 @@ static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
+static void test_crt_heap_alloc_entry(void);
 static void test_crt_exception_context_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
@@ -2849,6 +2860,7 @@ int main(void)
     test_crt_exception_runtime_helpers();
     test_crt_exception_context_helpers();
     test_crt_runtime_arithmetic_helpers();
+    test_crt_heap_alloc_entry();
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
     test_crt_buffered_character_and_repeat_writers();
@@ -3402,6 +3414,88 @@ static void test_crt_callback_vector_initialization(void)
           calls[1][2] == 0x18U &&
           MEM32(UINT32_C(0x00919D8C)) == UINT32_C(0x00921300));
 }
+
+static void test_crt_heap_alloc_entry(void)
+{
+    const uint32_t old_esi = g_esi;
+    const uint32_t cached_block = UINT32_C(0x00920A40);
+    const uint32_t heap = UINT32_C(0x12345678);
+    const uint32_t sentinel_import = MOCK_HEAP_ALLOC_IMPORT;
+
+    write_u32(PROCESS_HEAP_HANDLE, heap);
+    write_u32(HEAP_ALLOC_IAT, sentinel_import);
+    write_u32(UINT32_C(0x00424E84), UINT32_C(0x00000100));
+
+    /* A cached allocation is returned without falling through to HeapAlloc. */
+    reset_calls();
+    mock_heap_block_lookup_result = cached_block;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 64U);
+    g_esi = UINT32_C(0xAABBCCDD);
+    sub_00415030();
+    check("CRT allocation wrapper returns an existing cached block",
+          g_eax == cached_block && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041862F) &&
+          calls[0][1] == 1U && calls[0][2] == 64U);
+    check("CRT cached allocation preserves ESI and caller stack",
+          g_esi == UINT32_C(0xAABBCCDD) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A cache miss uses the process heap and rounds 17 bytes to 32. */
+    reset_calls();
+    mock_heap_block_lookup_result = 0U;
+    mock_heap_alloc_result = UINT32_C(0x00920A80);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 17U);
+    sub_00415030();
+    check("CRT allocation wrapper rounds a cache-miss request up to 16 bytes",
+          g_eax == UINT32_C(0x00920A80) && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041862F) &&
+          calls[0][2] == 17U &&
+          calls[1][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[1][1] == 3U &&
+          calls[1][2] == heap && calls[1][3] == 0U &&
+          calls[1][4] == 32U &&
+          g_esp == STACK_VA + 4U);
+
+    /* A zero-byte request becomes the original minimum 16-byte block. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    mock_heap_alloc_result = UINT32_C(0x00920AC0);
+    sub_00415030();
+    check("CRT allocation wrapper gives a zero-byte request the 16-byte minimum",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041862F) &&
+          calls[0][2] == 0U &&
+          calls[1][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[1][4] == 16U &&
+          g_eax == UINT32_C(0x00920AC0));
+
+    /* The unsigned overflow guard skips the internal-cache lookup. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xFFFFFFE1));
+    mock_heap_alloc_result = UINT32_C(0x00920B00);
+    sub_00415030();
+    check("CRT allocation wrapper bypasses cached-block lookup near 32-bit size overflow",
+          call_count == 1U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[0][2] == heap && calls[0][3] == 0U &&
+          calls[0][4] == UINT32_C(0xFFFFFFF0) &&
+          g_eax == UINT32_C(0x00920B00));
+
+    /* An unaddressable caller frame does not dispatch or touch the import. */
+    reset_calls();
+    g_esp = UINT32_C(0xFFFFFFF0);
+    sub_00415030();
+    check("CRT allocation wrapper safely rejects a wrapping caller stack frame",
+          call_count == 0U && g_eax == 0U &&
+          g_esp == UINT32_C(0xFFFFFFF4));
+
+    g_esi = old_esi;
+}
+
 
 static void test_crt_exception_runtime_helpers(void)
 {

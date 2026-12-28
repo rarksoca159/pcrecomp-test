@@ -5556,6 +5556,55 @@ void sub_00414D40(void)
  * recognizes the pointer, release through its descriptor path; otherwise
  * fall back to HeapFree(heap, 0, pointer) using the imported function slot.
  */
+/*
+ * sub_00415030: obtain a cached CRT block when possible, otherwise allocate
+ * from the process heap. Heap requests are rounded up to a 16-byte boundary;
+ * zero-byte requests use the minimum 16-byte allocation.
+ */
+void sub_00415030(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415030));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t requested = MEM32(entry_esp + 4U);
+        uint32_t aligned = requested;
+
+        /* The original unsigned JA guard avoids the cache probe near wrap. */
+        if (requested <= UINT32_C(0xFFFFFFE0)) {
+            result = hle_call_guest(UINT32_C(0x0041862F), 1, &requested);
+            RECOMP_FLAGS_IN();
+        }
+
+        if (result == 0U) {
+            if (aligned == 0U) {
+                aligned = 1U;
+            }
+            aligned = (aligned + UINT32_C(0x0F)) & UINT32_C(0xFFFFFFF0);
+
+            const uint32_t args[3] = {
+                MEM32(UINT32_C(0x00919D7C)),
+                0U,
+                aligned
+            };
+            result = hle_call_guest(
+                MEM32(UINT32_C(0x0041D108)), 3, args);
+            RECOMP_FLAGS_IN();
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_00415203(void)
 {
     const uint32_t entry_esp = g_esp;

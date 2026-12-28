@@ -447,3 +447,81 @@ and their register/stack contracts. The 64-bit multiply test now additionally
 checks full-width QWORD operands and a wrapping argument frame. The larger
 floating-point, division, stream read/write, and stream-buffer routines remain
 instruction-level implementations in the generated source.
+
+
+# Manifest continuation: entries 521–535
+
+This window contains CRT heap allocation, reallocation/free support, configuration
+string acquisition, application startup, and small parsing/conversion helpers.
+Only the bounded allocation wrapper is replaced with a new HLE entry in this
+batch; the more stateful reallocation, stream, initialization, and parsing
+paths remain lifted so their original helper calls and frame layout stay
+explicit.
+
+## Heap allocation and cleanup
+
+- `sub_00415030` allocates a CRT block. For requests up to
+  `0xFFFFFFE0`, it first probes the internal block cache through
+  `sub_0041862F`. A cache hit is returned directly. On a miss, zero bytes
+  are promoted to one and the request is rounded upward to a 16-byte boundary
+  before calling `HeapAlloc(heap, 0, aligned_size)` through IAT slot
+  `0x0041D108`. Requests above the unsigned guard skip the cache probe.
+  The new HLE test covers a cache hit, cache miss, alignment, zero-size
+  minimum, overflow guard, register preservation, and stack balance.
+- `sub_00415066` is the zero-initializing allocation path. It multiplies
+  count by element size, normalizes the aligned allocation size, checks the
+  internal block cache, and otherwise uses `HeapAlloc` with the zero-memory
+  flag. It can retry after expanding the allocator's internal capacity; the
+  retry and cleanup branches remain instruction-level code.
+- `sub_004150E3` is the realloc-style wrapper. A null pointer delegates to
+  the table-backed allocator wrapper; a zero new size releases the old block.
+  Otherwise it looks up the block descriptor and chooses between its
+  descriptor-resize path, the internal allocator, and a newly allocated
+  process-heap block with bounded copying of the old contents.
+- `sub_0041510D` and `sub_004151FE` are shared zero-result and register/frame
+  epilogue entry points inside the realloc path, not independent routines.
+- `sub_00415203` already has a readable HLE implementation: it frees a
+  registered block through its descriptor, or falls back to
+  `HeapFree(heap, 0, pointer)` for unregistered blocks.
+
+## Configuration and startup
+
+- `sub_00415232` is a string/configuration conversion wrapper. It obtains
+  the source string state, invokes the secure conversion helper with the
+  caller's destination and size, then releases the temporary string state.
+- `sub_00415264` is the large application initialization routine. It installs
+  an SEH frame, reads the host display and locale state, publishes the
+  selected format values to the game's globals, initializes the resource and
+  window-side subsystems, runs the startup callback, and initializes the
+  first frame's rendering state. Its large call sequence remains in lifted C.
+- `sub_0041534F`, `sub_0041535A`, and `sub_0041537F` are cleanup continuations
+  reached from startup's exception/exit paths. They close the current startup
+  resource, perform the conditional CRT cleanup callback, and release the
+  associated stream/resource handle. They share caller frame state and are
+  retained as lifted continuations.
+- `sub_004153A3` already has a readable HLE wrapper that forwards the fixed
+  startup arguments `0x10000` and `0x30000` to `sub_00419965`; existing
+  tests verify the values and return propagation.
+
+## Numeric and text helpers
+
+- `sub_004153B5` performs an x87 floating-point remainder/tolerance check
+  using the fixed constants at `0x0041D478`, `0x0041D480`, and
+  `0x0041D448`. It compares the computed remainder with the tolerance value
+  and returns a Boolean result. The exact x87 sequence remains lifted.
+- `sub_004153F3` resolves an optional runtime entry point through the
+  executable's import slots and calls the resolved function when available;
+  otherwise it falls back to the floating-point check at
+  `sub_004153B5`.
+- `sub_0041541C` scans a string using the game's character classification
+  helper/table, locates the run boundary, and rotates the bytes around the
+  configured separator byte. Its byte-level loop remains instruction-level
+  code to preserve the original table-driven classification behavior.
+
+## Verification
+
+New HLE regression cases assert the exact cache-lookup and HeapAlloc calls,
+including the process heap handle, flags, aligned sizes, zero-size behavior,
+and the high-size cache-bypass branch. Existing tests continue to cover the
+registered-block and HeapFree paths in `sub_00415203`, and the fixed-argument
+startup wrapper at `sub_004153A3`.
