@@ -21,6 +21,7 @@ void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
 void sub_00416ED2(void);
+void sub_00416FF8(void);
 void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
@@ -258,7 +259,7 @@ void mach_enter(void) {}
 void mach_leave(void) {}
 
 static unsigned int passed, failed;
-static uint32_t calls[256][10];
+static uint32_t calls[256][12];
 static uint32_t call_ecx[256];
 static unsigned int call_count;
 static uint32_t mock_map_result = MAP_ENTRY_VA;
@@ -326,7 +327,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         calls[call_count][0] = target;
         calls[call_count][1] = (uint32_t)nargs;
         call_ecx[call_count] = g_ecx;
-        for (int i = 0; i < nargs && i < 8; ++i)
+        for (int i = 0; i < nargs && i < 10; ++i)
             calls[call_count][2U + (unsigned int)i] =
                 args != NULL ? args[i] : 0U;
         ++call_count;
@@ -336,6 +337,16 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+
+    if (target == UINT32_C(0x00417820) && nargs == 2 && args != NULL) {
+        const uint16_t old_control = g_fpu_cw;
+        const uint32_t updated =
+            (args[1] & args[0]) |
+            (~args[1] & (uint32_t)old_control);
+        g_fpu_cw = (uint16_t)updated;
+        g_ecx = updated;
+        return (uint32_t)(int32_t)(int16_t)old_control;
+    }
     if (target == UINT32_C(0x0040CEF0) && nargs == 1 && args != NULL)
         return mock_map_lookup_result;
     if (target == UINT32_C(0x00410200) && nargs == 4 && args != NULL)
@@ -3373,6 +3384,7 @@ int main(void)
     test_crt_exception_record_validator();
     test_crt_rtti_pmd_adjuster();
     test_crt_exception_success_callback();
+    test_crt_float_error_report_wrapper();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -5238,6 +5250,109 @@ static void test_crt_exception_success_callback(void)
           call_count == 0U);
 }
 
+
+
+static void test_crt_float_error_report_wrapper(void)
+{
+    const uint32_t saved_eax = g_eax;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx;
+    const uint32_t saved_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint16_t saved_control = g_fpu_cw;
+    const int saved_fp_top = g_fp_top;
+    const uint32_t report_toggle = UINT32_C(0x004255F0);
+    const uint32_t error_code = UINT32_C(0x00918800);
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+
+    /* Disabled reporting forwards the exact six arguments to _matherr. */
+    {
+        const uint32_t caller_ebp = UINT32_C(0x00928F00);
+        const uint32_t argument_a = UINT32_C(0x12345678);
+        const double argument_b = -13.25;
+        const uint32_t error_type = UINT32_C(0x89ABCDEF);
+        const uint32_t frame = STACK_VA - 4U;
+
+        reset_calls();
+        write_u32(report_toggle, 0U);
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 8U, argument_a);
+        memcpy(guest_ptr(frame + 0x0CU), &argument_b, sizeof argument_b);
+        write_u32(frame + 0x14U, error_type);
+        g_esp = STACK_VA;
+        g_ebp = frame;
+        sub_00416FF8();
+
+        uint64_t double_bits;
+        memcpy(&double_bits, &argument_b, sizeof double_bits);
+        check("CRT float-error wrapper forwards the six original callback arguments",
+              call_count == 1U &&
+              calls[0][0] == UINT32_C(0x004175AD) &&
+              calls[0][1] == 9U &&
+              calls[0][2] == 1U &&
+              calls[0][3] == argument_a &&
+              calls[0][4] == (uint32_t)double_bits &&
+              calls[0][5] == (uint32_t)(double_bits >> 32U) &&
+              calls[0][6] == 0U && calls[0][7] == 0U &&
+              calls[0][8] == (uint32_t)double_bits &&
+              calls[0][9] == (uint32_t)(double_bits >> 32U));
+        check("CRT float-error callback wrapper restores EBP and consumes only its return address",
+              g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+    }
+
+    /* Enabled reporting updates the x87 control word and leaves the input in ST(0). */
+    {
+        const uint32_t caller_ebp = UINT32_C(0x00928F40);
+        const double argument_b = 42.5;
+        const uint32_t error_type = UINT32_C(0x00000800);
+        const uint32_t frame = STACK_VA - 4U;
+        const uint16_t old_control = UINT16_C(0x037F);
+
+        reset_calls();
+        write_u32(report_toggle, 1U);
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 8U, UINT32_C(0xCAFEBABE));
+        memcpy(guest_ptr(frame + 0x0CU), &argument_b, sizeof argument_b);
+        write_u32(frame + 0x14U, error_type);
+        write_u32(error_code, 0U);
+        g_fpu_cw = old_control;
+        g_fp_top = 0;
+        memset(g_st, 0, sizeof g_st);
+        memset(g_st_i64, 0, sizeof g_st_i64);
+        g_esp = STACK_VA;
+        g_ebp = frame;
+        sub_00416FF8();
+
+        check("CRT float-error wrapper selects control-word fallback and publishes math error 0x21",
+              call_count == 1U &&
+              calls[0][0] == UINT32_C(0x00417820) &&
+              calls[0][1] == 2U &&
+              calls[0][2] == UINT32_C(0xFFFF) &&
+              calls[0][3] == error_type &&
+              MEM32(error_code) == UINT32_C(0x21));
+        check("CRT float-error wrapper returns old control word and installs requested word",
+              g_eax == old_control && g_fpu_cw == (uint16_t)error_type &&
+              g_ecx == UINT32_C(0xFFFF));
+        check("CRT float-error wrapper leaves the argument double on ST(0)",
+              g_fp_top == 1 && g_st[0] == argument_b);
+        check("CRT float-error fallback restores EBP and balances the caller stack",
+              g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+    }
+
+    write_u32(report_toggle, 0U);
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esp = saved_esp;
+    g_ebp = saved_ebp;
+    g_fpu_cw = saved_control;
+    g_fp_top = saved_fp_top;
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+}
 
 static void test_crt_float_exception_helpers(void)
 {

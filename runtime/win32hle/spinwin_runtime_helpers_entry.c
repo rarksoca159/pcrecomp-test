@@ -4568,6 +4568,7 @@ void sub_004163BA(void);
 void sub_00416416(void);
 void sub_004165F7(void);
 void sub_00416680(void);
+void sub_00416FF8(void);
 void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
@@ -7416,6 +7417,71 @@ void sub_00417820(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/*
+ * sub_00416FF8: report one CRT floating-point error.
+ *
+ * With the runtime's error-reporting toggle disabled, forward the original
+ * six arguments (nine stack DWORDs, including three doubles) to the game's
+ * math-error callback. With the toggle enabled, install math-error code
+ * 0x21, update the x87 control word, and return the input double in ST(0).
+ */
+void sub_00416FF8(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416FF8));
+    mach_enter();
+
+    uint32_t result = 0U;
+    if (entry_esp >= 4U && stack_range(frame_ebp, 0x1CU) &&
+        stack_range(frame_ebp + 0x0CU, 8U)) {
+        const uint32_t caller_ebp = MEM32(frame_ebp);
+        const uint32_t argument_a = MEM32(frame_ebp + 8U);
+        const uint32_t argument_b_low = MEM32(frame_ebp + 0x0CU);
+        const uint32_t argument_b_high = MEM32(frame_ebp + 0x10U);
+        const uint32_t error_type = MEM32(frame_ebp + 0x14U);
+
+        if (MEM32(UINT32_C(0x004255F0)) == 0U) {
+            const uint32_t callback_args[9] = {
+                1U,
+                argument_a,
+                argument_b_low,
+                argument_b_high,
+                0U,
+                0U,
+                argument_b_low,
+                argument_b_high,
+                error_type
+            };
+            result = hle_call_guest(UINT32_C(0x004175AD), 9, callback_args);
+            RECOMP_FLAGS_IN();
+        } else {
+            const uint32_t control_args[2] = {
+                UINT32_C(0xFFFF),
+                error_type
+            };
+            MEM32(UINT32_C(0x00918800)) = UINT32_C(0x21);
+            result = hle_call_guest(UINT32_C(0x00417820), 2, control_args);
+            RECOMP_FLAGS_IN();
+
+            double value;
+            memcpy(&value, hle_ptr(frame_ebp + 0x0CU), sizeof value);
+            push_x87_result(value);
+            g_ecx = UINT32_C(0xFFFF); /* The original pops both helper arguments. */
+        }
+
+        g_ebp = caller_ebp;
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 /* sub_00417B70: CRT overlap-safe memory move, returning the destination. */
 void sub_00417B70(void)

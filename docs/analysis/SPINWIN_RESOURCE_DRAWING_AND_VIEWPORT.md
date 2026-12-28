@@ -860,3 +860,43 @@ dispatcher epilogue's FS-chain and stack restoration, and both outcomes of
 the one-byte predicate. The larger exception-table walks, indirect handlers,
 and termination paths remain on their lifted implementations.
 
+# Manifest continuation: entries 626–640
+
+## CRT exception termination and floating-point error reporting
+
+- `sub_00416F89` and `sub_00416FDF` are the existing constant-success
+  CRT callbacks. Their HLE implementations and callback tests were retained.
+- `sub_00416F8D`, `sub_00416F90`, `sub_00416F94`, and
+  `sub_00416F9D` enter successive blocks of the common CRT termination
+  sequence at `sub_00416F4C`. They share one inherited SEH frame and
+  terminate through the same runtime cleanup helpers.
+- `sub_00416FA2` is an alternate entry into that same termination sequence.
+  It invokes the registered invalid-parameter callback before continuing the
+  shared CRT termination path.
+- `sub_00416FE3`, `sub_00416FE6`, `sub_00416FEA`, and
+  `sub_00416FF3` are further block entries into the exception-termination
+  handler. They remain lifted with the shared cleanup path rather than being
+  split into independent routines.
+- `sub_00416FF8` is a standalone floating-point error-report wrapper.
+  When the reporting toggle is clear it forwards the original six arguments
+  (including the three 64-bit values) to the math-error callback. When set,
+  it publishes math-error code `0x21`, updates the x87 control word, and
+  leaves the input double in ST(0). It now has a readable HLE implementation
+  and regression coverage for both branches.
+- `sub_0041704B` initializes the floating-exception record and coordinates
+  the classifier, per-operation handler, and math-error reporting helpers.
+  The larger handler frame and nested calls remain lifted.
+- `sub_004170E3` initializes and classifies an MSVC floating-point exception
+  record, including its per-flag status fields. It remains lifted because
+  it coordinates multiple nested classification paths and shared x87 state.
+- `sub_00417396` maps the floating-point exception mask and input flags into
+  the CRT's internal exception result, consulting the x87 status and
+  classification helpers. It remains lifted as a large multi-branch routine.
+
+## Verification
+
+The new wrapper tests cover the forwarded nine-DWORD callback frame,
+control-word update, math-error global, x87 ST(0) result, EBP restoration,
+and caller stack balance. Existing tests continue to cover the constant
+success callbacks and lower-level floating-point helpers.
+
