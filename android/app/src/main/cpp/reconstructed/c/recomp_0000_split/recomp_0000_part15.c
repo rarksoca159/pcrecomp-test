@@ -7326,57 +7326,7 @@ L_004182B8:
 
 }
 
-void sub_004182D9(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004182D9u);
-
-L_004182D9:
-    eax = MEM32(0x919D74); /* 0x004182D9: mov eax, dword ptr [0x919d74] */
-    ecx = eax + eax * 4; /* 0x004182DE: lea ecx, [eax + eax*4] */
-    eax = MEM32(0x919D78); /* 0x004182E1: mov eax, dword ptr [0x919d78] */
-    ecx = eax + ecx * 4; /* 0x004182E6: lea ecx, [eax + ecx*4] */
-
-L_004182E9:
-    /* cmp eax, ecx */ /* 0x004182E9: cmp eax, ecx */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(ecx);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_AE(_flag_a, _flag_b)) goto L_00418301; /* 0x004182EB: jae 0x418301 */
-
-L_004182ED:
-    edx = MEM32(esp + 0x4); /* 0x004182ED: mov edx, dword ptr [esp + 4] */
-    _flag_a = (uint32_t)(edx); _flag_b = (uint32_t)(MEM32(eax + 0xC));
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    edx = edx - MEM32(eax + 0xC); /* 0x004182F1: sub edx, dword ptr [eax + 0xc] */
-    _flag_k = FK_CMP;
-    /* cmp edx, 0x00100000u */ /* 0x004182F4: cmp edx, 0x100000 */
-    _flag_a = (uint32_t)(edx); _flag_b = (uint32_t)(0x00100000u);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_B(_flag_a, _flag_b)) goto L_00418303; /* 0x004182FA: jb 0x418303 */
-
-L_004182FC:
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(0x14u);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    eax = eax + 0x14u; /* 0x004182FC: add eax, 0x14 */
-    _flag_k = FK_ADD;
-    goto L_004182E9; /* 0x004182FF: jmp 0x4182e9 */
-
-L_00418301:
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x00418301: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-
-L_00418303:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00418303: ret  */
-
-}
+void sub_004182D9(void) { /* HLE replacement */ }
 
 void sub_00418304(void) {
     int _fpu_cmp = 0;

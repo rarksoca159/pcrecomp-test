@@ -1304,3 +1304,189 @@ destination-below-source overlap, independent source/destination ranges,
 zero-length behavior with otherwise invalid pointers, safe rejection of an
 overflowing unmapped range, callee-saved register preservation, and
 cdecl stack cleanup.
+
+
+## Next CRT allocator, memory, and process-startup helpers: sub_0041804A–sub_004192EA
+
+206. **sub_0041804A — CRT close-error epilogue.** Sets EAX to -1 and
+     restores EDI, ESI, EBX, and the parent EBP frame before returning.
+     It remains instruction-lifted as the failure exit of the descriptor
+     close routine.
+
+207. **sub_0041804D — CRT close common epilogue.** Restores the nonvolatile
+     registers and parent frame without changing the close result. It remains
+     lifted as a shared-frame exit.
+
+208. **sub_00418052 — CRT descriptor close dispatcher.** Checks the descriptor
+     index against the descriptor limit at 0x00919D60, resolves its descriptor
+     record through 0x00919C60, invokes the descriptor-close helper and
+     operating-system callbacks at 0x0041D094/0x0041D0A8, and updates CRT
+     error and descriptor state. It remains lifted because the callback
+     behavior and cleanup are coupled to its active frame.
+
+209. **sub_004180EC — CRT stream flush/close routine.** Uses the stream
+     structure's buffer, cursor, mode, and descriptor fields, dispatches
+     descriptor closure through sub_00418052, and calculates the remaining
+     buffered byte count. It remains lifted because its branches share local
+     buffer state and several common exits.
+
+210. **sub_00418237 — stream flush result calculation.** Adds the two
+     accumulated count locals and enters the common register-restoring tail.
+     It remains lifted as the final block of sub_004180EC.
+
+211. **sub_0041823F — stream flush epilogue continuation.** Restores EDI,
+     ESI, EBX, and EBP and returns the current result. It remains lifted as
+     a parent-frame exit.
+
+212. **sub_00418244 — optional CRT callback predicate.** Invokes the callback
+     stored at 0x00918860 with its stack argument when present, and returns
+     one for a nonzero callback result or zero otherwise. It remains lifted
+     because callback dispatch is indirect and shares incoming condition
+     state.
+
+213. **sub_0041825F — process memory-manager initialization wrapper.**
+     Requests the initial 0x1000-byte memory/section resource through the
+     callback at 0x0041D08C, stores its handle at 0x00919D7C, then invokes
+     sub_0041829B to initialize allocator bookkeeping. It calls the release
+     callback at 0x0041D090 if initialization fails and remains lifted due
+     to the indirect API lifecycle.
+
+214. **sub_0041829B — allocator bookkeeping initializer.** Allocates a
+     0x140-byte structure through the runtime allocation callback, records
+     its address and handle in the 0x00919D6C–0x00919D7C globals, and resets
+     the active region and page counters. It remains instruction-lifted
+     because allocation failure and global allocator setup form one stateful
+     sequence.
+
+215. **sub_004182D9 — guest address-to-region lookup.** Searches the
+     allocator's 20-byte records at the table in 0x00919D78. Each record's
+     base is at offset 0x0C; the requested address matches when its unsigned
+     offset from that base is less than 0x00100000. This now has readable
+     HLE with bounded table access, multiplication-overflow protection,
+     exact upper-bound tests, below-base rejection, empty-table handling,
+     and cdecl stack tests.
+
+216. **sub_00418304 — packed page/region descriptor mapper.** Decodes page
+     metadata into 0x204-byte indexed records, processes packed bit fields,
+     invokes per-page callbacks, and copies selected blocks through the
+     overlap-safe memory helper. It updates allocator globals at 0x00919D6C,
+     0x00919D68, and 0x00919D70. It remains lifted because the bit-level
+     decoding, callbacks, and cleanup share a large frame.
+
+217. **sub_0041862F — allocator page-map update routine.** Computes masks
+     from the requested size, scans the active region records and bitmap,
+     calls sub_00418938 when region capacity is needed, and initializes
+     record metadata with sub_004189E9. It remains lifted because allocation
+     state, bitmap mutation, and failure recovery are interdependent.
+
+218. **sub_00418933 — allocator page-map epilogue.** Restores EDI, ESI,
+     EBX, and EBP for the preceding page-map routine. It remains lifted as
+     a shared-frame exit.
+
+219. **sub_00418938 — allocator region-table grower.** Expands the region
+     table through the callback at 0x0041D104, allocates a new region's
+     1 MiB backing and 0x2000-byte metadata, initializes its record, and
+     increments the global region count. It remains lifted because the
+     indirect allocation and rollback callbacks are essential to the routine.
+
+220. **sub_004189E9 — allocator region bitmap constructor.** Derives the
+     region page count, initializes each 0x204-byte page record, allocates
+     the associated 0x8000-byte bitmap, and writes the region's page mask.
+     It remains lifted because it allocates guest memory and initializes
+     coupled bitmap/list state.
+
+221. **sub_00418ADF — region bitmap constructor epilogue.** Restores EDI,
+     ESI, EBX, and the active EBP frame. It remains lifted as a shared exit.
+
+222. **sub_00418AE4 — allocator page-range bitmap operation.** Applies
+     aligned page-range masks to the region bitmap and updates the record's
+     first/last page and allocation metadata. Its numerous bit shifts and
+     frame-dependent exits remain instruction-lifted.
+
+223. **sub_00418DD2 — allocator success epilogue.** Sets EAX to one, restores
+     EDI, ESI, EBX, and EBP, then returns. It remains lifted as a success
+     continuation of sub_00418AE4.
+
+224. **sub_00418DD5 — allocator common epilogue.** Restores EDI, ESI, EBX,
+     and the parent EBP frame. It remains lifted as a shared-frame exit.
+
+225. **sub_00418DE0 — CRT byte-range fill.** Fills the requested guest range
+     with the low byte of the supplied value and returns the original
+     destination. It now has readable HLE using guarded guest-memory access;
+     tests cover unaligned ranges, word-sized spans and byte tails, short
+     fills, zero length, invalid ranges, EDI preservation, and cdecl balance.
+
+226. **sub_00418E38 — CRT stream-object buffer initializer.** Checks the
+     stream's underlying handle and special standard-stream objects,
+     increments stream bookkeeping, allocates a 0x1000-byte buffer when
+     required, and initializes the buffer cursor and mode flags. It remains
+     lifted because its allocation and object mutation depend on callback
+     results and stream state.
+
+227. **sub_00418EC5 — CRT stream close/clear helper.** Checks the stream's
+     close flag, dispatches the close helper when required, and clears the
+     stream's handle and buffer fields. It remains lifted because it is an
+     entry into shared saved-register and argument state.
+
+228. **sub_00418F02 — runtime record notification dispatcher.** Resolves a
+     record by key through sub_00419043, examines the record state, and
+     dispatches one of its callback pointers while updating the current
+     notification global at 0x0091886C. It remains lifted because it uses
+     indirect callbacks and shared cleanup.
+
+229. **sub_00419040 — notification dispatcher epilogue.** Restores EBX and
+     EBP and returns from the active notification frame. It remains lifted
+     as a shared-frame continuation.
+
+230. **sub_00419043 — CRT/runtime record-key lookup.** Searches the
+     12-byte records beginning at 0x00424E90, compares the first DWORD of
+     each entry with the requested key, and returns the matching record
+     address or zero. This now has readable HLE with bounded-table and
+     count-overflow guards, first/middle/last hit tests, miss and empty-table
+     coverage, ESI preservation, and cdecl stack tests.
+
+231. **sub_00419086 — command-line executable-name parser.** Ensures parser
+     state is initialized, scans the executable-name string at 0x00919D90,
+     handles a quoted first token and DBCS lead bytes through sub_0041AB8E,
+     skips trailing whitespace, and returns the remaining command-line
+     pointer. It remains lifted because its DBCS helper and parser globals
+     are shared state.
+
+232. **sub_004190DE — environment assignment parser/setup.** Scans the
+     environment text at 0x009187E4, splits assignment strings, counts and
+     allocates their components, and updates environment globals through
+     several CRT allocation and registration helpers. It remains lifted
+     because those allocations and parser-state updates are coupled.
+
+233. **sub_00419197 — process argument/environment setup.** Initializes
+     the command-line buffer, calls the tokenizer twice through
+     sub_00419230, allocates argument storage, and writes the resulting
+     argument count and pointer globals. It remains lifted because it
+     includes an indirect startup callback and multiple interdependent
+     allocations.
+
+234. **sub_00419230 — CRT command-line tokenizer.** Walks quoted and
+     unquoted command-line text, counts backslash runs, handles escaped
+     quotation marks and DBCS-related character state, writes argument
+     pointers, and updates the shared token/argument counters. It remains
+     lifted because its output pointers and locals are supplied by the
+     process-startup frame.
+
+235. **sub_004192EA — command-line tokenizer continuation.** Continues the
+     same whitespace, quote, and backslash parsing loop and updates the
+     output pointer and argument counters before joining the tokenizer's
+     common epilogue. It remains lifted as a shared-frame continuation.
+
+For this batch, three entries now have readable HLE replacements:
+sub_004182D9, sub_00418DE0, and sub_00419043. The other twenty-seven remain
+instruction-lifted, including allocator lifecycle and page-map operations,
+indirect stream/descriptor callbacks, process-startup parsing, and shared
+epilogues/continuations.
+
+## CRT allocator lookup, memory-fill, and record lookup tests
+
+The new tests cover exact 1 MiB region boundaries and unsigned below-base
+misses, safe handling of an empty or invalid region table, the low-byte fill
+semantics across aligned and unaligned destinations, byte tails and zero
+length, invalid guest ranges, bounded 12-byte record lookup, missing keys,
+count overflow, callee-saved register preservation, and cdecl stack cleanup.

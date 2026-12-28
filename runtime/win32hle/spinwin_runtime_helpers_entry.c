@@ -6846,3 +6846,152 @@ void sub_00417B70(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* sub_004182D9: find the 1 MiB guest region containing an address. */
+void sub_004182D9(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t count_va = UINT32_C(0x00919D74);
+    const uint32_t table_va = UINT32_C(0x00919D78);
+    const uint32_t record_size = UINT32_C(20);
+    const uint32_t region_size = UINT32_C(0x00100000);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U, end = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x004182D9));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U) &&
+        stack_range(count_va, 8U)) {
+        const uint32_t address = MEM32(entry_esp + 4U);
+        const uint32_t count = MEM32(count_va);
+        const uint32_t base = MEM32(table_va);
+        const uint64_t bytes = (uint64_t)count * record_size;
+
+        if (bytes <= UINT32_MAX && bytes != 0U &&
+            stack_range(base, (uint32_t)bytes)) {
+            end = base + (uint32_t)bytes;
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t record = base + i * record_size;
+                const uint32_t origin = MEM32(record + 0x0CU);
+                const uint32_t delta = address - origin;
+
+                g_edx = delta;
+                _flag_a = delta;
+                _flag_b = region_size;
+                _cf = (uint32_t)(delta < region_size);
+                _flag_k = FK_CMP;
+                if (delta < region_size) {
+                    result = record;
+                    break;
+                }
+            }
+        } else if (count == 0U) {
+            end = MEM32(table_va);
+        }
+        g_ecx = end;
+    }
+
+    if (result == 0U) {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00418DE0: fill a guest byte range and return its original address. */
+void sub_00418DE0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t destination = 0U, value = 0U, length = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00418DE0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        destination = MEM32(entry_esp + 4U);
+        value = MEM32(entry_esp + 8U);
+        length = MEM32(entry_esp + 12U);
+        if (length == 0U || stack_range(destination, length)) {
+            if (length != 0U) {
+                memset(hle_ptr(destination), (int)(value & 0xFFU),
+                       (size_t)length);
+            }
+            g_eax = destination;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00419043: locate a 12-byte CRT record by its first DWORD key. */
+void sub_00419043(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t table_begin = UINT32_C(0x00424E90);
+    const uint32_t count_va = UINT32_C(0x00424F10);
+    const uint32_t record_size = UINT32_C(12);
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U, end = table_begin;
+
+    RECOMP_ENTER(UINT32_C(0x00419043));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U) &&
+        stack_range(count_va, 4U)) {
+        const uint32_t wanted = MEM32(entry_esp + 4U);
+        const uint32_t count = MEM32(count_va);
+        const uint64_t bytes = (uint64_t)count * record_size;
+
+        g_edx = wanted;
+        if (bytes <= UINT32_MAX && bytes != 0U &&
+            stack_range(table_begin, (uint32_t)bytes)) {
+            end = table_begin + (uint32_t)bytes;
+            g_ecx = end;
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t record = table_begin + i * record_size;
+                const uint32_t key = MEM32(record);
+                _flag_a = key;
+                _flag_b = wanted;
+                _cf = (uint32_t)(key < wanted);
+                _flag_k = FK_CMP;
+                if (key == wanted) {
+                    result = record;
+                    break;
+                }
+            }
+        } else {
+            g_ecx = end;
+        }
+    }
+
+    if (result == 0U) {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

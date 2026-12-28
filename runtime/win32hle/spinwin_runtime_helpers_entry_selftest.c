@@ -29,6 +29,9 @@ void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
 void sub_00417B70(void);
+void sub_004182D9(void);
+void sub_00418DE0(void);
+void sub_00419043(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -2520,6 +2523,9 @@ static void test_resource_shutdown_and_frame_timing(void);
 static void test_crt_fp_initialization_and_conversion(void);
 static void test_overlap_safe_memory_move(void);
 static void test_crt_stream_memory_move(void);
+static void test_crt_region_table_lookup(void);
+static void test_crt_memory_fill(void);
+static void test_crt_runtime_key_lookup(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
@@ -2574,6 +2580,9 @@ int main(void)
     test_crt_fp_initialization_and_conversion();
     test_overlap_safe_memory_move();
     test_crt_stream_memory_move();
+    test_crt_region_table_lookup();
+    test_crt_memory_fill();
+    test_crt_runtime_key_lookup();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -4359,3 +4368,176 @@ static void test_crt_bounded_string_and_stream_helpers(void)
           g_eax == 0U && g_esp == STACK_VA + 4U);
 }
 
+
+
+static void test_crt_region_table_lookup(void)
+{
+    const uint32_t count_va = UINT32_C(0x00919D74);
+    const uint32_t table_va = UINT32_C(0x00919D78);
+    const uint32_t table = UINT32_C(0x00922D00);
+    const uint32_t old_count = MEM32(count_va);
+    const uint32_t old_table = MEM32(table_va);
+    const uint32_t old_esi = g_esi;
+
+    write_u32(count_va, 2U);
+    write_u32(table_va, table);
+    write_u32(table + 0x0CU, UINT32_C(0x10000000));
+    write_u32(table + 20U + 0x0CU, UINT32_C(0x20000000));
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x20000007));
+    g_esi = UINT32_C(0xABCDEF12);
+    sub_004182D9();
+    check("0x4182D9 skips an earlier region and finds the matching record",
+          g_eax == table + 20U && g_esp == STACK_VA + 4U &&
+          g_esi == UINT32_C(0xABCDEF12));
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x200FFFFF));
+    sub_004182D9();
+    check("0x4182D9 includes the final byte inside a 1 MiB region",
+          g_eax == table + 20U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x20100000));
+    sub_004182D9();
+    check("0x4182D9 excludes the exact 1 MiB upper boundary",
+          g_eax == 0U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x1FFFFFFF));
+    sub_004182D9();
+    check("0x4182D9 treats an address below a region as an unsigned miss",
+          g_eax == 0U);
+
+    write_u32(count_va, 0U);
+    write_u32(table_va, UINT32_MAX);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x20000000));
+    sub_004182D9();
+    check("0x4182D9 handles an empty region list without reading its table",
+          g_eax == 0U);
+
+    write_u32(count_va, 2U);
+    write_u32(table_va, UINT32_C(0xFFFFFFF0));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x20000000));
+    sub_004182D9();
+    check("0x4182D9 rejects overflowing or unmapped region tables",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    write_u32(count_va, old_count);
+    write_u32(table_va, old_table);
+    g_esi = old_esi;
+}
+
+
+static void test_crt_memory_fill(void)
+{
+    const uint32_t destination = UINT32_C(0x00922E01);
+    const uint32_t old_edi = g_edi;
+
+    memset(guest_ptr(destination - 1U), 0x33, 24U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, UINT32_C(0xAABBCC5A));
+    write_u32(STACK_VA + 12U, 19U);
+    g_edi = UINT32_C(0x13579BDF);
+    sub_00418DE0();
+    check("0x418DE0 fills an unaligned range with the low byte of the value",
+          g_eax == destination &&
+          memcmp(guest_ptr(destination), (uint8_t[19]){
+              0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,
+              0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,0x5AU,
+              0x5AU,0x5AU,0x5AU
+          }, 19U) == 0 &&
+          guest_ptr(destination - 1U)[0] == 0x33U &&
+          guest_ptr(destination + 19U)[0] == 0x33U);
+    check("0x418DE0 preserves EDI and returns with cdecl stack balance",
+          g_edi == UINT32_C(0x13579BDF) && g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination + 0x40U);
+    write_u32(STACK_VA + 8U, 0xA5U);
+    write_u32(STACK_VA + 12U, 3U);
+    sub_00418DE0();
+    check("0x418DE0 handles a byte-only short tail",
+          g_eax == destination + 0x40U &&
+          guest_ptr(destination + 0x40U)[0] == 0xA5U &&
+          guest_ptr(destination + 0x40U)[1] == 0xA5U &&
+          guest_ptr(destination + 0x40U)[2] == 0xA5U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_MAX);
+    write_u32(STACK_VA + 8U, 0x7FU);
+    write_u32(STACK_VA + 12U, 0U);
+    sub_00418DE0();
+    check("0x418DE0 returns the destination for a zero-byte fill",
+          g_eax == UINT32_MAX && g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_MAX - 3U);
+    write_u32(STACK_VA + 8U, 0x7FU);
+    write_u32(STACK_VA + 12U, 8U);
+    sub_00418DE0();
+    check("0x418DE0 safely rejects an invalid nonzero destination range",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    g_edi = old_edi;
+}
+
+
+static void test_crt_runtime_key_lookup(void)
+{
+    const uint32_t table = UINT32_C(0x00424E90);
+    const uint32_t count_va = UINT32_C(0x00424F10);
+    const uint32_t old_count = MEM32(count_va);
+    const uint32_t old_esi = g_esi;
+
+    write_u32(count_va, 3U);
+    write_u32(table, UINT32_C(0x11111111));
+    write_u32(table + 12U, UINT32_C(0x22222222));
+    write_u32(table + 24U, UINT32_C(0x33333333));
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11111111));
+    g_esi = UINT32_C(0xCAFEBABE);
+    sub_00419043();
+    check("0x419043 finds the first record by its key",
+          g_eax == table && g_esi == UINT32_C(0xCAFEBABE));
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x22222222));
+    sub_00419043();
+    check("0x419043 searches past the first entry for a middle key",
+          g_eax == table + 12U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x33333333));
+    sub_00419043();
+    check("0x419043 matches the last bounded record",
+          g_eax == table + 24U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x44444444));
+    sub_00419043();
+    check("0x419043 returns zero for an unknown key",
+          g_eax == 0U);
+
+    write_u32(count_va, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11111111));
+    sub_00419043();
+    check("0x419043 handles an empty lookup table",
+          g_eax == 0U);
+
+    write_u32(count_va, UINT32_MAX);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11111111));
+    sub_00419043();
+    check("0x419043 rejects a record-count multiplication overflow",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    write_u32(count_va, old_count);
+    g_esi = old_esi;
+}
