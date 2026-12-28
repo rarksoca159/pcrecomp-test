@@ -9978,6 +9978,77 @@ void sub_0041C4DC(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * Common body behind the two static CRT initializer thunks at 0x41C518 and
+ * 0x41C538. The original saves EBX/ESI/EDI, forwards the four caller
+ * arguments plus the fixed object pointer and three zero DWORDs to
+ * sub_004166FB, stores that result over the caller's fourth argument, and
+ * returns it in EAX. The ADD ESP,0x20 after the helper is the final flag
+ * producer.
+ */
+static void spinwin_static_crt_initializer(uint32_t object_address,
+                                           uint32_t entrypoint)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(entrypoint);
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U)) {
+        const uint32_t helper_args[8] = {
+            MEM32(entry_esp + 4U),
+            MEM32(entry_esp + 8U),
+            MEM32(entry_esp + 12U),
+            MEM32(entry_esp + 16U),
+            object_address,
+            0U, 0U, 0U
+        };
+
+        result = hle_call_guest(UINT32_C(0x004166FB), 8, helper_args);
+        RECOMP_FLAGS_IN();
+
+        /* The shared body overwrites its fourth stack argument with EAX. */
+        MEM32(entry_esp + 16U) = result;
+
+        /* Emulate ADD ESP,0x20 after the eight-argument helper call. */
+        _flag_a = entry_esp - 20U;
+        _flag_b = UINT32_C(0x20);
+        _cf = (uint32_t)((_flag_a + _flag_b) < _flag_a);
+        _flag_k = FK_ADD;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041C518: shared static initializer for object 0x0041D9D8. */
+void sub_0041C518(void)
+{
+    spinwin_static_crt_initializer(
+        UINT32_C(0x0041D9D8), UINT32_C(0x0041C518));
+}
+
+/* sub_0041C538: shared static initializer for object 0x0041DA00. */
+void sub_0041C538(void)
+{
+    spinwin_static_crt_initializer(
+        UINT32_C(0x0041DA00), UINT32_C(0x0041C538));
+}
+
+
 /*
  * Shared CRT stream epilogues. Each enters with the parent frame active:
  * POP EDI; POP ESI; POP EBX; LEAVE; RET. The checked helper restores those
