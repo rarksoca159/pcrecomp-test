@@ -276,7 +276,7 @@ static uint32_t mock_timer_value = UINT32_C(0x87650001);
 static uint32_t mock_heap_capacity = 0x100U;
 static uint32_t mock_heap_block_lookup_result;
 static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
-#define MOCK_HEAP_ALLOC_IMPORT UINT32_C(0x0060ABCE)
+#define MOCK_HEAP_ALLOC_IMPORT UINT32_C(0x0060ACCE)
 #define HEAP_ALLOC_IAT UINT32_C(0x0041D108)
 #define PROCESS_HEAP_HANDLE UINT32_C(0x00919D7C)
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
