@@ -5563,7 +5563,8 @@ void sub_00415476(void)
                     --destination;
                 }
 
-                uint64_t source = suffix;
+                /* Copy only the exponent/terminator suffix over the trimmed tail. */
+                uint64_t source = end;
                 for (;;) {
                     if (source > UINT32_MAX ||
                         destination > UINT32_MAX ||
