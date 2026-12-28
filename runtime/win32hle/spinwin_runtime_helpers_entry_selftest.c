@@ -7408,8 +7408,8 @@ static void test_crt_allocator_helpers_and_error_mapper(void)
     /* The buffer initializer requests exactly 0x1000 bytes and marks success. */
     memset(guest_ptr(descriptor), 0xA5, 0x1CU);
     write_u32(descriptor + 0x0CU, UINT32_C(0x100));
-    mock_callback_alloc_result = UINT32_C(0x00920500);
     reset_calls();
+    mock_callback_alloc_result = UINT32_C(0x00920500);
     prepare_stack();
     write_u32(STACK_VA + 4U, descriptor);
     sub_0041A25A();
@@ -7433,8 +7433,8 @@ static void test_crt_allocator_helpers_and_error_mapper(void)
     /* Allocation failure uses the inline two-byte descriptor buffer. */
     memset(guest_ptr(descriptor), 0x5A, 0x1CU);
     write_u32(descriptor + 0x0CU, UINT32_C(0x100));
-    mock_callback_alloc_result = 0U;
     reset_calls();
+    mock_callback_alloc_result = 0U;
     prepare_stack();
     write_u32(STACK_VA + 4U, descriptor);
     sub_0041A25A();
