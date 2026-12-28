@@ -103,6 +103,8 @@ void sub_0041C0A6(void);
 void sub_0041C3BB(void);
 void sub_0041C450(void);
 void sub_0041C4DC(void);
+void sub_0041C518(void);
+void sub_0041C538(void);
 
 void sub_00415857(void);
 void sub_0041593F(void);
@@ -2876,6 +2878,7 @@ static void test_crt_string_copy_and_allocator_page_helpers(void);
 static void test_crt_string_locale_and_state_helpers(void);
 static void test_crt_locale_aware_string_compare(void);
 static void test_crt_string_duplication_wrapper(void);
+static void test_crt_static_initializer_thunks(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3834,6 +3837,7 @@ int main(void)
     test_crt_string_locale_and_state_helpers();
     test_crt_locale_aware_string_compare();
     test_crt_string_duplication_wrapper();
+    test_crt_static_initializer_thunks();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_callback_vector();
@@ -7107,6 +7111,80 @@ static void test_crt_string_duplication_wrapper(void)
     g_esp = saved_esp;
     g_eax = saved_eax;
     g_ecx = saved_ecx;
+    reset_calls();
+}
+
+
+
+static void test_crt_static_initializer_thunks(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x11111111));
+    write_u32(STACK_VA + 8U, UINT32_C(0x22222222));
+    write_u32(STACK_VA + 12U, UINT32_C(0x33333333));
+    write_u32(STACK_VA + 16U, UINT32_C(0x44444444));
+    g_ebx = UINT32_C(0xB0B0B0B0);
+    g_esi = UINT32_C(0x51515151);
+    g_edi = UINT32_C(0xD0D0D0D0);
+    g_ebp = UINT32_C(0x00922000);
+
+    sub_0041C518();
+    check("0x41C518 forwards four arguments, object 0x41D9D8, and three zeros",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004166FB) &&
+          calls[0][1] == 8U &&
+          calls[0][2] == UINT32_C(0x11111111) &&
+          calls[0][3] == UINT32_C(0x22222222) &&
+          calls[0][4] == UINT32_C(0x33333333) &&
+          calls[0][5] == UINT32_C(0x44444444) &&
+          calls[0][6] == UINT32_C(0x0041D9D8) &&
+          calls[0][7] == 0U && calls[0][8] == 0U &&
+          calls[0][9] == 0U);
+    check("0x41C518 returns the helper value and overwrites caller argument four",
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          MEM32(STACK_VA + 16U) == UINT32_C(0xA5A5A5A5));
+    check("0x41C518 restores callee-saved registers and cdecl frame",
+          g_ebx == UINT32_C(0xB0B0B0B0) &&
+          g_esi == UINT32_C(0x51515151) &&
+          g_edi == UINT32_C(0xD0D0D0D0) &&
+          g_ebp == UINT32_C(0x00922000) &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_ADD);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xAAAAAAAA));
+    write_u32(STACK_VA + 8U, UINT32_C(0xBBBBBBBB));
+    write_u32(STACK_VA + 12U, UINT32_C(0xCCCCCCCC));
+    write_u32(STACK_VA + 16U, UINT32_C(0xDDDDDDDD));
+    sub_0041C538();
+    check("0x41C538 uses object 0x41DA00 with the same eight-argument helper",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004166FB) &&
+          calls[0][1] == 8U &&
+          calls[0][2] == UINT32_C(0xAAAAAAAA) &&
+          calls[0][3] == UINT32_C(0xBBBBBBBB) &&
+          calls[0][4] == UINT32_C(0xCCCCCCCC) &&
+          calls[0][5] == UINT32_C(0xDDDDDDDD) &&
+          calls[0][6] == UINT32_C(0x0041DA00) &&
+          calls[0][7] == 0U && calls[0][8] == 0U &&
+          calls[0][9] == 0U);
+    check("0x41C538 returns the shared initializer result in EAX and arg four",
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          MEM32(STACK_VA + 16U) == UINT32_C(0xA5A5A5A5));
+    check("0x41C538 uses the original cdecl stack cleanup",
+          g_esp == STACK_VA + 4U && g_flag_k == FK_ADD);
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
     reset_calls();
 }
 
