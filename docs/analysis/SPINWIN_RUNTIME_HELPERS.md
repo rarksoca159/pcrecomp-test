@@ -2633,11 +2633,16 @@ batch.
      function pointer stored at 0x0041D10C. Its behavior is determined
      by that runtime-selected target.
 
-410. **sub_0041C450 — runtime synchronization wrapper.** Owns an EBP
-     frame and preserves EDI/ESI/EBX. It inspects the shared control
-     record at 0x009189D4 and calls the runtime synchronization helper
-     at 0x00419B0B on the relevant branches. The indirect/global state
-     is part of its contract.
+410. **sub_0041C450 — locale-aware case-insensitive string compare.**
+     Compares the two NUL-terminated arguments as unsigned bytes and
+     returns zero, -1, or +1. The selector at 0x009189DC chooses the
+     comparison path. When zero, the routine folds only ASCII 'A'–'Z'
+     to lowercase inline. When nonzero, it first skips identical byte
+     pairs, then calls sub_00419B0B once for each byte of a differing
+     pair and compares the returned low bytes. It preserves EBX/ESI/EDI
+     and uses ordinary cdecl stack cleanup. This now has a direct HLE
+     implementation and tests for ASCII folding, ordering, prefix
+     strings, high-bit bytes, locale-helper call order, and bounds.
 
 411. **sub_0041C4DC — resource/string release wrapper.** For a non-null
      argument, calls the resource-release helper, derives the associated
@@ -2666,24 +2671,23 @@ batch.
      sub_0041C518.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), sub_0041C0A6 is an existing
-HLE with direct key-lookup tests, and sub_0041C3BB now has a direct HLE
-with locale-page, mode, status, register, and stack tests. The stack-page
-probe at sub_0041C0F0 remains lifted because it touches the guest stack
-one page at a time and changes ESP. The wide converter at sub_0041C11F
-and exponent helper at sub_0041C33F remain lifted pending end-to-end
-multiword precision, rounding, exponent, and error-record tests;
-sub_0041C319 and sub_0041C33A are converter continuations. The indirect
-thunk at sub_0041C440 retains its guest tail-jump behavior. The
-case-insensitive comparator at sub_0041C450 retains its ASCII/locale
-comparison paths and helper-call semantics, while sub_0041C4DC remains
-tied to resource and string ownership. The two exception-frame
-continuations at sub_0041C510 and sub_0041C530 share their caller's SEH
-frame; the static initializer thunks at sub_0041C518 and sub_0041C538
-continue to jump into the common CRT initializer. These remain
-instruction-lifted rather than exposing incomplete independent HLE
-contracts. The manifest ends at entry 879 (sub_0041C538); entry 880
-does not exist.
+entries in the 879-entry function manifest), three routines now have
+direct HLE implementations and focused tests: sub_0041C0A6 (12-byte
+runtime record lookup), sub_0041C3BB (locale-table byte transform), and
+sub_0041C450 (locale-aware case-insensitive string comparison). The
+stack-page probe at sub_0041C0F0 remains lifted because it touches the
+guest stack one page at a time and changes ESP. The wide converter at
+sub_0041C11F and exponent helper at sub_0041C33F remain lifted pending
+end-to-end multiword precision, rounding, exponent, and error-record
+tests; sub_0041C319 and sub_0041C33A are converter continuations. The
+indirect thunk at sub_0041C440 retains its guest tail-jump behavior.
+The resource/string release wrapper at sub_0041C4DC remains tied to
+resource and string ownership. The two exception-frame continuations
+at sub_0041C510 and sub_0041C530 share their caller's SEH frame; the
+static initializer thunks at sub_0041C518 and sub_0041C538 continue
+to jump into the common CRT initializer. These remain instruction-
+lifted rather than exposing incomplete independent HLE contracts. The
+manifest ends at entry 879 (sub_0041C538); entry 880 does not exist.
 
 
 ## Additional shared return tails — 28 December 2026
