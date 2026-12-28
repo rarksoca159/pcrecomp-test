@@ -9449,6 +9449,136 @@ void sub_0041B583(void)
 }
 
 
+
+/*
+ * sub_00419A96: locale-table character-class lookup.
+ *
+ * Bytes below 0x100 use the 16-bit ctype entry directly. Larger values are
+ * converted to one or two source bytes according to the high-byte marker in
+ * the same table, then delegated to the CRT multibyte conversion helper.
+ * This is the character-class dependency used by the B677 numeric parser.
+ */
+void sub_00419A96(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+    uint32_t table = 0U;
+    uint32_t character = 0U;
+    uint32_t mask = 0U;
+    uint32_t high_index = 0U;
+    uint32_t output_address = 0U;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00419A96));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) &&
+        entry_esp >= 8U &&
+        stack_range(entry_esp - 8U, 4U) &&
+        stack_range(UINT32_C(0x00424FBC), 4U)) {
+        character = MEM32(entry_esp + 4U);
+        mask = MEM32(entry_esp + 8U);
+        table = MEM32(UINT32_C(0x00424FBC));
+        valid = stack_range(table, 0x200U);
+    }
+
+    if (valid && character <= UINT32_C(0xFF)) {
+        const uint32_t entry = table + character * 2U;
+        const uint32_t class_word = MEM16(entry);
+
+        result = class_word & mask;
+        g_ecx = table;
+        _flag_a = class_word;
+        _flag_b = mask;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    } else if (valid) {
+        const uint32_t frame_ebp = entry_esp - 4U;
+        const uint32_t local_bytes = frame_ebp - 4U;
+        const int32_t shifted_character = (int32_t)character >> 8;
+        high_index = (uint32_t)shifted_character & 0xFFU;
+        const uint32_t marker_address = table + high_index * 2U + 1U;
+
+        g_ecx = (uint32_t)shifted_character;
+        g_edx = high_index;
+        if (!stack_range(marker_address, 1U)) {
+            valid = 0;
+        } else {
+            const int two_byte_sequence =
+                (MEM8(marker_address) & 0x80U) != 0U;
+            const uint32_t length = two_byte_sequence ? 2U : 1U;
+
+            if (two_byte_sequence) {
+                MEM8(local_bytes) = (uint8_t)(character >> 8U);
+                MEM8(local_bytes + 1U) = (uint8_t)character;
+                MEM8(local_bytes + 2U) = 0U;
+            } else {
+                MEM8(local_bytes) = (uint8_t)character;
+                MEM8(local_bytes + 1U) = 0U;
+                MEM8(local_bytes + 2U) = 0U;
+            }
+
+            output_address = frame_ebp + 0x0AU;
+            if (stack_range(output_address, 2U)) {
+                const uint32_t convert_args[7] = {
+                    1U,
+                    local_bytes,
+                    length,
+                    output_address,
+                    0U,
+                    0U,
+                    1U
+                };
+                result = hle_call_guest(UINT32_C(0x0041B13E), 7,
+                                        convert_args);
+
+                /* The native caller tests the conversion return before it
+                 * reads the 16-bit value from its overlapping stack slot. */
+                if (result == 0U) {
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                } else {
+                    const uint32_t converted_word = MEM16(output_address);
+                    result = converted_word & mask;
+                    _flag_a = converted_word;
+                    _flag_b = mask;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                }
+                g_ecx = output_address;
+            } else {
+                valid = 0;
+            }
+        }
+    }
+
+    if (!valid) {
+        result = 0U;
+        g_ecx = 0U;
+        g_edx = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B5B0: convert parser digits to a normalized 80-bit decimal value.
  * The caller supplies binary digit bytes (0..9), not ASCII, and guarantees
  * at least one nonzero digit after trimming trailing zeroes. */
