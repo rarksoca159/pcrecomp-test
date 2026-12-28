@@ -2340,3 +2340,185 @@ would create an invalid ABI and omit the surrounding state transitions.
 The existing full-runtime CI suite continues to exercise the previously
 reconstructed helpers, while direct end-to-end tests for this numeric
 parser remain future work.
+
+
+### Runtime formatter, table-management, and conversion entries: sub_0041BA28–sub_0041C538
+
+386. **sub_0041BA28 — decimal-buffer tail scan.** Continues the parser
+     owned by sub_0041B677. It walks backward over zero terminator bytes
+     in the temporary digit buffer, adjusts the associated count/scale
+     locals, and joins the shared decimal-normalization path.
+
+387. **sub_0041BA76 — parser conversion-state continuation.** Reloads the
+     saved conversion argument into working registers and branches on
+     the parent's conversion-state local. It does not establish a new
+     frame; the values it reads belong to the earlier numeric parser.
+
+388. **sub_0041BA82 — conversion range branch.** Checks the parser's
+     saved range/status local and selects the ordinary normalization or
+     overflow path. Its local accesses are still relative to the
+     sub_0041B677 frame.
+
+389. **sub_0041BAFD — parser result-record exit.** Performs the final
+     record-field combination, restores the parser's saved registers,
+     executes the owner's `leave`, and returns the parser status.
+     This is an epilogue fragment, not a standalone function.
+
+390. **sub_0041BB48 — floating-point decimal record formatter.** Owns
+     a 0x1C-byte local frame and preserves EBX/ESI/EDI. It decodes the
+     supplied floating-point sign/exponent fields, builds a decimal
+     significand using the shared 96-bit arithmetic helpers, and writes
+     formatting metadata and digit bytes through the caller's record
+     pointer. It also calls the exponent and multiword conversion
+     routines at 0x0041C33F and 0x0041C11F. This is a genuine callable
+     routine, but its rounding, scaling, and output-record behavior
+     should be validated as a unit before replacing it with HLE code.
+
+391. **sub_0041BBBF — zero/special-value output branch.** Clears the
+     formatter's record fields, writes the space/sign and mode bytes,
+     stores a single ASCII zero, and enters the common formatter
+     completion path. It shares sub_0041BB48's locals and epilogue.
+
+392. **sub_0041BBD4 — significand conversion continuation.** Constructs
+     an intermediate multiword value from the incoming exponent and
+     significand, invokes the decimal exponent converter, and shifts or
+     adds the 96-bit value while preparing output digits. It is not
+     callable independently because it relies on the formatter frame.
+
+393. **sub_0041BD9C — decimal output digit writer.** Converts the
+     current digit value to an ASCII digit, stores it in the output
+     buffer, clears the corresponding scratch byte, and continues into
+     the formatter's shared completion sequence.
+
+394. **sub_0041BDAB — formatter return-value load.** Loads the
+     formatter's saved result local and falls through the register
+     restoration and `leave` sequence. It is only meaningful inside
+     the sub_0041BB48 frame.
+
+395. **sub_0041BDAE — formatter epilogue.** Restores EDI, ESI, and EBX,
+     tears down the owning EBP frame, and returns. It has no independent
+     argument or local-frame contract.
+
+396. **sub_0041BDB3 — leading-zero digit normalization.** Walks
+     backward through the digit buffer while bytes equal ASCII '0'.
+     It then either updates the output length and digit metadata or
+     selects the formatter's zero-result branch.
+
+397. **sub_0041BDD2 — formatter completion flag reset.** Clears the
+     remaining format-status byte, produces the success value, and
+     jumps to the common register restoration path.
+
+398. **sub_0041BDDB — runtime resource-table sweep.** Iterates the
+     pointer array at 0x00918C28 using the count at 0x00919C40. For
+     populated entries it tests the record flags at offset 0x0C and
+     calls the associated cleanup/query routine. At the upper index
+     boundary it invokes the secondary cleanup routine and clears that
+     slot. It returns the number of successful per-entry operations.
+     The behavior depends on global tables and callback implementations.
+
+399. **sub_0041BE33 — paged resource backing manager.** Owns an EBP
+     frame, probes stack space, checks the requested slot against the
+     global entry count, and consults per-page metadata. Its paths
+     allocate or map backing storage, transfer resource data in page
+     chunks, update allocation/error status, and release temporary
+     resources. It calls several allocation and memory-mapping helpers,
+     so a replacement must preserve those external side effects.
+
+400. **sub_0041BF79 — CRT locale/runtime-state dispatcher.** Decodes a
+     small set of selector values, updates shared runtime fields at
+     0x0091886C and 0x00424F08–0x00424F14, and may call a function
+     through the runtime callback table. Invalid selectors return
+     0xFFFFFFFF; the recognized paths restore the caller's saved
+     registers through the shared epilogue at 0x0041C0A2.
+
+401. **sub_0041C0A2 — dispatcher epilogue.** Restores EDI, ESI, and
+     EBP for sub_0041BF79 and returns. It is a tail fragment of that
+     function rather than a separately callable cleanup helper.
+
+402. **sub_0041C0A6 — runtime record-key lookup.** Reads the record count
+     at 0x00424F10 and scans 12-byte records beginning at 0x00424E90.
+     The key is the DWORD at record offset +4; the function returns the
+     matching record address in EAX, or zero when no key matches or the
+     table is empty. A standalone HLE implementation was added with
+     bounds/overflow checks and tests for first, middle, last, missing,
+     empty, and invalid-count cases.
+
+403. **sub_0041C0F0 — stack-page probe.** Implements the compiler
+     stack-probing sequence: it steps through the requested allocation
+     in 0x1000-byte increments, touches each page, switches ESP to the
+     probed address, and restores the saved registers/return flow. It
+     is not a normal leaf routine and should remain tied to the host
+     stack/guard-page contract.
+
+404. **sub_0041C11F — wide numeric-record converter.** Owns a 0x24-byte
+     local frame and converts the input record into the runtime's
+     12-byte multiword representation. It validates exponent and
+     significand fields, uses checked addition and repeated 96-bit
+     shifts, normalizes the result, and writes the output words and
+     status fields through the destination pointer.
+
+405. **sub_0041C319 — low-word output continuation.** Stores the
+     computed low 16-bit field in the active destination record and
+     enters sub_0041C11F's shared register-restoration path.
+
+406. **sub_0041C33A — wide-converter epilogue.** Restores EDI, ESI, and
+     EBX, releases sub_0041C11F's local frame, and returns. It is not
+     a stand-alone function.
+
+407. **sub_0041C33F — exponent/scale conversion helper.** Owns a small
+     local frame, consults the fixed conversion constants around
+     0x004256F0, normalizes the signed exponent, and delegates the
+     multiword conversion to sub_0041C11F. It returns a conversion
+     status through EAX.
+
+408. **sub_0041C3BB — locale-table byte transform.** Uses the index
+     argument with the table count at 0x00919D60 and the table base
+     vector at 0x00919C60. It locates the selected 8-byte locale entry,
+     transforms its flag byte according to the supplied 0x8000/0x4000
+     mode, and returns the resulting descriptor bits. Out-of-range or
+     unsupported entries set the shared status at 0x00918800 and
+     return -1.
+
+409. **sub_0041C440 — indirect runtime thunk.** Tail-jumps through the
+     function pointer stored at 0x0041D10C. Its behavior is determined
+     by that runtime-selected target.
+
+410. **sub_0041C450 — runtime synchronization wrapper.** Owns an EBP
+     frame and preserves EDI/ESI/EBX. It inspects the shared control
+     record at 0x009189D4 and calls the runtime synchronization helper
+     at 0x00419B0B on the relevant branches. The indirect/global state
+     is part of its contract.
+
+411. **sub_0041C4DC — resource/string release wrapper.** For a non-null
+     argument, calls the resource-release helper, derives the associated
+     secondary pointer, and passes the pair to the string-copy/release
+     helper. The null path returns zero. Its correctness depends on
+     the called helpers' allocation and ownership semantics.
+
+412. **sub_0041C510 — exception-frame vtable continuation.** Loads the
+     active object pointer from the parent frame's local at EBP-0x10
+     and enters the shared handler at 0x0040B4C0, which writes the
+     vtable value 0x0041D434. It is part of the surrounding exception
+     registration flow, not an independent cdecl routine.
+
+413. **sub_0041C518 — static CRT object initializer wrapper.** Supplies
+     the object address 0x0041D9D8 to the shared initializer beginning
+     at 0x0041486F. That common body allocates its local frame,
+     preserves EBX/ESI/EDI, and invokes the helper at 0x004166FB.
+
+414. **sub_0041C530 — second exception-frame vtable continuation.**
+     Uses the same parent-frame local and shared handler path as
+     sub_0041C510, installing the vtable value 0x0041D434.
+
+415. **sub_0041C538 — second static CRT object initializer wrapper.**
+     Enters the shared initializer at 0x0041486F with object address
+     0x0041DA00. It shares the common CRT initialization body with
+     sub_0041C518.
+
+The only HLE replacement in this batch is sub_0041C0A6. The formatter,
+resource manager, locale dispatcher, wide conversion, synchronization,
+release, and exception paths remain represented by their original
+reconstructed instructions: replacing them safely requires their full
+global-state, callback, allocation, or stack/SEH contracts. Parser,
+formatter, and converter continuations listed above are not separate
+ABI entry points even though the generated output gives them labels.

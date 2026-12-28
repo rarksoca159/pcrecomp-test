@@ -7902,3 +7902,87 @@ void sub_0041B583(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* sub_0041C0A6: find a 12-byte runtime record by its DWORD key. */
+void sub_0041C0A6(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t table_base = UINT32_C(0x00424E90);
+    const uint32_t count_address = UINT32_C(0x00424F10);
+    uint32_t key = 0U;
+    uint32_t table_end = table_base;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C0A6));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U) &&
+        stack_range(count_address, 4U)) {
+        key = MEM32(entry_esp + 4U);
+        const uint32_t count = MEM32(count_address);
+        const uint64_t table_bytes = (uint64_t)count * 12U;
+        const uint64_t end_address = (uint64_t)table_base + table_bytes;
+
+        g_edx = key;
+        if (count == 0U) {
+            /* The original's final end check rejects the empty table. */
+            _flag_a = table_base;
+            _flag_b = table_base;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+        } else if (table_bytes <= UINT32_MAX &&
+                   end_address <= UINT32_MAX &&
+                   stack_range(table_base, (uint32_t)table_bytes)) {
+            table_end = (uint32_t)end_address;
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t record =
+                    table_base + i * UINT32_C(12);
+                const uint32_t record_key = MEM32(record + 4U);
+
+                _flag_a = record_key;
+                _flag_b = key;
+                _cf = (uint32_t)(record_key < key);
+                _flag_k = FK_CMP;
+                if (record_key == key) {
+                    result = record;
+                    break;
+                }
+            }
+
+            if (result == 0U) {
+                /* A miss exits the original scan with EAX == table_end. */
+                _flag_a = table_end;
+                _flag_b = table_end;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+            } else {
+                /* The final key comparison is equal after the bounds check. */
+                _flag_a = key;
+                _flag_b = key;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+            }
+        } else {
+            /* Invalid or unmapped table metadata: return the no-match value. */
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ecx = table_end;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

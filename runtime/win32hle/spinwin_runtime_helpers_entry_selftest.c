@@ -51,6 +51,7 @@ void sub_0041B4D6(void);
 void sub_0041B4F7(void);
 void sub_0041B555(void);
 void sub_0041B583(void);
+void sub_0041C0A6(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -2547,6 +2548,7 @@ static void test_crt_memory_fill(void);
 static void test_crt_runtime_key_lookup(void);
 static void test_crt_status_flag_converters(void);
 static void test_crt_three_dword_memory_helpers(void);
+static void test_crt_runtime_cache_record_lookup(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
 static void test_crt_string_locale_and_state_helpers(void);
 static void test_crt_numeric_word_helpers(void);
@@ -2607,6 +2609,7 @@ int main(void)
     test_crt_region_table_lookup();
     test_crt_memory_fill();
     test_crt_runtime_key_lookup();
+    test_crt_runtime_cache_record_lookup();
     test_crt_status_flag_converters();
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
@@ -5277,6 +5280,85 @@ static void test_crt_numeric_word_helpers(void)
               g_esp == STACK_VA + 4U);
     }
 
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+}
+
+
+static void test_crt_runtime_cache_record_lookup(void)
+{
+    const uint32_t table = UINT32_C(0x00424E90);
+    const uint32_t count_address = UINT32_C(0x00424F10);
+    const uint32_t key_first = UINT32_C(0x13572468);
+    const uint32_t key_middle = UINT32_C(0x24681357);
+    const uint32_t key_last = UINT32_C(0x89ABCDEF);
+    uint8_t saved_table[36];
+    const uint32_t saved_count = MEM32(count_address);
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+
+    memcpy(saved_table, guest_ptr(table), sizeof saved_table);
+    write_u32(table, UINT32_C(0xA0A0A0A0));
+    write_u32(table + 4U, key_first);
+    write_u32(table + 8U, UINT32_C(0x11111111));
+    write_u32(table + 12U, UINT32_C(0xB0B0B0B0));
+    write_u32(table + 16U, key_middle);
+    write_u32(table + 20U, UINT32_C(0x22222222));
+    write_u32(table + 24U, UINT32_C(0xC0C0C0C0));
+    write_u32(table + 28U, key_last);
+    write_u32(table + 32U, UINT32_C(0x33333333));
+    write_u32(count_address, 3U);
+
+    g_ebx = UINT32_C(0xEB010203);
+    g_esi = UINT32_C(0xE5102030);
+    g_edi = UINT32_C(0xED405060);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key_first);
+    sub_0041C0A6();
+    check("runtime record lookup returns the first matching 12-byte record",
+          g_eax == table);
+    check("runtime record lookup preserves callee-saved registers and cdecl stack",
+          g_ebx == UINT32_C(0xEB010203) &&
+          g_esi == UINT32_C(0xE5102030) &&
+          g_edi == UINT32_C(0xED405060) &&
+          g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key_middle);
+    sub_0041C0A6();
+    check("runtime record lookup finds a middle record by its key",
+          g_eax == table + 12U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key_last);
+    sub_0041C0A6();
+    check("runtime record lookup finds the final record",
+          g_eax == table + 24U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xDEADC0DE));
+    sub_0041C0A6();
+    check("runtime record lookup returns null for a missing key",
+          g_eax == 0U);
+
+    write_u32(count_address, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key_first);
+    sub_0041C0A6();
+    check("runtime record lookup rejects a zero-length table",
+          g_eax == 0U);
+
+    write_u32(count_address, UINT32_MAX);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key_middle);
+    sub_0041C0A6();
+    check("runtime record lookup rejects overflowing table metadata",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(table), saved_table, sizeof saved_table);
+    write_u32(count_address, saved_count);
+    g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
 }
