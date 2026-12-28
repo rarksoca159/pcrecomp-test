@@ -8919,6 +8919,76 @@ static void test_crt_wide_numeric_record_multiply(void)
           g_edx == 0U &&
           call_count == 0U);
 
+    /*
+     * Exact halfway guard values distinguish ties-to-even from unconditional
+     * rounding. The first product's retained low word is even and must stay;
+     * the second is odd and must increment by one after left normalization.
+     */
+    {
+        static const uint16_t even_a[5] = {
+            UINT16_C(0x948F), UINT16_C(0x4495), UINT16_C(0x0D33),
+            UINT16_C(0xAEC4), UINT16_C(0xCD9A)
+        };
+        static const uint16_t even_b[5] = {
+            UINT16_C(0xEA5B), UINT16_C(0x5255), UINT16_C(0x3943),
+            UINT16_C(0x21B4), UINT16_C(0xCBA1)
+        };
+        static const uint16_t even_expected[5] = {
+            UINT16_C(0x9392), UINT16_C(0x9EB3), UINT16_C(0x0F0B),
+            UINT16_C(0x11EF), UINT16_C(0xA38B)
+        };
+        static const uint16_t odd_a[5] = {
+            UINT16_C(0x5F6C), UINT16_C(0xD72A), UINT16_C(0x6AAB),
+            UINT16_C(0x8A43), UINT16_C(0xD336)
+        };
+        static const uint16_t odd_b[5] = {
+            UINT16_C(0x3D93), UINT16_C(0x66D2), UINT16_C(0x7A99),
+            UINT16_C(0x1630), UINT16_C(0x8699)
+        };
+        static const uint16_t odd_expected[5] = {
+            UINT16_C(0xFD7C), UINT16_C(0xF2E8), UINT16_C(0x36C5),
+            UINT16_C(0xB48D), UINT16_C(0xDE19)
+        };
+
+        for (uint32_t i = 0U; i < 5U; ++i) {
+            write_u16(destination + i * 2U, even_a[i]);
+            write_u16(source + i * 2U, even_b[i]);
+        }
+        write_u16(destination + 10U, UINT16_C(0x3FFF));
+        write_u16(source + 10U, UINT16_C(0x3FFF));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        sub_0041C11F();
+
+        int even_matches = MEM16(destination + 10U) == UINT16_C(0x4000);
+        for (uint32_t i = 0U; i < 5U; ++i) {
+            if (MEM16(destination + i * 2U) != even_expected[i])
+                even_matches = 0;
+        }
+        check("wide multiply leaves an exact halfway result unchanged when retained LSB is even",
+              even_matches);
+
+        for (uint32_t i = 0U; i < 5U; ++i) {
+            write_u16(destination + i * 2U, odd_a[i]);
+            write_u16(source + i * 2U, odd_b[i]);
+        }
+        write_u16(destination + 10U, UINT16_C(0x3FFF));
+        write_u16(source + 10U, UINT16_C(0x3FFF));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        sub_0041C11F();
+
+        int odd_matches = MEM16(destination + 10U) == UINT16_C(0x3FFF);
+        for (uint32_t i = 0U; i < 5U; ++i) {
+            if (MEM16(destination + i * 2U) != odd_expected[i])
+                odd_matches = 0;
+        }
+        check("wide multiply rounds an exact halfway result upward when retained LSB is odd",
+              odd_matches);
+    }
+
     /* The sign bit is XORed while the finite mantissa remains unchanged. */
     for (uint32_t i = 0U; i < 5U; ++i) {
         write_u16(destination + i * 2U, normalized_one[i]);
