@@ -8570,20 +8570,25 @@ void sub_0041A4D5(void)
 
         g_edx = index;
         if (index == entry_count) {
-            _flag_a = code;
-            _flag_b = UINT32_C(0xCA);
-            _cf = (uint32_t)(code < UINT32_C(0xCA));
-            _flag_k = FK_CMP;
-
             if (code >= UINT32_C(0x13) && code <= UINT32_C(0x24)) {
+                _flag_a = code;
+                _flag_b = UINT32_C(0x24);
+                _cf = (uint32_t)(code < UINT32_C(0x24));
+                _flag_k = FK_CMP;
                 if (stack_range(UINT32_C(0x00918800), 4U))
                     MEM32(UINT32_C(0x00918800)) = UINT32_C(0x0D);
-            } else if (code >= UINT32_C(0xBC) && code <= UINT32_C(0xCA)) {
-                if (stack_range(UINT32_C(0x00918800), 4U))
-                    MEM32(UINT32_C(0x00918800)) = 8U;
             } else {
-                if (stack_range(UINT32_C(0x00918800), 4U))
-                    MEM32(UINT32_C(0x00918800)) = UINT32_C(0x16);
+                _flag_a = code;
+                _flag_b = UINT32_C(0xCA);
+                _cf = (uint32_t)(code < UINT32_C(0xCA));
+                _flag_k = FK_CMP;
+                if (code >= UINT32_C(0xBC) && code <= UINT32_C(0xCA)) {
+                    if (stack_range(UINT32_C(0x00918800), 4U))
+                        MEM32(UINT32_C(0x00918800)) = 8U;
+                } else {
+                    if (stack_range(UINT32_C(0x00918800), 4U))
+                        MEM32(UINT32_C(0x00918800)) = UINT32_C(0x16);
+                }
             }
         }
     }
