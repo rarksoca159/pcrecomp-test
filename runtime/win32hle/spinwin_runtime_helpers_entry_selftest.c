@@ -3566,7 +3566,7 @@ static void test_crt_bounded_byte_stream_writer(void)
     const uint32_t saved_edi = g_edi;
 
     reset_calls();
-    memcpy(guest_ptr(source), "A\\0C", 3U);
+    memcpy(guest_ptr(source), "A\0C", 3U);
     write_u32(output_count, 6U);
     prepare_stack();
     write_u32(STACK_VA + 4U, source);
