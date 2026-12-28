@@ -102,6 +102,7 @@ void sub_0041B583(void);
 void sub_0041C0A6(void);
 void sub_0041C3BB(void);
 void sub_0041C450(void);
+void sub_0041C4DC(void);
 
 void sub_00415857(void);
 void sub_0041593F(void);
@@ -447,6 +448,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_format_general_result;
     if (target == UINT32_C(0x00416680) && nargs == 1 && args != NULL)
         return mock_string_length_result;
+    if (target == UINT32_C(0x00419FD0) && nargs == 2 && args != NULL)
+        return args[0]; /* strcpy returns the destination pointer. */
     if (target == UINT32_C(0x00414320) && nargs == 3 && args != NULL)
         return mock_string_move_result;
     if (target == UINT32_C(0x004158A6) && nargs == 3 && args != NULL)
@@ -2872,6 +2875,7 @@ static void test_crt_runtime_cache_record_lookup(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
 static void test_crt_string_locale_and_state_helpers(void);
 static void test_crt_locale_aware_string_compare(void);
+static void test_crt_string_duplication_wrapper(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3829,6 +3833,7 @@ int main(void)
     test_crt_string_copy_and_allocator_page_helpers();
     test_crt_string_locale_and_state_helpers();
     test_crt_locale_aware_string_compare();
+    test_crt_string_duplication_wrapper();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_callback_vector();
@@ -7025,6 +7030,84 @@ static void test_crt_locale_aware_string_compare(void)
     g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf;
     g_flag_k = saved_flag_k;
+}
+
+
+
+static void test_crt_string_duplication_wrapper(void)
+{
+    const uint32_t source = UINT32_C(0x00921800);
+    const uint32_t destination = UINT32_C(0x00921900);
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_esp = g_esp;
+    const uint32_t saved_eax = g_eax;
+    const uint32_t saved_ecx = g_ecx;
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    g_esi = UINT32_C(0x12345678);
+    sub_0041C4DC();
+    check("0x41C4DC returns zero for a null source without helper calls",
+          g_eax == 0U && call_count == 0U);
+    check("0x41C4DC null path preserves ESI and returns cdecl",
+          g_esi == UINT32_C(0x12345678) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_string_length_result = 5U;
+    mock_callback_alloc_result = destination;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    g_esi = UINT32_C(0x87654321);
+    sub_0041C4DC();
+    check("0x41C4DC calls strlen before the CRT allocator",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00416680) &&
+          calls[0][1] == 1U && calls[0][2] == source);
+    check("0x41C4DC allocates exactly strlen plus the NUL byte",
+          calls[1][0] == UINT32_C(0x00414FF2) &&
+          calls[1][1] == 1U && calls[1][2] == 6U);
+    check("0x41C4DC copies into the newly allocated destination",
+          calls[2][0] == UINT32_C(0x00419FD0) &&
+          calls[2][1] == 2U && calls[2][2] == destination &&
+          calls[2][3] == source);
+    check("0x41C4DC returns the destination and restores ESI/ECX/ESP",
+          g_eax == destination && g_esi == UINT32_C(0x87654321) &&
+          g_ecx == source && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_string_length_result = 5U;
+    mock_callback_alloc_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    g_esi = UINT32_C(0xA1B2C3D4);
+    sub_0041C4DC();
+    check("0x41C4DC skips strcpy and returns zero on allocation failure",
+          g_eax == 0U && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00416680) &&
+          calls[1][0] == UINT32_C(0x00414FF2));
+    check("0x41C4DC allocation-failure path restores ESI/ECX/ESP",
+          g_esi == UINT32_C(0xA1B2C3D4) &&
+          g_ecx == source && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_string_length_result = 0U;
+    mock_callback_alloc_result = destination;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    sub_0041C4DC();
+    check("0x41C4DC allocates one byte for an empty source string",
+          call_count == 3U &&
+          calls[1][0] == UINT32_C(0x00414FF2) &&
+          calls[1][2] == 1U &&
+          calls[2][0] == UINT32_C(0x00419FD0));
+
+    g_esi = saved_esi;
+    g_esp = saved_esp;
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    reset_calls();
 }
 
 
