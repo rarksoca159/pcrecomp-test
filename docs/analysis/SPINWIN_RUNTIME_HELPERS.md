@@ -1874,11 +1874,13 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      the preceding routine's saved EBX/EBP frame.
 
 297. **sub_0041A9EC — extended-float failure continuation.** Sets EAX to
-     -1 and jumps to the common register-restoring exit at 0x0041AA0A.
-     It remains lifted as part of the same active conversion frame.
+     -1, reproduces the original OR/test flag state, restores the saved
+     caller registers and returns through the shared frame. It now has
+     readable HLE with exact register, stack and flag tests.
 
 298. **sub_0041AA0A — extended-float shared epilogue.** Restores EDI, ESI,
-     EBX and EBP, then returns. It remains lifted as a shared epilogue.
+     EBX and EBP, then returns while preserving EAX and flags. It now has
+     readable HLE and shared-frame restoration tests.
 
 299. **sub_0041AA2F — C++ exception filter.** Recognizes the Microsoft C++
      exception record signature and version marker, routes recognized
@@ -1886,27 +1888,28 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      registered user filter stored at 0x009189B8. It remains lifted because
      it dispatches indirect exception callbacks.
 
-300. **sub_0041AA75 — install the C++ exception filter.** Registers
-     sub_0041AA2F through the runtime callback at 0x0041D048 and stores
-     the returned registration value at 0x009189B8. It remains lifted.
+300. **sub_0041AA75 — install the C++ exception filter.** Calls
+     SetUnhandledExceptionFilter through IAT slot 0x0041D048 with
+     sub_0041AA2F and stores the previous filter at 0x009189B8. It now
+     has readable HLE and import-call argument/result tests.
 
 301. **sub_0041AA86 — remove the registered exception filter.** Passes the
-     saved registration value at 0x009189B8 to the runtime callback at
-     0x0041D048. It remains lifted as an indirect runtime wrapper.
+     saved filter value at 0x009189B8 to SetUnhandledExceptionFilter
+     through IAT slot 0x0041D048. It now has readable HLE and callback
+     argument/return tests.
 
-302. **sub_0041AA93 — external runtime predicate wrapper.** Calls the
-     callback stored at 0x0041D044 with the original arguments and a
-     constant enable flag, then converts the callback result to a
-     one/zero result. It remains lifted because the callback is runtime
-     supplied.
+302. **sub_0041AA93 — IsBadReadPtr wrapper.** Calls the import through
+     IAT slot 0x0041D044 with the original pointer and size, then inverts
+     the Win32 result so a readable range returns one. It now has readable
+     HLE with argument forwarding and result-inversion tests.
 
-303. **sub_0041AAAF — alternate external runtime predicate wrapper.**
-     Performs the corresponding call through 0x0041D080 and converts its
-     result to a one/zero value. It remains lifted.
+303. **sub_0041AAAF — IsBadWritePtr wrapper.** Calls the import through
+     IAT slot 0x0041D080 with the original pointer and size, then inverts
+     the Win32 result. It now has readable HLE and pointer-result tests.
 
-304. **sub_0041AACB — single-argument runtime predicate wrapper.**
-     Calls the callback stored at 0x0041D040 with the supplied argument
-     and converts the result into a one/zero value. It remains lifted.
+304. **sub_0041AACB — IsBadCodePtr wrapper.** Calls the import through
+     IAT slot 0x0041D040 with the supplied function pointer and inverts
+     the result. It now has readable HLE and argument/result tests.
 
 305. **sub_0041AAF0 — CRT strcmp helper.** Compares two NUL-terminated
      byte strings using unsigned-byte ordering, returning -1, 0 or 1.
@@ -1914,19 +1917,19 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      directions, high-bit bytes, prefix ordering, unaligned addresses,
      invalid guest ranges, register preservation and cdecl stack balance.
 
-306. **sub_0041AB74 — CRT exception-reporting path.** Calls the runtime
-     error reporter with category 0x0A, sends error 0x16 through the
-     exception/message helper, invokes the follow-up callback with value
-     3, and returns zero. It remains lifted because helper calls coordinate
-     exception state.
+306. **sub_0041AB74 — CRT exception-reporting path.** Calls
+     sub_004197DD(0x0A), sub_0041BF79(0x16), and sub_00415895(3) in
+     original order, then returns zero. It now has readable HLE and
+     nested-call ordering/argument tests.
 
-307. **sub_0041AB8B — report-path return continuation.** Returns zero at
-     the end of the preceding error-reporting wrapper. It remains lifted
-     as its parent routine's continuation.
+307. **sub_0041AB8B — report-path return continuation.** Returns zero
+     with the original cdecl RET stack behavior. It now has readable HLE
+     and zero-result/stack-balance tests.
 
 308. **sub_0041AB8E — character-class mask wrapper.** Invokes
      sub_0041AB9F for the supplied character with byte mask 4 and no
-     locale-word fallback mask. It remains lifted as a small wrapper.
+     locale-word fallback mask. It now has readable HLE with classifier
+     forwarding, result preservation and ADD ESP flag tests.
 
 309. **sub_0041AB9F — CRT locale character-class predicate.** Tests the
      byte classification table at 0x00918B21 and, when the caller requests
@@ -1964,9 +1967,10 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      callback results.
 
 315. **sub_0041AF94 — one-time CRT cleanup initializer.** When the global
-     initialization flag at 0x00919D84 is clear, calls sub_0041ABD0 with
-     status -3 and then marks initialization complete. It remains lifted
-     as a wrapper around the exception cleanup state machine.
+     flag at 0x00919D84 is clear, calls sub_0041ABD0 with status -3,
+     captures the callee's EAX/flags and marks initialization complete.
+     The initialized fast path preserves EAX/ECX and the CMP flags. It
+     now has readable HLE and first-call/repeated-call tests.
 
 316. **sub_0041AFB0 — runtime callback registration and teardown.** Uses
      indirect callbacks to register the runtime's three function entries,
@@ -1987,9 +1991,9 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      selected case. It remains lifted because FS:[0], stack-local frame
      state and callback return values are interdependent.
 
-319. **sub_0041B237 — exception-handler success return block.** Returns
-     one to the surrounding exception-frame logic. It remains lifted as
-     a split continuation of the registered handler path.
+319. **sub_0041B237 — exception-handler success return block.** Implements
+     the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
+     with return-stack, register and flag-preservation tests.
 
 320. **sub_0041B23B — exception-frame unwind continuation.** Restores
      the saved local stack pointer, resets the active unwind state and
@@ -2014,15 +2018,20 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      It remains lifted because nested callback outcomes control the
      unwind sequence.
 
-325. **sub_0041B397 — exception cleanup success return block.** Returns
-     one at the end of the preceding exception cleanup path. It remains
-     lifted as a shared continuation.
+325. **sub_0041B397 — exception cleanup success return block.** Implements
+     the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
+     with return-stack, register and flag-preservation tests.
 
-For this batch, five entries now have readable HLE replacements:
-sub_0041AAF0, sub_0041AB9F, sub_0041ADB3, sub_0041ADE6 and
-sub_0041B040. The other twenty-five remain instruction-lifted, including
-shared extended-float epilogues, SEH exception handlers, runtime callback
-wrappers and nested cleanup continuations.
+Across manifest entries 761–790 (documentation entries 296–326), 18
+functions now have readable HLE replacements: sub_0041A9EC,
+sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
+sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
+sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AF94, sub_0041B040,
+sub_0041B237 and sub_0041B397. The remaining 13 entries stay
+instruction-lifted because they depend on the live FS:[0] chain, shared
+SEH frames, exception-state transitions or runtime-supplied callbacks.
+The latest strict-C11 workflow run passed all 36 steps; its runtime-helper
+HLE suite reported 696 passed and zero failed tests.
 
 ## CRT string, locale and state-helper tests
 
@@ -2032,7 +2041,8 @@ classification masks; known internal error-code translations; exact
 classification-table reset boundaries and exception-state globals; and
 bounded strncpy behavior with NUL padding, exact-count copies, zero
 count, invalid source ranges, callee-saved registers and cdecl stack
-balance.
+balance; one-time cleanup initialization, cached fast-path behavior, and
+the two success leaves' EAX, register, flag and stack effects.
 
 
 ## CRT SEH continuations, bounded strings, and 96-bit arithmetic helpers: sub_0041B39B–sub_0041B80C
