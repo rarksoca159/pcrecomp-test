@@ -8322,6 +8322,28 @@ static int spinwin_guest_c_string_length(uint32_t address, uint32_t *byte_count)
     }
 }
 
+/* sub_00419F37: restore the descriptor converter's saved registers and frame. */
+void sub_00419F37(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419F37));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) && stack_range(g_ebp, 8U)) {
+        const uint32_t frame = g_ebp;
+        g_edi = MEM32(entry_esp);
+        g_esi = MEM32(entry_esp + 4U);
+        g_ebx = MEM32(entry_esp + 8U);
+        g_ebp = MEM32(frame);
+        g_esp = frame + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_00419FD0: forward-copy a NUL-terminated string; return destination. */
 void sub_00419FD0(void)
 {
@@ -8412,6 +8434,25 @@ void sub_00419FE0(void)
 }
 
 /* Resolve the 8-byte allocator record for a page in the 32-page region table. */
+/* sub_0041A251: initialize the shared CRT state with mode 2. */
+void sub_0041A251(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t mode = 2U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041A251));
+    mach_enter();
+
+    g_eax = hle_call_guest(UINT32_C(0x0041535A), 1, &mode);
+    RECOMP_FLAGS_IN();
+    g_ecx = mode;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 static uint32_t spinwin_allocator_page_record(uint32_t page_index)
 {
     const uint64_t table_entry =
