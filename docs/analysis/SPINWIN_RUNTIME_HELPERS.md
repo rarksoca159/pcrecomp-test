@@ -2617,13 +2617,17 @@ batch.
      multiword conversion to sub_0041C11F. It returns a conversion
      status through EAX.
 
-408. **sub_0041C3BB — locale-table byte transform.** Uses the index
-     argument with the table count at 0x00919D60 and the table base
-     vector at 0x00919C60. It locates the selected 8-byte locale entry,
-     transforms its flag byte according to the supplied 0x8000/0x4000
-     mode, and returns the resulting descriptor bits. Out-of-range or
-     unsupported entries set the shared status at 0x00918800 and
-     return -1.
+408. **sub_0041C3BB — locale-table byte transform.** Checks the
+     unsigned index against the entry count at 0x00919D60, selects a
+     32-entry page through the pointer vector at 0x00919C60, and
+     addresses the selected 8-byte record's flag byte at record offset
+     +4. Bit zero must be set. Mode 0x8000 clears bit seven; mode
+     0x4000 sets bit seven. The return value reports the original
+     bit-seven class: 0x4000 when it was set, otherwise 0x8000.
+     Out-of-range or unclassified entries set status 9 at 0x00918800;
+     an unsupported mode sets status 0x16. This now has a direct HLE
+     implementation and regression coverage for both modes and
+     rejection paths.
 
 409. **sub_0041C440 — indirect runtime thunk.** Tail-jumps through the
      function pointer stored at 0x0041D10C. Its behavior is determined
@@ -2661,13 +2665,25 @@ batch.
      0x0041DA00. It shares the common CRT initialization body with
      sub_0041C518.
 
-The only HLE replacement in this batch is sub_0041C0A6. The formatter,
-resource manager, locale dispatcher, wide conversion, synchronization,
-release, and exception paths remain represented by their original
-reconstructed instructions: replacing them safely requires their full
-global-state, callback, allocation, or stack/SEH contracts. Parser,
-formatter, and converter continuations listed above are not separate
-ABI entry points even though the generated output gives them labels.
+For the final manifest tail, entries 866–879 (the remaining 14
+entries in the 879-entry function manifest), sub_0041C0A6 is an existing
+HLE with direct key-lookup tests, and sub_0041C3BB now has a direct HLE
+with locale-page, mode, status, register, and stack tests. The stack-page
+probe at sub_0041C0F0 remains lifted because it touches the guest stack
+one page at a time and changes ESP. The wide converter at sub_0041C11F
+and exponent helper at sub_0041C33F remain lifted pending end-to-end
+multiword precision, rounding, exponent, and error-record tests;
+sub_0041C319 and sub_0041C33A are converter continuations. The indirect
+thunk at sub_0041C440 retains its guest tail-jump behavior. The
+case-insensitive comparator at sub_0041C450 retains its ASCII/locale
+comparison paths and helper-call semantics, while sub_0041C4DC remains
+tied to resource and string ownership. The two exception-frame
+continuations at sub_0041C510 and sub_0041C530 share their caller's SEH
+frame; the static initializer thunks at sub_0041C518 and sub_0041C538
+continue to jump into the common CRT initializer. These remain
+instruction-lifted rather than exposing incomplete independent HLE
+contracts. The manifest ends at entry 879 (sub_0041C538); entry 880
+does not exist.
 
 
 ## Additional shared return tails — 28 December 2026
