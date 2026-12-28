@@ -7274,7 +7274,7 @@ static void test_crt_bitmap_mask_epilogue_and_init_selector(void)
         MEM32(epilogue_esp), MEM32(epilogue_esp + 4U),
         MEM32(epilogue_esp + 8U), MEM32(frame), MEM32(frame + 4U)
     };
-    const uint32_t saved_stack_return = MEM32(STACK_VA);
+    uint8_t saved_stack_bytes[40];
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
     const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
     const uint32_t saved_esi = g_esi, saved_edi = g_edi;
@@ -7282,6 +7282,8 @@ static void test_crt_bitmap_mask_epilogue_and_init_selector(void)
     const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
     const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
     const uint32_t saved_fallback_result = mock_callback_fallback_result;
+
+    memcpy(saved_stack_bytes, guest_ptr(STACK_VA), sizeof saved_stack_bytes);
 
     /* Exercise the exact POP/LEAVE/RET layout at the 0x419F37 continuation. */
     reset_calls();
@@ -7344,7 +7346,7 @@ static void test_crt_bitmap_mask_epilogue_and_init_selector(void)
     write_u32(epilogue_esp + 8U, saved_frame_words[2]);
     write_u32(frame, saved_frame_words[3]);
     write_u32(frame + 4U, saved_frame_words[4]);
-    write_u32(STACK_VA, saved_stack_return);
+    memcpy(guest_ptr(STACK_VA), saved_stack_bytes, sizeof saved_stack_bytes);
     mock_callback_fallback_result = saved_fallback_result;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
