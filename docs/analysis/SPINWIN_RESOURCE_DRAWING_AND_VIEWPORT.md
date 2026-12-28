@@ -527,3 +527,82 @@ including the process heap handle, flags, aligned sizes, zero-size behavior,
 and the high-size cache-bypass branch. Existing tests continue to cover the
 registered-block and HeapFree paths in `sub_00415203`, and the fixed-argument
 startup wrapper at `sub_004153A3`.
+
+
+# Manifest continuation: entries 536–550
+
+This range covers CRT decimal normalization and floating-point text
+conversion, conversion dispatch, string-prefix adjustment, stream-character
+wrappers, and callback-table finalization. The scientific, fixed, and general
+formatting bodies remain lifted because they depend on several CRT conversion
+helpers and shared formatting state. The small dispatcher, bridge, and
+callback helpers have readable HLE implementations.
+
+## Decimal and floating-point formatting
+
+- `sub_00415476` normalizes a decimal result in place. It finds the configured
+  separator byte at `0x00424FB4`, removes insignificant trailing fractional
+  zeroes, removes the separator if the fractional part becomes empty, and
+  preserves an `e`/`E` exponent suffix. Tests cover a retained exponent,
+  an all-zero fraction, and unchanged significant digits.
+- `sub_004154C4` tests a stack-supplied double against the threshold
+  `8589934592.0` (`2^33`). Values at or above the threshold return one;
+  values below it and unordered NaN comparisons return zero.
+- `sub_004154DC` is a lifted eight-byte floating-value adapter. It selects
+  either the pointed-to source value or the fallback value passed by the
+  caller, uses the matching CRT helper (`sub_00419F68` or
+  `sub_00419F95`), and writes the resulting QWORD to the output pointer.
+- `sub_0041551A` is the scientific-notation formatter. It uses the CRT's
+  digit-conversion helper, accounts for sign and precision, emits the
+  decimal separator and exponent form, and delegates string positioning to
+  the local buffer helpers. Its x87 and character-generation sequence remains
+  instruction-level code.
+- `sub_0041561E` is the fixed-point formatter. It shares the digit-conversion
+  state with the scientific path, builds the requested integral/fractional
+  digits, and handles zero-padding and sign placement. Its detailed conversion
+  loop remains lifted.
+- `sub_004156FC` is the general-format path. It obtains the decimal exponent
+  and selects the fixed or scientific route according to the requested
+  precision and exponent range. Its conversion body remains lifted.
+- `sub_00415797` and `sub_004157BE` are HLE bridges for the scientific and
+  fixed formatters. Each sets the recursion guard at `0x009187F4`, forwards
+  the original arguments, propagates the result, then clears the guard.
+- `sub_004157E1` is the format-letter dispatcher: `e`/`E` selects
+  scientific output, `f` selects fixed output, and other format letters
+  select general output. Its dispatch tests verify argument order and return
+  propagation.
+
+## String and stream helpers
+
+- `sub_00415832` shifts a NUL-terminated string right by the requested
+  prefix length. It obtains the length through `sub_00416680` and performs
+  an overlap-safe move through `sub_00414320`, including the terminator.
+  A zero shift is a no-op that leaves EAX unchanged.
+- `sub_00415857` now has a readable HLE replacement. It first invokes the
+  optional callback stored at `0x00424CDC`, then drains the callback-table
+  ranges `[0x0041F034, 0x0041F048)` and
+  `[0x0041F000, 0x0041F030)` in that order. Regression tests pin down both
+  the optional-callback and null-callback paths, table bounds, ordering, and
+  caller stack balance.
+- `sub_00415884` and `sub_00415895` are fixed-mode wrappers around
+  `sub_004158A6`. They forward `(stream, 0, 0)` and `(stream, 1, 0)`
+  respectively, preserving the shared routine's result.
+- `sub_004158A6` is the shared CRT stream-character/buffer-state routine.
+  It updates stream mode and cursor state, drains pending callbacks when
+  required, and routes buffer refill/flush work through the CRT helpers.
+  Its stateful branches remain in lifted code.
+- `sub_0041593F` walks a half-open DWORD callback range, skips null entries,
+  and invokes each non-null function pointer with no arguments. Its HLE
+  implementation preserves ESI and the cdecl stack contract.
+
+## Verification
+
+The existing formatter tests cover decimal normalization, the (2^33)
+threshold (including NaN), scientific/fixed/general wrapper argument order,
+the format dispatcher, string shifting, and both stream-mode wrappers. The
+new callback-finalizer test confirms that the optional callback runs before
+the two fixed callback ranges and that the ranges are still drained when the
+optional callback is null. The conversion-heavy formatter bodies and shared
+stream state machine remain instruction-level implementations rather than
+speculative rewrites.
+

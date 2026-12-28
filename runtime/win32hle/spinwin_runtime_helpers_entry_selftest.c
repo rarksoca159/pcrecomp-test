@@ -54,6 +54,7 @@ void sub_0041B555(void);
 void sub_0041B583(void);
 void sub_0041C0A6(void);
 
+void sub_00415857(void);
 void sub_0041593F(void);
 void sub_00415959(void);
 
@@ -2804,6 +2805,7 @@ static void test_crt_rtti_pmd_adjuster(void);
 static void test_crt_exception_success_callback(void);
 static void test_crt_float_exception_helpers(void);
 static void test_crt_float_and_stream_format_helpers(void);
+static void test_crt_callback_table_finalizer(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
 int main(void)
@@ -2873,6 +2875,7 @@ int main(void)
     test_crt_exception_success_callback();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
+    test_crt_callback_table_finalizer();
     test_resource_registry_reset();
     test_config_reader();
     test_math_helpers();
@@ -3949,6 +3952,45 @@ static void test_crt_float_and_stream_format_helpers(void)
           calls[0][3] == 1U &&
           calls[0][4] == 0U &&
           g_eax == UINT32_C(0x55667788) &&
+          g_esp == STACK_VA + 4U);
+}
+
+
+static void test_crt_callback_table_finalizer(void)
+{
+    const uint32_t optional_callback = UINT32_C(0x00424040);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424CDC), optional_callback);
+    prepare_stack();
+    sub_00415857();
+    check("CRT callback-table finalizer invokes the optional callback before both callback tables",
+          call_count == 3U &&
+          calls[0][0] == optional_callback && calls[0][1] == 0U &&
+          calls[1][0] == UINT32_C(0x0041593F) &&
+          calls[1][1] == 2U &&
+          calls[1][2] == UINT32_C(0x0041F034) &&
+          calls[1][3] == UINT32_C(0x0041F048) &&
+          calls[2][0] == UINT32_C(0x0041593F) &&
+          calls[2][1] == 2U &&
+          calls[2][2] == UINT32_C(0x0041F000) &&
+          calls[2][3] == UINT32_C(0x0041F030));
+    check("CRT callback-table finalizer preserves its no-argument cdecl stack",
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424CDC), 0U);
+    prepare_stack();
+    sub_00415857();
+    check("CRT callback-table finalizer drains both tables when the optional callback is null",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041593F) &&
+          calls[0][2] == UINT32_C(0x0041F034) &&
+          calls[0][3] == UINT32_C(0x0041F048) &&
+          calls[1][0] == UINT32_C(0x0041593F) &&
+          calls[1][2] == UINT32_C(0x0041F000) &&
+          calls[1][3] == UINT32_C(0x0041F030));
+    check("null-callback finalization leaves the caller stack balanced",
           g_esp == STACK_VA + 4U);
 }
 

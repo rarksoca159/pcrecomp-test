@@ -5988,6 +5988,42 @@ void sub_00415895(void)
 }
 
 
+
+/*
+ * sub_00415857: run the optional CRT callback, then drain the two fixed
+ * callback tables in their original order.
+ */
+void sub_00415857(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t optional_callback =
+        MEM32(UINT32_C(0x00424CDC));
+    const uint32_t first_table[2] = {
+        UINT32_C(0x0041F034), UINT32_C(0x0041F048)
+    };
+    const uint32_t second_table[2] = {
+        UINT32_C(0x0041F000), UINT32_C(0x0041F030)
+    };
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415857));
+    mach_enter();
+
+    if (optional_callback != 0U) {
+        g_eax = spinwin_runtime_call0(optional_callback);
+        RECOMP_FLAGS_IN();
+    }
+
+    g_eax = hle_call_guest(UINT32_C(0x0041593F), 2, first_table);
+    RECOMP_FLAGS_IN();
+    g_eax = hle_call_guest(UINT32_C(0x0041593F), 2, second_table);
+    RECOMP_FLAGS_IN();
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * sub_0041593F: invoke non-null callbacks in the half-open DWORD table
  * [first, end), matching the CRT startup/cleanup callback walker.
