@@ -10040,6 +10040,333 @@ void sub_0041C4DC(void)
 
 
 
+
+/*
+ * sub_0041C11F: multiply two 80-bit extended mantissas into a 96-bit
+ * working accumulator, normalize, round to 80 bits, and write the result.
+ *
+ * The five-by-five partial-product loop is triangular: diagonal k uses
+ * (5-k) products, and each row starts two bytes farther into the 96-bit
+ * accumulator. This is the exact high 96-bit portion of the 80x80 product;
+ * the final row cannot overflow its 32-bit window for 16-bit input limbs.
+ */
+void sub_0041C11F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t frame_ebp = 0U;
+    uint32_t destination = 0U;
+    uint32_t source = 0U;
+    uint32_t exponent_a = 0U;
+    uint32_t exponent_b = 0U;
+    uint32_t exponent = 0U;
+    uint32_t sign = 0U;
+    uint32_t result = 0U;
+    uint32_t last_edx = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid_frame = 0;
+    int early_zero_compare = 0;
+    int completed_normalization = 0;
+    uint16_t words[6] = {0U, 0U, 0U, 0U, 0U, 0U};
+
+    RECOMP_ENTER(UINT32_C(0x0041C11F));
+    mach_enter();
+
+    if (entry_esp >= UINT32_C(0x34) &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(entry_esp - UINT32_C(0x34), UINT32_C(0x40))) {
+        frame_ebp = entry_esp - 4U;
+        destination = MEM32(entry_esp + 4U);
+        source = MEM32(entry_esp + 8U);
+
+        if (stack_range(destination, 12U) && stack_range(source, 12U)) {
+            valid_frame = 1;
+        }
+    }
+
+    if (!valid_frame) {
+        mach_leave();
+        RECOMP_FLAGS_OUT();
+        return;
+    }
+
+    /* Materialize the native frame, including its saved-register slots. */
+    MEM32(frame_ebp) = saved_ebp;
+    MEM32(frame_ebp - UINT32_C(0x28)) = saved_ebx;
+    MEM32(frame_ebp - UINT32_C(0x2C)) = saved_esi;
+    MEM32(frame_ebp - UINT32_C(0x30)) = saved_edi;
+
+    exponent_a = (uint32_t)(MEM16(destination + 10U) & UINT16_C(0x7FFF));
+    exponent_b = (uint32_t)(MEM16(source + 10U) & UINT16_C(0x7FFF));
+    sign = (uint32_t)((MEM16(destination + 10U) ^
+                       MEM16(source + 10U)) & UINT16_C(0x8000));
+    exponent = exponent_a + exponent_b;
+    result = exponent_a;
+    last_edx = exponent;
+
+    /* The original stores the exponent sum over the first cdecl argument. */
+    MEM32(frame_ebp + 8U) = exponent;
+    g_ecx = exponent_b;
+    g_edx = last_edx;
+    g_eax = result;
+
+    if (exponent_a >= UINT32_C(0x7FFF) ||
+        exponent_b >= UINT32_C(0x7FFF) ||
+        exponent > UINT32_C(0xBFFD)) {
+        /* Initial invalid exponent: construct the signed infinity record. */
+        const uint32_t old_low = MEM32(destination);
+        const uint32_t infinity = UINT32_C(0x7FFF8000) |
+                                  (sign != 0U ? UINT32_C(0x80000000) : 0U);
+        MEM32(destination + 4U) = 0U;
+        MEM32(destination + 8U) = infinity;
+        MEM32(destination) = 0U;
+        _flag_a = old_low;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        goto sub_0041C11F_finish;
+    }
+
+    if (exponent <= UINT32_C(0x3FBF)) {
+        /* The CRT treats this exponent range as a flushed-to-zero result. */
+        MEM32(destination) = 0U;
+        MEM32(destination + 4U) = 0U;
+        MEM32(destination + 8U) = 0U;
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        goto sub_0041C11F_finish;
+    }
+
+    if (exponent_a == 0U) {
+        ++exponent;
+        MEM32(frame_ebp + 8U) = exponent;
+        if ((MEM32(destination + 8U) & UINT32_C(0x7FFFFFFF)) == 0U &&
+            MEM32(destination + 4U) == 0U &&
+            MEM32(destination) == 0U) {
+            /* A zero first operand returns through the C319 store. */
+            MEM16(destination + 10U) = 0U;
+            result = 0U;
+            _flag_a = MEM32(destination);
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+            early_zero_compare = 1;
+            goto sub_0041C11F_finish;
+        }
+    }
+
+    /* C188/C1AA leaves EDX at 0x7fffffff before the second zero check. */
+    result = 0U;
+    last_edx = UINT32_C(0x7FFFFFFF);
+    g_edx = last_edx;
+
+    if (exponent_b == 0U) {
+        ++exponent;
+        MEM32(frame_ebp + 8U) = exponent;
+        if ((MEM32(source + 8U) & UINT32_C(0x7FFFFFFF)) == 0U &&
+            MEM32(source + 4U) == 0U &&
+            MEM32(source) == 0U) {
+            /* A zero second operand clears all twelve destination bytes. */
+            MEM32(destination) = 0U;
+            MEM32(destination + 4U) = 0U;
+            MEM32(destination + 8U) = 0U;
+            _flag_a = MEM32(source);
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+            early_zero_compare = 1;
+            goto sub_0041C11F_finish;
+        }
+    }
+
+    /*
+     * Reproduce the native 5+4+3+2+1 partial-product schedule. The accumulator
+     * and loop locals live at their original guest-frame addresses, preserving
+     * the carry destination and the native argument-slot side effects.
+     */
+    MEM32(frame_ebp - UINT32_C(0x14)) = 0U;
+    MEM32(frame_ebp - UINT32_C(0x24)) = 0U;
+    MEM32(frame_ebp - UINT32_C(0x20)) = 0U;
+    MEM32(frame_ebp - UINT32_C(0x1C)) = 0U;
+    MEM32(frame_ebp - 4U) = frame_ebp - UINT32_C(0x20);
+    MEM32(frame_ebp - UINT32_C(0x10)) = 0U;
+    MEM32(frame_ebp + 12U) = 5U;
+
+    while (MEM32(frame_ebp + 12U) != 0U) {
+        const uint32_t row = MEM32(frame_ebp - UINT32_C(0x10));
+        MEM32(frame_ebp - 8U) = destination + row * 2U;
+        MEM32(frame_ebp - UINT32_C(0x0C)) = source + 8U;
+        MEM32(frame_ebp - UINT32_C(0x18)) = MEM32(frame_ebp + 12U);
+
+        uint32_t inner_guard = 0U;
+        while (MEM32(frame_ebp - UINT32_C(0x18)) != 0U &&
+               inner_guard < 8U) {
+            const uint32_t a_pointer = MEM32(frame_ebp - 8U);
+            const uint32_t b_pointer = MEM32(frame_ebp - UINT32_C(0x0C));
+            const uint32_t accumulator_pointer =
+                MEM32(frame_ebp - 4U) - 4U;
+
+            if (!stack_range(a_pointer, 2U) ||
+                !stack_range(b_pointer, 2U) ||
+                !stack_range(accumulator_pointer, 4U) ||
+                !stack_range(MEM32(frame_ebp - 4U), 2U)) {
+                break;
+            }
+
+            const uint32_t product =
+                (uint32_t)MEM16(a_pointer) * (uint32_t)MEM16(b_pointer);
+            const uint32_t old_chunk = MEM32(accumulator_pointer);
+            const uint64_t sum = (uint64_t)old_chunk + product;
+            MEM32(accumulator_pointer) = (uint32_t)sum;
+            last_edx = accumulator_pointer;
+
+            if ((sum >> 32U) != 0U) {
+                const uint32_t carry_word_address =
+                    MEM32(frame_ebp - 4U);
+                MEM16(carry_word_address) =
+                    (uint16_t)(MEM16(carry_word_address) + 1U);
+            }
+
+            MEM32(frame_ebp - 8U) += 2U;
+            MEM32(frame_ebp - UINT32_C(0x0C)) -= 2U;
+            MEM32(frame_ebp - UINT32_C(0x18)) -= 1U;
+            ++inner_guard;
+        }
+
+        MEM32(frame_ebp - 4U) += 2U;
+        MEM32(frame_ebp - UINT32_C(0x10)) += 1U;
+        MEM32(frame_ebp + 12U) -= 1U;
+    }
+
+    last_edx = last_edx;
+    exponent += UINT32_C(0xC002);
+    MEM32(frame_ebp + 8U) = exponent;
+
+    for (uint32_t i = 0U; i < 6U; ++i)
+        words[i] = MEM16(frame_ebp - UINT32_C(0x24) + i * 2U);
+
+    /* Normalize left while the exponent is positive and the top bit is clear. */
+    uint32_t left_shifts = 0U;
+    int32_t signed_exponent = (int16_t)(uint16_t)exponent;
+    while (signed_exponent > 0 &&
+           (words[5] & UINT16_C(0x8000)) == 0U &&
+           left_shifts < 64U) {
+        last_edx = (uint32_t)(words[3] >> 15U);
+        uint16_t carry = 0U;
+        for (uint32_t i = 0U; i < 6U; ++i) {
+            const uint16_t next_carry = (uint16_t)(words[i] >> 15U);
+            words[i] = (uint16_t)((uint16_t)(words[i] << 1U) | carry);
+            carry = next_carry;
+        }
+        exponent -= 1U;
+        signed_exponent = (int16_t)(uint16_t)exponent;
+        ++left_shifts;
+    }
+
+    /* Exponents at or below zero are shifted right with a sticky bit. */
+    if (signed_exponent <= 0) {
+        exponent -= 1U;
+        signed_exponent = (int16_t)(uint16_t)exponent;
+        if (signed_exponent < 0) {
+            const uint32_t right_shifts =
+                (uint32_t)(-(int32_t)signed_exponent);
+            exponent += right_shifts;
+            uint32_t sticky = 0U;
+            for (uint32_t i = 0U; i < right_shifts && i < 64U; ++i) {
+                if ((words[0] & 1U) != 0U)
+                    ++sticky;
+                for (uint32_t j = 0U; j < 6U; ++j) {
+                    const uint16_t next_bit = (j == 5U)
+                        ? 0U : (uint16_t)(words[j + 1U] << 15U);
+                    words[j] = (uint16_t)((words[j] >> 1U) | next_bit);
+                }
+                last_edx = (uint32_t)words[4] |
+                           ((uint32_t)words[5] << 16U);
+            }
+            if (sticky != 0U)
+                words[0] = (uint16_t)(words[0] | 1U);
+            MEM32(frame_ebp - UINT32_C(0x14)) = sticky;
+        }
+    }
+
+    exponent &= UINT32_C(0xFFFFFFFF);
+    MEM32(frame_ebp + 8U) = exponent;
+
+    /* Round the retained 80-bit significand to nearest, ties to even. */
+    if (words[0] > UINT16_C(0x8000) ||
+        (words[0] == UINT16_C(0x8000) &&
+         (words[1] & 1U) != 0U)) {
+        uint32_t limb = 1U;
+        while (limb < 6U) {
+            words[limb] = (uint16_t)(words[limb] + 1U);
+            if (words[limb] != 0U)
+                break;
+            ++limb;
+        }
+        if (limb == 6U) {
+            ++exponent;
+            words[1] = 0U;
+            words[2] = 0U;
+            words[3] = 0U;
+            words[4] = 0U;
+            words[5] = UINT16_C(0x8000);
+            MEM32(frame_ebp + 8U) = exponent;
+        }
+    }
+
+    for (uint32_t i = 0U; i < 6U; ++i)
+        MEM16(frame_ebp - UINT32_C(0x24) + i * 2U) = words[i];
+
+    result = exponent;
+    if ((uint16_t)exponent >= UINT16_C(0x7FFF)) {
+        const uint32_t old_low = MEM32(destination);
+        const uint32_t infinity = UINT32_C(0x7FFF8000) |
+                                  (sign != 0U ? UINT32_C(0x80000000) : 0U);
+        MEM32(destination + 4U) = 0U;
+        MEM32(destination + 8U) = infinity;
+        MEM32(destination) = 0U;
+        _flag_a = old_low;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    } else {
+        result |= sign;
+        MEM16(destination) = words[1];
+        MEM32(destination + 2U) =
+            (uint32_t)words[2] | ((uint32_t)words[3] << 16U);
+        MEM32(destination + 6U) =
+            (uint32_t)words[4] | ((uint32_t)words[5] << 16U);
+        MEM16(destination + 10U) = (uint16_t)result;
+
+        _flag_a = result;
+        _flag_b = result;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        completed_normalization = 1;
+    }
+
+    if (completed_normalization) {
+        g_ecx = (uint32_t)words[4] | ((uint32_t)words[5] << 16U);
+        g_edx = last_edx;
+    }
+
+sub_0041C11F_finish:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * sub_0041C33F: apply a signed decimal exponent by multiplying the destination
  * by powers of ten in base-eight exponent chunks. The original table records
