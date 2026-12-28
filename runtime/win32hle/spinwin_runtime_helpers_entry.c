@@ -7901,12 +7901,16 @@ void sub_00419040(void)
 void sub_0041950D(void)
 {
     const uint32_t entry_esp = g_esp;
-    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
 
     RECOMP_ENTER(UINT32_C(0x0041950D));
     mach_enter();
 
     g_eax = 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
     spinwin_crt_restore_cleanup_frame(entry_esp);
 
     mach_leave();
