@@ -59,6 +59,8 @@ void sub_0041593F(void);
 void sub_00415959(void);
 void sub_00415982(void);
 void sub_004161B0(void);
+void sub_00416416(void);
+void sub_004165F7(void);
 
 #define GUEST_BASE UINT32_C(0x00400000)
 #define GUEST_BYTES UINT32_C(0x00530000)
@@ -2803,6 +2805,12 @@ static void test_crt_formatter_shared_epilogue(void)
     const uint32_t original_ebp = UINT32_C(0x00924400);
     const uint32_t stack = frame - UINT32_C(0x254);
     const uint32_t expected_result = UINT32_C(0x13572468);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
 
     reset_calls();
     write_u32(frame - 0x14U, expected_result);
@@ -2831,6 +2839,85 @@ static void test_crt_formatter_shared_epilogue(void)
           g_esp == frame + 8U);
     check("CRT formatter shared epilogue does not dispatch additional helpers",
           call_count == 0U);
+
+    /* This test seeds a synthetic frame; do not leak its guest registers. */
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+static void test_crt_stream_table_close_wrapper(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ecx = g_ecx;
+    const uint32_t saved_esp = g_esp;
+
+    reset_calls();
+    prepare_stack();
+    g_ecx = UINT32_C(0xEEEE6416);
+    sub_00416416();
+
+    check("CRT stream-table wrapper calls the worker in mode one",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041641F) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == 1U);
+    check("CRT stream-table wrapper preserves the worker result and popped ECX",
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          g_ecx == 1U &&
+          g_esp == STACK_VA + 4U);
+
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    g_esp = saved_esp;
+}
+
+static void test_crt_parser_shared_epilogue(void)
+{
+    const uint32_t frame = UINT32_C(0x00924500);
+    const uint32_t stack = frame - 12U;
+    const uint32_t caller_ebp = UINT32_C(0x00924700);
+    const uint32_t original_eax = UINT32_C(0xC0DEC0DE);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    reset_calls();
+    write_u32(stack, UINT32_C(0x1111165F));
+    write_u32(stack + 4U, UINT32_C(0x2222165F));
+    write_u32(stack + 8U, UINT32_C(0x3333165F));
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x0041648C));
+    g_esp = stack;
+    g_ebp = frame;
+    g_eax = original_eax;
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_esi = UINT32_C(0xBBBBBBBB);
+    g_edi = UINT32_C(0xCCCCCCCC);
+
+    sub_004165F7();
+
+    check("CRT parser epilogue leaves the conversion result in EAX",
+          g_eax == original_eax);
+    check("CRT parser epilogue restores EDI, ESI, and EBX from the frame",
+          g_edi == UINT32_C(0x1111165F) &&
+          g_esi == UINT32_C(0x2222165F) &&
+          g_ebx == UINT32_C(0x3333165F));
+    check("CRT parser epilogue performs LEAVE and RET stack cleanup",
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+    check("CRT parser epilogue makes no helper calls", call_count == 0U);
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }
 
 static void test_crt_stream_flush_character(void)
@@ -3048,6 +3135,8 @@ int main(void)
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
     test_crt_formatter_shared_epilogue();
+    test_crt_stream_table_close_wrapper();
+    test_crt_parser_shared_epilogue();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
     test_crt_variadic_argument_readers();

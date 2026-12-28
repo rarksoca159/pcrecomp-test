@@ -7567,23 +7567,8 @@ L_004163B6:
 }
 
 void sub_004163BA(void) { /* HLE replacement */ }
-void sub_00416416(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00416416u);
-
-L_00416416:
-    PUSH32(esp, 1); /* 0x00416416: push 1 */
-    RECOMP_CALL(sub_0041641F); /* 0x00416418: call 0x41641f */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x0041641D: pop ecx */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041641E: ret  */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_00416416(void) { /* HLE replacement */ }
 
 void sub_0041641F(void) {
     int _fpu_cmp = 0;
@@ -8358,23 +8343,8 @@ L_004165F7:
 
 }
 
-void sub_004165F7(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004165F7u);
-
-L_004165F7:
-    edi = POP32_VAL(esp); /* 0x004165F7: pop edi */
-    esi = POP32_VAL(esp); /* 0x004165F8: pop esi */
-    ebx = POP32_VAL(esp); /* 0x004165F9: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x004165FA: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004165FB: ret  */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_004165F7(void) { /* HLE replacement */ }
 
 void sub_004165FC(void) {
     int _fpu_cmp = 0;

@@ -701,3 +701,69 @@ The formatter's eleven interior entries remain on the lifted shared frame.
 The common epilogue is now a readable HLE replacement with an explicit frame
 restoration test. The existing stream-output HLE and regression tests remain
 in place for entries 578–580.
+
+
+# Manifest continuation: entries 581–595
+
+## CRT argument readers and stream lifecycle
+
+- `sub_00416276`, `sub_00416283`, and `sub_00416293` are the
+  variadic DWORD, QWORD, and WORD readers. They load from the guest cursor
+  stored through the supplied pointer, advance that cursor by four, eight,
+  and four bytes respectively, and return the value in EAX (with the QWORD
+  high half in EDX). Their readable HLE and tests were already present.
+- `sub_004162A1` checks a stream/descriptor slot against the live-handle
+  table at `0x00919C60`, validates the corresponding per-slot state byte,
+  consults the runtime descriptor helpers, and updates the slot state. Its
+  process/descriptor side effects remain lifted.
+- `sub_00416354` is the stream reset helper. For writable streams in the
+  reset state it releases the buffer through `sub_00415203`, clears the
+  read/write cursor fields, and masks the associated state bits. Its HLE
+  and regression tests were already present.
+- `sub_0041637F` closes or flushes one stream: a null input selects the
+  global stream-table worker; otherwise it first flushes with
+  `sub_004163BA` and conditionally closes the low-level descriptor when the
+  stream's close-on-exit bit is set. The stateful wrapper remains lifted.
+- `sub_004163BA` flushes pending buffered bytes through
+  `sub_00417EA5`, resets the stream cursor/count, and sets the stream error
+  bit on a short write. Its readable HLE and tests were already present.
+- `sub_00416416` is the global stream-table wrapper. It calls
+  `sub_0041641F` with the fixed mode argument `1`, then returns with
+  ECX containing that popped argument. It now has a readable HLE replacement
+  and a test for its forwarded argument, return value, and cdecl stack cleanup.
+- `sub_0041641F` walks the live stream table at `0x00918C28`, filters
+  entries by their state flags, and uses `sub_0041637F` to perform the
+  requested close/flush work. Empty slots can be repopulated through the
+  stream allocator. This table-wide worker remains lifted.
+
+## Locale parsing, stream registry, and exception dispatch
+
+- `sub_0041648C` and `sub_004164D0` are shared-frame string-number
+  parsing entries. They inspect the leading conversion mode, use the locale
+  data rooted at `0x009189B4`, and delegate digit conversion to
+  `sub_0041A756`. Their common cleanup entry is `sub_004165F7`.
+- `sub_004165F7` restores EDI/ESI/EBX, executes the shared
+  `LEAVE; RET` epilogue, and deliberately leaves the conversion result in
+  EAX. It now has a readable HLE replacement with a direct frame-restoration
+  test. The preceding epilogue test for `sub_004161B0` was also isolated so
+  it restores the original guest registers after testing a synthetic frame.
+- `sub_004165FC` scans the registered stream/handle table, reuses a
+  matching entry or allocates a new stream record through `sub_00414FF2`,
+  then initializes the selected record's fields. Its registry mutation and
+  allocation path remain lifted.
+- `sub_00416680` is the NUL-terminated string-length helper. Its HLE
+  implementation counts bytes from the supplied guest address and returns
+  the length in EAX.
+- `sub_004166FB` validates the MSVC exception metadata signature
+  `0x19930520`, distinguishes the C++ exception code
+  `0xE06D7363`, and dispatches through the object's handler pointer when
+  present or the fallback handler otherwise. The indirect dispatch and
+  exception-state changes remain lifted.
+
+## Verification
+
+New HLE regression cases verify the fixed mode-one stream-table call and the
+shared parser epilogue's preserved EAX, restored callee-saved registers,
+caller EBP, and final stack position. The previous synthetic formatter
+epilogue test now restores its original guest CPU state so later tests remain
+independent.

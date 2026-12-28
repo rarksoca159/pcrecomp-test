@@ -4565,6 +4565,8 @@ void sub_00416283(void);
 void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
+void sub_00416416(void);
+void sub_004165F7(void);
 void sub_00416680(void);
 void sub_004169E5(void);
 void sub_00416C7D(void);
@@ -6296,6 +6298,66 @@ void sub_004161B0(void)
         g_esp = frame_ebp + 8U;
     } else {
         g_eax = UINT32_MAX;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00416416: visit all registered CRT streams in close/flush mode.
+ * The original wrapper pushes the constant mode value 1, calls the worker,
+ * then pops that value into ECX before returning.
+ */
+void sub_00416416(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t mode = 1U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416416));
+    mach_enter();
+
+    if (stack_range(entry_esp, 4U)) {
+        g_eax = hle_call_guest(UINT32_C(0x0041641F), 1, &mode);
+        RECOMP_FLAGS_IN();
+    } else {
+        g_eax = 0U;
+    }
+
+    /* The original POP ECX consumes the wrapper's pushed mode argument. */
+    g_ecx = mode;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_004165F7: shared epilogue for the CRT string-number parsing entries.
+ * The current stack points at saved EDI/ESI/EBX; LEAVE restores EBP and RET
+ * discards the function return address. EAX is deliberately left untouched.
+ */
+void sub_004165F7(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004165F7));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) &&
+        stack_range(frame_ebp, 8U)) {
+        const uint32_t restored_edi = MEM32(entry_esp);
+        const uint32_t restored_esi = MEM32(entry_esp + 4U);
+        const uint32_t restored_ebx = MEM32(entry_esp + 8U);
+        const uint32_t restored_ebp = MEM32(frame_ebp);
+
+        g_edi = restored_edi;
+        g_esi = restored_esi;
+        g_ebx = restored_ebx;
+        g_ebp = restored_ebp;
+        g_esp = frame_ebp + 8U;
     }
 
     mach_leave();
