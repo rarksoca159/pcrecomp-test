@@ -4585,6 +4585,8 @@ void sub_0041765B(void);
 void sub_00417680(void);
 void sub_004176AD(void);
 void sub_004176E8(void);
+void sub_004176BF(void);
+void sub_004177F8(void);
 void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
@@ -7414,6 +7416,97 @@ void sub_00417820(void)
     g_eax = (uint32_t)(int32_t)(int16_t)old_control;
     mach_leave();
     g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/*
+ * sub_004176BF: split an IEEE-754 double into the CRT's packed exponent
+ * word while returning the original value in ST(0).
+ *
+ * The unaligned DWORD read at [EBP+0x0E] deliberately spans the high word
+ * of the input double and the low word of the following integer argument.
+ * The original stores the low word in a temporary stack slot, then returns
+ * the packed value in EAX and the original double in the x87 stack.
+ */
+void sub_004176BF(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004176BF));
+    mach_enter();
+
+    if (entry_esp >= 12U &&
+        stack_range(frame_ebp, 0x18U) &&
+        stack_range(frame_ebp - 8U, 8U)) {
+        const uint32_t caller_ebp = MEM32(frame_ebp);
+        const uint32_t overlapping_word = MEM32(frame_ebp + 0x0EU);
+        const uint32_t ecx =
+            (overlapping_word & UINT32_C(0xFFFF0000)) |
+            (overlapping_word & UINT32_C(0x0000800F));
+        uint32_t eax = MEM32(frame_ebp + 0x10U) + UINT32_C(0x3FE);
+        double value;
+
+        memcpy(&value, hle_ptr(frame_ebp + 8U), sizeof value);
+        memcpy(hle_ptr(frame_ebp - 8U), &value, sizeof value);
+        eax = (eax << 4U) | ecx;
+        MEM16(frame_ebp - 2U) = (uint16_t)eax;
+
+        g_eax = eax;
+        g_ecx = ecx;
+        g_ebp = caller_ebp;
+        _flag_a = eax;
+        _flag_b = eax;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        push_x87_result(value);
+        g_esp = entry_esp + 4U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_004177F8: shared floating-point formatter epilogue.
+ *
+ * The entry inherits the frame established by sub_00417742. It publishes
+ * the final exponent, returns the pending double in ST(0), restores ESI
+ * from the parent's saved-register slot, then performs LEAVE; RET.
+ */
+void sub_004177F8(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004177F8));
+    mach_enter();
+
+    if (frame_ebp >= 8U &&
+        stack_range(frame_ebp, 0x14U) &&
+        stack_range(frame_ebp - 8U, 8U) &&
+        stack_range(entry_esp, 4U)) {
+        const uint32_t output = MEM32(frame_ebp + 0x10U);
+        if (stack_range(output, 4U)) {
+            const uint32_t caller_ebp = MEM32(frame_ebp);
+            const uint32_t restored_esi = MEM32(entry_esp);
+            double value;
+
+            memcpy(&value, hle_ptr(frame_ebp - 8U), sizeof value);
+            MEM32(output) = g_esi;
+            push_x87_result(value);
+            g_eax = output;
+            g_esi = restored_esi;
+            g_ebp = caller_ebp;
+            g_esp = frame_ebp + 8U;
+        }
+    }
+
+    mach_leave();
     RECOMP_FLAGS_OUT();
 }
 

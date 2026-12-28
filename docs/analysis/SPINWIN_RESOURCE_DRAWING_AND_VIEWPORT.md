@@ -900,3 +900,61 @@ control-word update, math-error global, x87 ST(0) result, EBP restoration,
 and caller stack balance. Existing tests continue to cover the constant
 success callbacks and lower-level floating-point helpers.
 
+
+
+# Manifest continuation: entries 641–655
+
+## CRT floating-point classification, conversion, and formatter cleanup
+
+- `sub_0041758B` is an inherited-frame continuation in the floating-exception
+  cleanup path. It conditionally calls the x87 setup helper, evaluates the
+  caller's saved EDI state, restores EDI/EBX and the inherited frame, and
+  remains lifted with its parent.
+- `sub_004175AD` is the larger CRT math-error reporting handler. It locates
+  the registered handler for the requested exception, updates the x87
+  control word, prepares the six-argument callback record, invokes the game's
+  math-error handler, and selects the returned double. Its nested callback
+  and frame logic remain lifted.
+- `sub_00417635`, `sub_0041765B`, and `sub_00417680` already have readable
+  HLE implementations for math-error category publication, the fixed
+  27-entry handler-table lookup, and priority-ordered floating-exception
+  flag mapping. Their direct regression cases cover category boundaries,
+  found/missing table keys, and all flag priorities.
+- `sub_004176AD` rounds the supplied double using the active x87 control
+  word. Its HLE and tests cover round-to-nearest, down, up, and truncate.
+- `sub_004176BF` now has a readable HLE implementation. It reproduces the
+  original overlapping DWORD read used to pack the input double's sign and
+  exponent with the companion integer argument, writes the temporary packed
+  word, and returns the original double in ST(0). The regression test checks
+  the exact EAX/ECX values, temporary stack writes, x87 result, and return
+  frame.
+- `sub_004176E8` classifies finite doubles, positive and negative infinity,
+  and NaN encodings. The existing HLE test covers each classification.
+- `sub_00417742` is the larger decimal exponent/fraction normalization
+  routine. Its multi-branch bit-shift and x87 conversion logic remains
+  lifted.
+- `sub_004177F8` is the shared formatter epilogue. Its new HLE publishes
+  the exponent through the frame's output pointer, returns the pending
+  double in ST(0), restores ESI and the caller's EBP, then applies the
+  original LEAVE; RET stack position. A synthetic-frame regression test
+  checks each side effect.
+- `sub_00417803`, `sub_00417811`, and `sub_00417820` already have HLEs for
+  the modeled x87 status-word reads and masked control-word update. Their
+  existing tests check the returned status, old/new control words, and
+  unchanged x87 stack depth.
+- `sub_00417843` initializes x87 constants and executes selected x87
+  conversion/status operations according to its bit mask. Its interaction
+  with the emulated x87 status and exception state remains lifted.
+- `sub_00417899` is a stateful CRT stream-input byte reader. It updates
+  stream flags, checks descriptor state, refills through the low-level
+  reader, and advances the stream cursor; the descriptor and callback
+  paths remain lifted.
+
+## Verification
+
+The two new HLE regression cases exercise the packed-double helper and
+shared formatter epilogue, including their register, stack, guest-memory,
+and x87 effects. Existing floating-point helper cases continue to cover the
+already reconstructed category, handler-table, rounding, classification,
+status-word, and control-word paths. The larger math-error handler,
+decimal conversion, x87 setup, and stream-input routines remain lifted.

@@ -3314,6 +3314,7 @@ static void test_crt_callback_table_finalizer(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
 static void test_crt_float_error_report_wrapper(void);
+static void test_crt_float_formatter_epilogues(void);
 
 int main(void)
 {
@@ -3387,6 +3388,7 @@ int main(void)
     test_crt_rtti_pmd_adjuster();
     test_crt_exception_success_callback();
     test_crt_float_error_report_wrapper();
+    test_crt_float_formatter_epilogues();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -6628,4 +6630,120 @@ static void test_crt_runtime_cache_record_lookup(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+}
+
+
+static void test_crt_float_formatter_epilogues(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint16_t saved_control = g_fpu_cw;
+    const int saved_fp_top = g_fp_top;
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+
+    /*
+     * sub_004176BF's second argument overlaps the DWORD load at EBP+0x0E.
+     * Verify the exact packed register result as well as its x87 identity.
+     */
+    {
+        const uint32_t frame = STACK_VA - 4U;
+        const uint32_t caller_ebp = UINT32_C(0x00916300);
+        const uint32_t argument = UINT32_C(0x12345678);
+        const double input = -13.25;
+        const uint32_t original_esi = UINT32_C(0x0A0B0C0D);
+        const uint32_t original_edi = UINT32_C(0x1A1B1C1D);
+
+        reset_calls();
+        prepare_stack();
+        write_u32(frame, caller_ebp);
+        memcpy(guest_ptr(STACK_VA + 4U), &input, sizeof input);
+        write_u32(STACK_VA + 12U, argument);
+        g_ebp = UINT32_C(0xDEADC0DE);
+        g_esi = original_esi;
+        g_edi = original_edi;
+        g_fp_top = 0;
+        memset(g_st, 0, sizeof g_st);
+        memset(g_st_i64, 0, sizeof g_st_i64);
+
+        const uint32_t overlap = MEM32(frame + 0x0EU);
+        const uint32_t expected_ecx =
+            (overlap & UINT32_C(0xFFFF0000)) |
+            (overlap & UINT32_C(0x0000800F));
+        const uint32_t expected_eax =
+            ((argument + UINT32_C(0x3FE)) << 4U) | expected_ecx;
+
+        sub_004176BF();
+
+        double stack_value = 0.0;
+        memcpy(&stack_value, guest_ptr(frame - 8U), sizeof stack_value);
+        check("CRT double packer returns the original input in ST(0)",
+              g_fp_top == 1 && g_st[0] == input && stack_value == input);
+        check("CRT double packer preserves the unaligned exponent/sign packing",
+              g_eax == expected_eax && g_ecx == expected_ecx &&
+              MEM16(frame - 2U) == (uint16_t)expected_eax);
+        check("CRT double packer restores EBP and the cdecl return stack",
+              g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+        check("CRT double packer leaves unrelated nonvolatile registers and helpers untouched",
+              g_esi == original_esi && g_edi == original_edi &&
+              call_count == 0U);
+    }
+
+    /*
+     * sub_004177F8 enters with sub_00417742's frame and saved-ESI slot active.
+     * It must store the live ESI value before restoring the caller's ESI.
+     */
+    {
+        const uint32_t frame = UINT32_C(0x00924000);
+        const uint32_t entry_stack = frame - 0x10U;
+        const uint32_t caller_ebp = UINT32_C(0x00924400);
+        const uint32_t saved_esi = UINT32_C(0x55667788);
+        const uint32_t exponent_output = UINT32_C(0x00924500);
+        const uint32_t live_exponent = UINT32_C(0x00000017);
+        const double result = 123.625;
+
+        reset_calls();
+        write_u32(entry_stack, saved_esi);
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x00401234));
+        write_u32(frame + 0x10U, exponent_output);
+        write_u32(exponent_output, UINT32_C(0xDEADBEEF));
+        memcpy(guest_ptr(frame - 8U), &result, sizeof result);
+        g_ebp = frame;
+        g_esp = entry_stack;
+        g_eax = UINT32_C(0xBAD0BAD0);
+        g_esi = live_exponent;
+        g_fp_top = 0;
+        memset(g_st, 0, sizeof g_st);
+        memset(g_st_i64, 0, sizeof g_st_i64);
+
+        sub_004177F8();
+
+        check("CRT floating formatter epilogue publishes the computed exponent",
+              MEM32(exponent_output) == live_exponent && g_eax == exponent_output);
+        check("CRT floating formatter epilogue returns the pending double in ST(0)",
+              g_fp_top == 1 && g_st[0] == result);
+        check("CRT floating formatter epilogue restores ESI and the caller frame",
+              g_esi == saved_esi && g_ebp == caller_ebp &&
+              g_esp == frame + 8U);
+        check("CRT floating formatter epilogue does not dispatch helper calls",
+              call_count == 0U);
+    }
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    g_fpu_cw = saved_control;
+    g_fp_top = saved_fp_top;
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
 }
