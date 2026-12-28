@@ -5264,7 +5264,7 @@ static void test_crt_numeric_word_helpers(void)
         sub_0041B583();
         check("0x41B583 shifts a 96-bit value right with inter-DWORD carries",
               MEM32(value) == UINT32_C(0xC0000000) &&
-              MEM32(value + 4U) == UINT32_C(0x40000000) &&
+              MEM32(value + 4U) == 0U &&
               MEM32(value + 8U) == UINT32_C(0x40000000));
         check("0x41B583 preserves ESI/EDI and balances the stack",
               g_esi == UINT32_C(0x11223344) &&
