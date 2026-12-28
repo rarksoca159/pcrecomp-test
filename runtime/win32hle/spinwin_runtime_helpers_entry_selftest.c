@@ -3350,6 +3350,20 @@ static void test_crt_exception_runtime_helpers(void)
           g_edi == UINT32_C(0xDDDDDDDD));
 
     reset_calls();
+    g_esp = UINT32_C(0xFFFFFFF0);
+    g_eax = UINT32_C(0x12345678);
+    g_ebx = UINT32_C(0xBBBBBBBB);
+    g_esi = UINT32_C(0xEEEEEEEE);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    sub_0041486F();
+    check("exception-dispatch bridge rejects a wrapped stack frame without dispatching",
+          call_count == 0U && g_eax == 0U &&
+          g_esp == UINT32_C(0xFFFFFFF4) &&
+          g_ebx == UINT32_C(0xBBBBBBBB) &&
+          g_esi == UINT32_C(0xEEEEEEEE) &&
+          g_edi == UINT32_C(0xDDDDDDDD));
+
+    reset_calls();
     const uint32_t object = UINT32_C(0x00922000);
     const uint32_t records = UINT32_C(0x00922100);
     const uint32_t out_index = UINT32_C(0x00922200);
@@ -3396,6 +3410,63 @@ static void test_crt_exception_runtime_helpers(void)
           MEM32(out_boundary) == 4U &&
           g_eax == 0U && g_esp == STACK_VA + 4U);
 
+    /* The key and both interval endpoints are signed 32-bit values. */
+    write_u32(records + 0U * 0x14U + 4U, (uint32_t)-10);
+    write_u32(records + 0U * 0x14U + 8U, (uint32_t)-1);
+    write_u32(records + 1U * 0x14U + 4U, (uint32_t)-7);
+    write_u32(records + 1U * 0x14U + 8U, 0U);
+    write_u32(records + 2U * 0x14U + 4U, 20U);
+    write_u32(records + 2U * 0x14U + 8U, 30U);
+    write_u32(records + 3U * 0x14U + 4U, (uint32_t)-6);
+    write_u32(records + 3U * 0x14U + 8U, 5U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, (uint32_t)-5);
+    write_u32(STACK_VA + 16U, out_index);
+    write_u32(STACK_VA + 20U, out_boundary);
+    sub_00414A47();
+    check("exception-range lookup searches overlapping signed intervals from the highest record downward",
+          call_count == 0U &&
+          MEM32(out_index) == 2U &&
+          MEM32(out_boundary) == 2U &&
+          g_eax == records + 2U * 0x14U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(object + 0x0CU, UINT32_MAX);
+    write_u32(out_index, UINT32_C(0xA5A5A5A5));
+    write_u32(out_boundary, UINT32_C(0x5A5A5A5A));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 0U);
+    write_u32(STACK_VA + 16U, out_index);
+    write_u32(STACK_VA + 20U, out_boundary);
+    sub_00414A47();
+    check("exception-range lookup rejects a negative record count before touching outputs",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00416FA2) &&
+          MEM32(out_index) == UINT32_C(0xA5A5A5A5) &&
+          MEM32(out_boundary) == UINT32_C(0x5A5A5A5A) &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(object + 0x0CU, 4U);
+    write_u32(object + 0x10U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 0U);
+    write_u32(STACK_VA + 16U, out_index);
+    write_u32(STACK_VA + 20U, out_boundary);
+    sub_00414A47();
+    check("exception-range lookup rejects a missing record array",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00416FA2) &&
+          MEM32(out_index) == UINT32_C(0xA5A5A5A5) &&
+          MEM32(out_boundary) == UINT32_C(0x5A5A5A5A) &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+    write_u32(object + 0x10U, records);
 
     reset_calls();
     const uint32_t exception_record = UINT32_C(0x00922300);
@@ -3423,6 +3494,46 @@ static void test_crt_exception_runtime_helpers(void)
     check("CRT exception filter publishes the exception parameter on unwind and returns disposition three",
           g_eax == 3U && g_edx == exception_output &&
           MEM32(exception_output) == UINT32_C(0x11223344) &&
+          g_esp == STACK_VA + 4U);
+
+    write_u32(exception_record + 4U, 4U);
+    write_u32(exception_output, UINT32_C(0xAABBCCDD));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, UINT32_C(0x10203040));
+    write_u32(STACK_VA + 12U, UINT32_C(0x55667788));
+    write_u32(STACK_VA + 16U, exception_output);
+    sub_00414AE4();
+    check("CRT exception filter recognizes the second unwind flag independently",
+          g_eax == 3U && g_edx == exception_output &&
+          MEM32(exception_output) == UINT32_C(0x10203040) &&
+          g_esp == STACK_VA + 4U);
+
+    write_u32(exception_record + 4U, 6U);
+    write_u32(exception_output, UINT32_C(0xCAFEBABE));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, UINT32_C(0xA1B2C3D4));
+    write_u32(STACK_VA + 12U, UINT32_C(0x55667788));
+    write_u32(STACK_VA + 16U, exception_output);
+    sub_00414AE4();
+    check("CRT exception filter treats both unwind bits as the same disposition",
+          g_eax == 3U && g_edx == exception_output &&
+          MEM32(exception_output) == UINT32_C(0xA1B2C3D4) &&
+          g_esp == STACK_VA + 4U);
+
+    write_u32(exception_record + 4U, 9U);
+    write_u32(exception_output, UINT32_C(0x13579BDF));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, UINT32_C(0x01020304));
+    write_u32(STACK_VA + 12U, UINT32_C(0x55667788));
+    write_u32(STACK_VA + 16U, exception_output);
+    g_edx = UINT32_C(0xDEADBEEF);
+    sub_00414AE4();
+    check("CRT exception filter ignores unrelated flag bits and leaves the output untouched",
+          g_eax == 1U && g_edx == UINT32_C(0xDEADBEEF) &&
+          MEM32(exception_output) == UINT32_C(0x13579BDF) &&
           g_esp == STACK_VA + 4U);
     g_ebx = original_ebx;
     g_esi = original_esi;

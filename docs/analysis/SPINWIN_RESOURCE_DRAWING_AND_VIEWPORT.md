@@ -281,3 +281,80 @@ Both are six-byte indirect tail jumps. They are import dispatchers, not FMOD imp
 Existing tests cover callback-table installation, signed and unsigned x87 conversions, overlapping memory moves, callback-vector growth and fallback allocation, secure string conversion, stream cleanup, stream acquisition, and the fixed-size 0x40 transfer wrapper. Additional regressions now check x87 integer-indefinite results for NaN and positive overflow, failed callback-vector reallocation without corrupting the original vector, and failed stream close without freeing the still-owned buffer.
 
 The frame-boundary test from the preceding batch also now verifies the required restore → recreate → maintenance ordering and the three post-maintenance timer samples without assuming that no additional helper calls can occur in that path.
+
+
+# Manifest continuation: entries 491–505
+
+This window covers MSVC C++ exception dispatch, exception-range lookup, and
+structured-exception (SEH) frame setup. Several manifest entries are alternate
+entry points into shared frame bodies; they are documented as continuations
+rather than treated as unrelated C routines.
+
+## Frame and dispatch paths
+
+- `sub_00414812` and `sub_00414819` are short context-transfer stubs. Each
+  pops EAX and ECX, exchanges EAX with the next stack DWORD, and tail-jumps
+  through the exchanged EAX value. Their indirect tail transfer is significant
+  to the resumed stack state, so both remain instruction-level code.
+- `sub_00414820` establishes an SEH registration frame, records the previous
+  `FS:[0]` chain head, and calls `sub_0041C440` with the caller's two
+  arguments and the `sub_00414848` continuation. The continuation at
+  `sub_00414848` clears bit `0x02` in the metadata DWORD at
+  `[argument + 4]`, unlinks the temporary frame from `FS:[0]`, restores the
+  saved registers, and returns with the original eight-byte argument cleanup.
+- `sub_0041486F` is the readable HLE bridge to `sub_004166FB`. It forwards
+  four stack arguments, the incoming EAX value, and three trailing zero
+  arguments as the original eight-DWORD dispatch frame; it stores the result
+  into the fourth stack argument slot and preserves EBX, ESI, and EDI.
+- `sub_004148A5` installs a temporary SEH frame whose handler continuation
+  is `sub_004148F9`, invokes `sub_00416F00` with three caller values, restores
+  the previous `FS:[0]` link, and returns. `sub_004148F9` builds the
+  eight-DWORD dispatch frame from the two caller arguments and descriptor
+  fields at offsets `+0x08`, `+0x0C`, and `+0x10`, then calls
+  `sub_004166FB`.
+- `sub_0041491E` creates a 0x34-byte local frame, installs a temporary
+  `FS:[0]` registration, initializes its saved state and callback arguments,
+  and invokes the indirect callback stored at `0x00918854`. Entries
+  `sub_004149A4` and `sub_004149CA` are exception-cleanup and epilogue
+  continuations inside that same frame; neither owns an independent prologue.
+- `sub_004149D2` is the unwind/dispatch continuation. It checks the frame
+  metadata mask `0x66`; on the flagged path it marks `[frame + 0x24]` and
+  transfers to the saved continuation. Otherwise it dispatches through
+  `sub_004166FB`; when that leaves the frame unhandled, it enters
+  `sub_00414820`, restores ESP and EBP from the saved frame fields, and
+  tail-jumps through the saved target at `[frame + 0x18]`.
+
+## Exception metadata and cleanup
+
+- `sub_00414A47` is the readable exception-range lookup. The object supplies
+  a signed record count at `+0x0C` and a 0x14-byte-stride record array at
+  `+0x10`. It searches records from the end, tests the signed interval
+  `low < key <= high`, uses the signed match count to select an interval,
+  and writes the resulting index and boundary through the two output pointers.
+  A negative record count, invalid record array, or invalid computed record
+  address is routed to the runtime's invalid-parameter helper
+  `sub_00416FA2`.
+- `sub_00414AC4` sets up another SEH registration through
+  `sub_0041C440`, passing `sub_00414ADC` as its cleanup continuation.
+  `sub_00414ADC` is the matching register/stack epilogue entry, not a
+  separate high-level operation.
+- `sub_00414AE4` is the readable exception-filter helper. It tests
+  `record[+4] & 0x06`: a clear mask returns disposition 1; either unwind bit
+  returns disposition 3 and publishes the second argument through the fourth
+  argument's output pointer.
+
+## Verification
+
+The exception-helper regression suite now also checks that the dispatch bridge
+rejects a wrapping stack frame without calling the dispatcher, that exception
+range lookup uses signed comparisons across overlapping intervals, and that
+negative record counts or a missing record array fail without modifying the
+output cells. Filter tests cover each unwind bit, both bits together, and
+unrelated flag bits. Existing tests continue to cover successful dispatch,
+callee-saved register preservation, interval lookup, and the output value
+published during unwind.
+
+Entries `sub_00414848`, `sub_004149A4`, `sub_004149CA`, and
+`sub_00414ADC` remain continuation/epilogue entry points in their owning
+frame paths. The instruction-level implementations for frame setup,
+callback invocation, and final tail transfers remain intact.
