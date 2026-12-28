@@ -2022,7 +2022,7 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
      with return-stack, register and flag-preservation tests.
 
-Across manifest entries 761–790 (documentation entries 296–326), 18
+Across manifest entries 761–790 (documentation entries 297–326), 18
 functions now have readable HLE replacements: sub_0041A9EC,
 sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
 sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
