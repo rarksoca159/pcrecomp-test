@@ -189,7 +189,7 @@ frame-size and glyph-anchor compensation (50, 59 for its seeded 16×12 frame).
 
 # Manifest continuation: entries 446–460
 
-The ordered manifest window `0x00413BCB–0x00413F50` contains eleven callable HLE entries and four alternate/interior entries.
+The ordered manifest window `0x00413BCB–0x00413F50` contains thirteen callable HLE entries and two interior control-flow entries.
 
 - `sub_00413BCB` and `sub_00413CAC` are interior blocks of the resource-update routine. The first resumes the resource-group state/tick loop using live register and stack state; the second enters the shared frame-tail sequence for viewport bounds, descriptor transforms, viewport restoration, reordering, and rendering. Neither should be given a duplicate standalone HLE body: `sub_004138A0` already reconstructs the complete owning path.
 - `sub_00413DE0` resets manager/cache state and clears the two mode flags.
