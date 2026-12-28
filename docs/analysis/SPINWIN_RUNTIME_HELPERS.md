@@ -2565,8 +2565,6 @@ The focused suite covers the converter mappings, register and stack effects, fin
 Other entries in this manifest window remain as generated instructions: **sub_00419A96** and **sub_00419B0B** depend on the configured multibyte/code-page mapping tables and conversion callbacks; **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
 
 
-
-
 ### CRT descriptor-mask continuations and initialization selector — manifest entries 731–745
 
 The next 15 entries were checked against the Library `SpinWin.exe` disassembly:
