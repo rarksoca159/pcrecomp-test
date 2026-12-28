@@ -919,3 +919,99 @@ The new tests verify direct TypeDescriptor identity, decorated-name
 comparison argument order and match/mismatch handling, the null-descriptor
 fast path, catchable-property requirements, exception-attribute conflicts,
 callee-saved register preservation, and cdecl stack balance.
+
+
+## Next CRT C++ exception and RTTI helpers: sub_00416BFE–sub_00416F00
+
+146. **sub_00416BFE — exception-frame epilogue.** Restores FS:[0] from
+     the saved registration value, restores EDI/ESI/EBX, and releases the
+     parent EBP frame. It remains lifted because all values belong to the
+     active parent exception frame.
+
+147. **sub_00416C0D — exception-record validation wrapper.** Passes the
+     exception-information pointer saved in the parent's local frame to
+     sub_00416C7D and returns its boolean result. It remains lifted as a
+     parent-frame wrapper.
+
+148. **sub_00416C17 — exception-frame unwind continuation.** Restores the
+     saved stack pointer, resets the unwind-state local, registers the
+     cleanup handler through sub_00414B06, and rejoins sub_00416BFE.
+     It remains lifted because it shares the parent SEH frame.
+
+149. **sub_00416C2F — C++ exception dispatch continuation.** Initializes
+     the exception-dispatch locals and writes the current object/type
+     metadata to globals at 0x0091884C and 0x00918850. It then validates
+     the exception record and enters the object-handler path when the
+     expected conditions are satisfied. It remains lifted as a continuation
+     of the parent dispatch frame.
+
+150. **sub_00416C37 — exception metadata publication continuation.** Stores
+     the current catchable-type and handler state into the runtime globals
+     and continues the exception-dispatch path. It remains lifted because
+     it uses parent-frame registers and local state.
+
+151. **sub_00416C7D — Microsoft C++ exception-record validator.** Accepts
+     an EXCEPTION_POINTERS structure and validates its EXCEPTION_RECORD:
+     exception code 0xE06D7363, three information parameters, compiler
+     magic 0x19930520, and a zero third parameter. This is now readable HLE
+     with tests for every validation field and null input.
+
+152. **sub_00416CA7 — C++ catch-object construction/assignment handler.**
+     Installs an SEH frame, resolves the catchable-type descriptor, and
+     selects copy, reference, array, or scalar object handling. It calls
+     the RTTI adjustment and object-copy helpers, then releases the frame.
+     It remains lifted because its operation spans shared SEH cleanup and
+     indirect object-copy callbacks.
+
+153. **sub_00416E4C — catch-handler SEH epilogue.** Marks the handler state
+     complete, restores FS:[0], restores the nonvolatile registers, and
+     leaves the parent frame. It remains lifted as a parent-frame exit path.
+
+154. **sub_00416E5F — constant-success exception callback.** Returns one
+     without inspecting arguments or changing state. This is now readable
+     HLE with a return-value and stack-balance test.
+
+155. **sub_00416E63 — exception unwind continuation.** Restores the active
+     stack pointer and transfers control into the common exception handler
+     at 0x00416F4C. It remains lifted because it is an entry into that
+     handler's shared SEH frame.
+
+156. **sub_00416E6B — protected catch-object cleanup helper.** Installs an
+     SEH frame, obtains the catch object's destructor/copy callback, and
+     invokes the cleanup helper when the object is present. It remains
+     lifted because the callback and unwind state are owned by its SEH frame.
+
+157. **sub_00416EC1 — exception-state comparison continuation.** Compares
+     the byte at the active parent frame's argument slot against zero and
+     returns the boolean in AL. It remains lifted because EBP references
+     the parent's active frame.
+
+158. **sub_00416ECA — exception-handler stack restoration continuation.**
+     Restores the parent stack pointer and transfers into the shared
+     exception handler at 0x00416F4C. It remains lifted as a continuation.
+
+159. **sub_00416ED2 — RTTI PMD base-pointer adjuster.** Applies the PMD
+     member displacement and, for nonnegative pdisp, resolves the virtual
+     base through the object's vbtable and vdisp entry. Negative pdisp
+     selects the non-virtual path. This is now readable HLE with tests for
+     both non-virtual and virtual base adjustment, ESI preservation, and
+     cdecl stack balance.
+
+160. **sub_00416F00 — dynamic catch-handler invoker.** Resolves the handler
+     entry using the runtime frame metadata helper at 0x00414B91, invokes
+     the selected callback indirectly, and performs the follow-up metadata
+     lookup using the adjusted handler state. It remains instruction-lifted
+     because it performs indirect calls and manipulates the active handler
+     frame.
+
+For this batch, three functions now have readable HLE replacements:
+sub_00416C7D, sub_00416E5F, and sub_00416ED2. The other twelve remain
+instruction-lifted, including exception-frame epilogues and continuations,
+catch-object setup/cleanup, and indirect handler dispatch.
+
+## C++ exception-record and RTTI PMD tests
+
+The new tests verify every field in the Microsoft C++ exception-record
+signature, rejection of null exception pointers, non-virtual PMD member
+adjustment, virtual-base vbtable lookup and displacement, ESI preservation,
+constant-success callback behavior, and cdecl stack balance.

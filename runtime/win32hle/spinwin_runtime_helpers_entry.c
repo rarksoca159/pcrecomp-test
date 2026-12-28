@@ -4562,6 +4562,9 @@ void sub_00416354(void);
 void sub_004163BA(void);
 void sub_00416680(void);
 void sub_004169E5(void);
+void sub_00416C7D(void);
+void sub_00416E5F(void);
+void sub_00416ED2(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -6415,6 +6418,129 @@ void sub_004169E5(void)
     g_eax = result;
     g_esi = saved_esi;
     g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00416C7D: identify the game's Microsoft C++ exception records.
+ * The argument points to EXCEPTION_POINTERS, whose first field is the
+ * EXCEPTION_RECORD pointer. The accepted record has code 0xE06D7363,
+ * three parameters, the compiler magic 0x19930520, and a zero third
+ * exception-information parameter.
+ */
+void sub_00416C7D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416C7D));
+    mach_enter();
+
+    uint32_t result = 0U;
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t exception_pointers = MEM32(entry_esp + 4U);
+        if (stack_range(exception_pointers, 4U)) {
+            const uint32_t record = MEM32(exception_pointers);
+            if (stack_range(record, 0x20U) &&
+                MEM32(record) == UINT32_C(0xE06D7363) &&
+                MEM32(record + 0x10U) == 3U &&
+                MEM32(record + 0x14U) == UINT32_C(0x19930520) &&
+                MEM32(record + 0x1CU) == 0U) {
+                result = 1U;
+            }
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416E5F: constant-success C++ exception callback. */
+void sub_00416E5F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 1U, _flag_b = 1U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00416E5F));
+    mach_enter();
+    g_eax = 1U;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00416ED2: apply an MSVC RTTI PMD (pointer-to-member displacement).
+ * The base is first adjusted by mdisp. If pdisp is nonnegative, read the
+ * vbtable pointer from (base + pdisp), fetch its vdisp entry, and add both
+ * the vbtable adjustment and pdisp. A negative pdisp means non-virtual.
+ */
+void sub_00416ED2(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416ED2));
+    mach_enter();
+
+    uint32_t result = 0U;
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t object = MEM32(entry_esp + 4U);
+        const uint32_t pmd = MEM32(entry_esp + 8U);
+        if (stack_range(pmd, 12U)) {
+            const uint32_t member_displacement = MEM32(pmd);
+            const uint32_t vbtable_displacement = MEM32(pmd + 4U);
+            const uint32_t virtual_displacement = MEM32(pmd + 8U);
+            result = object + member_displacement;
+            g_ecx = pmd;
+            g_edx = vbtable_displacement;
+            _flag_a = vbtable_displacement;
+            _flag_b = vbtable_displacement;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if ((int32_t)vbtable_displacement >= 0) {
+                const uint64_t vbtable_slot64 =
+                    (uint64_t)object + vbtable_displacement;
+                if (vbtable_slot64 <= UINT32_MAX &&
+                    stack_range((uint32_t)vbtable_slot64, 4U)) {
+                    const uint32_t vbtable =
+                        MEM32((uint32_t)vbtable_slot64);
+                    const uint64_t vbtable_entry64 =
+                        (uint64_t)vbtable + virtual_displacement;
+                    if (vbtable_entry64 <= UINT32_MAX &&
+                        stack_range((uint32_t)vbtable_entry64, 4U)) {
+                        const uint32_t vbtable_offset =
+                            MEM32((uint32_t)vbtable_entry64);
+                        const uint32_t virtual_adjustment =
+                            vbtable_offset + vbtable_displacement;
+                        g_ecx = virtual_adjustment;
+                        _flag_a = vbtable_offset;
+                        _flag_b = vbtable_displacement;
+                        _cf = (uint32_t)(
+                            virtual_adjustment < vbtable_offset);
+                        _flag_k = FK_ADD;
+                        const uint32_t adjusted =
+                            result + virtual_adjustment;
+                        _flag_a = result;
+                        _flag_b = virtual_adjustment;
+                        _cf = (uint32_t)(adjusted < result);
+                        _flag_k = FK_ADD;
+                        result = adjusted;
+                    }
+                }
+            }
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

@@ -15,6 +15,9 @@ void sub_00416354(void);
 void sub_004163BA(void);
 void sub_00416680(void);
 void sub_004169E5(void);
+void sub_00416C7D(void);
+void sub_00416E5F(void);
+void sub_00416ED2(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -2516,6 +2519,9 @@ static void test_crt_variadic_argument_readers(void);
 static void test_crt_bounded_byte_stream_writer(void);
 static void test_crt_stream_buffer_flush_and_strlen(void);
 static void test_crt_cpp_exception_type_matcher(void);
+static void test_crt_exception_record_validator(void);
+static void test_crt_rtti_pmd_adjuster(void);
+static void test_crt_exception_success_callback(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
@@ -2566,6 +2572,9 @@ int main(void)
     test_crt_bounded_byte_stream_writer();
     test_crt_stream_buffer_flush_and_strlen();
     test_crt_cpp_exception_type_matcher();
+    test_crt_exception_record_validator();
+    test_crt_rtti_pmd_adjuster();
+    test_crt_exception_success_callback();
     test_crt_float_and_stream_format_helpers();
     test_resource_registry_reset();
     test_config_reader();
@@ -3855,6 +3864,119 @@ static void test_crt_cpp_exception_type_matcher(void)
 
     g_esi = saved_esi;
     g_edi = saved_edi;
+}
+
+
+static void test_crt_exception_record_validator(void)
+{
+    const uint32_t exception_pointers = UINT32_C(0x00924600);
+    const uint32_t exception_record = UINT32_C(0x00924700);
+
+    reset_calls();
+    write_u32(exception_pointers, exception_record);
+    write_u32(exception_record, UINT32_C(0xE06D7363));
+    write_u32(exception_record + 0x10U, 3U);
+    write_u32(exception_record + 0x14U, UINT32_C(0x19930520));
+    write_u32(exception_record + 0x1CU, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_pointers);
+    sub_00416C7D();
+    check("C++ exception validator accepts the game's three-parameter exception record",
+          g_eax == 1U && g_esp == STACK_VA + 4U);
+
+    write_u32(exception_record, UINT32_C(0xC0000005));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_pointers);
+    sub_00416C7D();
+    check("C++ exception validator rejects a non-C++ exception code",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    write_u32(exception_record, UINT32_C(0xE06D7363));
+    write_u32(exception_record + 0x10U, 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_pointers);
+    sub_00416C7D();
+    check("C++ exception validator requires exactly three information parameters",
+          g_eax == 0U);
+
+    write_u32(exception_record + 0x10U, 3U);
+    write_u32(exception_record + 0x14U, UINT32_C(0x19930521));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_pointers);
+    sub_00416C7D();
+    check("C++ exception validator checks the compiler magic value",
+          g_eax == 0U);
+
+    write_u32(exception_record + 0x14U, UINT32_C(0x19930520));
+    write_u32(exception_record + 0x1CU, 1U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_pointers);
+    sub_00416C7D();
+    check("C++ exception validator requires the third information parameter to be zero",
+          g_eax == 0U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_00416C7D();
+    check("C++ exception validator safely rejects a null EXCEPTION_POINTERS pointer",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+}
+
+static void test_crt_rtti_pmd_adjuster(void)
+{
+    const uint32_t object = UINT32_C(0x00924800);
+    const uint32_t pmd = UINT32_C(0x00924900);
+    const uint32_t vbtable = UINT32_C(0x00924A00);
+    const uint32_t saved_esi = g_esi;
+
+    reset_calls();
+    write_u32(pmd, 0x14U);
+    write_u32(pmd + 4U, UINT32_MAX);
+    write_u32(pmd + 8U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    write_u32(STACK_VA + 8U, pmd);
+    g_esi = UINT32_C(0xEEEE16ED);
+    sub_00416ED2();
+    check("RTTI PMD adjuster applies member displacement for a non-virtual base",
+          g_eax == object + 0x14U &&
+          g_edx == UINT32_MAX &&
+          g_ecx == pmd &&
+          g_esp == STACK_VA + 4U);
+    check("RTTI PMD adjuster preserves ESI on the non-virtual path",
+          g_esi == UINT32_C(0xEEEE16ED));
+
+    reset_calls();
+    write_u32(pmd, 4U);
+    write_u32(pmd + 4U, 8U);
+    write_u32(pmd + 8U, 4U);
+    write_u32(object + 8U, vbtable);
+    write_u32(vbtable + 4U, 0x30U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    write_u32(STACK_VA + 8U, pmd);
+    g_esi = UINT32_C(0xEEEE16ED);
+    sub_00416ED2();
+    check("RTTI PMD adjuster resolves the virtual-base-table displacement",
+          g_eax == object + 0x3CU &&
+          g_edx == 8U &&
+          g_ecx == 0x38U &&
+          g_esp == STACK_VA + 4U);
+    check("RTTI PMD adjuster preserves ESI on the virtual-base path",
+          g_esi == UINT32_C(0xEEEE16ED));
+
+    g_esi = saved_esi;
+}
+
+static void test_crt_exception_success_callback(void)
+{
+    reset_calls();
+    prepare_stack();
+    g_eax = 0U;
+    sub_00416E5F();
+    check("C++ exception success callback returns constant one",
+          g_eax == 1U && g_esp == STACK_VA + 4U &&
+          call_count == 0U);
 }
 
 static void test_crt_runtime_arithmetic_helpers(void)
