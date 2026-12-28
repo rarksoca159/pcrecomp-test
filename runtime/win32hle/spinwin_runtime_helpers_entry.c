@@ -8717,14 +8717,15 @@ void sub_0041A9EC(void)
 {
     const uint32_t entry_esp = g_esp;
     const uint32_t frame_ebp = g_ebp;
-    uint32_t _cf = 0U;
-    uint32_t _flag_a = UINT32_MAX;
-    uint32_t _flag_b = UINT32_MAX;
-    uint32_t _flag_k = FK_TEST;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
 
     RECOMP_ENTER(UINT32_C(0x0041A9EC));
     mach_enter();
 
+    _flag_a = UINT32_MAX;
+    _flag_b = UINT32_MAX;
+    _cf = 0U;
+    _flag_k = FK_TEST;
     g_eax = UINT32_MAX;
     spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
 
@@ -8923,11 +8924,15 @@ void sub_0041AB74(void)
 void sub_0041AB8B(void)
 {
     const uint32_t entry_esp = g_esp;
-    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
 
     RECOMP_ENTER(UINT32_C(0x0041AB8B));
     mach_enter();
 
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
     g_eax = 0U;
 
     mach_leave();
