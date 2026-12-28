@@ -9610,3 +9610,67 @@ void sub_00418ADF(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/* sub_0041AF94: invoke the CRT cleanup coordinator once with status -3. */
+void sub_0041AF94(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = g_eax;
+
+    RECOMP_ENTER(UINT32_C(0x0041AF94));
+    mach_enter();
+
+    if (stack_range(UINT32_C(0x00919D84), 4U)) {
+        const uint32_t initialized = MEM32(UINT32_C(0x00919D84));
+
+        /* CMP [0x919D84], 0 is the final flag-setting instruction unless
+         * the nested cleanup coordinator replaces those flags. */
+        _flag_a = initialized;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+
+        if (initialized == 0U) {
+            const uint32_t status = UINT32_C(0xFFFFFFFD);
+            result = hle_call_guest(UINT32_C(0x0041ABD0), 1, &status);
+            RECOMP_FLAGS_IN();
+            g_ecx = status; /* POP ECX after the coordinator returns. */
+            MEM32(UINT32_C(0x00919D84)) = 1U;
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B237: exception filter success leaf (PUSH 1; POP EAX; RET). */
+void sub_0041B237(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B237));
+    mach_enter();
+    g_eax = 1U;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B397: second exception filter success leaf (PUSH 1; POP EAX; RET). */
+void sub_0041B397(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B397));
+    mach_enter();
+    g_eax = 1U;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
