@@ -8004,7 +8004,7 @@ void sub_0041997B(void)
         if (input & UINT32_C(0x1000)) {
             result |= UINT32_C(0x00040000);
             _flag_a = result;
-            _flag_b = UINT32_C(0x00040000);
+            _flag_b = result;
             _cf = 0U;
             _flag_k = FK_TEST;
         } else {
@@ -8039,7 +8039,7 @@ void sub_00419A0D(void)
 
         if (input & UINT32_C(0x40000)) {
             _flag_a = (result & UINT32_C(0xFF00)) << 8;
-            _flag_b = UINT32_C(0x00100000);
+            _flag_b = _flag_a;
             _cf = 0U;
             _flag_k = FK_NARROW(FK_TEST, 16);
         } else {
@@ -8098,10 +8098,6 @@ void sub_00419BD6(void)
                     {
                         const uint32_t word = MEM32((uint32_t)address);
                         if (word != 0U) {
-                            _flag_a = word;
-                            _flag_b = 0U;
-                            _cf = 0U;
-                            _flag_k = FK_CMP;
                             break;
                         }
                     }
@@ -8118,6 +8114,12 @@ void sub_00419BD6(void)
         }
     }
 
+    if (result == 0U && stack_range(entry_esp, 12U)) {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
     g_eax = result;
     g_esi = saved_esi;
     mach_leave();
