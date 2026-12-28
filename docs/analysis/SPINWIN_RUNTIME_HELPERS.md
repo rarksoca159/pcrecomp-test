@@ -1843,3 +1843,172 @@ stack cleanup. Allocator tests cover page indices on both sides of a
 32-record region boundary, the 0x40 metadata flag, backing-address lookup,
 missing allocation flags, invalid region pointers, out-of-range indices,
 error-category updates, and cdecl stack behavior.
+
+
+## CRT string, locale, error-map, and exception helpers: sub_0041A7B2–sub_0041B397
+
+296. **sub_0041A7B2 — extended-float conversion error continuation.**
+     Stores internal error category 0x16 and saved error context, then
+     joins the shared failure epilogue. It remains lifted because it uses
+     the preceding routine's saved EBX/EBP frame.
+
+297. **sub_0041A9EC — extended-float failure continuation.** Sets EAX to
+     -1 and jumps to the common register-restoring exit at 0x0041AA0A.
+     It remains lifted as part of the same active conversion frame.
+
+298. **sub_0041AA0A — extended-float shared epilogue.** Restores EDI, ESI,
+     EBX and EBP, then returns. It remains lifted as a shared epilogue.
+
+299. **sub_0041AA2F — C++ exception filter.** Recognizes the Microsoft C++
+     exception record signature and version marker, routes recognized
+     records to the C++ cleanup handler, and otherwise consults the
+     registered user filter stored at 0x009189B8. It remains lifted because
+     it dispatches indirect exception callbacks.
+
+300. **sub_0041AA75 — install the C++ exception filter.** Registers
+     sub_0041AA2F through the runtime callback at 0x0041D048 and stores
+     the returned registration value at 0x009189B8. It remains lifted.
+
+301. **sub_0041AA86 — remove the registered exception filter.** Passes the
+     saved registration value at 0x009189B8 to the runtime callback at
+     0x0041D048. It remains lifted as an indirect runtime wrapper.
+
+302. **sub_0041AA93 — external runtime predicate wrapper.** Calls the
+     callback stored at 0x0041D044 with the original arguments and a
+     constant enable flag, then converts the callback result to a
+     one/zero result. It remains lifted because the callback is runtime
+     supplied.
+
+303. **sub_0041AAAF — alternate external runtime predicate wrapper.**
+     Performs the corresponding call through 0x0041D080 and converts its
+     result to a one/zero value. It remains lifted.
+
+304. **sub_0041AACB — single-argument runtime predicate wrapper.**
+     Calls the callback stored at 0x0041D040 with the supplied argument
+     and converts the result into a one/zero value. It remains lifted.
+
+305. **sub_0041AAF0 — CRT strcmp helper.** Compares two NUL-terminated
+     byte strings using unsigned-byte ordering, returning -1, 0 or 1.
+     This now has readable HLE and tests for equal strings, both mismatch
+     directions, high-bit bytes, prefix ordering, unaligned addresses,
+     invalid guest ranges, register preservation and cdecl stack balance.
+
+306. **sub_0041AB74 — CRT exception-reporting path.** Calls the runtime
+     error reporter with category 0x0A, sends error 0x16 through the
+     exception/message helper, invokes the follow-up callback with value
+     3, and returns zero. It remains lifted because helper calls coordinate
+     exception state.
+
+307. **sub_0041AB8B — report-path return continuation.** Returns zero at
+     the end of the preceding error-reporting wrapper. It remains lifted
+     as its parent routine's continuation.
+
+308. **sub_0041AB8E — character-class mask wrapper.** Invokes
+     sub_0041AB9F for the supplied character with byte mask 4 and no
+     locale-word fallback mask. It remains lifted as a small wrapper.
+
+309. **sub_0041AB9F — CRT locale character-class predicate.** Tests the
+     byte classification table at 0x00918B21 and, when the caller requests
+     fallback, the corresponding WORD table at 0x00424FC6. It returns
+     one for a matching mask and zero otherwise. This now has readable
+     HLE and tests for byte-table matches, locale fallback, misses and
+     disabled fallback.
+
+310. **sub_0041ABD0 — CRT exception/unwind coordinator.** Sets up the
+     runtime exception state, runs the registered callback and walks
+     cleanup records, invoking indirect callbacks for resources that need
+     release. It remains lifted because callback-driven traversal modifies
+     shared exception state.
+
+311. **sub_0041AD69 — CRT exception disposition dispatcher.** Resets the
+     disposition flag and tail-dispatches the registered handler selected
+     by status values -2 and -3, or returns the saved runtime handler for
+     status -4. It remains lifted due to its indirect tail calls.
+
+312. **sub_0041ADB3 — CRT internal error-code mapper.** Maps input codes
+     0x3A4, 0x3A8, 0x3B5 and 0x3B6 to 0x411, 0x804, 0x412 and 0x404,
+     respectively, and returns zero for other inputs. This now has
+     readable HLE and tests for all four mappings and unmatched values.
+
+313. **sub_0041ADE6 — CRT locale/exception-state reset.** Clears 0x101
+     bytes beginning at 0x00918B20, resets state words at 0x00918A0C,
+     0x00918A10–0x00918A1C and 0x00918C24, and preserves EDI. This now
+     has readable HLE with exact-range, state-reset, register and stack
+     tests.
+
+314. **sub_0041AE0F — CRT exception-dispatch coordinator.** Uses the
+     current exception state and indirect runtime callbacks to enter
+     sub_0041B13E or sub_0041B287 and complete the selected cleanup path.
+     It remains lifted because it coordinates nested exception frames and
+     callback results.
+
+315. **sub_0041AF94 — one-time CRT cleanup initializer.** When the global
+     initialization flag at 0x00919D84 is clear, calls sub_0041ABD0 with
+     status -3 and then marks initialization complete. It remains lifted
+     as a wrapper around the exception cleanup state machine.
+
+316. **sub_0041AFB0 — runtime callback registration and teardown.** Uses
+     indirect callbacks to register the runtime's three function entries,
+     save their handles, invoke initialization/cleanup callbacks, and
+     clear global state. It remains lifted because callback addresses and
+     handles are runtime-provided.
+
+317. **sub_0041B040 — CRT strncpy helper.** Copies at most the supplied
+     count of bytes from the source; after encountering NUL, fills the
+     remainder of the destination count with zero bytes. It returns the
+     original destination pointer. This now has readable HLE and tests
+     for padding, exact-count copies, zero-count handling, invalid source
+     bounds, callee-saved registers and cdecl stack cleanup.
+
+318. **sub_0041B13E — CRT exception-frame setup and filter dispatch.**
+     Installs an SEH registration record, initializes exception
+     disposition state, and calls runtime filter/unwind callbacks for the
+     selected case. It remains lifted because FS:[0], stack-local frame
+     state and callback return values are interdependent.
+
+319. **sub_0041B237 — exception-handler success return block.** Returns
+     one to the surrounding exception-frame logic. It remains lifted as
+     a split continuation of the registered handler path.
+
+320. **sub_0041B23B — exception-frame unwind continuation.** Restores
+     the saved local stack pointer, resets the active unwind state and
+     enters the common cleanup/return path. It remains lifted.
+
+321. **sub_0041B242 — exception cleanup callback block.** Calls the
+     runtime's record cleanup callback with the active exception frame,
+     and invokes the secondary handler when the callback reports success.
+     It remains lifted because callback argument state is shared.
+
+322. **sub_0041B273 — exception cleanup failure return.** Sets EAX to zero
+     before entering the common SEH epilogue. It remains lifted as a
+     shared return block.
+
+323. **sub_0041B275 — SEH common epilogue.** Restores FS:[0], EDI, ESI,
+     EBX and EBP and returns through the owning exception frame. It
+     remains lifted.
+
+324. **sub_0041B287 — second CRT exception/unwind coordinator.** Installs
+     a second SEH record and dispatches runtime filter, cleanup and
+     deallocation callbacks while updating exception state at 0x009189D0.
+     It remains lifted because nested callback outcomes control the
+     unwind sequence.
+
+325. **sub_0041B397 — exception cleanup success return block.** Returns
+     one at the end of the preceding exception cleanup path. It remains
+     lifted as a shared continuation.
+
+For this batch, five entries now have readable HLE replacements:
+sub_0041AAF0, sub_0041AB9F, sub_0041ADB3, sub_0041ADE6 and
+sub_0041B040. The other twenty-five remain instruction-lifted, including
+shared extended-float epilogues, SEH exception handlers, runtime callback
+wrappers and nested cleanup continuations.
+
+## CRT string, locale and state-helper tests
+
+The new tests cover unsigned-byte string ordering, equal strings, prefix
+ordering, unaligned inputs and invalid bounds; primary and fallback locale
+classification masks; known internal error-code translations; exact
+classification-table reset boundaries and exception-state globals; and
+bounded strncpy behavior with NUL padding, exact-count copies, zero
+count, invalid source ranges, callee-saved registers and cdecl stack
+balance.

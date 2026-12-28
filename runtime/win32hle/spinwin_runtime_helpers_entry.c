@@ -7433,3 +7433,221 @@ void sub_0041A6C2(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* sub_0041AAF0: compare two NUL-terminated strings as unsigned bytes. */
+void sub_0041AAF0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U, left = 0U, right = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041AAF0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        left = MEM32(entry_esp + 4U);
+        right = MEM32(entry_esp + 8U);
+        for (;;) {
+            if (!stack_range(left, 1U) || !stack_range(right, 1U)) {
+                result = 0U;
+                _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+                break;
+            }
+            const uint32_t left_byte = MEM8(left);
+            const uint32_t right_byte = MEM8(right);
+            _flag_a = left_byte << 24;
+            _flag_b = right_byte << 24;
+            _cf = (uint32_t)(left_byte < right_byte);
+            _flag_k = FK_NARROW(FK_CMP, 24);
+            if (left_byte != right_byte) {
+                result = (left_byte < right_byte) ? UINT32_MAX : 1U;
+                break;
+            }
+            if (left_byte == 0U) {
+                result = 0U;
+                _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+                break;
+            }
+            ++left;
+            ++right;
+        }
+    }
+    g_edx = left;
+    g_ecx = right;
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041AB9F: CRT _isctype-style lookup over the byte and locale tables. */
+void sub_0041AB9F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041AB9F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t character = MEM8(entry_esp + 4U);
+        const uint32_t fallback_mask = MEM32(entry_esp + 8U);
+        const uint32_t byte_mask = MEM8(entry_esp + 12U);
+        const uint32_t ctype_address = UINT32_C(0x00918B21) + character;
+        const uint32_t locale_address = UINT32_C(0x00424FC6) + character * 2U;
+
+        g_ecx = (g_ecx & UINT32_C(0xFFFFFF00)) | byte_mask;
+        g_eax = character;
+        if (stack_range(ctype_address, 1U)) {
+            const uint32_t ctype_bits = MEM8(ctype_address);
+            _flag_a = ctype_bits << 24;
+            _flag_b = byte_mask << 24;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+            if ((ctype_bits & byte_mask) != 0U) {
+                result = 1U;
+            } else if (fallback_mask != 0U && stack_range(locale_address, 2U)) {
+                const uint32_t locale_bits = MEM16(locale_address);
+                result = ((locale_bits & fallback_mask) != 0U) ? 1U : 0U;
+                _flag_a = result; _flag_b = result; _cf = 0U; _flag_k = FK_TEST;
+            } else {
+                result = 0U;
+                _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+            }
+        }
+    }
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041ADB3: map four CRT error constants to their internal values. */
+void sub_0041ADB3(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041ADB3));
+    mach_enter();
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t input = MEM32(entry_esp + 4U);
+        uint32_t adjusted = input - UINT32_C(0x3A4);
+        _flag_a = adjusted; _flag_b = 0U; _cf = 0U; _flag_k = FK_CMP;
+        if (adjusted == 0U) {
+            result = UINT32_C(0x411);
+        } else {
+            adjusted -= 4U;
+            _flag_a = adjusted;
+            if (adjusted == 0U) {
+                result = UINT32_C(0x804);
+            } else {
+                adjusted -= UINT32_C(0xD);
+                _flag_a = adjusted;
+                if (adjusted == 0U) {
+                    result = UINT32_C(0x412);
+                } else {
+                    adjusted -= 1U;
+                    _flag_a = adjusted;
+                    if (adjusted == 0U) result = UINT32_C(0x404);
+                    else {
+                        result = 0U;
+                        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+                    }
+                }
+            }
+        }
+    }
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041ADE6: reset the CRT byte-classification table and state globals. */
+void sub_0041ADE6(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041ADE6));
+    mach_enter();
+    if (stack_range(UINT32_C(0x00918B20), 0x101U))
+        memset(hle_ptr(UINT32_C(0x00918B20)), 0, 0x101U);
+    if (stack_range(UINT32_C(0x00918A0C), 4U))
+        MEM32(UINT32_C(0x00918A0C)) = 0U;
+    if (stack_range(UINT32_C(0x00918A10), 12U))
+        memset(hle_ptr(UINT32_C(0x00918A10)), 0, 12U);
+    if (stack_range(UINT32_C(0x00918A1C), 4U))
+        MEM32(UINT32_C(0x00918A1C)) = 0U;
+    if (stack_range(UINT32_C(0x00918C24), 4U))
+        MEM32(UINT32_C(0x00918C24)) = 0U;
+    g_eax = 0U;
+    g_ecx = 0U;
+    g_edi = saved_edi;
+    _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B040: bounded strncpy, including NUL padding when source ends early. */
+void sub_0041B040(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041B040));
+    mach_enter();
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t destination = MEM32(entry_esp + 4U);
+        const uint32_t source = MEM32(entry_esp + 8U);
+        const uint32_t count = MEM32(entry_esp + 12U);
+        if (count == 0U) {
+            result = destination;
+            _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+        } else if (stack_range(destination, count)) {
+            uint32_t copied = 0U;
+            int terminated = 0;
+            for (; copied < count; ++copied) {
+                const uint64_t address = (uint64_t)source + copied;
+                if (address > UINT32_MAX || !stack_range((uint32_t)address, 1U)) {
+                    terminated = -1;
+                    break;
+                }
+                if (MEM8((uint32_t)address) == 0U) {
+                    terminated = 1;
+                    break;
+                }
+            }
+            if (terminated >= 0) {
+                for (uint32_t i = 0U; i < copied; ++i)
+                    MEM8(destination + i) = MEM8(source + i);
+                if (terminated == 1) {
+                    for (uint32_t i = copied; i < count; ++i)
+                        MEM8(destination + i) = 0U;
+                }
+                g_ecx = 0U;
+                g_esi = source + copied + (terminated == 1 ? 1U : 0U);
+                g_edi = destination + count;
+                result = destination;
+                _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+            }
+        }
+    }
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}

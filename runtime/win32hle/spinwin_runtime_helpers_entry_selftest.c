@@ -41,6 +41,11 @@ void sub_00419FD0(void);
 void sub_00419FE0(void);
 void sub_0041A29E(void);
 void sub_0041A6C2(void);
+void sub_0041AAF0(void);
+void sub_0041AB9F(void);
+void sub_0041ADB3(void);
+void sub_0041ADE6(void);
+void sub_0041B040(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -2538,6 +2543,7 @@ static void test_crt_runtime_key_lookup(void);
 static void test_crt_status_flag_converters(void);
 static void test_crt_three_dword_memory_helpers(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
+static void test_crt_string_locale_and_state_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
@@ -2598,6 +2604,7 @@ int main(void)
     test_crt_status_flag_converters();
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
+    test_crt_string_locale_and_state_helpers();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -4884,4 +4891,239 @@ static void test_crt_string_copy_and_allocator_page_helpers(void)
     g_edi = saved_edi;
     g_ebx = saved_ebx;
     g_esi = saved_esi;
+}
+
+
+static void test_crt_string_locale_and_state_helpers(void)
+{
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+
+    {
+        const uint32_t left = UINT32_C(0x00921401);
+        const uint32_t right = UINT32_C(0x00921503);
+        memcpy(guest_ptr(left), "same", 5U);
+        memcpy(guest_ptr(right), "same", 5U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, left);
+        write_u32(STACK_VA + 8U, right);
+        g_ebx = UINT32_C(0x13579BDF);
+        g_esi = UINT32_C(0x2468ACE0);
+        g_edi = UINT32_C(0x10293847);
+        sub_0041AAF0();
+        check("0x41AAF0 returns zero for equal unaligned strings",
+              g_eax == 0U && g_esp == STACK_VA + 4U);
+        check("0x41AAF0 preserves callee-saved registers",
+              g_ebx == UINT32_C(0x13579BDF) &&
+              g_esi == UINT32_C(0x2468ACE0) &&
+              g_edi == UINT32_C(0x10293847));
+
+        memcpy(guest_ptr(left), "alpha", 6U);
+        memcpy(guest_ptr(right), "bravo", 6U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, left); write_u32(STACK_VA + 8U, right);
+        sub_0041AAF0();
+        check("0x41AAF0 returns negative one when the left byte sorts first",
+              g_eax == UINT32_MAX);
+
+        memcpy(guest_ptr(left), "zulu", 5U);
+        memcpy(guest_ptr(right), "able", 5U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, left); write_u32(STACK_VA + 8U, right);
+        sub_0041AAF0();
+        check("0x41AAF0 returns positive one when the left byte sorts last",
+              g_eax == 1U);
+
+        guest_ptr(left)[0] = 0x80U; guest_ptr(left)[1] = 0U;
+        guest_ptr(right)[0] = 0x7FU; guest_ptr(right)[1] = 0U;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, left); write_u32(STACK_VA + 8U, right);
+        sub_0041AAF0();
+        check("0x41AAF0 compares high-bit bytes as unsigned characters",
+              g_eax == 1U);
+
+        memcpy(guest_ptr(left), "a", 2U);
+        memcpy(guest_ptr(right), "ab", 3U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, left); write_u32(STACK_VA + 8U, right);
+        sub_0041AAF0();
+        check("0x41AAF0 orders a string prefix before its longer extension",
+              g_eax == UINT32_MAX);
+
+        const uint32_t edge = GUEST_BASE + GUEST_BYTES - 1U;
+        guest_ptr(edge)[0] = 'Q'; guest_ptr(right)[0] = 'Q'; guest_ptr(right)[1] = 0U;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, edge); write_u32(STACK_VA + 8U, right);
+        sub_0041AAF0();
+        check("0x41AAF0 safely rejects a string that runs beyond guest memory",
+              g_eax == 0U && g_esp == STACK_VA + 4U);
+    }
+
+    {
+        const uint32_t byte_table = UINT32_C(0x00918B21);
+        const uint32_t locale_table = UINT32_C(0x00424FC6);
+        const uint32_t char_a = (uint32_t)'A';
+        const uint32_t char_b = UINT32_C(0xC1);
+        const uint8_t old_a = MEM8(byte_table + char_a);
+        const uint8_t old_b = MEM8(byte_table + char_b);
+        const uint16_t old_locale_b = MEM16(locale_table + char_b * 2U);
+        MEM8(byte_table + char_a) = 0x04U;
+        MEM8(byte_table + char_b) = 0U;
+        write_u16(locale_table + char_b * 2U, 0x0200U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, char_a); write_u32(STACK_VA + 8U, 0U);
+        write_u32(STACK_VA + 12U, 0x04U);
+        sub_0041AB9F();
+        check("0x41AB9F recognizes a byte-table classification bit",
+              g_eax == 1U && g_esp == STACK_VA + 4U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, char_b); write_u32(STACK_VA + 8U, 0x0200U);
+        write_u32(STACK_VA + 12U, 0x01U);
+        sub_0041AB9F();
+        check("0x41AB9F uses the locale-word fallback when requested",
+              g_eax == 1U && g_esp == STACK_VA + 4U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, char_b); write_u32(STACK_VA + 8U, 0x0400U);
+        write_u32(STACK_VA + 12U, 0x01U);
+        sub_0041AB9F();
+        check("0x41AB9F returns zero when neither classification mask matches",
+              g_eax == 0U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, char_b); write_u32(STACK_VA + 8U, 0U);
+        write_u32(STACK_VA + 12U, 0x01U);
+        sub_0041AB9F();
+        check("0x41AB9F skips the locale fallback when its mask is zero",
+              g_eax == 0U);
+
+        MEM8(byte_table + char_a) = old_a;
+        MEM8(byte_table + char_b) = old_b;
+        write_u16(locale_table + char_b * 2U, old_locale_b);
+    }
+
+    {
+        static const struct { uint32_t input, expected; } cases[] = {
+            {UINT32_C(0x3A4), UINT32_C(0x411)},
+            {UINT32_C(0x3A8), UINT32_C(0x804)},
+            {UINT32_C(0x3B5), UINT32_C(0x412)},
+            {UINT32_C(0x3B6), UINT32_C(0x404)},
+            {UINT32_C(0x3A5), 0U},
+            {UINT32_C(0xFFFFFFFF), 0U}
+        };
+        for (size_t i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+            prepare_stack();
+            write_u32(STACK_VA + 4U, cases[i].input);
+            sub_0041ADB3();
+            check("0x41ADB3 maps known CRT codes and defaults others to zero",
+                  g_eax == cases[i].expected && g_esp == STACK_VA + 4U);
+        }
+    }
+
+    {
+        const uint32_t ctype = UINT32_C(0x00918B20);
+        const uint32_t old_a = MEM32(UINT32_C(0x00918A0C));
+        const uint32_t old_b = MEM32(UINT32_C(0x00918A10));
+        const uint32_t old_c = MEM32(UINT32_C(0x00918A14));
+        const uint32_t old_d = MEM32(UINT32_C(0x00918A18));
+        const uint32_t old_e = MEM32(UINT32_C(0x00918A1C));
+        const uint32_t old_f = MEM32(UINT32_C(0x00918C24));
+        uint8_t saved_table[259];
+        memcpy(saved_table, guest_ptr(ctype), sizeof saved_table);
+        memset(guest_ptr(ctype), 0xA5, sizeof saved_table);
+        write_u32(UINT32_C(0x00918A0C), UINT32_C(0x11111111));
+        write_u32(UINT32_C(0x00918A10), UINT32_C(0x22222222));
+        write_u32(UINT32_C(0x00918A14), UINT32_C(0x33333333));
+        write_u32(UINT32_C(0x00918A18), UINT32_C(0x44444444));
+        write_u32(UINT32_C(0x00918A1C), UINT32_C(0x55555555));
+        write_u32(UINT32_C(0x00918C24), UINT32_C(0x66666666));
+        prepare_stack();
+        g_edi = UINT32_C(0xAABBCCDD);
+        sub_0041ADE6();
+        int zero_table = 1;
+        for (size_t i = 0U; i < 0x101U; ++i)
+            if (guest_ptr(ctype)[i] != 0U) zero_table = 0;
+        check("0x41ADE6 clears all 0x101 classification-table bytes",
+              zero_table && guest_ptr(ctype + 0x101U)[0] == 0xA5U);
+        check("0x41ADE6 resets exception and locale state globals",
+              MEM32(UINT32_C(0x00918A0C)) == 0U &&
+              MEM32(UINT32_C(0x00918A10)) == 0U &&
+              MEM32(UINT32_C(0x00918A14)) == 0U &&
+              MEM32(UINT32_C(0x00918A18)) == 0U &&
+              MEM32(UINT32_C(0x00918A1C)) == 0U &&
+              MEM32(UINT32_C(0x00918C24)) == 0U);
+        check("0x41ADE6 preserves EDI and returns with cdecl stack balance",
+              g_edi == UINT32_C(0xAABBCCDD) &&
+              g_eax == 0U && g_ecx == 0U && g_esp == STACK_VA + 4U);
+        memcpy(guest_ptr(ctype), saved_table, sizeof saved_table);
+        write_u32(UINT32_C(0x00918A0C), old_a);
+        write_u32(UINT32_C(0x00918A10), old_b);
+        write_u32(UINT32_C(0x00918A14), old_c);
+        write_u32(UINT32_C(0x00918A18), old_d);
+        write_u32(UINT32_C(0x00918A1C), old_e);
+        write_u32(UINT32_C(0x00918C24), old_f);
+    }
+
+    {
+        const uint32_t destination = UINT32_C(0x00921603);
+        const uint32_t source = UINT32_C(0x00921701);
+        static const uint8_t expected[8] = {'c','a','t',0,0,0,0,0};
+        memcpy(guest_ptr(source), "cat", 4U);
+        memset(guest_ptr(destination - 1U), 0xCC, 10U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        write_u32(STACK_VA + 12U, 8U);
+        g_ebx = UINT32_C(0x11112222);
+        g_esi = UINT32_C(0x33334444);
+        g_edi = UINT32_C(0x55556666);
+        sub_0041B040();
+        check("0x41B040 copies a short string and zero-pads the remaining count",
+              g_eax == destination &&
+              memcmp(guest_ptr(destination), expected, sizeof expected) == 0 &&
+              guest_ptr(destination - 1U)[0] == 0xCCU &&
+              guest_ptr(destination + 8U)[0] == 0xCCU);
+        check("0x41B040 preserves nonvolatile registers and cdecl stack",
+              g_ebx == UINT32_C(0x11112222) &&
+              g_esi == UINT32_C(0x33334444) &&
+              g_edi == UINT32_C(0x55556666) &&
+              g_esp == STACK_VA + 4U);
+
+        memcpy(guest_ptr(source), "ABCDEFGH", 8U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, source);
+        write_u32(STACK_VA + 12U, 8U);
+        sub_0041B040();
+        check("0x41B040 copies exactly count bytes when no NUL occurs",
+              g_eax == destination &&
+              memcmp(guest_ptr(destination), "ABCDEFGH", 8U) == 0);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, UINT32_MAX);
+        write_u32(STACK_VA + 8U, UINT32_MAX);
+        write_u32(STACK_VA + 12U, 0U);
+        sub_0041B040();
+        check("0x41B040 returns the destination without touching memory for count zero",
+              g_eax == UINT32_MAX && g_esp == STACK_VA + 4U);
+
+        const uint32_t edge = GUEST_BASE + GUEST_BYTES - 2U;
+        guest_ptr(edge)[0] = 'X'; guest_ptr(edge)[1] = 'Y';
+        memset(guest_ptr(destination), 0xCC, 4U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, destination);
+        write_u32(STACK_VA + 8U, edge);
+        write_u32(STACK_VA + 12U, 4U);
+        sub_0041B040();
+        check("0x41B040 rejects a source range that leaves guest memory",
+              g_eax == 0U &&
+              memcmp(guest_ptr(destination), (uint8_t[4]){0xCC,0xCC,0xCC,0xCC}, 4U) == 0);
+    }
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
 }
