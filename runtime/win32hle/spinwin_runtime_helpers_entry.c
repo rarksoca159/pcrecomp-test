@@ -4568,6 +4568,8 @@ void sub_004163BA(void);
 void sub_00416416(void);
 void sub_004165F7(void);
 void sub_00416680(void);
+void sub_00416ACE(void);
+void sub_00416BFE(void);
 void sub_004169E5(void);
 void sub_00416C7D(void);
 void sub_00416E5F(void);
@@ -6790,6 +6792,81 @@ void sub_00416680(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/*
+ * sub_00416ACE: finish the CRT scope-table walk and leave its SEH frame.
+ * This is entered with the parent sub_00416A42 frame still active.
+ */
+void sub_00416ACE(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t object = g_ebx;
+    const uint32_t scope_index = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416ACE));
+    mach_enter();
+
+    if (frame_ebp >= 0x10U && frame_ebp <= UINT32_MAX - 8U &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(frame_ebp - 0x10U, 4U) &&
+        stack_range(frame_ebp, 8U) &&
+        stack_range(FS_BASE, 4U)) {
+        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+        const uint64_t object_field64 = (uint64_t)object + 8U;
+
+        if (object_field64 <= UINT32_MAX &&
+            stack_range((uint32_t)object_field64, 4U)) {
+            MEM32((uint32_t)object_field64) = scope_index;
+        }
+
+        g_ecx = previous_fs;
+        MEM32(FS_BASE) = previous_fs;
+        g_edi = MEM32(entry_esp);
+        g_esi = MEM32(entry_esp + 4U);
+        g_ebx = MEM32(entry_esp + 8U);
+        g_ebp = MEM32(frame_ebp);
+        g_esp = frame_ebp + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00416BFE: shared SEH-frame epilogue for sub_00416B71.
+ * EAX already contains the handler result on entry and is preserved.
+ */
+void sub_00416BFE(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416BFE));
+    mach_enter();
+
+    if (frame_ebp >= 0x10U && frame_ebp <= UINT32_MAX - 8U &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(frame_ebp - 0x10U, 4U) &&
+        stack_range(frame_ebp, 8U) &&
+        stack_range(FS_BASE, 4U)) {
+        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+
+        g_ecx = previous_fs;
+        MEM32(FS_BASE) = previous_fs;
+        g_edi = MEM32(entry_esp);
+        g_esi = MEM32(entry_esp + 4U);
+        g_ebx = MEM32(entry_esp + 8U);
+        g_ebp = MEM32(frame_ebp);
+        g_esp = frame_ebp + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
 
 /*
  * sub_004169E5: test whether a thrown object's catchable type is compatible

@@ -21,6 +21,8 @@ void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
 void sub_00416ED2(void);
+void sub_00416ACE(void);
+void sub_00416BFE(void);
 void sub_00417635(void);
 void sub_0041765B(void);
 void sub_00417680(void);
@@ -2920,6 +2922,106 @@ static void test_crt_parser_shared_epilogue(void)
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }
 
+
+static void test_crt_exception_shared_epilogues(void)
+{
+    const uint32_t saved_eax = g_eax;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx;
+    const uint32_t saved_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_fs_base = g_fs_base;
+    const uint32_t fs_head = UINT32_C(0x00927F00);
+
+    /* 0x416ACE stores the final scope index before restoring the parent SEH frame. */
+    {
+        const uint32_t frame = UINT32_C(0x00928080);
+        const uint32_t object = UINT32_C(0x00928100);
+        const uint32_t entry_esp = frame - 0x28U;
+        const uint32_t previous_fs = UINT32_C(0x00922010);
+        const uint32_t saved_edi = UINT32_C(0x11112222);
+        const uint32_t saved_esi = UINT32_C(0x33334444);
+        const uint32_t saved_ebx = UINT32_C(0x55556666);
+        const uint32_t caller_ebp = UINT32_C(0x00928200);
+        const uint32_t scope_index = UINT32_C(0x00000007);
+        const uint32_t return_value = UINT32_C(0xA1B2C3D4);
+
+        g_fs_base = fs_head;
+        write_u32(fs_head, UINT32_C(0x00922020));
+        write_u32(frame - 0x10U, previous_fs);
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x00401234));
+        write_u32(entry_esp, saved_edi);
+        write_u32(entry_esp + 4U, saved_esi);
+        write_u32(entry_esp + 8U, saved_ebx);
+        write_u32(object + 8U, UINT32_C(0xDEADBEEF));
+
+        g_ebp = frame;
+        g_esp = entry_esp;
+        g_ebx = object;
+        g_esi = scope_index;
+        g_eax = return_value;
+        sub_00416ACE();
+
+        check("CRT scope-walk epilogue writes the completed scope index and restores FS:[0]",
+              MEM32(object + 8U) == scope_index &&
+              MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+        check("CRT scope-walk epilogue restores EDI/ESI/EBX and preserves EAX",
+              g_edi == saved_edi && g_esi == saved_esi &&
+              g_ebx == saved_ebx && g_eax == return_value);
+        check("CRT scope-walk epilogue performs LEAVE/RET frame and stack restoration",
+              g_ebp == caller_ebp && g_esp == frame + 8U);
+    }
+
+    /* 0x416BFE is the common cleanup tail after the exception-handler result is loaded. */
+    {
+        const uint32_t frame = UINT32_C(0x00928480);
+        const uint32_t entry_esp = frame - 0x38U;
+        const uint32_t previous_fs = UINT32_C(0x00922030);
+        const uint32_t saved_edi = UINT32_C(0x77778888);
+        const uint32_t saved_esi = UINT32_C(0x9999AAAA);
+        const uint32_t saved_ebx = UINT32_C(0xBBBBCCCC);
+        const uint32_t caller_ebp = UINT32_C(0x00928600);
+        const uint32_t return_value = UINT32_C(0x0BADF00D);
+
+        g_fs_base = fs_head;
+        write_u32(fs_head, UINT32_C(0x00922040));
+        write_u32(frame - 0x10U, previous_fs);
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x00405678));
+        write_u32(entry_esp, saved_edi);
+        write_u32(entry_esp + 4U, saved_esi);
+        write_u32(entry_esp + 8U, saved_ebx);
+
+        g_ebp = frame;
+        g_esp = entry_esp;
+        g_eax = return_value;
+        sub_00416BFE();
+
+        check("CRT exception cleanup epilogue restores the previous FS exception-chain link",
+              MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+        check("CRT exception cleanup epilogue restores nonvolatile registers and preserves EAX",
+              g_edi == saved_edi && g_esi == saved_esi &&
+              g_ebx == saved_ebx && g_eax == return_value);
+        check("CRT exception cleanup epilogue restores the caller frame and cdecl return stack",
+              g_ebp == caller_ebp && g_esp == frame + 8U);
+    }
+
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esp = saved_esp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_fs_base = saved_fs_base;
+}
+
+
 static void test_crt_stream_flush_character(void)
 {
     const uint32_t stream = UINT32_C(0x00923B00);
@@ -3137,6 +3239,7 @@ int main(void)
     test_crt_formatter_shared_epilogue();
     test_crt_stream_table_close_wrapper();
     test_crt_parser_shared_epilogue();
+    test_crt_exception_shared_epilogues();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
     test_crt_variadic_argument_readers();

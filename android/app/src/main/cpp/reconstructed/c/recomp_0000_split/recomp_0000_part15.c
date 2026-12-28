@@ -525,27 +525,7 @@ L_00416ACE:
 
 }
 
-void sub_00416ACE(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00416ACEu);
-
-L_00416ACE:
-    MEM32(ebx + 0x8) = esi; /* 0x00416ACE: mov dword ptr [ebx + 8], esi */
-    ecx = MEM32(ebp + (-0x10)); /* 0x00416AD1: mov ecx, dword ptr [ebp - 0x10] */
-    MEM32(FS_BASE + (0)) = ecx; /* 0x00416AD4: mov dword ptr fs:[0], ecx */
-    edi = POP32_VAL(esp); /* 0x00416ADB: pop edi */
-    esi = POP32_VAL(esp); /* 0x00416ADC: pop esi */
-    ebx = POP32_VAL(esp); /* 0x00416ADD: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00416ADE: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00416ADF: ret  */
-
-}
-
+void sub_00416ACE(void) { /* HLE replacement */ }
 void sub_00416AE0(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -816,26 +796,7 @@ L_00416B71:
 
 }
 
-void sub_00416BFE(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00416BFEu);
-
-L_00416BFE:
-    ecx = MEM32(ebp + (-0x10)); /* 0x00416BFE: mov ecx, dword ptr [ebp - 0x10] */
-    MEM32(FS_BASE + (0)) = ecx; /* 0x00416C01: mov dword ptr fs:[0], ecx */
-    edi = POP32_VAL(esp); /* 0x00416C08: pop edi */
-    esi = POP32_VAL(esp); /* 0x00416C09: pop esi */
-    ebx = POP32_VAL(esp); /* 0x00416C0A: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00416C0B: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00416C0C: ret  */
-
-}
-
+void sub_00416BFE(void) { /* HLE replacement */ }
 void sub_00416C0D(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */

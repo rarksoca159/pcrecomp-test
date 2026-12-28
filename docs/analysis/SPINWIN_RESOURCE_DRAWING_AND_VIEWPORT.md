@@ -768,3 +768,44 @@ shared parser epilogue's preserved EAX, restored callee-saved registers,
 caller EBP, and final stack position. The previous synthetic formatter
 epilogue test now restores its original guest CPU state so later tests remain
 independent.
+
+# Manifest continuation: entries 596–610
+
+## CRT C++ exception matching and SEH cleanup
+
+- `sub_00416796` validates the MSVC C++ exception code and metadata, then
+  walks the catchable-type and handler tables. Its shared-frame loop, nested
+  handler calls, and indirect fallback dispatch remain lifted.
+- `sub_00416866` and `sub_004168EF` are continuation entries inside that
+  catchable-type scan. They inherit the parent frame and remain lifted.
+- `sub_0041693D` performs the alternate catch/SEH path through the runtime
+  region and handler helpers. Its state and stack dependencies remain lifted.
+- `sub_004169E5` is the existing readable catchable-type matcher. It compares
+  TypeDescriptor pointers or decorated names and applies the catch/reference
+  attribute rules; the existing regression tests cover those cases.
+- `sub_00416A42`, `sub_00416A74`, `sub_00416AB3`, and
+  `sub_00416AC3` walk the active exception scope table using the inherited
+  SEH frame and callback state. They remain lifted rather than being split
+  into independent functions.
+- `sub_00416AA9` is a frame-relative wrapper around
+  `sub_00416AE0`. The latter checks the active exception record and can enter
+  the global indirect exception callback path, so both entries remain lifted.
+- `sub_00416ACE` is the scope-walk epilogue. It writes the final scope index
+  to the dispatcher record, restores the prior `FS:[0]` registration,
+  restores EDI/ESI/EBX and the caller frame, and returns with EAX unchanged.
+  It now has a readable HLE implementation and direct regression coverage.
+- `sub_00416AF6` and `sub_00416B71` coordinate catch-object construction,
+  handler execution, and exception-state cleanup through several runtime
+  helpers. Their shared state and handler calls remain lifted.
+- `sub_00416BFE` is the common SEH cleanup tail for `sub_00416B71`.
+  It restores the prior `FS:[0]` link and EDI/ESI/EBX, performs
+  `LEAVE; RET`, and preserves the handler result already held in EAX.
+  It now has a readable HLE implementation and a direct regression test.
+
+## Verification
+
+The two new epilogue tests cover FS-chain restoration, stack-frame restoration,
+callee-saved register recovery, the scope-index store, preserved EAX, and
+caller stack balance. Complex exception dispatch, table traversal, and
+indirect callback paths remain on their lifted implementations.
+
