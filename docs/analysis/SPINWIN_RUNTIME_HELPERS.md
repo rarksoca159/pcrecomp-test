@@ -2129,63 +2129,72 @@ the two success leaves' EAX, register, flag and stack effects.
      normalization boundary, and the maximum 24-digit input, including
      register, flag and cdecl stack effects.
 
-342. **sub_0041B677 — locale-aware numeric-text parser.** Dispatches
-     input characters through a jump table and coordinates digit,
-     separator, sign and range handling using shared conversion state.
-     It remains lifted because its parse states share one large stack
-     frame and several conversion continuations.
+342. **sub_0041B677 — locale-aware numeric-text parser.** Owns the
+     0x5C-byte EBP frame used by parser continuation entries through
+     0x0041BAFD. It skips ASCII whitespace, dispatches states through the
+     jump table at 0x0041BB18, recognizes sign/decimal/exponent syntax,
+     accumulates classified digits in its local buffer, tracks excess
+     digits and scale state, then calls sub_0041B5B0 and writes the
+     12-byte extended result record plus the caller's end pointer. It
+     remains instruction-lifted because syntax, locale, rounding and
+     overflow/underflow paths depend on the complete frame.
 
-343. **sub_0041B6CE — numeric-parser character continuation.** Loads the
-     next source byte and dispatches it through the parser's character
-     table. It remains lifted as a shared parser state.
+343. **sub_0041B6CE — parser character-fetch continuation.** Loads
+     the next byte through EDI, advances the active source cursor and
+     jumps through the owning frame's state table. It has no independent
+     ABI.
 
-344. **sub_0041B6EB — numeric-parser digit branch.** Selects the digit
-     handling path within the active parser frame. It remains lifted as
-     a jump-table continuation.
+344. **sub_0041B6EB — nonzero decimal-digit branch.** Recognizes
+     ASCII '1' through '9', selects the digit-collection state and
+     transfers into the parent's status-dispatch path. It shares the
+     parser frame.
 
-345. **sub_0041B6FA — numeric-parser locale-character branch.** Handles
-     the parser's configured locale separator/marker case and rejoins
-     the common character loop. It remains lifted.
+345. **sub_0041B6FA — configured decimal-separator branch.**
+     Compares the current byte with the locale separator at 0x00424FB4
+     and selects the separator status when it matches. It is a shared
+     jump-table continuation.
 
-346. **sub_0041B758 — numeric-parser state continuation.** Enters a
-     jump-table-selected state and uses the parser's shared locals.
-     It remains lifted.
+346. **sub_0041B758 — syntax-state classifier.** Classifies the
+     current byte as sign, leading zero, exponent marker or another
+     syntax case; the selected path reuses the parent's digit count and
+     scale locals.
 
-347. **sub_0041B77F — numeric-parser state continuation.** Selects a
-     parser branch using the active character and accumulated numeric
-     state. It remains lifted.
+347. **sub_0041B77F — sign/exponent cursor continuation.** Rewinds
+     EDI so the owning parser can reprocess the current sign byte, then
+     transfers status 0x0B through the shared status block.
 
-348. **sub_0041B787 — numeric-parser state continuation.** Handles one
-     of the jump-table's digit/sign states within the shared parser
-     frame. It remains lifted.
+348. **sub_0041B787 — second digit-state classifier.** Rechecks
+     digit and locale-separator cases after a prior parser-state
+     transition, reusing the active EDI/EBX cursor state.
 
-349. **sub_0041B7AA — numeric-parser state continuation.** Updates the
-     parser accumulator and joins the common input loop. It remains
-     lifted.
+349. **sub_0041B7AA — zero-digit state continuation.** Copies EDX
+     into EAX and returns to the common character-fetch state without
+     creating a new call frame.
 
-350. **sub_0041B7B1 — numeric-parser state continuation.** Handles a
-     jump-table-selected input state using the parent's frame. It remains
-     lifted.
+350. **sub_0041B7B1 — locale digit-scan entry.** Saves the active
+     state local and selects either the narrow-character classifier or
+     the locale WORD-table lookup.
 
-351. **sub_0041B7B4 — numeric-parser state continuation.** Completes a
-     character-classification branch and returns to shared parser state.
-     It remains lifted.
+351. **sub_0041B7B4 — locale digit-classification selector.**
+     Chooses sub_00419A96 when the narrow classifier is active,
+     otherwise reads the character's locale table entry at 0x00424FBC.
 
-352. **sub_0041B7DB — numeric-parser state continuation.** Performs a
-     parser-specific numeric/locale decision and joins the common state
-     loop. It remains lifted.
+352. **sub_0041B7DB — classified digit decision.** Tests the
+     classifier result, enforces the 25-byte digit-buffer limit, stores
+     the unpacked digit (ASCII byte minus '0'), and updates the frame's
+     digit count.
 
-353. **sub_0041B7F8 — numeric-parser state continuation.** Handles an
-     alternate character case using the same conversion locals. It
-     remains lifted.
+353. **sub_0041B7F8 — digit-scan loop tail.** Loads the next
+     source byte, advances EDI and returns to the same locale
+     digit-classification selector using the active frame.
 
-354. **sub_0041B805 — numeric-parser state continuation.** Dispatches
-     the selected character case and rejoins the parser's shared loop.
-     It remains lifted.
+354. **sub_0041B805 — classification-mask continuation.** Copies
+     ESI into EAX and jumps back to the parser's shared state dispatcher.
 
-355. **sub_0041B80C — numeric-parser state continuation.** Begins another
-     jump-table case within the same parent conversion frame. It remains
-     lifted.
+355. **sub_0041B80C — leading-zero state setup.** Resets the
+     active scale/status locals and enters the leading-zero scan when
+     the digit buffer is still empty. It remains in the owning parser
+     frame.
 
 For manifest entries 791–805 (documentation entries 327–341), seven
 entries now have readable HLE replacements: sub_0041B44B, sub_0041B4AB,
@@ -2212,20 +2221,25 @@ success leaf is also checked for exact RET and flag preservation.
 
 ## Locale-aware numeric parser continuations: sub_0041B818–sub_0041BA1E
 
-The thirty entries below are split entry labels in the parser whose owning
-routine begins at **sub_0041B677**. That routine creates one 0x5C-byte
-EBP-local frame, keeps the input cursor and digit buffer in that frame, and
-dispatches through the locale-sensitive character-class path. The entry
-stubs in this range jump directly into that shared frame: they do not
-establish independent argument layouts or common return epilogues. For
-that reason these are documented as control-flow continuations, not
-replaced with standalone HLE functions.
+The 15 preceding manifest entries 806–820 (documentation entries
+342–356) and the 30 entries below are all labels inside the parser whose
+owning routine begins at **sub_0041B677**. That routine creates one
+0x5C-byte EBP-local frame, keeps the input cursor in EDI, the
+classification mask in ESI, the current byte in BL, and the digit
+buffer/count/scale in its locals. The labels branch into that same live
+frame: they do not establish independent argument layouts or common
+return epilogues. In particular, the leading-zero scan at 0x0041B818
+reads the parent's digit count and scale locals and advances the parent's
+EDI cursor. These labels are documented as control-flow continuations,
+not standalone HLE functions. Replacing them individually would create
+an invalid ABI and skip the full parser's locale, sign, exponent,
+precision and range logic.
 
-356. **sub_0041B818 — leading-zero scan.** When the current conversion
-     state permits it, consumes a run of ASCII zero digits, decrements
-     the parser's scale/count local for each skipped zero, and reloads
-     the next source byte. It then rejoins the locale-aware digit test
-     at 0x0041B825.
+356. **sub_0041B818 — leading-zero scan.** While the digit count
+     is zero, consumes ASCII '0' bytes, decrements the parser's scale
+     local, reloads BL from the EDI cursor and repeats. It then rejoins
+     the locale-aware digit classifier at 0x0041B825. It is a shared
+     continuation, not an independent function.
 
 357. **sub_0041B825 — locale-aware digit classification and capture.**
      Selects the active narrow-character or locale-table classification
@@ -2377,14 +2391,16 @@ replaced with standalone HLE functions.
      out-of-range conversion path. The shared epilogue writes the
      converted 12-byte result record and returns the parser status.
 
-No standalone HLE entries or self-tests were added for this batch: these
-30 labels are all subordinate parser states whose EBP locals, EDI cursor,
-ESI classification mask, and pending status are established by
-sub_0041B677. Testing or replacing them as independent cdecl functions
-would create an invalid ABI and omit the surrounding state transitions.
-The existing full-runtime CI suite continues to exercise the previously
-reconstructed helpers, while direct end-to-end tests for this numeric
-parser remain future work.
+No standalone HLE entries or isolated self-tests were added for manifest
+entries 806–850 (documentation entries 342–385). All 45 labels belong to
+the same parser state machine. The existing instruction-lifted flow
+remains the behavior-preserving implementation until an end-to-end
+replacement can cover the complete syntax and conversion contract.
+Required parser-level tests include whitespace and cursor handling,
+leading zeroes, signs, locale decimal separators, decimal/exponent
+syntax, narrow versus locale-table digit classification, 25-digit buffer
+limits, discarded excess digits, trailing-zero normalization,
+end-pointer selection, and overflow/underflow status and result records.
 
 
 ### Runtime formatter, table-management, and conversion entries: sub_0041BA28–sub_0041C538
