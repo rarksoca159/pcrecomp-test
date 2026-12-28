@@ -2071,9 +2071,10 @@ the two success leaves' EAX, register, flag and stack effects.
      It remains lifted because its locals and callback outcomes belong to
      the parent SEH frame.
 
-331. **sub_0041B44B — exception cleanup branch continuation.** Enters the
-     callback loop within the active handler frame and has no independent
-     prologue or argument contract. It remains lifted.
+331. **sub_0041B44B — exception cleanup success leaf.** Executes
+     PUSH 1 / POP EAX / RET, returning one while preserving the incoming
+     flags and all other registers. It now has readable HLE and exact
+     register, flag and stack tests.
 
 332. **sub_0041B44F — alternate cleanup-loop entry.** Shares the callback
      loop and handler locals established by the preceding SEH routine.
@@ -2117,11 +2118,16 @@ the two success leaves' EAX, register, flag and stack effects.
      the preceding word's top bit. It now has readable HLE and tests for
      cross-word carry and preserved ESI/EDI.
 
-341. **sub_0041B5B0 — multiword text-conversion core.** Initializes a
-     three-DWORD accumulator and iterates over the source text while
-     invoking the shared shift/add and character-conversion helpers. It
-     remains lifted because parser progress, carry state and output
-     formatting are coupled across the loop.
+341. **sub_0041B5B0 — multiword decimal-to-extended conversion core.**
+     Consumes 1–24 unpacked digit bytes (values 0–9), accumulates
+     value = value × 10 + digit in a 96-bit little-endian integer, then
+     shifts the significand until its leading one reaches bit 79. The
+     resulting 80-bit extended-format value is written as three DWORDs
+     with the exponent in the upper WORD at output+0x0A. The parser trims
+     trailing zeroes and does not call this helper with an all-zero value.
+     It now has readable HLE and tests for 123, an exact 16-bit
+     normalization boundary, and the maximum 24-digit input, including
+     register, flag and cdecl stack effects.
 
 342. **sub_0041B677 — locale-aware numeric-text parser.** Dispatches
      input characters through a jump table and coordinates digit,
@@ -2181,10 +2187,15 @@ the two success leaves' EAX, register, flag and stack effects.
      jump-table case within the same parent conversion frame. It remains
      lifted.
 
-For this batch, five entries now have readable HLE replacements:
-sub_0041B4AB, sub_0041B4D6, sub_0041B4F7, sub_0041B555 and
-sub_0041B583. The other twenty-five remain instruction-lifted, including
-SEH callback continuations and the frame-coupled numeric-text parser.
+For manifest entries 791–805 (documentation entries 327–341), seven
+entries now have readable HLE replacements: sub_0041B44B, sub_0041B4AB,
+sub_0041B4D6, sub_0041B4F7, sub_0041B555, sub_0041B583 and
+sub_0041B5B0. The other eight remain instruction-lifted because they are
+shared SEH continuations or depend on parent-frame callback state.
+
+Across the full 30-entry section (documentation entries 326–355), seven
+functions now have readable HLE replacements and twenty-three remain
+instruction-lifted.
 
 ## Bounded string and 96-bit arithmetic helper tests
 
@@ -2193,7 +2204,10 @@ zero-length bounds and invalid guest memory; checked 32-bit addition
 with and without carry-out; three-word addition with low-to-middle and
 middle-to-high carry propagation; full 96-bit overflow; and left/right
 one-bit shifts with inter-word bit propagation, nonvolatile-register
-preservation and cdecl stack cleanup.
+preservation and cdecl stack cleanup. The new conversion cases verify
+the normalized 80-bit representation and exponent for 123, the exact
+16-bit shift boundary at 32768, and a 24-digit all-nines value; the
+success leaf is also checked for exact RET and flag preservation.
 
 
 ## Locale-aware numeric parser continuations: sub_0041B818–sub_0041BA1E
