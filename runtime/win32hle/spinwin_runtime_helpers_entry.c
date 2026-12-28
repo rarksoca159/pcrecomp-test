@@ -8433,7 +8433,6 @@ void sub_00419FE0(void)
     RECOMP_FLAGS_OUT();
 }
 
-/* Resolve the 8-byte allocator record for a page in the 32-page region table. */
 /* sub_0041A251: initialize the shared CRT state with mode 2. */
 void sub_0041A251(void)
 {
@@ -8453,6 +8452,7 @@ void sub_0041A251(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* Resolve the 8-byte allocator record for a page in the 32-page region table. */
 static uint32_t spinwin_allocator_page_record(uint32_t page_index)
 {
     const uint64_t table_entry =
