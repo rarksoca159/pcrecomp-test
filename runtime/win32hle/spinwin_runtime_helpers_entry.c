@@ -4568,6 +4568,9 @@ void sub_004163BA(void);
 void sub_00416416(void);
 void sub_004165F7(void);
 void sub_00416680(void);
+void sub_00416EC1(void);
+void sub_00416E4C(void);
+void sub_00416C0D(void);
 void sub_00416ACE(void);
 void sub_00416BFE(void);
 void sub_004169E5(void);
@@ -6957,6 +6960,50 @@ void sub_004169E5(void)
  * three parameters, the compiler magic 0x19930520, and a zero third
  * exception-information parameter.
  */
+
+/* Validate the game's three-parameter MSVC C++ exception record. */
+static uint32_t validate_cpp_exception_record(uint32_t exception_pointers)
+{
+    if (!stack_range(exception_pointers, 4U)) {
+        return 0U;
+    }
+
+    const uint32_t record = MEM32(exception_pointers);
+    if (!stack_range(record, 0x20U)) {
+        return 0U;
+    }
+
+    return MEM32(record) == UINT32_C(0xE06D7363) &&
+           MEM32(record + 0x10U) == 3U &&
+           MEM32(record + 0x14U) == UINT32_C(0x19930520) &&
+           MEM32(record + 0x1CU) == 0U ? 1U : 0U;
+}
+
+/* sub_00416C0D: frame-relative wrapper around the exception-record validator. */
+void sub_00416C0D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416C0D));
+    mach_enter();
+
+    uint32_t exception_pointers = 0U;
+    if (frame_ebp >= 0x14U &&
+        stack_range(frame_ebp - 0x14U, 4U)) {
+        exception_pointers = MEM32(frame_ebp - 0x14U);
+    }
+
+    g_eax = validate_cpp_exception_record(exception_pointers);
+    g_ecx = exception_pointers; /* The original caller pops its argument into ECX. */
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416C7D: cdecl exception-record validation entry. */
 void sub_00416C7D(void)
 {
     const uint32_t entry_esp = g_esp;
@@ -6965,22 +7012,69 @@ void sub_00416C7D(void)
     RECOMP_ENTER(UINT32_C(0x00416C7D));
     mach_enter();
 
-    uint32_t result = 0U;
-    if (stack_range(entry_esp, 8U)) {
-        const uint32_t exception_pointers = MEM32(entry_esp + 4U);
-        if (stack_range(exception_pointers, 4U)) {
-            const uint32_t record = MEM32(exception_pointers);
-            if (stack_range(record, 0x20U) &&
-                MEM32(record) == UINT32_C(0xE06D7363) &&
-                MEM32(record + 0x10U) == 3U &&
-                MEM32(record + 0x14U) == UINT32_C(0x19930520) &&
-                MEM32(record + 0x1CU) == 0U) {
-                result = 1U;
-            }
-        }
+    const uint32_t exception_pointers =
+        stack_range(entry_esp, 8U) ? MEM32(entry_esp + 4U) : 0U;
+    g_eax = validate_cpp_exception_record(exception_pointers);
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416E4C: shared SEH cleanup epilogue for the exception dispatcher. */
+void sub_00416E4C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00416E4C));
+    mach_enter();
+
+    if (frame_ebp >= 0x10U && frame_ebp <= UINT32_MAX - 8U &&
+        stack_range(frame_ebp - 0x10U, 4U) &&
+        stack_range(frame_ebp - 4U, 4U) &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(frame_ebp, 8U) &&
+        stack_range(FS_BASE, 4U)) {
+        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+
+        g_ecx = previous_fs;
+        MEM32(FS_BASE) = previous_fs;
+        g_edi = MEM32(entry_esp);
+        g_esi = MEM32(entry_esp + 4U);
+        g_ebx = MEM32(entry_esp + 8U);
+        g_ebp = MEM32(frame_ebp);
+        g_esp = frame_ebp + 8U;
     }
 
-    g_eax = result;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416EC1: return whether the inherited frame byte at EBP+0x0C is nonzero. */
+void sub_00416EC1(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint8_t value = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NARROW(FK_CMP, 24);
+
+    RECOMP_ENTER(UINT32_C(0x00416EC1));
+    mach_enter();
+
+    if (frame_ebp <= UINT32_MAX - 0x0CU &&
+        stack_range(frame_ebp + 0x0CU, 1U)) {
+        value = MEM8(frame_ebp + 0x0CU);
+    }
+
+    _flag_a = (uint32_t)value << 24;
+    _flag_b = 0U;
+    _cf = 0U; /* Unsigned comparison against zero cannot borrow. */
+    g_eax = value != 0U ? 1U : 0U;
+
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

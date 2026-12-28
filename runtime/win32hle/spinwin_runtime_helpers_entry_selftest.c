@@ -21,6 +21,9 @@ void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
 void sub_00416ED2(void);
+void sub_00416EC1(void);
+void sub_00416E4C(void);
+void sub_00416C0D(void);
 void sub_00416ACE(void);
 void sub_00416BFE(void);
 void sub_00417635(void);
@@ -2923,6 +2926,122 @@ static void test_crt_parser_shared_epilogue(void)
 }
 
 
+
+static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
+{
+    const uint32_t saved_eax = g_eax;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx;
+    const uint32_t saved_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_fs_base = g_fs_base;
+    const uint32_t fs_head = UINT32_C(0x00927F00);
+    const uint32_t saved_fs_link = MEM32(fs_head);
+
+    /* sub_00416C0D reads its single validator argument from the inherited EBP frame. */
+    {
+        const uint32_t frame = UINT32_C(0x00928800);
+        const uint32_t exception_pointers = UINT32_C(0x00928900);
+        const uint32_t exception_record = UINT32_C(0x00928A00);
+        write_u32(exception_pointers, exception_record);
+        write_u32(exception_record, UINT32_C(0xE06D7363));
+        write_u32(exception_record + 0x10U, 3U);
+        write_u32(exception_record + 0x14U, UINT32_C(0x19930520));
+        write_u32(exception_record + 0x1CU, 0U);
+        write_u32(frame - 0x14U, exception_pointers);
+
+        prepare_stack();
+        g_ebp = frame;
+        sub_00416C0D();
+        check("C++ exception-validator wrapper accepts a valid inherited-frame record",
+              g_eax == 1U && g_ecx == exception_pointers);
+        check("C++ exception-validator wrapper returns with caller stack balance",
+              g_esp == STACK_VA + 4U);
+
+        write_u32(frame - 0x14U, 0U);
+        prepare_stack();
+        g_ebp = frame;
+        sub_00416C0D();
+        check("C++ exception-validator wrapper rejects a null inherited-frame record",
+              g_eax == 0U && g_ecx == 0U &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* 0x416E4C restores the prior FS registration and the parent's saved frame. */
+    {
+        const uint32_t frame = UINT32_C(0x00928C00);
+        const uint32_t entry_esp = frame - 0x28U;
+        const uint32_t previous_fs = UINT32_C(0x00922050);
+        const uint32_t saved_edi = UINT32_C(0x10111213);
+        const uint32_t saved_esi = UINT32_C(0x20212223);
+        const uint32_t saved_ebx = UINT32_C(0x30313233);
+        const uint32_t caller_ebp = UINT32_C(0x00928D00);
+        const uint32_t return_value = UINT32_C(0x76543210);
+
+        g_fs_base = fs_head;
+        write_u32(fs_head, UINT32_C(0x00922060));
+        write_u32(frame - 0x10U, previous_fs);
+        write_u32(frame - 4U, 0U);
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x00406789));
+        write_u32(entry_esp, saved_edi);
+        write_u32(entry_esp + 4U, saved_esi);
+        write_u32(entry_esp + 8U, saved_ebx);
+
+        g_ebp = frame;
+        g_esp = entry_esp;
+        g_eax = return_value;
+        sub_00416E4C();
+
+        check("CRT exception-dispatch epilogue restores the prior FS:[0] link",
+              MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+        check("CRT exception-dispatch epilogue restores EDI/ESI/EBX and preserves EAX",
+              g_edi == saved_edi && g_esi == saved_esi &&
+              g_ebx == saved_ebx && g_eax == return_value);
+        check("CRT exception-dispatch epilogue restores the caller frame and stack",
+              g_ebp == caller_ebp && g_esp == frame + 8U);
+        write_u32(fs_head, saved_fs_link);
+    }
+
+    /* 0x416EC1 compares one byte in the parent frame to zero and returns AL. */
+    {
+        const uint32_t frame = UINT32_C(0x00928E00);
+        const uint32_t return_value = UINT32_C(0x13579BDF);
+        g_ebp = frame;
+        write_u8(frame + 0x0CU, 0x7FU);
+        prepare_stack();
+        g_ebp = frame;
+        g_edx = return_value;
+        sub_00416EC1();
+        check("CRT exception byte predicate returns one for a nonzero frame byte",
+              g_eax == 1U && g_edx == return_value);
+        check("CRT exception byte predicate preserves EBP and consumes its return address",
+              g_ebp == frame && g_esp == STACK_VA + 4U);
+
+        write_u8(frame + 0x0CU, 0U);
+        prepare_stack();
+        g_ebp = frame;
+        sub_00416EC1();
+        check("CRT exception byte predicate returns zero for a zero frame byte",
+              g_eax == 0U && g_ebp == frame &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esp = saved_esp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_fs_base = saved_fs_base;
+    write_u32(fs_head, saved_fs_link);
+}
+
 static void test_crt_exception_shared_epilogues(void)
 {
     const uint32_t saved_eax = g_eax;
@@ -3240,6 +3359,7 @@ int main(void)
     test_crt_stream_table_close_wrapper();
     test_crt_parser_shared_epilogue();
     test_crt_exception_shared_epilogues();
+    test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
     test_crt_variadic_argument_readers();

@@ -809,3 +809,54 @@ callee-saved register recovery, the scope-index store, preserved EAX, and
 caller stack balance. Complex exception dispatch, table traversal, and
 indirect callback paths remain on their lifted implementations.
 
+# Manifest continuation: entries 611–625
+
+## CRT exception wrapper, dispatch, and handler helpers
+
+- `sub_00416C0D` is a frame-relative wrapper around the three-parameter
+  MSVC exception-record validator at `sub_00416C7D`. It reads the
+  `EXCEPTION_POINTERS` address from `[EBP-0x14]`, forwards the validation
+  result in EAX, and leaves the popped pointer in ECX. It now has a readable
+  HLE implementation and regression coverage.
+- `sub_00416C17` is an error/cleanup continuation of the active
+  catch-handler frame. It resets a local handler state, invokes the CRT
+  exception-context helper, and converges on the shared SEH epilogue. It
+  remains lifted because it inherits that parent frame.
+- `sub_00416C2F` and `sub_00416C37` are exception-record dispatch
+  continuations. They restore the active exception handler globals, verify
+  the C++ exception record, and may invoke the frame predicate and registered
+  callback. Their shared state and callback path remain lifted.
+- `sub_00416C7D` is the existing HLE validator for the game's
+  `0xE06D7363` exception record, requiring three information parameters,
+  magic `0x19930520`, and a zero third parameter. The new wrapper shares its
+  validation helper so both entries use the same checks.
+- `sub_00416CA7` scans the catchable-type/handler metadata and dispatches
+  exception handlers. The nested table traversal and indirect handler logic
+  remain lifted.
+- `sub_00416E4C` is the shared cleanup epilogue for the exception dispatcher.
+  It marks the local handler state as handled, restores the previous
+  `FS:[0]` registration, restores EDI/ESI/EBX and the caller frame, and
+  preserves EAX. It now has a readable HLE implementation and a frame test.
+- `sub_00416E5F` is the existing constant-success C++ exception callback.
+- `sub_00416E63` and `sub_00416ECA` are alternate entries into the common
+  exception-termination path at `sub_00416F4C`; that global shutdown and
+  indirect-callback path remains lifted.
+- `sub_00416E6B` performs handler-object processing with nested runtime
+  metadata and callback helpers; it remains lifted.
+- `sub_00416EC1` is a small inherited-frame predicate. It returns one when
+  the byte at `[EBP+0x0C]` is nonzero and zero otherwise, without changing
+  the other registers. It now has a readable HLE implementation and tests.
+- `sub_00416ED2` is the existing readable MSVC RTTI PMD adjuster.
+- `sub_00416F00` invokes a selected exception callback through the context
+  helper and indirect call path; it remains lifted.
+- `sub_00416F4C` is the shared exception-termination routine. It invokes
+  the registered termination callback when present and then runs the CRT
+  termination sequence; its global effects remain lifted.
+
+## Verification
+
+New tests exercise the frame-relative validator wrapper, the exception
+dispatcher epilogue's FS-chain and stack restoration, and both outcomes of
+the one-byte predicate. The larger exception-table walks, indirect handlers,
+and termination paths remain on their lifted implementations.
+
