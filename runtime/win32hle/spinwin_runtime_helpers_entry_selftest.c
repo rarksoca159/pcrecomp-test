@@ -105,6 +105,8 @@ void sub_0041C450(void);
 void sub_0041C4DC(void);
 void sub_0041C518(void);
 void sub_0041C538(void);
+void sub_0041C510(void);
+void sub_0041C530(void);
 
 void sub_00415857(void);
 void sub_0041593F(void);
@@ -2879,6 +2881,7 @@ static void test_crt_string_locale_and_state_helpers(void);
 static void test_crt_locale_aware_string_compare(void);
 static void test_crt_string_duplication_wrapper(void);
 static void test_crt_static_initializer_thunks(void);
+static void test_crt_seh_vtable_continuations(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3838,6 +3841,7 @@ int main(void)
     test_crt_locale_aware_string_compare();
     test_crt_string_duplication_wrapper();
     test_crt_static_initializer_thunks();
+    test_crt_seh_vtable_continuations();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_callback_vector();
@@ -7185,6 +7189,76 @@ static void test_crt_static_initializer_thunks(void)
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
     g_ebp = saved_ebp; g_esp = saved_esp;
+    reset_calls();
+}
+
+
+
+static void test_crt_seh_vtable_continuations(void)
+{
+    const uint32_t frame = UINT32_C(0x00922200);
+    const uint32_t object_a = UINT32_C(0x00922300);
+    const uint32_t object_b = UINT32_C(0x00922400);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    write_u32(frame - 0x10U, object_a);
+    write_u32(object_a, UINT32_C(0xDEADBEEF));
+    prepare_stack();
+    g_ebp = frame;
+    g_eax = UINT32_C(0x11223344);
+    g_ebx = UINT32_C(0x22334455);
+    g_edx = UINT32_C(0x33445566);
+    g_esi = UINT32_C(0x44556677);
+    g_edi = UINT32_C(0x55667788);
+    g_ecx = 0U;
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+
+    sub_0041C510();
+    check("0x41C510 loads the parent-frame object pointer into ECX",
+          g_ecx == object_a);
+    check("0x41C510 installs vtable 0x41D434 through the loaded pointer",
+          MEM32(object_a) == UINT32_C(0x0041D434));
+    check("0x41C510 returns to the SEH owner without changing other state",
+          g_eax == UINT32_C(0x11223344) &&
+          g_ebx == UINT32_C(0x22334455) &&
+          g_edx == UINT32_C(0x33445566) &&
+          g_esi == UINT32_C(0x44556677) &&
+          g_edi == UINT32_C(0x55667788) &&
+          g_ebp == frame && g_esp == STACK_VA + 4U &&
+          g_flag_a == UINT32_C(0x12345678) &&
+          g_flag_b == UINT32_C(0x87654321) &&
+          g_flag_cf == 1U && g_flag_k == FK_EFLAGS);
+
+    write_u32(frame - 0x10U, object_b);
+    write_u32(object_b, UINT32_C(0xCAFEBABE));
+    prepare_stack();
+    g_ecx = 0U;
+    sub_0041C530();
+    check("0x41C530 uses the same parent-frame pointer and vtable store",
+          g_ecx == object_b &&
+          MEM32(object_b) == UINT32_C(0x0041D434));
+    check("0x41C530 preserves EAX and the SEH frame return stack",
+          g_eax == UINT32_C(0x11223344) &&
+          g_ebp == frame && g_esp == STACK_VA + 4U);
+    check("0x41C530 preserves the parent's lazy flags",
+          g_flag_a == UINT32_C(0x12345678) &&
+          g_flag_b == UINT32_C(0x87654321) &&
+          g_flag_cf == 1U && g_flag_k == FK_EFLAGS);
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
 }
 
