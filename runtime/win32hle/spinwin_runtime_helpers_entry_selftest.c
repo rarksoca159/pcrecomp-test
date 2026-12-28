@@ -8926,28 +8926,28 @@ static void test_crt_wide_numeric_record_multiply(void)
      */
     {
         static const uint16_t even_a[5] = {
-            UINT16_C(0x948F), UINT16_C(0x4495), UINT16_C(0x0D33),
-            UINT16_C(0xAEC4), UINT16_C(0xCD9A)
+            UINT16_C(0x5987), UINT16_C(0xE49B), UINT16_C(0x0CFE),
+            UINT16_C(0x9BBC), UINT16_C(0xD51C)
         };
         static const uint16_t even_b[5] = {
-            UINT16_C(0xEA5B), UINT16_C(0x5255), UINT16_C(0x3943),
-            UINT16_C(0x21B4), UINT16_C(0xCBA1)
+            UINT16_C(0xAC56), UINT16_C(0x2A39), UINT16_C(0xD59F),
+            UINT16_C(0xA77A), UINT16_C(0x9104)
         };
         static const uint16_t even_expected[5] = {
-            UINT16_C(0x9392), UINT16_C(0x9EB3), UINT16_C(0x0F0B),
-            UINT16_C(0x11EF), UINT16_C(0xA38B)
+            UINT16_C(0xDB74), UINT16_C(0x8A1D), UINT16_C(0xBAB7),
+            UINT16_C(0x2827), UINT16_C(0xF172)
         };
         static const uint16_t odd_a[5] = {
-            UINT16_C(0x5F6C), UINT16_C(0xD72A), UINT16_C(0x6AAB),
-            UINT16_C(0x8A43), UINT16_C(0xD336)
+            UINT16_C(0x7225), UINT16_C(0x9446), UINT16_C(0xDD22),
+            UINT16_C(0x2560), UINT16_C(0xB6B3)
         };
         static const uint16_t odd_b[5] = {
-            UINT16_C(0x3D93), UINT16_C(0x66D2), UINT16_C(0x7A99),
-            UINT16_C(0x1630), UINT16_C(0x8699)
+            UINT16_C(0x352A), UINT16_C(0x3888), UINT16_C(0x2E2C),
+            UINT16_C(0x9AAB), UINT16_C(0x8568)
         };
         static const uint16_t odd_expected[5] = {
-            UINT16_C(0xFD7C), UINT16_C(0xF2E8), UINT16_C(0x36C5),
-            UINT16_C(0xB48D), UINT16_C(0xDE19)
+            UINT16_C(0x25C6), UINT16_C(0x9353), UINT16_C(0xE2AD),
+            UINT16_C(0x7328), UINT16_C(0xBE6B)
         };
 
         for (uint32_t i = 0U; i < 5U; ++i) {
@@ -8979,12 +8979,6 @@ static void test_crt_wide_numeric_record_multiply(void)
         write_u32(STACK_VA + 4U, destination);
         write_u32(STACK_VA + 8U, source);
         sub_0041C11F();
-        printf("C11F tie-odd exp=%04X eax=%08X ecx=%08X edx=%08X words=%04X,%04X,%04X,%04X,%04X\\n",
-               MEM16(destination + 10U), g_eax, g_ecx, g_edx,
-               MEM16(destination), MEM16(destination + 2U),
-               MEM16(destination + 4U), MEM16(destination + 6U),
-               MEM16(destination + 8U));
-
         int odd_matches = MEM16(destination + 10U) == UINT16_C(0x3FFF);
         for (uint32_t i = 0U; i < 5U; ++i) {
             if (MEM16(destination + i * 2U) != odd_expected[i])
