@@ -61,6 +61,8 @@ void sub_00419BD6(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
+void sub_00419F37(void);
+void sub_0041A251(void);
 void sub_00419A0D(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
@@ -3727,6 +3729,7 @@ static void test_crt_fpu_flag_converters_and_bitmap_primitives(void)
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }
 
+static void test_crt_bitmap_mask_epilogue_and_init_selector(void);
 static void test_crt_optional_callback_and_epilogues(void);
 
 int main(void)
@@ -3806,6 +3809,7 @@ int main(void)
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
     test_crt_optional_callback_and_epilogues();
+    test_crt_bitmap_mask_epilogue_and_init_selector();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -7261,6 +7265,94 @@ static void test_crt_stream_epilogues(void)
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }
 
+
+static void test_crt_bitmap_mask_epilogue_and_init_selector(void)
+{
+    const uint32_t frame = UINT32_C(0x00927000);
+    const uint32_t epilogue_esp = frame - 0x24U;
+    const uint32_t saved_frame_words[5] = {
+        MEM32(epilogue_esp), MEM32(epilogue_esp + 4U),
+        MEM32(epilogue_esp + 8U), MEM32(frame), MEM32(frame + 4U)
+    };
+    const uint32_t saved_stack_return = MEM32(STACK_VA);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t saved_fallback_result = mock_callback_fallback_result;
+
+    /* Exercise the exact POP/LEAVE/RET layout at the 0x419F37 continuation. */
+    reset_calls();
+    write_u32(epilogue_esp, UINT32_C(0x11112222));       /* saved EDI */
+    write_u32(epilogue_esp + 4U, UINT32_C(0x33334444));   /* saved ESI */
+    write_u32(epilogue_esp + 8U, UINT32_C(0x55556666));   /* saved EBX */
+    write_u32(frame, UINT32_C(0x77778888));              /* caller EBP */
+    write_u32(frame + 4U, UINT32_C(0x00405678));         /* return address */
+    g_eax = UINT32_C(0x89ABCDEF);
+    g_ebx = 0U; g_ecx = UINT32_C(0x10203040);
+    g_edx = UINT32_C(0x50607080); g_esi = 0U; g_edi = 0U;
+    g_ebp = frame;
+    g_esp = epilogue_esp;
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_CMP;
+    sub_00419F37();
+    check("CRT 19F37 restores EDI, ESI and EBX from the descriptor frame",
+          g_edi == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_ebx == UINT32_C(0x55556666));
+    check("CRT 19F37 performs LEAVE and RET using the parent frame",
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == frame + 8U);
+    check("CRT 19F37 preserves EAX, ECX and EDX",
+          g_eax == UINT32_C(0x89ABCDEF) &&
+          g_ecx == UINT32_C(0x10203040) &&
+          g_edx == UINT32_C(0x50607080));
+    check("CRT 19F37 preserves the incoming flag state",
+          g_flag_a == UINT32_C(0x12345678) &&
+          g_flag_b == UINT32_C(0x87654321) &&
+          g_flag_cf == 1U && g_flag_k == FK_CMP);
+    check("CRT 19F37 performs no nested guest calls", call_count == 0U);
+
+    /* The wrapper pushes mode 2, calls sub_0041535A, then POPs it into ECX. */
+    reset_calls();
+    prepare_stack();
+    mock_callback_fallback_result = UINT32_C(0xC0FFEE11);
+    g_eax = 0U; g_ecx = UINT32_C(0xBAD0BAD0);
+    sub_0041A251();
+    check("CRT 1A251 invokes the shared initializer once with mode 2",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041535A) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == 2U);
+    check("CRT 1A251 returns the initializer result and pops mode into ECX",
+          g_eax == UINT32_C(0xC0FFEE11) && g_ecx == 2U);
+    check("CRT 1A251 performs the final RET after its argument POP",
+          g_esp == STACK_VA + 4U);
+    check("CRT 1A251 propagates the initializer's flags",
+          g_flag_k == FK_TEST &&
+          g_flag_a == UINT32_C(0x0041535A) &&
+          g_flag_b == UINT32_C(0x0041535A) &&
+          g_flag_cf == 0U);
+
+    /* Restore memory and machine state so this isolated test is order-neutral. */
+    write_u32(epilogue_esp, saved_frame_words[0]);
+    write_u32(epilogue_esp + 4U, saved_frame_words[1]);
+    write_u32(epilogue_esp + 8U, saved_frame_words[2]);
+    write_u32(frame, saved_frame_words[3]);
+    write_u32(frame + 4U, saved_frame_words[4]);
+    write_u32(STACK_VA, saved_stack_return);
+    mock_callback_fallback_result = saved_fallback_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
 
 static void test_crt_optional_callback_and_epilogues(void)
 {
