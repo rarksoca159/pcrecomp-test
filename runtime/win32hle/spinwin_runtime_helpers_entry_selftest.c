@@ -89,6 +89,8 @@ void sub_0041AB9F(void);
 void sub_0041ADB3(void);
 void sub_0041ADE6(void);
 void sub_0041B040(void);
+void sub_0041B44B(void);
+void sub_0041B5B0(void);
 void sub_0041AF94(void);
 void sub_0041B237(void);
 void sub_0041B397(void);
@@ -3815,6 +3817,7 @@ int main(void)
     test_crt_string_copy_and_allocator_page_helpers();
     test_crt_string_locale_and_state_helpers();
     test_crt_numeric_word_helpers();
+    test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -7995,6 +7998,148 @@ static void test_crt_cleanup_initializer_and_success_returns(void)
     }
 
     MEM32(initialized_va) = saved_initialized;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+
+static void test_crt_decimal_extended_conversion_and_success_leaf(void)
+{
+    const uint32_t source = UINT32_C(0x00922500);
+    const uint32_t output = UINT32_C(0x00922600);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_output[16];
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+
+    /* This is the one-instruction-pair success branch at 0x41B44B. */
+    reset_calls();
+    prepare_stack();
+    g_eax = UINT32_C(0xDEADBEEF);
+    g_ebx = UINT32_C(0x11112222);
+    g_ecx = UINT32_C(0x33334444);
+    g_edx = UINT32_C(0x55556666);
+    g_esi = UINT32_C(0x77778888);
+    g_edi = UINT32_C(0x9999AAAA);
+    g_ebp = UINT32_C(0xBBBBCCCC);
+    g_flag_a = UINT32_C(0x13572468);
+    g_flag_b = UINT32_C(0x24681357);
+    g_flag_cf = 1U;
+    g_flag_k = FK_INC;
+    sub_0041B44B();
+    check("CRT 1B44B success leaf returns one and balances the RET stack",
+          g_eax == 1U && g_esp == STACK_VA + 4U);
+    check("CRT 1B44B preserves all other registers and incoming flags",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ecx == UINT32_C(0x33334444) &&
+          g_edx == UINT32_C(0x55556666) &&
+          g_esi == UINT32_C(0x77778888) &&
+          g_edi == UINT32_C(0x9999AAAA) &&
+          g_ebp == UINT32_C(0xBBBBCCCC) &&
+          g_flag_a == UINT32_C(0x13572468) &&
+          g_flag_b == UINT32_C(0x24681357) &&
+          g_flag_cf == 1U && g_flag_k == FK_INC &&
+          call_count == 0U);
+
+    /* The parser passes unpacked decimal digits, e.g. [1,2,3], not ASCII. */
+    {
+        static const uint8_t digits[] = {1U, 2U, 3U};
+        memset(guest_ptr(output), 0xCC, sizeof saved_output);
+        memcpy(guest_ptr(source), digits, sizeof digits);
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, source);
+        write_u32(STACK_VA + 8U, (uint32_t)sizeof digits);
+        write_u32(STACK_VA + 12U, output);
+        g_ebx = UINT32_C(0x10101010);
+        g_esi = UINT32_C(0x20202020);
+        g_edi = UINT32_C(0x30303030);
+        g_ebp = UINT32_C(0x40404040);
+        sub_0041B5B0();
+        check("CRT 1B5B0 converts decimal 123 to a normalized 80-bit value",
+              MEM32(output) == 0U &&
+              MEM32(output + 4U) == 0U &&
+              MEM16(output + 8U) == UINT16_C(0xF600) &&
+              MEM16(output + 10U) == UINT16_C(0x4005));
+        check("CRT 1B5B0 reproduces MOV AX exponent and final TEST flags",
+              g_eax == ((output & UINT32_C(0xFFFF0000)) | UINT32_C(0x4005)) &&
+              g_ecx == UINT32_C(0xF600) &&
+              g_edx == 0U &&
+              g_flag_k == FK_TEST &&
+              g_flag_a == UINT32_C(0xF600) &&
+              g_flag_b == UINT32_C(0x8000) &&
+              g_flag_cf == 0U);
+        check("CRT 1B5B0 restores its nonvolatile registers and cdecl frame",
+              g_ebx == UINT32_C(0x10101010) &&
+              g_esi == UINT32_C(0x20202020) &&
+              g_edi == UINT32_C(0x30303030) &&
+              g_ebp == UINT32_C(0x40404040) &&
+              g_esp == STACK_VA + 4U &&
+              guest_ptr(output + 12U)[0] == 0xCCU &&
+              call_count == 0U);
+    }
+
+    /* 32768 normalizes after four inline 16-bit shifts, without a 1-bit call. */
+    {
+        static const uint8_t digits[] = {3U, 2U, 7U, 6U, 8U};
+        memset(guest_ptr(output), 0xCC, sizeof saved_output);
+        memcpy(guest_ptr(source), digits, sizeof digits);
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, source);
+        write_u32(STACK_VA + 8U, (uint32_t)sizeof digits);
+        write_u32(STACK_VA + 12U, output);
+        sub_0041B5B0();
+        check("CRT 1B5B0 handles exact 16-bit normalization boundaries",
+              MEM32(output) == 0U &&
+              MEM32(output + 4U) == 0U &&
+              MEM16(output + 8U) == UINT16_C(0x8000) &&
+              MEM16(output + 10U) == UINT16_C(0x400E));
+        check("CRT 1B5B0 preserves the inline-shift register results",
+              g_eax == UINT32_C(0x0000400E) &&
+              g_ecx == 0U && g_edx == 0U &&
+              g_flag_k == FK_TEST &&
+              g_flag_a == UINT32_C(0x8000) &&
+              g_flag_b == UINT32_C(0x8000));
+    }
+
+    /* Maximum parser width: no normalization shift is needed for this value. */
+    {
+        static const uint8_t digits[] = {
+            9U,9U,9U,9U,9U,9U,9U,9U,9U,9U,9U,9U,
+            9U,9U,9U,9U,9U,9U,9U,9U,9U,9U,9U,9U
+        };
+        memset(guest_ptr(output), 0xCC, sizeof saved_output);
+        memcpy(guest_ptr(source), digits, sizeof digits);
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, source);
+        write_u32(STACK_VA + 8U, (uint32_t)sizeof digits);
+        write_u32(STACK_VA + 12U, output);
+        sub_0041B5B0();
+        check("CRT 1B5B0 preserves the full 24-digit accumulator",
+              MEM32(output) == UINT32_C(0xA0FFFFFF) &&
+              MEM32(output + 4U) == UINT32_C(0x1BCECCED) &&
+              MEM16(output + 8U) == UINT16_C(0xD3C2) &&
+              MEM16(output + 10U) == UINT16_C(0x404E));
+        check("CRT 1B5B0 preserves the no-shift carry/register state",
+              g_eax == UINT32_C(0x0000404E) &&
+              g_ecx == UINT32_C(0x0000D3C2) &&
+              g_edx == 0U &&
+              g_flag_k == FK_TEST &&
+              g_flag_a == UINT32_C(0xD3C2) &&
+              g_flag_b == UINT32_C(0x8000));
+    }
+
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
