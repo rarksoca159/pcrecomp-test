@@ -14,6 +14,7 @@ void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
 void sub_00416680(void);
+void sub_004169E5(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -251,6 +252,7 @@ static uint32_t mock_string_move_result;
 static uint32_t mock_stream_character_result;
 static uint32_t mock_stream_buffer_write_result;
 static uint32_t mock_stream_write_result;
+static uint32_t mock_exception_type_compare_result;
 static int mock_stream_emit_failure;
 static unsigned int mock_invalid_parameter_count;
 
@@ -322,6 +324,9 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         if (hle_vm_accessible(args[2], 4U)) MEM32(args[2])++;
         return args[0] & 0xFFU;
     }
+    if (target == UINT32_C(0x0041AAF0) &&
+        nargs == 2 && args != NULL)
+        return mock_exception_type_compare_result;
     if (target == UINT32_C(0x00417EA5) &&
         nargs == 3 && args != NULL) return mock_stream_write_result;
     if (target == UINT32_C(0x00415203)) return 0U;
@@ -484,6 +489,7 @@ static void reset_calls(void)
     mock_stream_character_result = UINT32_C(0x7F);
     mock_stream_buffer_write_result = UINT32_C(0x41);
     mock_stream_write_result = 5U;
+    mock_exception_type_compare_result = 0U;
     mock_stream_emit_failure = 0;
     mock_invalid_parameter_count = 0U;
     mock_map_result = MAP_ENTRY_VA;
@@ -2509,6 +2515,7 @@ static void test_crt_buffered_character_and_repeat_writers(void);
 static void test_crt_variadic_argument_readers(void);
 static void test_crt_bounded_byte_stream_writer(void);
 static void test_crt_stream_buffer_flush_and_strlen(void);
+static void test_crt_cpp_exception_type_matcher(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
@@ -2558,6 +2565,7 @@ int main(void)
     test_crt_variadic_argument_readers();
     test_crt_bounded_byte_stream_writer();
     test_crt_stream_buffer_flush_and_strlen();
+    test_crt_cpp_exception_type_matcher();
     test_crt_float_and_stream_format_helpers();
     test_resource_registry_reset();
     test_config_reader();
@@ -3731,6 +3739,121 @@ static void test_crt_stream_buffer_flush_and_strlen(void)
     write_u32(STACK_VA + 4U, source);
     sub_00416680();
     check("CRT strlen returns zero for an empty string", g_eax == 0U);
+}
+
+
+static void test_crt_cpp_exception_type_matcher(void)
+{
+    const uint32_t catchable = UINT32_C(0x00923A00);
+    const uint32_t type_a = UINT32_C(0x00923B00);
+    const uint32_t type_b = UINT32_C(0x00923C00);
+    const uint32_t exception_type = UINT32_C(0x00923D00);
+    const uint32_t attributes = UINT32_C(0x00923E00);
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+
+    /* Identical TypeDescriptor pointers avoid the string comparison helper. */
+    reset_calls();
+    write_u32(catchable + 4U, type_a);
+    write_u32(exception_type + 4U, type_a);
+    write_u32(exception_type, 0U);
+    write_u32(attributes, 1U);
+    guest_ptr(catchable)[0] = UINT8_C(0x01);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, catchable);
+    write_u32(STACK_VA + 8U, exception_type);
+    write_u32(STACK_VA + 12U, attributes);
+    g_esi = UINT32_C(0xEEEE69E5);
+    g_edi = UINT32_C(0xDDDD69E5);
+    sub_004169E5();
+    check("CRT exception matcher accepts an identical type descriptor with compatible attributes",
+          g_eax == 1U && call_count == 0U);
+    check("CRT exception matcher preserves ESI/EDI and caller stack",
+          g_esi == UINT32_C(0xEEEE69E5) &&
+          g_edi == UINT32_C(0xDDDD69E5) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Different descriptor pointers compare their decorated names. */
+    reset_calls();
+    write_u32(catchable + 4U, type_a);
+    write_u32(exception_type + 4U, type_b);
+    guest_ptr(catchable)[0] = UINT8_C(0x08);
+    guest_ptr(exception_type)[0] = UINT8_C(0x02);
+    write_u32(attributes, 0U);
+    memcpy(guest_ptr(type_a + 8U), ".?AVWidget@@", 13U);
+    memcpy(guest_ptr(type_b + 8U), ".?AVWidget@@", 13U);
+    mock_exception_type_compare_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, catchable);
+    write_u32(STACK_VA + 8U, exception_type);
+    write_u32(STACK_VA + 12U, attributes);
+    sub_004169E5();
+    check("CRT exception matcher compares decorated type names when descriptors differ",
+          g_eax == 1U && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041AAF0) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == type_a + 8U &&
+          calls[0][3] == type_b + 8U);
+
+    reset_calls();
+    mock_exception_type_compare_result = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, catchable);
+    write_u32(STACK_VA + 8U, exception_type);
+    write_u32(STACK_VA + 12U, attributes);
+    sub_004169E5();
+    check("CRT exception matcher rejects unequal decorated type names",
+          g_eax == 0U && call_count == 1U);
+
+    /* The original has a permissive fast path for a null type descriptor. */
+    reset_calls();
+    write_u32(catchable + 4U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, catchable);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 0U);
+    sub_004169E5();
+    check("CRT exception matcher accepts a catchable type without a descriptor",
+          g_eax == 1U && call_count == 0U);
+
+    reset_calls();
+    write_u32(catchable + 4U, type_a);
+    write_u32(exception_type + 4U, type_a);
+    guest_ptr(catchable)[0] = 0U;
+    guest_ptr(exception_type)[0] = UINT8_C(0x02);
+    write_u32(attributes, 1U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, catchable);
+    write_u32(STACK_VA + 8U, exception_type);
+    write_u32(STACK_VA + 12U, attributes);
+    sub_004169E5();
+    check("CRT exception matcher enforces the catchable-type property bit",
+          g_eax == 0U);
+
+    reset_calls();
+    guest_ptr(catchable)[0] = UINT8_C(0x02);
+    write_u32(attributes, 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, catchable);
+    write_u32(STACK_VA + 8U, exception_type);
+    write_u32(STACK_VA + 12U, attributes);
+    sub_004169E5();
+    check("CRT exception matcher rejects conflicting reference/catch attributes",
+          g_eax == 0U);
+
+    reset_calls();
+    guest_ptr(catchable)[0] = 0U;
+    write_u32(attributes, 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, catchable);
+    write_u32(STACK_VA + 8U, exception_type);
+    write_u32(STACK_VA + 12U, attributes);
+    sub_004169E5();
+    check("CRT exception matcher accepts an attribute-compatible non-reference catch",
+          g_eax == 1U);
+
+    g_esi = saved_esi;
+    g_edi = saved_edi;
 }
 
 static void test_crt_runtime_arithmetic_helpers(void)

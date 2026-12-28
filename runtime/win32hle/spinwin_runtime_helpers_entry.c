@@ -4561,6 +4561,7 @@ void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
 void sub_00416680(void);
+void sub_004169E5(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -6332,6 +6333,88 @@ void sub_00416680(void)
         g_eax = 0U;
     }
 
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_004169E5: test whether a thrown object's catchable type is compatible
+ * with the current exception type. The original compares TypeDescriptor
+ * names through the CRT type_info comparison helper when pointers differ,
+ * then applies the catchable-type and exception-attribute flag rules.
+ */
+void sub_004169E5(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004169E5));
+    mach_enter();
+
+    uint32_t result = 0U;
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t catchable = MEM32(entry_esp + 4U);
+        const uint32_t exception_type = MEM32(entry_esp + 8U);
+        const uint32_t exception_attributes = MEM32(entry_esp + 12U);
+
+        if (stack_range(catchable, 8U)) {
+            const uint32_t catchable_properties = MEM8(catchable);
+            const uint32_t thrown_type = MEM32(catchable + 4U);
+
+            /*
+             * The executable treats a missing descriptor or an empty type
+             * name as a permissive match, before testing the other flags.
+             */
+            if (thrown_type == 0U ||
+                (stack_range(thrown_type + 8U, 1U) &&
+                 MEM8(thrown_type + 8U) == 0U)) {
+                result = 1U;
+            } else if (stack_range(thrown_type + 8U, 1U) &&
+                       stack_range(exception_type, 8U) &&
+                       stack_range(exception_attributes, 4U)) {
+                const uint32_t current_type =
+                    MEM32(exception_type + 4U);
+                int type_matches = (thrown_type == current_type);
+
+                if (!type_matches && current_type != 0U &&
+                    stack_range(current_type + 8U, 1U)) {
+                    const uint32_t compare_args[2] = {
+                        thrown_type + 8U,
+                        current_type + 8U
+                    };
+                    const uint32_t compare_result = hle_call_guest(
+                        UINT32_C(0x0041AAF0), 2, compare_args);
+                    RECOMP_FLAGS_IN();
+                    type_matches = (compare_result == 0U);
+                }
+
+                if (type_matches) {
+                    const uint32_t exception_type_flags =
+                        MEM8(exception_type);
+                    if ((exception_type_flags & 2U) == 0U ||
+                        (catchable_properties & 8U) != 0U) {
+                        const uint32_t attributes =
+                            MEM32(exception_attributes);
+                        if (((attributes & 1U) == 0U) ||
+                            ((catchable_properties & 1U) != 0U)) {
+                            if ((attributes & 2U) == 0U ||
+                                (catchable_properties & 2U) == 0U) {
+                                result = 1U;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

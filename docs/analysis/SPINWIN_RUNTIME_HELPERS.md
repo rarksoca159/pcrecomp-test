@@ -820,3 +820,102 @@ signed byte-count handling, DWORD/QWORD/WORD va_list cursor movement,
 partial-register behavior for WORD fetches, stream-buffer release/reset,
 low-level descriptor-write arguments, short-write error publication,
 buffer cursor reset, and strlen results for empty and unaligned strings.
+
+
+## Next CRT C++ exception-dispatch helpers: sub_004166FB–sub_00416B71
+
+131. **sub_004166FB — C++ exception-handler entry.** Validates the
+     Microsoft exception-frame magic, distinguishes unwind from dispatch,
+     and invokes either the frame's language-specific handler or the shared
+     exception-search routine. It remains instruction-lifted because the
+     handler dispatches through an exception-owned function pointer and
+     coordinates the parent SEH frame.
+
+132. **sub_00416796 — C++ exception-search routine.** Validates the thrown
+     exception record and its catchable-type array, locates the relevant
+     image/function metadata, and walks candidate catchable types. Matching
+     entries are passed to the handler-invocation path. It remains lifted
+     because the search state, exception record, and local handler frame
+     are shared across multiple continuations.
+
+133. **sub_00416866 — catchable-type search continuation.** Advances through
+     the function's handler metadata and catchable-type records, then either
+     invokes a matching handler or resumes the search. It remains lifted as
+     an entry into sub_00416796's active stack frame.
+
+134. **sub_004168EF — exception-search continuation.** Completes the current
+     candidate/handler branch and rejoins the outer search loop. It remains
+     lifted because it uses the parent routine's EBP locals and saved
+     registers.
+
+135. **sub_0041693D — catchable-handler table search.** Walks the current
+     function's handler entries, checks address ranges, and uses the
+     catchable-type metadata to select a matching handler. It remains lifted
+     because the loop depends on the process-wide exception-handler state
+     and dispatches into the active parent frame.
+
+136. **sub_004169E5 — catchable-type compatibility test.** Compares the
+     thrown and requested TypeDescriptors, using the CRT type-name
+     comparison helper when descriptor pointers differ. It then applies the
+     catchable-type property and exception-attribute compatibility rules.
+     This is now readable HLE, with tests for pointer identity, decorated-name
+     comparison, mismatches, null descriptors, and flag combinations.
+
+137. **sub_00416A42 — C++ exception-frame handler.** Installs an FS:[0]
+     exception frame, walks catchable types, and dispatches matching
+     handlers while maintaining the active exception state. It remains
+     lifted because it owns an SEH frame and has exception cleanup paths.
+
+138. **sub_00416A74 — catchable-type loop continuation.** Checks each
+     catchable type against the current handler's type/attribute metadata
+     and advances the active index. It remains lifted as a continuation of
+     sub_00416A42's stack frame.
+
+139. **sub_00416AA9 — exception-record check continuation.** Calls the
+     exception-record discriminator using a pointer stored in the parent
+     frame. It remains lifted because that local pointer and the SEH frame
+     belong to sub_00416A42.
+
+140. **sub_00416AB3 — exception-handler unwind continuation.** Restores
+     the saved stack pointer, marks the handler state as failed, reloads
+     the frame's object/type state, and resumes catchable-type lookup. It
+     remains lifted as a parent-frame continuation.
+
+141. **sub_00416AC3 — catchable-type advance continuation.** Loads the next
+     catchable type from the metadata array and re-enters the shared search
+     loop. It remains lifted because it uses the parent frame's local index.
+
+142. **sub_00416ACE — exception-frame epilogue continuation.** Stores the
+     selected handler state, restores FS:[0], and releases the saved
+     registers and stack frame. It remains lifted because it is the shared
+     handler's frame-dependent exit path.
+
+143. **sub_00416AE0 — Microsoft exception-record discriminator.** Checks
+     whether the exception code is 0xE06D7363 and tail-jumps to the common
+     C++ exception handler on a match. It remains instruction-lifted because
+     that tail target is a continuation in the same generated exception
+     handler body and owns its SEH frame.
+
+144. **sub_00416AF6 — exception-object handler invoker.** Selects the
+     requested copy/handler callback, adjusts its arguments, invokes the
+     object handler, and releases temporary exception state. It remains
+     lifted because the operation uses the parent C++ exception context and
+     indirect callbacks.
+
+145. **sub_00416B71 — protected exception-object copy wrapper.** Installs
+     its own SEH frame, saves/restores the current exception context,
+     invokes the object construction/copy helper, and runs cleanup on
+     failure. It remains instruction-lifted because it coordinates two
+     process-wide exception-state globals and an SEH unwind continuation.
+
+For this batch, one function now has a readable HLE replacement:
+sub_004169E5. The other fourteen remain instruction-lifted, including the
+C++ exception search and handler paths, catchable-type loop continuations,
+the exception-object invoker, and the SEH-protected copy wrapper.
+
+## C++ exception type-matching tests
+
+The new tests verify direct TypeDescriptor identity, decorated-name
+comparison argument order and match/mismatch handling, the null-descriptor
+fast path, catchable-property requirements, exception-attribute conflicts,
+callee-saved register preservation, and cdecl stack balance.
