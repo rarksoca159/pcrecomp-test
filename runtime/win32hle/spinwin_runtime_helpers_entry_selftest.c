@@ -355,6 +355,7 @@ static uint32_t mock_set_unhandled_filter_result = UINT32_C(0x13579BDF);
 static uint32_t mock_bad_pointer_result;
 static uint32_t mock_character_class_result = 1U;
 static uint32_t mock_locale_convert_result = UINT32_C(0xA5A5A5A5);
+static uint16_t mock_locale_convert_output = UINT16_C(0xA5A5);
 static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
@@ -437,8 +438,11 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             value += (uint32_t)('a' - 'A');
         return value;
     }
-    if (target == UINT32_C(0x0041B13E) && nargs == 7 && args != NULL)
+    if (target == UINT32_C(0x0041B13E) && nargs == 7 && args != NULL) {
+        if (mock_locale_convert_result != 0U)
+            MEM16(args[3]) = mock_locale_convert_output;
         return mock_locale_convert_result;
+    }
     if (target == UINT32_C(0x00415A97)) return mock_string_convert_result;
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
     if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
@@ -7496,6 +7500,7 @@ static void test_crt_locale_ctype_lookup(void)
     const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
     const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
     const uint32_t saved_mock_result = mock_locale_convert_result;
+    const uint16_t saved_mock_output = mock_locale_convert_output;
     uint8_t saved_table[0x200];
     uint8_t saved_stack[24];
 
@@ -7545,7 +7550,7 @@ static void test_crt_locale_ctype_lookup(void)
 
     /* A high-byte table marker of 0x80 selects the two-byte conversion. */
     write_u16(table_address + 2U, UINT16_C(0x8000));
-    write_u16(STACK_VA + 6U, UINT16_C(0x00C3));
+    mock_locale_convert_output = UINT16_C(0x00C3);
     mock_locale_convert_result = 1U;
     reset_calls();
     prepare_stack();
@@ -7577,7 +7582,7 @@ static void test_crt_locale_ctype_lookup(void)
 
     /* A clear high-byte marker falls back to a one-byte conversion. */
     write_u16(table_address + 4U, 0U);
-    write_u16(STACK_VA + 6U, UINT16_C(0x55AA));
+    mock_locale_convert_output = UINT16_C(0x55AA);
     reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, UINT32_C(0x0242));
@@ -7593,7 +7598,6 @@ static void test_crt_locale_ctype_lookup(void)
 
     /* A failed multibyte conversion returns zero without reading the output slot. */
     mock_locale_convert_result = 0U;
-    write_u16(STACK_VA + 6U, UINT16_C(0xBEEF));
     reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, UINT32_C(0x0242));
@@ -7610,6 +7614,7 @@ static void test_crt_locale_ctype_lookup(void)
     memcpy(guest_ptr(STACK_VA - 8U), saved_stack, sizeof saved_stack);
     write_u32(table_pointer_address, saved_table_pointer);
     mock_locale_convert_result = saved_mock_result;
+    mock_locale_convert_output = saved_mock_output;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
