@@ -2462,12 +2462,7 @@ limits, discarded excess digits, trailing-zero normalization,
 end-pointer selection, and overflow/underflow status and result records.
 
 
-### Decimal-parser exit followed by runtime formatter, table-management, and conversion entries: sub_0041BA28–sub_0041C538
-
-386. **sub_0041BA28 — decimal-buffer tail scan.** Continues the parser
-     owned by sub_0041B677. It walks backward over zero terminator bytes
-     in the temporary digit buffer, adjusts the associated count/scale
-     locals, and joins the shared decimal-normalization path.
+### Parser exit and subsequent runtime formatter, table-management, and conversion entries: sub_0041BA76–sub_0041C538
 
 387. **sub_0041BA76 — parser conversion-state continuation.** Reloads the
      saved conversion argument into working registers and branches on
