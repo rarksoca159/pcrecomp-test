@@ -5263,6 +5263,8 @@ static void test_crt_float_error_report_wrapper(void)
     const int saved_fp_top = g_fp_top;
     const uint32_t report_toggle = UINT32_C(0x004255F0);
     const uint32_t error_code = UINT32_C(0x00918800);
+    const uint32_t saved_report_toggle = MEM32(report_toggle);
+    const uint32_t saved_error_code = MEM32(error_code);
     double saved_st[8];
     int64_t saved_st_i64[8];
     memcpy(saved_st, g_st, sizeof saved_st);
@@ -5342,7 +5344,8 @@ static void test_crt_float_error_report_wrapper(void)
               g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
     }
 
-    write_u32(report_toggle, 0U);
+    write_u32(report_toggle, saved_report_toggle);
+    write_u32(error_code, saved_error_code);
     g_eax = saved_eax;
     g_ecx = saved_ecx;
     g_edx = saved_edx;
