@@ -48,7 +48,10 @@ void sub_00417811(void);
 void sub_00417820(void);
 void sub_00417B70(void);
 void sub_004182D9(void);
+void sub_00418DD2(void);
+void sub_00418DD5(void);
 void sub_00418DE0(void);
+void sub_00419040(void);
 void sub_00419043(void);
 void sub_0041997B(void);
 void sub_00419A0D(void);
@@ -3327,6 +3330,106 @@ static void test_crt_bounded_string_and_stream_helpers(void);
 static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_stream_epilogues(void);
+
+static void test_crt_shared_epilogue_variants(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    /*
+     * The first tail executes PUSH 1; POP EAX before the shared
+     * POP EDI/ESI/EBX; LEAVE; RET sequence. The second starts at the
+     * POP EDI instruction and must preserve EAX.
+     */
+    {
+        static void (*const tails[2])(void) = {
+            sub_00418DD2, sub_00418DD5
+        };
+        static const uint32_t expected_eax[2] = {
+            1U, UINT32_C(0x89ABCDEF)
+        };
+        const uint32_t frame = UINT32_C(0x00928000);
+        const uint32_t caller_ebp = UINT32_C(0x00928100);
+        const uint32_t saved_edi = UINT32_C(0x11112222);
+        const uint32_t saved_esi = UINT32_C(0x33334444);
+        const uint32_t saved_ebx = UINT32_C(0x55556666);
+
+        for (unsigned int i = 0U; i < 2U; ++i) {
+            const uint32_t entry_esp = frame - 0x18U;
+            reset_calls();
+            write_u32(entry_esp, saved_edi);
+            write_u32(entry_esp + 4U, saved_esi);
+            write_u32(entry_esp + 8U, saved_ebx);
+            write_u32(frame, caller_ebp);
+            write_u32(frame + 4U, UINT32_C(0x00405678));
+            g_esp = entry_esp;
+            g_ebp = frame;
+            g_eax = UINT32_C(0x89ABCDEF);
+            g_ebx = 0U; g_esi = 0U; g_edi = 0U;
+
+            tails[i]();
+
+            check("CRT 18DDx tail restores saved EDI/ESI/EBX",
+                  g_edi == saved_edi && g_esi == saved_esi &&
+                  g_ebx == saved_ebx);
+            check("CRT 18DDx tail restores caller EBP and RET stack",
+                  g_ebp == caller_ebp && g_esp == frame + 8U);
+            check("CRT 18DDx tail has the correct EAX result",
+                  g_eax == expected_eax[i]);
+            check("CRT 18DDx tail makes no helper calls", call_count == 0U);
+        }
+    }
+
+    /* 0x00419040 is the compact POP EBX; POP EBP; RET parent tail. */
+    {
+        const uint32_t frame = UINT32_C(0x00929000);
+        const uint32_t entry_esp = frame - 4U;
+        const uint32_t saved_ebx = UINT32_C(0xA1B2C3D4);
+        const uint32_t caller_ebp = UINT32_C(0x00929100);
+        const uint32_t saved_eax = UINT32_C(0x13572468);
+        const uint32_t saved_esi = UINT32_C(0x24681357);
+        const uint32_t saved_edi = UINT32_C(0xFDB97531);
+        const uint32_t saved_ecx = UINT32_C(0x11223344);
+        const uint32_t saved_edx = UINT32_C(0x55667788);
+
+        reset_calls();
+        write_u32(entry_esp, saved_ebx);
+        write_u32(entry_esp + 4U, caller_ebp);
+        write_u32(entry_esp + 8U, UINT32_C(0x00407890));
+        g_esp = entry_esp;
+        g_ebp = UINT32_C(0x00929200);
+        g_eax = saved_eax;
+        g_ebx = 0U;
+        g_ecx = saved_ecx;
+        g_edx = saved_edx;
+        g_esi = saved_esi;
+        g_edi = saved_edi;
+
+        sub_00419040();
+
+        check("CRT 19040 tail restores EBX and EBP",
+              g_ebx == saved_ebx && g_ebp == caller_ebp);
+        check("CRT 19040 tail consumes two saved words and RET",
+              g_esp == frame + 8U);
+        check("CRT 19040 tail preserves the other general registers",
+              g_eax == saved_eax && g_ecx == saved_ecx &&
+              g_edx == saved_edx && g_esi == saved_esi &&
+              g_edi == saved_edi);
+        check("CRT 19040 tail makes no helper calls", call_count == 0U);
+    }
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
 static void test_crt_optional_callback_and_epilogues(void);
 
 int main(void)
@@ -3403,6 +3506,7 @@ int main(void)
     test_crt_float_error_report_wrapper();
     test_crt_float_formatter_epilogues();
     test_crt_stream_epilogues();
+    test_crt_shared_epilogue_variants();
     test_crt_optional_callback_and_epilogues();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();

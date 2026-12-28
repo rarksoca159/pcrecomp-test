@@ -7789,6 +7789,40 @@ void sub_004182D9(void)
 }
 
 
+
+/* sub_00418DD2: return true through the shared CRT frame epilogue. */
+void sub_00418DD2(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418DD2));
+    mach_enter();
+
+    g_eax = 1U;
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00418DD5: shared CRT frame epilogue; preserve the incoming EAX. */
+void sub_00418DD5(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418DD5));
+    mach_enter();
+
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_00418DE0: fill a guest byte range and return its original address. */
 void sub_00418DE0(void)
 {
@@ -7823,6 +7857,26 @@ void sub_00418DE0(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/* sub_00419040: POP EBX; POP EBP; RET shared parent-frame tail. */
+void sub_00419040(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419040));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        g_ebx = MEM32(entry_esp);
+        g_ebp = MEM32(entry_esp + 4U);
+        g_esp = entry_esp + 12U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
 
 /* sub_00419043: locate a 12-byte CRT record by its first DWORD key. */
 void sub_00419043(void)

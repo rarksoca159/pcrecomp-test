@@ -2522,3 +2522,16 @@ reconstructed instructions: replacing them safely requires their full
 global-state, callback, allocation, or stack/SEH contracts. Parser,
 formatter, and converter continuations listed above are not separate
 ABI entry points even though the generated output gives them labels.
+
+
+## Additional shared return tails — 28 December 2026
+
+Three small entries from the CRT/runtime helper region are now explicit HLEs:
+
+- **sub_00418DD2** performs the observed `PUSH 1; POP EAX`, then restores the parent frame's saved EDI, ESI, and EBX and executes the equivalent of `LEAVE; RET`. Its result is exactly 1.
+- **sub_00418DD5** enters at the first saved-register pop and performs the same EDI/ESI/EBX and parent-frame restoration while preserving the incoming EAX.
+- **sub_00419040** is the shorter parent-frame tail: `POP EBX; POP EBP; RET`. It preserves EAX, ECX, EDX, ESI, and EDI.
+
+The focused self-tests cover the saved-register values, caller EBP, final ESP, EAX behavior, untouched registers, and absence of unintended helper calls. The adjacent **sub_00418DE0** (byte-range fill) and **sub_00419043** (12-byte CRT record lookup) were already implemented as HLEs and remain in place.
+
+The larger routines in this manifest window—including the allocator/object initializer, object-release wrapper, resource-state dispatcher, and string/parser helpers—remain in the instruction-level reconstruction. Their global-state and callback contracts were not replaced as part of this batch.
