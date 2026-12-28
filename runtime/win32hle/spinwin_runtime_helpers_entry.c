@@ -9979,6 +9979,123 @@ void sub_0041C4DC(void)
 }
 
 
+
+/*
+ * sub_0041C33F: apply a signed decimal exponent by multiplying the destination
+ * by powers of ten in base-eight exponent chunks. The original table records
+ * are 12-byte extended values; the actual multiword multiply remains the
+ * instruction-lifted sub_0041C11F and is dispatched as a guest call here.
+ */
+void sub_0041C33F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t result = g_eax;
+    uint32_t remaining = 0U;
+    uint32_t table_base = UINT32_C(0x00425690);
+    uint32_t output = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C33F));
+    mach_enter();
+
+    g_ecx = 0U;
+
+    if (stack_range(entry_esp, 16U)) {
+        output = MEM32(entry_esp + 4U);
+        const int32_t signed_scale = (int32_t)MEM32(entry_esp + 8U);
+        const uint32_t initialize_output = MEM32(entry_esp + 12U);
+
+        _flag_a = (uint32_t)signed_scale;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+
+        /* The executable negates negative scales and selects the reciprocal
+         * power table. INT32_MIN would remain negative after NEG/SAR and
+         * make the native loop non-terminating, so reject that invalid input. */
+        if (signed_scale != INT32_MIN && signed_scale != 0) {
+            if (signed_scale < 0) {
+                remaining = (uint32_t)(-signed_scale);
+                table_base = UINT32_C(0x004257F0);
+            } else {
+                remaining = (uint32_t)signed_scale;
+            }
+
+            if (initialize_output == 0U && stack_range(output, 2U))
+                MEM16(output) = 0U;
+
+            uint32_t loop_count = 0U;
+            while (remaining != 0U && loop_count < 11U) {
+                const uint32_t current = remaining;
+                uint32_t source = 0U;
+
+                table_base += UINT32_C(0x54);
+                remaining = (uint32_t)((int32_t)remaining >> 3U);
+                const uint32_t digit = current & 7U;
+                g_ebx = table_base;
+                result = digit;
+
+                if (digit != 0U) {
+                    const uint64_t record64 = (uint64_t)table_base +
+                                              (uint64_t)digit * 12U;
+                    if (record64 <= UINT32_MAX &&
+                        stack_range((uint32_t)record64, 12U)) {
+                        const uint32_t record = (uint32_t)record64;
+                        source = record;
+                        g_esi = record;
+
+                        if (MEM16(record) >= UINT16_C(0x8000)) {
+                            /* The native code copies three DWORDs to [EBP-0xC],
+                             * decrements the DWORD at local+2, then multiplies. */
+                            const uint32_t temporary = entry_esp - 0x10U;
+                            if (stack_range(temporary, 12U)) {
+                                memcpy(hle_ptr(temporary), hle_ptr(record), 12U);
+                                MEM32(temporary + 2U) -= 1U;
+                                source = temporary;
+                                g_esi = temporary;
+                                g_edi = temporary + 12U;
+                            } else {
+                                source = 0U;
+                            }
+                        }
+
+                        if (source != 0U) {
+                            const uint32_t multiply_args[2] = {output, source};
+                            result = hle_call_guest(
+                                UINT32_C(0x0041C11F), 2, multiply_args);
+                            RECOMP_FLAGS_IN();
+                            g_ecx = 0U;
+                        }
+                    }
+                }
+
+                ++loop_count;
+            }
+        }
+    }
+
+    /* The loop exits with CMP [EBP+0xC],0; both zero-scale and completed
+     * conversions therefore return with the zero comparison flags. */
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_CMP;
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /*
  * Common body behind the two static CRT initializer thunks at 0x41C518 and
  * 0x41C538. The original saves EBX/ESI/EDI, forwards the four caller
