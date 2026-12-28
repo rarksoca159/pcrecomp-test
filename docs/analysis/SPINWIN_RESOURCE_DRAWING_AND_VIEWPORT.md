@@ -490,10 +490,12 @@ explicit.
   the source string state, invokes the secure conversion helper with the
   caller's destination and size, then releases the temporary string state.
 - `sub_00415264` is the large application initialization routine. It installs
-  an SEH frame, reads the host display and locale state, publishes the
-  selected format values to the game's globals, initializes the resource and
-  window-side subsystems, runs the startup callback, and initializes the
-  first frame's rendering state. Its large call sequence remains in lifted C.
+  an SEH frame, calls `KERNEL32!GetVersion` through IAT slot
+  `0x0041D0E8`, and unpacks the major, minor, and build fields into the
+  game's version globals. It then queries command-line/startup information,
+  initializes the resource and window-side subsystems, runs the startup
+  callback, and initializes the first frame's rendering state. Its large call
+  sequence remains in lifted C.
 - `sub_0041534F`, `sub_0041535A`, and `sub_0041537F` are cleanup continuations
   reached from startup's exception/exit paths. They close the current startup
   resource, perform the conditional CRT cleanup callback, and release the
