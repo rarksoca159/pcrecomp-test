@@ -9763,6 +9763,153 @@ sub_0041C3BB_done:
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/* sub_0041C450: compare two NUL-terminated strings without case. */
+static uint8_t spinwin_ascii_fold(uint8_t value)
+{
+    return (value >= (uint8_t)'A' && value <= (uint8_t)'Z')
+        ? (uint8_t)(value + (uint8_t)('a' - 'A')) : value;
+}
+
+/* Final flags after the original's SBB AL,AL; SBB AL,0xFF sequence. */
+static uint32_t spinwin_compare_sbb8_flags(uint8_t left, uint8_t right)
+{
+    const uint32_t borrow = (left < right) ? 1U : 0U;
+    const uint32_t first = (0U - borrow) & 0xFFU;
+    const uint32_t result =
+        (first - UINT32_C(0xFF) - borrow) & 0xFFU;
+    const uint32_t cf = 1U;
+    const uint32_t af = ((first ^ UINT32_C(0xFF) ^ result) >> 4U) & 1U;
+    const uint32_t of =
+        (((first ^ UINT32_C(0xFF)) & (first ^ result) & 0x80U) != 0U)
+            ? 1U : 0U;
+    uint32_t flags = recomp_flags_pack(result << 24U, cf, af, of);
+    flags = (flags & ~UINT32_C(4)) |
+            (recomp_parity8((uint8_t)result) << 2U);
+    return flags;
+}
+
+void sub_0041C450(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t locale_state = UINT32_C(0x009189DC);
+    uint32_t left_cursor = 0U;
+    uint32_t right_cursor = 0U;
+    uint32_t result = 0U;
+    uint8_t final_or_value = 0U;
+    uint8_t compared_left = 0U;
+    uint8_t compared_right = 0U;
+    int have_ordering = 0;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C450));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) &&
+        stack_range(locale_state, 4U)) {
+        left_cursor = MEM32(entry_esp + 4U);
+        right_cursor = MEM32(entry_esp + 8U);
+        const int locale_aware = MEM32(locale_state) != 0U;
+        int valid = 1;
+
+        g_edi = left_cursor;
+        g_esi = right_cursor;
+
+        while (valid) {
+            if (!stack_range(left_cursor, 1U) ||
+                !stack_range(right_cursor, 1U)) {
+                valid = 0;
+                break;
+            }
+
+            const uint8_t left_byte = MEM8(left_cursor++);
+            const uint8_t right_byte = MEM8(right_cursor++);
+            g_edi = left_cursor;
+            g_esi = right_cursor;
+
+            /* The original compares identical bytes before invoking locale. */
+            if (left_byte == right_byte) {
+                if (right_byte == 0U) {
+                    final_or_value = 0U;
+                    break;
+                }
+                continue;
+            }
+
+            if (locale_aware) {
+                uint32_t character = left_byte;
+                g_ebx = character;
+                g_eax = hle_call_guest(
+                    UINT32_C(0x00419B0B), 1, &character);
+                RECOMP_FLAGS_IN();
+                g_ebx = g_eax;
+
+                character = right_byte;
+                g_eax = hle_call_guest(
+                    UINT32_C(0x00419B0B), 1, &character);
+                RECOMP_FLAGS_IN();
+
+                compared_left = (uint8_t)g_ebx;
+                compared_right = (uint8_t)g_eax;
+                final_or_value = compared_right;
+            } else {
+                compared_left = spinwin_ascii_fold(left_byte);
+                compared_right = spinwin_ascii_fold(right_byte);
+                final_or_value = compared_left;
+
+                /* SBB CL,CL; AND CL,0x20; ADD AL,CL leaves this mask. */
+                g_ecx = (g_ecx & UINT32_C(0xFFFFFF00)) |
+                    ((left_byte >= (uint8_t)'A' &&
+                      left_byte <= (uint8_t)'Z') ? UINT32_C(0x20) : 0U);
+            }
+
+            if (compared_left == compared_right) {
+                if (final_or_value == 0U) {
+                    break;
+                }
+                continue;
+            }
+
+            result = compared_left < compared_right
+                ? UINT32_MAX : 1U;
+            have_ordering = 1;
+            break;
+        }
+
+        if (!valid) {
+            result = 0U;
+            final_or_value = 0U;
+        }
+    }
+
+    if (have_ordering) {
+        _flag_a = spinwin_compare_sbb8_flags(
+            compared_left, compared_right);
+        _flag_b = 0U;
+        _cf = _flag_a & 1U;
+        _flag_k = FK_EFLAGS;
+    } else {
+        const uint32_t value = (uint32_t)final_or_value << 24U;
+        /* The equal exit is OR AL,AL at the loop header. */
+        _flag_a = value;
+        _flag_b = value;
+        _cf = 0U;
+        _flag_k = FK_NARROW(FK_TEST, 24);
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * Shared CRT stream epilogues. Each enters with the parent frame active:
  * POP EDI; POP ESI; POP EBX; LEAVE; RET. The checked helper restores those
