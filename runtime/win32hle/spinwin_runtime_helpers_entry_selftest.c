@@ -101,6 +101,7 @@ void sub_0041B555(void);
 void sub_0041B583(void);
 void sub_0041C0A6(void);
 void sub_0041C3BB(void);
+void sub_0041C450(void);
 
 void sub_00415857(void);
 void sub_0041593F(void);
@@ -418,6 +419,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_bad_pointer_result;
     if (target == UINT32_C(0x0041AB9F) && nargs == 3 && args != NULL)
         return mock_character_class_result;
+    if (target == UINT32_C(0x00419B0B) && nargs == 1 && args != NULL) {
+        uint32_t value = args[0] & 0xFFU;
+        if (value >= (uint32_t)'A' && value <= (uint32_t)'Z')
+            value += (uint32_t)('a' - 'A');
+        return value;
+    }
     if (target == UINT32_C(0x00415A97)) return mock_string_convert_result;
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
     if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
@@ -2864,6 +2871,7 @@ static void test_crt_three_dword_memory_helpers(void);
 static void test_crt_runtime_cache_record_lookup(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
 static void test_crt_string_locale_and_state_helpers(void);
+static void test_crt_locale_aware_string_compare(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3820,6 +3828,7 @@ int main(void)
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
     test_crt_string_locale_and_state_helpers();
+    test_crt_locale_aware_string_compare();
     test_crt_numeric_word_helpers();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_callback_vector();
@@ -6871,6 +6880,151 @@ static void test_crt_string_locale_and_state_helpers(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+}
+
+
+
+static void test_crt_locale_aware_string_compare(void)
+{
+    const uint32_t locale_state = UINT32_C(0x009189DC);
+    const uint32_t left = UINT32_C(0x00921401);
+    const uint32_t right = UINT32_C(0x00921503);
+    const uint32_t saved_locale = MEM32(locale_state);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    write_u32(locale_state, 0U);
+    memcpy(guest_ptr(left), "Hello", 6U);
+    memcpy(guest_ptr(right), "hELLo", 6U);
+    g_ebx = UINT32_C(0xB10B0101);
+    g_esi = UINT32_C(0x51525354);
+    g_edi = UINT32_C(0x61626364);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    reset_calls();
+    sub_0041C450();
+    check("0x41C450 treats ASCII strings as equal regardless of letter case",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+    check("0x41C450 fast ASCII compare avoids locale helper calls",
+          call_count == 0U);
+    check("0x41C450 restores EBX, ESI, and EDI",
+          g_ebx == UINT32_C(0xB10B0101) &&
+          g_esi == UINT32_C(0x51525354) &&
+          g_edi == UINT32_C(0x61626364));
+    check("0x41C450 equal termination leaves ZF set",
+          recomp_cond(g_flag_k, g_flag_a, g_flag_b, CC_E));
+
+    memcpy(guest_ptr(left), "Alpha", 6U);
+    memcpy(guest_ptr(right), "bravo", 6U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    sub_0041C450();
+    check("0x41C450 returns minus one when the left folded string sorts first",
+          g_eax == UINT32_MAX &&
+          g_flag_k == FK_EFLAGS &&
+          recomp_cond(g_flag_k, g_flag_a, g_flag_b, CC_B) &&
+          recomp_cond(g_flag_k, g_flag_a, g_flag_b, CC_S));
+
+    memcpy(guest_ptr(left), "Zulu", 5U);
+    memcpy(guest_ptr(right), "able", 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    sub_0041C450();
+    check("0x41C450 returns plus one when the left folded string sorts last",
+          g_eax == 1U &&
+          g_flag_k == FK_EFLAGS &&
+          recomp_cond(g_flag_k, g_flag_a, g_flag_b, CC_B) &&
+          !recomp_cond(g_flag_k, g_flag_a, g_flag_b, CC_S));
+
+    memcpy(guest_ptr(left), "a", 2U);
+    memcpy(guest_ptr(right), "ab", 3U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    sub_0041C450();
+    check("0x41C450 orders a string prefix before its longer extension",
+          g_eax == UINT32_MAX);
+
+    guest_ptr(left)[0] = 0x80U;
+    guest_ptr(left)[1] = 0U;
+    guest_ptr(right)[0] = 0x7FU;
+    guest_ptr(right)[1] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    sub_0041C450();
+    check("0x41C450 compares high-bit bytes as unsigned characters",
+          g_eax == 1U);
+
+    write_u32(locale_state, 1U);
+    memcpy(guest_ptr(left), "A", 2U);
+    memcpy(guest_ptr(right), "a", 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    reset_calls();
+    sub_0041C450();
+    check("0x41C450 locale path folds unlike ASCII bytes to an equal result",
+          g_eax == 0U && call_count == 2U);
+    check("0x41C450 invokes the locale mapper first for left then for right",
+          calls[0][0] == UINT32_C(0x00419B0B) &&
+          calls[0][1] == 1U && calls[0][2] == (uint32_t)'A' &&
+          calls[1][0] == UINT32_C(0x00419B0B) &&
+          calls[1][1] == 1U && calls[1][2] == (uint32_t)'a');
+
+    memcpy(guest_ptr(left), "same", 5U);
+    memcpy(guest_ptr(right), "same", 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    reset_calls();
+    sub_0041C450();
+    check("0x41C450 locale path skips mapping for already-equal bytes",
+          g_eax == 0U && call_count == 0U);
+
+    memcpy(guest_ptr(left), "A", 2U);
+    memcpy(guest_ptr(right), "B", 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, left);
+    write_u32(STACK_VA + 8U, right);
+    reset_calls();
+    sub_0041C450();
+    check("0x41C450 locale path preserves ordering after mapped comparison",
+          g_eax == UINT32_MAX && call_count == 2U);
+
+    {
+        const uint32_t edge = GUEST_BASE + GUEST_BYTES - 1U;
+        guest_ptr(edge)[0] = (uint8_t)'Q';
+        memcpy(guest_ptr(right), "Q", 2U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, edge);
+        write_u32(STACK_VA + 8U, right);
+        reset_calls();
+        sub_0041C450();
+        check("0x41C450 safely rejects a string that continues beyond guest memory",
+              g_eax == 0U && g_esp == STACK_VA + 4U);
+    }
+
+    write_u32(locale_state, saved_locale);
+    g_eax = saved_eax;
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
 }
 
 
