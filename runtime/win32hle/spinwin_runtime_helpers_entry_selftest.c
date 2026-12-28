@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 
+void sub_0041593F(void);
+void sub_00415959(void);
+
 #define GUEST_BASE UINT32_C(0x00400000)
 #define GUEST_BYTES UINT32_C(0x00530000)
 #define STACK_VA UINT32_C(0x00916100)
