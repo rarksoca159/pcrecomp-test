@@ -7932,6 +7932,297 @@ void sub_0041950F(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* Translate the CRT's FPU status/control flag layouts. */
+static uint32_t spinwin_crt_fpu_status_to_control(uint32_t value)
+{
+    uint32_t result = 0U;
+
+    if (value & UINT32_C(0x0001)) result |= UINT32_C(0x00000010);
+    if (value & UINT32_C(0x0004)) result |= UINT32_C(0x00000008);
+    if (value & UINT32_C(0x0008)) result |= UINT32_C(0x00000004);
+    if (value & UINT32_C(0x0010)) result |= UINT32_C(0x00000002);
+    if (value & UINT32_C(0x0020)) result |= UINT32_C(0x00000001);
+    if (value & UINT32_C(0x0002)) result |= UINT32_C(0x00080000);
+
+    switch (value & UINT32_C(0x0C00)) {
+    case UINT32_C(0x0C00): result |= UINT32_C(0x00000300); break;
+    case UINT32_C(0x0800): result |= UINT32_C(0x00000200); break;
+    case UINT32_C(0x0400): result |= UINT32_C(0x00000100); break;
+    default: break;
+    }
+    switch (value & UINT32_C(0x0300)) {
+    case 0U:                  result |= UINT32_C(0x00020000); break;
+    case UINT32_C(0x0200):   result |= UINT32_C(0x00010000); break;
+    default: break;
+    }
+    if (value & UINT32_C(0x1000)) result |= UINT32_C(0x00040000);
+    return result;
+}
+
+static uint32_t spinwin_crt_fpu_control_to_status(uint32_t value)
+{
+    uint32_t result = 0U;
+
+    if (value & UINT32_C(0x0010)) result |= UINT32_C(0x00000001);
+    if (value & UINT32_C(0x0008)) result |= UINT32_C(0x00000004);
+    if (value & UINT32_C(0x0004)) result |= UINT32_C(0x00000008);
+    if (value & UINT32_C(0x0002)) result |= UINT32_C(0x00000010);
+    if (value & UINT32_C(0x0001)) result |= UINT32_C(0x00000020);
+    if (value & UINT32_C(0x00080000)) result |= UINT32_C(0x00000002);
+
+    switch (value & UINT32_C(0x0300)) {
+    case UINT32_C(0x0100): result |= UINT32_C(0x00000400); break;
+    case UINT32_C(0x0200): result |= UINT32_C(0x00000800); break;
+    case UINT32_C(0x0300): result |= UINT32_C(0x00000C00); break;
+    default: break;
+    }
+    switch (value & UINT32_C(0x30000)) {
+    case 0U:                  result |= UINT32_C(0x00000300); break;
+    case UINT32_C(0x10000):  result |= UINT32_C(0x00000200); break;
+    default: break;
+    }
+    if (value & UINT32_C(0x40000)) result |= UINT32_C(0x00001000);
+    return result;
+}
+
+/* sub_0041997B: map the CRT's FPU status mask to the Win32 control layout. */
+void sub_0041997B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t input = 0U, result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041997B));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        input = MEM32(entry_esp + 4U);
+        result = spinwin_crt_fpu_status_to_control(input);
+        g_ecx = input & UINT32_C(0x0300);
+        g_edx = input & UINT32_C(0x0C00);
+
+        if (input & UINT32_C(0x1000)) {
+            result |= UINT32_C(0x00040000);
+            _flag_a = result;
+            _flag_b = UINT32_C(0x00040000);
+            _flag_k = FK_TEST;
+        } else {
+            _flag_a = (input & UINT32_C(0xFF00)) << 8;
+            _flag_b = UINT32_C(0x00100000);
+            _flag_k = FK_NARROW(FK_TEST, 16);
+        }
+        g_eax = result;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00419A0D: reverse the CRT's FPU control/status flag layout. */
+void sub_00419A0D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t input = 0U, result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419A0D));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        input = MEM32(entry_esp + 4U);
+        result = spinwin_crt_fpu_control_to_status(input);
+        g_ecx = input & UINT32_C(0x30000);
+        g_edx = UINT32_C(0x300);
+
+        if (input & UINT32_C(0x40000)) {
+            _flag_a = (result & UINT32_C(0xFF00)) << 8;
+            _flag_b = UINT32_C(0x00100000);
+            _flag_k = FK_NARROW(FK_TEST, 16);
+        } else {
+            _flag_a = input;
+            _flag_b = UINT32_C(0x00040000);
+            _flag_k = FK_TEST;
+        }
+        g_eax = result;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00419BD6: test whether a 32-bit cell mask and its following cells are free. */
+void sub_00419BD6(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U, mask = 0U, shift = 0U;
+    int32_t coordinate = 0, index = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00419BD6));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t table = MEM32(entry_esp + 4U);
+        coordinate = (int32_t)MEM32(entry_esp + 8U);
+        index = coordinate / 32;
+        shift = (uint32_t)(31 - coordinate % 32) & 31U;
+        mask = ~((UINT32_MAX) << shift);
+        g_ecx = shift;
+        g_edx = mask;
+
+        if (index >= 0 &&
+            (uint64_t)table + (uint64_t)(uint32_t)index * 4U <= UINT32_MAX &&
+            stack_range(table + (uint32_t)index * 4U, 4U)) {
+            const uint32_t first = MEM32(table + (uint32_t)index * 4U);
+            _flag_a = first;
+            _flag_b = mask;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if ((first & mask) == 0U) {
+                int32_t next = index + 1;
+                while (next < 3) {
+                    const uint64_t address = (uint64_t)table +
+                                             (uint64_t)(uint32_t)next * 4U;
+                    if (address > UINT32_MAX ||
+                        !stack_range((uint32_t)address, 4U)) {
+                        break;
+                    }
+                    {
+                        const uint32_t word = MEM32((uint32_t)address);
+                        if (word != 0U) {
+                            _flag_a = word;
+                            _flag_b = 0U;
+                            _cf = (uint32_t)(word >> 31);
+                            _flag_k = FK_CMP;
+                            break;
+                        }
+                    }
+                    ++next;
+                }
+                if (next >= 3) {
+                    result = 1U;
+                    _flag_a = (uint32_t)next;
+                    _flag_b = 3U;
+                    _cf = (uint32_t)((uint32_t)next < 3U);
+                    _flag_k = FK_CMP;
+                }
+            }
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00419D01: copy three DWORDs forward from source to destination. */
+void sub_00419D01(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t destination = 0U, source = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419D01));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        destination = MEM32(entry_esp + 4U);
+        source = MEM32(entry_esp + 8U);
+        if (stack_range(destination, 12U) && stack_range(source, 12U)) {
+            g_ecx = destination - source;
+            for (uint32_t i = 0U; i < 3U; ++i) {
+                const uint32_t value = MEM32(source + i * 4U);
+                MEM32(destination + i * 4U) = value;
+            }
+            g_eax = source + 12U;
+            _flag_a = 1U;
+            _flag_b = 1U;
+            _flag_k = FK_DEC;
+        }
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00419D1C: zero three DWORDs, preserving EDI. */
+void sub_00419D1C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00419D1C));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t destination = MEM32(entry_esp + 4U);
+        if (stack_range(destination, 12U)) {
+            MEM32(destination) = 0U;
+            MEM32(destination + 4U) = 0U;
+            MEM32(destination + 8U) = 0U;
+        }
+    }
+
+    g_eax = 0U;
+    g_edi = saved_edi;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00419D28: return one when all three DWORDs are zero. */
+void sub_00419D28(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U, count = 0U, destination = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00419D28));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        destination = MEM32(entry_esp + 4U);
+        if (stack_range(destination, 12U)) {
+            while (count < 3U) {
+                const uint32_t value = MEM32(destination + count * 4U);
+                if (value != 0U) {
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    break;
+                }
+                ++count;
+            }
+            if (count == 3U) {
+                result = 1U;
+                _flag_a = 3U;
+                _flag_b = 3U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+            }
+        }
+    }
+
+    g_eax = result;
+    g_ecx = count;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_00419043: locate a 12-byte CRT record by its first DWORD key. */
 void sub_00419043(void)
 {

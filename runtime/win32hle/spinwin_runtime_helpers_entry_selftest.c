@@ -57,6 +57,11 @@ void sub_0041950D(void);
 void sub_0041950F(void);
 void sub_0041997B(void);
 void sub_00419A0D(void);
+void sub_00419BD6(void);
+void sub_00419D01(void);
+void sub_00419D1C(void);
+void sub_00419D28(void);
+void sub_00419A0D(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
@@ -3493,6 +3498,235 @@ static void test_crt_shared_epilogue_variants(void)
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }
 
+static uint32_t expected_fpu_status_to_control(uint32_t value)
+{
+    uint32_t result = 0U;
+    if (value & 0x0001U) result |= 0x10U;
+    if (value & 0x0004U) result |= 0x08U;
+    if (value & 0x0008U) result |= 0x04U;
+    if (value & 0x0010U) result |= 0x02U;
+    if (value & 0x0020U) result |= 0x01U;
+    if (value & 0x0002U) result |= 0x80000U;
+    if ((value & 0x0C00U) == 0x0C00U) result |= 0x300U;
+    else if ((value & 0x0C00U) == 0x0800U) result |= 0x200U;
+    else if ((value & 0x0C00U) == 0x0400U) result |= 0x100U;
+    if ((value & 0x0300U) == 0U) result |= 0x20000U;
+    else if ((value & 0x0300U) == 0x0200U) result |= 0x10000U;
+    if (value & 0x1000U) result |= 0x40000U;
+    return result;
+}
+
+static uint32_t expected_fpu_control_to_status(uint32_t value)
+{
+    uint32_t result = 0U;
+    if (value & 0x0010U) result |= 0x01U;
+    if (value & 0x0008U) result |= 0x04U;
+    if (value & 0x0004U) result |= 0x08U;
+    if (value & 0x0002U) result |= 0x10U;
+    if (value & 0x0001U) result |= 0x20U;
+    if (value & 0x80000U) result |= 0x02U;
+    if ((value & 0x0300U) == 0x0100U) result |= 0x400U;
+    else if ((value & 0x0300U) == 0x0200U) result |= 0x800U;
+    else if ((value & 0x0300U) == 0x0300U) result |= 0xC00U;
+    if ((value & 0x30000U) == 0U) result |= 0x300U;
+    else if ((value & 0x30000U) == 0x10000U) result |= 0x200U;
+    if (value & 0x40000U) result |= 0x1000U;
+    return result;
+}
+
+static void test_crt_fpu_flag_converters_and_bitmap_primitives(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t stack = UINT32_C(0x00922000);
+    const uint32_t table = UINT32_C(0x00926000);
+    int converters_ok = 1;
+
+    reset_calls();
+
+    /* Exhaust every low-word combination and vary the high status bits too. */
+    for (uint32_t value = 0U; value < UINT32_C(0x2000); ++value) {
+        write_u32(stack, UINT32_C(0x00401234));
+        write_u32(stack + 4U, value);
+        g_esp = stack;
+        g_ebx = UINT32_C(0xB16B00B5);
+        g_esi = UINT32_C(0x13572468);
+        g_edi = UINT32_C(0x24681357);
+        g_ebp = UINT32_C(0x31415926);
+        g_edx = 0U;
+        g_ecx = 0U;
+        sub_0041997B();
+        if (g_eax != expected_fpu_status_to_control(value) ||
+            g_ecx != (value & 0x0300U) || g_edx != (value & 0x0C00U) ||
+            g_ebx != UINT32_C(0xB16B00B5) ||
+            g_esi != UINT32_C(0x13572468) ||
+            g_edi != UINT32_C(0x24681357) ||
+            g_ebp != UINT32_C(0x31415926) || g_esp != stack + 4U) {
+            converters_ok = 0;
+            break;
+        }
+    }
+    check("CRT 19997B FPU status-to-control conversion and ABI", converters_ok);
+
+    converters_ok = 1;
+    for (uint32_t low = 0U; low < UINT32_C(0x1000); ++low) {
+        static const uint32_t high_bits[] = {
+            0U, 0x10000U, 0x20000U, 0x30000U,
+            0x40000U, 0x80000U, 0xC0000U
+        };
+        for (unsigned int h = 0U; h < sizeof high_bits / sizeof high_bits[0]; ++h) {
+            const uint32_t value = low | high_bits[h];
+            write_u32(stack, UINT32_C(0x00405678));
+            write_u32(stack + 4U, value);
+            g_esp = stack;
+            g_ebx = UINT32_C(0xA1B2C3D4);
+            g_esi = UINT32_C(0x55667788);
+            g_edi = UINT32_C(0x11223344);
+            g_ebp = UINT32_C(0x99AABBCC);
+            g_edx = 0U;
+            g_ecx = 0U;
+            sub_00419A0D();
+            if (g_eax != expected_fpu_control_to_status(value) ||
+                g_ecx != (value & 0x30000U) || g_edx != 0x300U ||
+                g_ebx != UINT32_C(0xA1B2C3D4) ||
+                g_esi != UINT32_C(0x55667788) ||
+                g_edi != UINT32_C(0x11223344) ||
+                g_ebp != UINT32_C(0x99AABBCC) || g_esp != stack + 4U) {
+                converters_ok = 0;
+                break;
+            }
+        }
+        if (!converters_ok) break;
+    }
+    check("CRT 19A0D FPU control-to-status conversion and ABI", converters_ok);
+
+    /* The final byte/word tests in both converters must publish their flags. */
+    write_u32(stack, UINT32_C(0x00401234));
+    write_u32(stack + 4U, 0U);
+    g_esp = stack;
+    sub_0041997B();
+    check("CRT 19997B publishes the final BH test flags",
+          g_flag_k == FK_NARROW(FK_TEST, 16) &&
+          g_flag_a == 0U && g_flag_b == UINT32_C(0x00100000));
+    write_u32(stack + 4U, UINT32_C(0x1000));
+    g_esp = stack;
+    sub_0041997B();
+    check("CRT 19997B publishes the final OR flags",
+          g_flag_k == FK_TEST && g_flag_a == UINT32_C(0x00040000) &&
+          g_flag_b == UINT32_C(0x00040000));
+    write_u32(stack + 4U, UINT32_C(0x40000));
+    g_esp = stack;
+    sub_00419A0D();
+    check("CRT 19A0D publishes the final AH OR flags",
+          g_flag_k == FK_NARROW(FK_TEST, 16) &&
+          g_flag_a == UINT32_C(0x00100000) &&
+          g_flag_b == UINT32_C(0x00100000));
+
+    /* 0x419BD6 rejects an occupied bit-range and scans empty following cells. */
+    {
+        uint32_t words[3] = {0U, 0U, 0U};
+        write_u32(table, words[0]); write_u32(table + 4U, words[1]);
+        write_u32(table + 8U, words[2]);
+        write_u32(stack, UINT32_C(0x00407890));
+        write_u32(stack + 4U, table);
+        write_u32(stack + 8U, 0U);
+        g_esp = stack; g_esi = UINT32_C(0xCAFEBABE);
+        sub_00419BD6();
+        check("CRT 19BD6 accepts an empty three-cell run",
+              g_eax == 1U && g_esi == UINT32_C(0xCAFEBABE) &&
+              g_esp == stack + 4U);
+        write_u32(table, 1U);
+        g_esp = stack; g_esi = UINT32_C(0xCAFEBABE);
+        sub_00419BD6();
+        check("CRT 19BD6 rejects an occupied masked bit",
+              g_eax == 0U && g_edx == UINT32_C(0x7FFFFFFF));
+        write_u32(table, UINT32_C(0x80000000));
+        g_esp = stack;
+        sub_00419BD6();
+        check("CRT 19BD6 ignores bits outside the requested mask",
+              g_eax == 1U);
+        write_u32(table, 0U); write_u32(table + 4U, UINT32_C(0x10));
+        write_u32(stack + 8U, 0U);
+        g_esp = stack;
+        sub_00419BD6();
+        check("CRT 19BD6 rejects a nonempty following cell",
+              g_eax == 0U);
+        write_u32(table + 4U, 0U);
+        write_u32(stack + 8U, 32U);
+        g_esp = stack;
+        sub_00419BD6();
+        check("CRT 19BD6 honors the coordinate's 32-bit cell index",
+              g_eax == 1U);
+    }
+
+    /* The three-DWORD helpers preserve their original forward-copy/ABI rules. */
+    {
+        const uint32_t source = UINT32_C(0x00927000);
+        const uint32_t destination = UINT32_C(0x00927100);
+        const uint32_t overlap = UINT32_C(0x00927200);
+        write_u32(source, UINT32_C(0x11223344));
+        write_u32(source + 4U, UINT32_C(0x55667788));
+        write_u32(source + 8U, UINT32_C(0x99AABBCC));
+        write_u32(stack, UINT32_C(0x004089AB));
+        write_u32(stack + 4U, destination);
+        write_u32(stack + 8U, source);
+        g_esp = stack; g_esi = UINT32_C(0xABCDEF01);
+        sub_00419D01();
+        check("CRT 19D01 copies three DWORDs and preserves ESI",
+              MEM32(destination) == UINT32_C(0x11223344) &&
+              MEM32(destination + 4U) == UINT32_C(0x55667788) &&
+              MEM32(destination + 8U) == UINT32_C(0x99AABBCC) &&
+              g_esi == UINT32_C(0xABCDEF01) &&
+              g_eax == source + 12U && g_ecx == destination - source);
+
+        write_u32(overlap, UINT32_C(0xAABBCCDD));
+        write_u32(overlap + 4U, UINT32_C(0x11111111));
+        write_u32(overlap + 8U, UINT32_C(0x22222222));
+        write_u32(stack + 4U, overlap + 4U);
+        write_u32(stack + 8U, overlap);
+        g_esp = stack;
+        sub_00419D01();
+        check("CRT 19D01 preserves the original forward overlapping-copy order",
+              MEM32(overlap + 4U) == UINT32_C(0xAABBCCDD) &&
+              MEM32(overlap + 8U) == UINT32_C(0xAABBCCDD) &&
+              MEM32(overlap + 12U) == UINT32_C(0xAABBCCDD));
+
+        write_u32(table, 0x11111111U);
+        write_u32(table + 4U, 0x22222222U);
+        write_u32(table + 8U, 0x33333333U);
+        write_u32(stack, UINT32_C(0x00405678));
+        write_u32(stack + 4U, table);
+        g_edi = UINT32_C(0x76543210);
+        g_esp = stack;
+        sub_00419D1C();
+        check("CRT 19D1C zeros three DWORDs and preserves EDI",
+              MEM32(table) == 0U && MEM32(table + 4U) == 0U &&
+              MEM32(table + 8U) == 0U && g_eax == 0U &&
+              g_edi == UINT32_C(0x76543210));
+
+        g_esp = stack;
+        sub_00419D28();
+        check("CRT 19D28 recognizes a zeroed three-DWORD record",
+              g_eax == 1U && g_ecx == 3U);
+        write_u32(table + 8U, UINT32_C(0x12345678));
+        g_esp = stack;
+        sub_00419D28();
+        check("CRT 19D28 rejects a nonzero three-DWORD record",
+              g_eax == 0U && g_ecx == 2U);
+    }
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
 static void test_crt_optional_callback_and_epilogues(void);
 
 int main(void)
@@ -3570,6 +3804,7 @@ int main(void)
     test_crt_float_formatter_epilogues();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
+    test_crt_fpu_flag_converters_and_bitmap_primitives();
     test_crt_optional_callback_and_epilogues();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();

@@ -2547,3 +2547,19 @@ Two more safe entry points in manifest entries 701–715 are now explicit HLEs:
 Focused tests verify the saved-register values, final ECX and ESP, EAX behavior, flag behavior, preservation of EDX, and that the HLEs do not call unrelated helpers.
 
 The nearby parser continuation labels **sub_0041931C**, **sub_00419325**, **sub_0041934F**, and **sub_004193BC** remain in the generated instruction stream because they are overlapping entries inside the parser rather than independent high-level routines. The file-enumeration/open flow (**sub_004193E4** and **sub_004194C1**), file-state initializer (**sub_00419516**), callback/resource-state routines (**sub_004196CC**, **sub_004197A4**, and **sub_004197DD**), and floating-point control-word helpers (**sub_00419930** and **sub_00419965**) also remain instruction-reconstructed; their broader state and callback contracts are not replaced by these return-tail HLEs.
+
+
+## FPU flag conversion and small bitmap helpers — 28 December 2026
+
+The next consecutive runtime-helper window (manifest entries 716–730) was checked against the Library-stored **SpinWin.exe**. Six standalone entries are now explicit HLEs:
+
+- **sub_0041997B** converts the CRT FPU status-mask layout to the corresponding control-mask layout.
+- **sub_00419A0D** performs the inverse conversion. The tests exercise the low-word combinations and the extra high control bits used by this entry.
+- **sub_00419BD6** checks the requested bit range in a three-cell, 32-bit bitmap and rejects occupied following cells.
+- **sub_00419D01** copies exactly three DWORDs in the original forward order, including the original overlap behavior.
+- **sub_00419D1C** clears three consecutive DWORDs while preserving EDI.
+- **sub_00419D28** returns whether all three DWORDs are zero.
+
+The focused suite covers the converter mappings, register and stack effects, final flag state, bit-range collision cases, forward overlapping-copy order, three-DWORD zeroing, and zero-record detection.
+
+Other entries in this manifest window remain as generated instructions: **sub_00419A96** and **sub_00419B0B** depend on the configured multibyte/code-page mapping tables and conversion callbacks; **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
