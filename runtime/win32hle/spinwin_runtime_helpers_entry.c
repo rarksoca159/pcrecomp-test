@@ -6333,7 +6333,7 @@ void sub_00416416(void)
 }
 
 /*
- * sub_004165F7: shared epilogue for the CRT string-number parsing entries.
+ * sub_004165F7: shared epilogue for the CRT stream-open mode parser entries.
  * The current stack points at saved EDI/ESI/EBX; LEAVE restores EBP and RET
  * discards the function return address. EAX is deliberately left untouched.
  */

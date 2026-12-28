@@ -738,10 +738,11 @@ in place for entries 578–580.
 
 ## Locale parsing, stream registry, and exception dispatch
 
-- `sub_0041648C` and `sub_004164D0` are shared-frame string-number
-  parsing entries. They inspect the leading conversion mode, use the locale
-  data rooted at `0x009189B4`, and delegate digit conversion to
-  `sub_0041A756`. Their common cleanup entry is `sub_004165F7`.
+- `sub_0041648C` and `sub_004164D0` are shared-frame CRT stream-open
+  mode-string parsing entries. The leading byte selects the base mode
+  (`a`, `r`, or `w`), and the continuation parses additional mode
+  modifiers such as text/binary and update/append flags before the runtime
+  open helpers are invoked. Their common cleanup entry is `sub_004165F7`.
 - `sub_004165F7` restores EDI/ESI/EBX, executes the shared
   `LEAVE; RET` epilogue, and deliberately leaves the conversion result in
   EAX. It now has a readable HLE replacement with a direct frame-restoration
