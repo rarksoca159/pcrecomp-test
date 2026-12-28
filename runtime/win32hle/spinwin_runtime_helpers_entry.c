@@ -9675,6 +9675,93 @@ void sub_0041C0A6(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* sub_0041C3BB: read or update the high-bit class of a locale-table byte. */
+void sub_0041C3BB(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t table_vector = UINT32_C(0x00919C60);
+    const uint32_t table_count = UINT32_C(0x00919D60);
+    uint32_t index = 0U;
+    uint32_t mode = 0U;
+    uint32_t table = 0U;
+    uint32_t slot = 0U;
+    uint32_t result = UINT32_MAX;
+    uint32_t error_status = 9U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C3BB));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) &&
+        stack_range(table_count, 4U)) {
+        index = MEM32(entry_esp + 4U);
+        mode = MEM32(entry_esp + 8U);
+
+        const uint32_t count = MEM32(table_count);
+        const uint64_t vector_slot =
+            (uint64_t)table_vector + (uint64_t)(index >> 5U) * 4U;
+
+        if (index < count && vector_slot <= UINT32_MAX &&
+            stack_range((uint32_t)vector_slot, 4U)) {
+            table = MEM32((uint32_t)vector_slot);
+
+            const uint64_t record_slot =
+                (uint64_t)table + (uint64_t)(index & 31U) * 8U + 4U;
+            if (record_slot <= UINT32_MAX &&
+                stack_range((uint32_t)record_slot, 1U)) {
+                slot = (uint32_t)record_slot;
+                const uint8_t original = MEM8(slot);
+                const uint8_t valid = (uint8_t)(original & 1U);
+
+                g_ecx = (table & UINT32_C(0xFFFFFF00)) | original;
+                g_edx = slot;
+
+                if (valid != 0U) {
+                    uint8_t updated = original;
+                    if (mode == UINT32_C(0x8000)) {
+                        updated = (uint8_t)(updated & UINT8_C(0x7F));
+                    } else if (mode == UINT32_C(0x4000)) {
+                        updated = (uint8_t)(updated | UINT8_C(0x80));
+                    } else {
+                        error_status = 0x16U;
+                        goto sub_0041C3BB_error;
+                    }
+
+                    MEM8(slot) = updated;
+                    result = (original & UINT8_C(0x80)) != 0U
+                        ? UINT32_C(0x4000) : UINT32_C(0x8000);
+
+                    /* The original finishes with ADD EAX, 0x8000. */
+                    _flag_a = (original & UINT8_C(0x80)) != 0U
+                        ? UINT32_C(0xFFFFC000) : 0U;
+                    _flag_b = UINT32_C(0x8000);
+                    _cf = (original & UINT8_C(0x80)) != 0U ? 1U : 0U;
+                    _flag_k = FK_ADD;
+                    goto sub_0041C3BB_done;
+                }
+            }
+        }
+    }
+
+sub_0041C3BB_error:
+    if (stack_range(UINT32_C(0x00918800), 4U))
+        MEM32(UINT32_C(0x00918800)) = error_status;
+    result = UINT32_MAX;
+    _flag_a = UINT32_MAX;
+    _flag_b = UINT32_MAX;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+sub_0041C3BB_done:
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * Shared CRT stream epilogues. Each enters with the parent frame active:
  * POP EDI; POP ESI; POP EBX; LEAVE; RET. The checked helper restores those
