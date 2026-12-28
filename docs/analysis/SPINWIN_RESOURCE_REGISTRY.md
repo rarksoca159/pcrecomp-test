@@ -25,3 +25,20 @@ This batch reconstructs ten consecutive entries from \`0x004124B0\` through \`0x
 ## Verification
 
 The self-test covers pointer-array compaction and field clearing, expanded path data and length, empty manager initialization paths, cleanup-thunk delegation, doubly linked insertion and removal, pool allocation, update snapshots/countdowns, the no-active-key reorder gate, and a timestamp-based reorder case that distinguishes the observed \`+0x78\` field from unrelated record fields. See [sprite drawing and viewport lifecycle](SPINWIN_RESOURCE_DRAWING_AND_VIEWPORT.md) for the shared renderer entries and their interior manifest aliases.
+
+
+## Following manifest window (0x00413549–0x00413BBB)
+
+The ordered manifest includes a number of overlapping entries in this span.
+`sub_00413549` and `sub_004135A0` are viewport-render/epilogue continuations
+owned by `sub_00413370`; `sub_004138BA`, `sub_004139DC`, `sub_004139E3`,
+and `sub_00413BBB` are internal resource-group loop blocks owned by
+`sub_004138A0`. They should not be reconstructed as independent C routines.
+The distinct pool, viewport, package-map, status-reset, manager-reset, and
+frame-pacing entrypoints in the same range already have runtime HLE
+replacements and strict self-test coverage.
+
+The resource-update descriptor walk uses a signed table count. A negative
+count follows the original empty-table branch; the HLE regression test checks
+that it performs no map-entry lookup, descriptor drawing, or descriptor
+refresh for that malformed/empty state.

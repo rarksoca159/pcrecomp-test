@@ -139,3 +139,49 @@ masked tile path, checks the record's draw coordinates, and verifies that the
 prior clipping rectangle is restored. Together with the reorder regression
 test, this covers the active paths that the earlier no-active-key and
 empty-viewport tests did not exercise.
+
+
+# Manifest continuation: entries 431–445
+
+The next fifteen rows in `functions.json` span
+`0x00413549–0x00413BBB`. They do not represent fifteen independent callable
+functions. The disassembler retained several overlapping entries that begin
+inside the viewport routine or the resource-update loop. The runtime uses
+one HLE implementation for each enclosing routine; it does not create
+standalone HLE wrappers for interior basic-block aliases.
+
+| Entry | Address | Recovered role |
+|---:|---|---|
+| 431 | `sub_00413549` | Viewport-render continuation: dispatches the active-record callback, restores the saved clipping values, and resumes the list walk. It shares the live register/stack frame of `sub_00413370`. |
+| 432 | `sub_004135A0` | Viewport clipping-bound writeback and the shared saved-register/stack epilogue. It has no direct call references and is not a separate API. |
+| 433 | `sub_004135D0` | Clear resource registration counters and reset all 512 active-pool records and links. |
+| 434 | `sub_00413620` | Initialize viewport offsets and dimensions, then call the viewport-position routine. |
+| 435 | `sub_00413670` | Remove a pending resource-map entry, load its package, rebuild manager state, and clear the pending pointer. |
+| 436 | `sub_004136B0` | Look up the supplied name in resource-map C and store/return the found entry. |
+| 437 | `sub_004136D0` | Optionally reset manager/cache state, then clear the 512-DWORD resource-load status vector. |
+| 438 | `sub_00413700` | Apply a viewport position, perform manager-boundary adjustment when requested, clamp negative/NaN coordinates, and update integer and floating origins. |
+| 439 | `sub_00413810` | Reset the active-resource tick and pool, then rebuild the resource-manager cache. |
+| 440 | `sub_00413830` | Convert elapsed high-resolution timer units into simulation ticks, with rollback and long-frame handling. |
+| 441 | `sub_004138A0` | Poll both resource groups, accumulate newly available flags, execute pending simulation ticks, update descriptor transforms, restore viewport state, reorder active records, and draw the viewport. |
+| 442 | `sub_004138BA` | Interior group-scan block that compares the current resource-group state and records it before polling individual resource handles. |
+| 443 | `sub_004139DC` | Shared join that stores the current group-state bits after the resource-state query. |
+| 444 | `sub_004139E3` | Interior branch block comparing the current group state with the selected group and entering per-resource availability checks. |
+| 445 | `sub_00413BBB` | Interior availability-mask update that sets the group’s 0x40 pending bit before the loop commits the current group state. |
+
+## Entry classification and test coverage
+
+Entries 431–432 are continuations of `sub_00413370`, not independent
+callable APIs; the HLE viewport pass already owns the callback dispatch and
+restores all four prior clipping globals. Entries 442–445 are branches and
+join points inside `sub_004138A0`; the HLE resource-refresh routine owns the
+two-group loop and its 1/2/4/8/16/32/64 availability mask.
+
+The callable entries in this range already have readable HLE implementations
+and tests in `spinwin_runtime_helpers_entry.c` and
+`spinwin_runtime_helpers_entry_selftest.c`. This continuation adds a
+regression case for the signed descriptor-table count: the original uses a
+signed `JLE` guard, so a negative count must skip the descriptor walk rather
+than becoming a very large unsigned iteration count.
+
+The viewport integration test interprets the recorded renderer coordinates
+as IEEE-754 float arguments, matching the original x/y calling convention.

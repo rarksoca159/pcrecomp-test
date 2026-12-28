@@ -2232,6 +2232,7 @@ static void test_resource_viewport_empty_list(void)
 static void test_resource_viewport_draws_visible_record(void)
 {
     const uint32_t record = resource_record(0U);
+    float draw_x = 0.0f, draw_y = 0.0f;
 
     reset_calls();
     memset(guest_ptr(record), 0, RESOURCE_POOL_STRIDE);
@@ -2267,8 +2268,10 @@ static void test_resource_viewport_draws_visible_record(void)
 
     check("viewport pass renders an eligible active record through the masked tile backend",
           call_count == 1U && calls[0][0] == UINT32_C(0x0040E5E0));
+    memcpy(&draw_x, &calls[0][2], sizeof draw_x);
+    memcpy(&draw_y, &calls[0][3], sizeof draw_y);
     check("viewport pass forwards the record position and restores the prior clip rectangle",
-          calls[0][2] == 42U && calls[0][3] == 64U &&
+          draw_x == 42.0f && draw_y == 64.0f &&
           MEM32(UINT32_C(0x008ECCC0)) == 11U &&
           MEM32(UINT32_C(0x008ECF1C)) == 12U &&
           MEM32(UINT32_C(0x008ECE78)) == 320U &&
@@ -2528,6 +2531,35 @@ static void test_resource_update_and_alias_entries(void)
     g_edi = saved_edi;
 }
 
+static void test_resource_refresh_negative_descriptor_count(void)
+{
+    uint32_t map_lookup_calls = 0U;
+    uint32_t descriptor_draw_calls = 0U;
+    uint32_t descriptor_refresh_calls = 0U;
+
+    reset_calls();
+    write_u32(UINT32_C(0x00424C94), 1U);
+    write_u32(UINT32_C(0x00917780), 0U);
+    write_u32(UINT32_C(0x0091774C), UINT32_MAX);
+    write_u32(UINT32_C(0x008EEE84), UINT32_MAX);
+    write_u32(UINT32_C(0x00917764), UINT32_MAX);
+    prepare_stack();
+
+    sub_004138A0();
+
+    for (uint32_t i = 0U; i < call_count; ++i) {
+        if (calls[i][0] == UINT32_C(0x0040CF40)) ++map_lookup_calls;
+        if (calls[i][0] == UINT32_C(0x00411770)) ++descriptor_draw_calls;
+        if (calls[i][0] == UINT32_C(0x00411AB0)) ++descriptor_refresh_calls;
+    }
+
+    check("resource refresh treats a negative descriptor count as an empty signed table",
+          map_lookup_calls == 0U && descriptor_draw_calls == 0U &&
+          descriptor_refresh_calls == 0U);
+    check("negative descriptor count still completes the refresh with balanced stack",
+          g_esp == STACK_VA + 4U);
+}
+
 static void test_resource_initialization_and_reset_entries(void)
 {
     reset_calls();
@@ -2681,6 +2713,7 @@ int main(void)
     test_resource_viewport_coordinate_update();
     test_resource_frame_pacing();
     test_resource_update_and_alias_entries();
+    test_resource_refresh_negative_descriptor_count();
     test_resource_initialization_and_reset_entries();
     test_resource_package_reload_entry();
     test_resource_object_lifecycle();
