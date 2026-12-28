@@ -5314,6 +5314,8 @@ static void test_crt_float_error_report_wrapper(void)
         const uint32_t error_type = UINT32_C(0x00000800);
         const uint32_t frame = STACK_VA - 4U;
         const uint16_t old_control = UINT16_C(0x037F);
+        const uint16_t expected_control = (uint16_t)(
+            error_type | ((~error_type) & (uint32_t)old_control));
 
         reset_calls();
         write_u32(report_toggle, 1U);
@@ -5338,7 +5340,7 @@ static void test_crt_float_error_report_wrapper(void)
               calls[0][3] == error_type &&
               MEM32(error_code) == UINT32_C(0x21));
         check("CRT float-error wrapper returns old control word and installs requested word",
-              g_eax == old_control && g_fpu_cw == (uint16_t)error_type &&
+              g_eax == old_control && g_fpu_cw == expected_control &&
               g_ecx == UINT32_C(0xFFFF));
         check("CRT float-error wrapper leaves the argument double on ST(0)",
               g_fp_top == 1 && g_st[0] == argument_b);
