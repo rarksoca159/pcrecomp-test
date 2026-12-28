@@ -999,3 +999,52 @@ They verify EAX, all restored nonvolatile registers, the caller's EBP,
 the final cdecl stack pointer, and the absence of nested helper calls.
 The larger descriptor-aware stream readers and output/flush state machine
 remain instruction-level code.
+
+
+# Manifest continuation: entries 671–685
+
+## CRT stream callbacks, initialization, and shared return paths
+
+- `sub_0041804D` is the stream-output routine's shared `POP EDI; POP ESI;
+  POP EBX; LEAVE; RET` tail. It now uses the common checked frame-restore
+  helper and preserves the parent routine's EAX result.
+- `sub_00418052` is a descriptor-aware CRT stream output helper. It checks
+  the stream table, routes output through the registered stream callback,
+  and updates the stream status on error. Its callback and descriptor
+  behavior remains lifted.
+- `sub_004180EC` is the stateful buffered stream-output helper. It flushes
+  pending buffer data and updates the descriptor's buffer state; it remains
+  lifted together with its indirect I/O operations.
+- `sub_00418237` calculates the return value from two parent-frame locals
+  before transferring to the shared restore tail. The arithmetic fragment
+  remains part of its parent frame.
+- `sub_0041823F` is the register/frame restore tail used by the preceding
+  stream helper. It now has an HLE and synthetic-frame tests.
+- `sub_00418244` invokes the optional one-argument callback at `0x00918860`
+  and normalizes its return to a boolean. Its HLE covers the absent-callback,
+  zero-return, and nonzero-return cases, including argument/ECX cleanup.
+- `sub_0041825F` and `sub_0041829B` are console/stream initialization paths
+  that register a low-level callback and initialize the runtime's stream
+  state. They remain lifted due to their indirect callback interfaces.
+- `sub_004182D9` was already reconstructed as a lookup in the runtime's
+  fixed-size stream-region table; its existing HLE and tests are retained.
+- `sub_00418304` and `sub_0041862F` are larger stream-processing routines
+  that manipulate descriptors, buffer pointers, and accumulated positions.
+  Their state machines remain lifted.
+- `sub_00418933` is the shared register/frame restore tail of the
+  `sub_0041862F` path. It now has an HLE and synthetic-frame coverage.
+- `sub_00418938` initializes or extends runtime stream-region records
+  through indirect allocation and initialization callbacks. It remains
+  lifted pending fuller descriptor and allocation coverage.
+- `sub_004189E9` updates stream-region tracking state and allocation
+  metadata. Its multi-branch update routine remains lifted.
+- `sub_00418ADF` is the final register/frame restore tail of the preceding
+  region-state routine. It now has an HLE and synthetic parent-frame tests.
+
+## Verification
+
+Regression coverage checks the optional callback's absent, false, and true
+outcomes; callback argument forwarding; ECX cleanup; and all four shared
+frame tails' EAX preservation, nonvolatile register restores, caller EBP,
+and final RET stack positions. Large callback-driven stream and region
+state machines remain lifted.

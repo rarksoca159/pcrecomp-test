@@ -38,6 +38,11 @@ void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
 void sub_0041804A(void);
+void sub_0041804D(void);
+void sub_0041823F(void);
+void sub_00418244(void);
+void sub_00418933(void);
+void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
@@ -3322,6 +3327,7 @@ static void test_crt_bounded_string_and_stream_helpers(void);
 static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_stream_epilogues(void);
+static void test_crt_optional_callback_and_epilogues(void);
 
 int main(void)
 {
@@ -3397,6 +3403,7 @@ int main(void)
     test_crt_float_error_report_wrapper();
     test_crt_float_formatter_epilogues();
     test_crt_stream_epilogues();
+    test_crt_optional_callback_and_epilogues();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -6844,6 +6851,112 @@ static void test_crt_stream_epilogues(void)
         }
     }
 
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+
+static void test_crt_optional_callback_and_epilogues(void)
+{
+    const uint32_t predicate_va = UINT32_C(0x00918860);
+    const uint32_t saved_predicate = MEM32(predicate_va);
+    const uint32_t saved_mock_character = mock_stream_character_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x12345678));
+    write_u32(predicate_va, 0U);
+    g_ecx = UINT32_C(0xAABBCCDD);
+    sub_00418244();
+    check("CRT optional predicate returns false when no callback is installed",
+          g_eax == 0U && g_ecx == UINT32_C(0xAABBCCDD));
+    check("CRT optional predicate skips dispatch and consumes only RET",
+          call_count == 0U && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x24681357));
+    write_u32(predicate_va, UINT32_C(0x00415203));
+    g_ecx = UINT32_C(0x11223344);
+    sub_00418244();
+    check("CRT optional predicate forwards its argument to a false callback",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00415203) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x24681357) &&
+          g_eax == 0U);
+    check("CRT optional predicate pops the forwarded argument into ECX",
+          g_ecx == UINT32_C(0x24681357) && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x0BADF00D));
+    write_u32(predicate_va, UINT32_C(0x004158A6));
+    mock_stream_character_result = UINT32_C(0x7F);
+    sub_00418244();
+    check("CRT optional predicate normalizes a nonzero callback result to true",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004158A6) &&
+          calls[0][2] == UINT32_C(0x0BADF00D) &&
+          g_eax == 1U);
+    check("CRT optional predicate balances the caller stack on true return",
+          g_ecx == UINT32_C(0x0BADF00D) &&
+          g_esp == STACK_VA + 4U);
+
+    {
+        static void (*const tails[4])(void) = {
+            sub_0041804D, sub_0041823F, sub_00418933, sub_00418ADF
+        };
+        static const uint32_t entry_offsets[4] = {
+            UINT32_C(0x420), UINT32_C(0x18),
+            UINT32_C(0x20), UINT32_C(0x10)
+        };
+        const uint32_t frame = UINT32_C(0x00928000);
+        const uint32_t caller_ebp = UINT32_C(0x00928100);
+        const uint32_t saved_edi = UINT32_C(0x11112222);
+        const uint32_t saved_esi = UINT32_C(0x33334444);
+        const uint32_t saved_ebx = UINT32_C(0x55556666);
+        const uint32_t return_eax = UINT32_C(0x89ABCDEF);
+
+        for (unsigned int i = 0U; i < 4U; ++i) {
+            const uint32_t entry_esp = frame - entry_offsets[i];
+            reset_calls();
+            write_u32(entry_esp, saved_edi);
+            write_u32(entry_esp + 4U, saved_esi);
+            write_u32(entry_esp + 8U, saved_ebx);
+            write_u32(frame, caller_ebp);
+            write_u32(frame + 4U, UINT32_C(0x00405678));
+            g_ebp = frame;
+            g_esp = entry_esp;
+            g_eax = return_eax;
+            g_ebx = 0U; g_esi = 0U; g_edi = 0U;
+
+            tails[i]();
+
+            check("CRT shared tail restores saved EDI/ESI/EBX",
+                  g_edi == saved_edi && g_esi == saved_esi &&
+                  g_ebx == saved_ebx);
+            check("CRT shared tail restores the caller EBP and RET stack",
+                  g_ebp == caller_ebp && g_esp == frame + 8U);
+            check("CRT shared tail preserves the incoming EAX value",
+                  g_eax == return_eax);
+            check("CRT shared tail does not dispatch additional helpers",
+                  call_count == 0U);
+        }
+    }
+
+    MEM32(predicate_va) = saved_predicate;
+    mock_stream_character_result = saved_mock_character;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;

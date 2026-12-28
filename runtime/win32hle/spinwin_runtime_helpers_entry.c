@@ -4591,6 +4591,11 @@ void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
 void sub_0041804A(void);
+void sub_0041804D(void);
+void sub_0041823F(void);
+void sub_00418244(void);
+void sub_00418933(void);
+void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
@@ -8864,3 +8869,96 @@ void sub_0041C0A6(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+/*
+ * Shared CRT stream epilogues. Each enters with the parent frame active:
+ * POP EDI; POP ESI; POP EBX; LEAVE; RET. The checked helper restores those
+ * saved values without changing the parent routine's EAX or x87 state.
+ */
+void sub_0041804D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x0041804D));
+    mach_enter();
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+void sub_0041823F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x0041823F));
+    mach_enter();
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00418244 calls the optional one-argument predicate at 0x00918860.
+ * The original pops its forwarded argument into ECX and returns EAX=0/1.
+ */
+void sub_00418244(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00418244));
+    mach_enter();
+
+    uint32_t result = 0U;
+    if (stack_range(entry_esp, 8U) &&
+        stack_range(UINT32_C(0x00918860), 4U)) {
+        const uint32_t callback = MEM32(UINT32_C(0x00918860));
+        if (callback != 0U) {
+            const uint32_t argument = MEM32(entry_esp + 4U);
+            const uint32_t callback_result =
+                hle_call_guest(callback, 1, &argument);
+            g_ecx = argument;
+            result = callback_result != 0U ? 1U : 0U;
+            _flag_a = callback_result;
+            _flag_b = callback_result;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+void sub_00418933(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00418933));
+    mach_enter();
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+void sub_00418ADF(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00418ADF));
+    mach_enter();
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+

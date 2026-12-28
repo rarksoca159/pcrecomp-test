@@ -6375,23 +6375,7 @@ L_0041804D:
 
 void sub_0041804A(void) { /* HLE replacement */ }
 
-void sub_0041804D(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041804Du);
-
-L_0041804D:
-    edi = POP32_VAL(esp); /* 0x0041804D: pop edi */
-    esi = POP32_VAL(esp); /* 0x0041804E: pop esi */
-    ebx = POP32_VAL(esp); /* 0x0041804F: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00418050: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00418051: ret  */
-
-}
+void sub_0041804D(void) { /* HLE replacement */ }
 
 void sub_00418052(void) {
     int _fpu_cmp = 0;
@@ -6880,65 +6864,9 @@ L_00418237:
 
 }
 
-void sub_0041823F(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041823Fu);
+void sub_0041823F(void) { /* HLE replacement */ }
 
-L_0041823F:
-    edi = POP32_VAL(esp); /* 0x0041823F: pop edi */
-    esi = POP32_VAL(esp); /* 0x00418240: pop esi */
-    ebx = POP32_VAL(esp); /* 0x00418241: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00418242: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00418243: ret  */
-
-}
-
-void sub_00418244(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00418244u);
-
-L_00418244:
-    eax = MEM32(0x918860); /* 0x00418244: mov eax, dword ptr [0x918860] */
-    /* test eax, eax */ /* 0x00418249: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_Z(_flag_a, _flag_b)) goto L_0041825C; /* 0x0041824B: je 0x41825c */
-
-L_0041824D:
-    PUSH32(esp, MEM32(esp + 0x4)); /* 0x0041824D: push dword ptr [esp + 4] */
-    RECOMP_ICALL(eax); /* 0x00418251: call eax */
-    RECOMP_FLAGS_IN();
-    /* test eax, eax */ /* 0x00418253: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    ecx = POP32_VAL(esp); /* 0x00418255: pop ecx */
-    if (TEST_Z(_flag_a, _flag_b)) goto L_0041825C; /* 0x00418256: je 0x41825c */
-
-L_00418258:
-    PUSH32(esp, 1); /* 0x00418258: push 1 */
-    eax = POP32_VAL(esp); /* 0x0041825A: pop eax */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041825B: ret  */
-
-L_0041825C:
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x0041825C: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041825E: ret  */
-
-}
+void sub_00418244(void) { /* HLE replacement */ }
 
 void sub_0041825F(void) {
     int _fpu_cmp = 0;

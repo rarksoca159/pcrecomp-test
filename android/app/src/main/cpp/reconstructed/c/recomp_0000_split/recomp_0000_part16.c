@@ -680,23 +680,7 @@ L_00418933:
 
 }
 
-void sub_00418933(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00418933u);
-
-L_00418933:
-    edi = POP32_VAL(esp); /* 0x00418933: pop edi */
-    esi = POP32_VAL(esp); /* 0x00418934: pop esi */
-    ebx = POP32_VAL(esp); /* 0x00418935: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00418936: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00418937: ret  */
-
-}
+void sub_00418933(void) { /* HLE replacement */ }
 
 void sub_00418938(void) {
     int _fpu_cmp = 0;
@@ -1000,23 +984,7 @@ L_00418ADF:
 
 }
 
-void sub_00418ADF(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00418ADFu);
-
-L_00418ADF:
-    edi = POP32_VAL(esp); /* 0x00418ADF: pop edi */
-    esi = POP32_VAL(esp); /* 0x00418AE0: pop esi */
-    ebx = POP32_VAL(esp); /* 0x00418AE1: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00418AE2: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00418AE3: ret  */
-
-}
+void sub_00418ADF(void) { /* HLE replacement */ }
 
 void sub_00418AE4(void) {
     int _fpu_cmp = 0;
