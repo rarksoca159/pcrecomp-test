@@ -631,3 +631,94 @@ cursor, locale tables, and conversion scratch buffer.
 The new HLE tests verify callback ordering, null callback skipping, empty
 ranges, the private allocator's recorded-size calculation, the imported
 HeapSize fallback arguments, preservation of ESI, and caller stack balance.
+
+
+## Next CRT integer-formatting and output helpers: sub_00415F70–sub_0041620D
+
+101. **sub_00415F70 — integer-format state entry.** Sets the formatter's
+     integer-conversion state and rejoins the shared conversion loop. It
+     remains instruction-lifted because its local state belongs to the
+     active formatted-output frame.
+
+102. **sub_00415F87 — integer argument conversion.** Retrieves the variadic
+     integer value in 32-bit, 16-bit, or 64-bit form according to the
+     length flags, applies signed-magnitude handling, and prepares the
+     digit-generation state. It remains lifted because it uses the parent's
+     variadic argument cursor and shared format locals.
+
+103. **sub_00415FB2 — signed 16-bit argument continuation.** Continues the
+     integer conversion after fetching a narrow signed argument. It remains
+     lifted as an entry into the same formatter frame.
+
+104. **sub_00415FDA — unsigned 16-bit argument continuation.** Continues
+     integer conversion with the zero-extended 16-bit argument. It remains
+     lifted because it shares the active format-state registers and locals.
+
+105. **sub_00415FFF — integer sign/magnitude continuation.** Normalizes the
+     integer magnitude and sign flags before digit generation. It remains
+     lifted as a shared-frame conversion entry.
+
+106. **sub_0041601B — precision and zero-value normalization.** Applies the
+     default precision and special zero-value rules before integer digits
+     are generated. It remains lifted because these rules update the parser's
+     shared format fields.
+
+107. **sub_0041602B — integer digit-generation loop.** Repeatedly divides
+     the magnitude by the requested base and stores the generated digits in
+     the local conversion buffer. It remains lifted because the divide
+     helpers and scratch-buffer cursor are part of the parent frame.
+
+108. **sub_0041609E — alternate-form prefix continuation.** Handles the
+     extra leading zero required by the alternate octal representation.
+     It remains lifted as a local-buffer continuation.
+
+109. **sub_004160A1 — formatted integer output preparation.** Computes
+     precision, sign/prefix length, and field padding before writing the
+     converted digits. It remains lifted because it uses the formatter's
+     live local buffers and stream cursor.
+
+110. **sub_004160D2 — width, sign, and digit emission continuation.**
+     Emits leading spaces or zeroes, the sign/prefix, converted digits,
+     and any trailing padding through the shared output helpers. It remains
+     lifted because it rejoins the active formatting frame.
+
+111. **sub_00416187 — converted-output tail continuation.** Completes the
+     final output/padding branches and returns to the next-format-character
+     loop. It remains lifted as a shared-frame continuation.
+
+112. **sub_0041619F — next-format-character loop.** Reads the next byte from
+     the format string and dispatches the following conversion. It remains
+     lifted because the current string, output count, and parser locals all
+     reside in the active frame.
+
+113. **sub_004161B0 — formatted-output shared epilogue.** Restores the
+     parent formatter's saved registers and local stack frame, returning its
+     accumulated output count. It remains instruction-lifted because it
+     cannot be entered independently of that frame.
+
+114. **sub_004161D8 — buffered stream character writer.** Decrements the
+     stream's remaining buffer count and writes the character directly when
+     space remains. If the buffer is full, it calls sub_00415982. It then
+     increments the caller's output count or sets it to -1 on EOF. This
+     is now a readable HLE implementation with direct-buffer, flush, EOF,
+     EBP-preservation, and stack-balance tests.
+
+115. **sub_0041620D — repeated-character output helper.** Calls
+     sub_004161D8 the requested number of times, stopping when the output
+     counter becomes -1. It preserves ESI/EDI and returns immediately for
+     nonpositive signed counts. This is now a readable HLE implementation
+     with repetition-count, early-error, register-preservation, and
+     stack-balance tests.
+
+For this batch, two functions now have readable HLE replacements:
+sub_004161D8 and sub_0041620D. The other thirteen remain
+instruction-lifted because they enter and leave the common integer-formatting
+frame, which owns the variadic argument cursor, conversion buffer, and
+output state.
+
+## Buffered character and repeated-output tests
+
+The new tests cover direct buffered writes, full-buffer delegation,
+EOF/error publication through the output-count pointer, repeated-character
+argument forwarding, early termination, nonpositive counts, callee-saved
+registers, and caller stack balance.

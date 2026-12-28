@@ -4552,6 +4552,8 @@ void sub_00415884(void);
 void sub_00415895(void);
 void sub_0041593F(void);
 void sub_00415959(void);
+void sub_004161D8(void);
+void sub_0041620D(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -5896,6 +5898,125 @@ void sub_00415959(void)
     }
 
     g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_004161D8: emit one character through the CRT stream state. Use the
+ * caller's buffer while its signed remaining-byte count is nonnegative;
+ * otherwise delegate the flush/write path to sub_00415982.
+ */
+void sub_004161D8(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004161D8));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint8_t character = MEM8(entry_esp + 4U);
+        const uint32_t stream = MEM32(entry_esp + 8U);
+        const uint32_t output_count = MEM32(entry_esp + 12U);
+
+        if (stack_range(stream, 8U) &&
+            stack_range(output_count, 4U)) {
+            const uint32_t remaining = MEM32(stream + 4U) - 1U;
+            MEM32(stream + 4U) = remaining;
+            _flag_a = remaining;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if ((int32_t)remaining >= 0) {
+                const uint32_t cursor = MEM32(stream);
+                if (stack_range(cursor, 1U)) {
+                    MEM8(cursor) = character;
+                    MEM32(stream) = cursor + 1U;
+                    g_eax = character;
+                } else {
+                    g_eax = UINT32_MAX;
+                }
+            } else {
+                const uint32_t args[2] = {character, stream};
+                g_eax = hle_call_guest(
+                    UINT32_C(0x00415982), 2, args);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (g_eax == UINT32_MAX) {
+                MEM32(output_count) = UINT32_MAX;
+            } else {
+                MEM32(output_count) = MEM32(output_count) + 1U;
+            }
+        } else {
+            g_eax = UINT32_MAX;
+        }
+    } else {
+        g_eax = UINT32_MAX;
+    }
+
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_0041620D: write a character repeatedly through sub_004161D8.
+ * The fourth argument points to the running output count; -1 there stops
+ * the loop immediately after the first failed character write.
+ */
+void sub_0041620D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041620D));
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U)) {
+        const uint32_t character = MEM8(entry_esp + 4U);
+        int32_t remaining = (int32_t)MEM32(entry_esp + 8U);
+        const uint32_t stream = MEM32(entry_esp + 12U);
+        const uint32_t output_count = MEM32(entry_esp + 16U);
+
+        if (remaining <= 0) {
+            g_eax = (uint32_t)remaining;
+        } else if (!stack_range(output_count, 4U)) {
+            g_eax = 0U;
+        } else {
+            while (remaining > 0) {
+                const uint32_t args[3] = {
+                    character, stream, output_count
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x004161D8), 3, args);
+                RECOMP_FLAGS_IN();
+
+                if (MEM32(output_count) == UINT32_MAX) {
+                    break;
+                }
+
+                --remaining;
+                if (remaining == 0) {
+                    g_eax = 0U;
+                    break;
+                }
+            }
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
