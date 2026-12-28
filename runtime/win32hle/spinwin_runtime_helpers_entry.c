@@ -4587,6 +4587,10 @@ void sub_004176AD(void);
 void sub_004176E8(void);
 void sub_004176BF(void);
 void sub_004177F8(void);
+void sub_0041796D(void);
+void sub_00417B60(void);
+void sub_00417B63(void);
+void sub_0041804A(void);
 void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
@@ -7507,6 +7511,109 @@ void sub_004177F8(void)
             g_esp = frame_ebp + 8U;
         }
     }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/* Restore a CRT routine's saved EDI/ESI/EBX and its inherited EBP frame. */
+static void spinwin_crt_restore_saved_frame(uint32_t entry_esp,
+                                             uint32_t frame_ebp)
+{
+    if (frame_ebp <= UINT32_MAX - 8U &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(frame_ebp, 8U)) {
+        const uint32_t restored_edi = MEM32(entry_esp);
+        const uint32_t restored_esi = MEM32(entry_esp + 4U);
+        const uint32_t restored_ebx = MEM32(entry_esp + 8U);
+        const uint32_t restored_ebp = MEM32(frame_ebp);
+
+        g_edi = restored_edi;
+        g_esi = restored_esi;
+        g_ebx = restored_ebx;
+        g_ebp = restored_ebp;
+        g_esp = frame_ebp + 8U;
+    }
+}
+
+/*
+ * sub_0041796D: stream-reader failure return.
+ * OR EAX,-1; POP ESI; RET.
+ */
+void sub_0041796D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041796D));
+    mach_enter();
+
+    g_eax = UINT32_MAX;
+    if (stack_range(entry_esp, 8U)) {
+        g_esi = MEM32(entry_esp);
+        g_esp = entry_esp + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00417B60: error return followed by the shared B63 epilogue. */
+void sub_00417B60(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00417B60));
+    mach_enter();
+
+    g_eax = UINT32_MAX;
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00417B63: shared cdecl epilogue preserving the incoming EAX and flags. */
+void sub_00417B63(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00417B63));
+    mach_enter();
+
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041804A: stream-flush error return and shared frame cleanup. */
+void sub_0041804A(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041804A));
+    mach_enter();
+
+    g_eax = UINT32_MAX;
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
 
     mach_leave();
     RECOMP_FLAGS_OUT();

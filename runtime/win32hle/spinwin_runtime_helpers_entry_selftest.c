@@ -34,6 +34,10 @@ void sub_004176AD(void);
 void sub_004176E8(void);
 void sub_004176BF(void);
 void sub_004177F8(void);
+void sub_0041796D(void);
+void sub_00417B60(void);
+void sub_00417B63(void);
+void sub_0041804A(void);
 void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
@@ -3317,6 +3321,7 @@ static void test_crt_bounded_string_and_stream_helpers(void);
 
 static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_formatter_epilogues(void);
+static void test_crt_stream_epilogues(void);
 
 int main(void)
 {
@@ -3391,6 +3396,7 @@ int main(void)
     test_crt_exception_success_callback();
     test_crt_float_error_report_wrapper();
     test_crt_float_formatter_epilogues();
+    test_crt_stream_epilogues();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_crt_callback_table_finalizer();
@@ -6751,4 +6757,99 @@ static void test_crt_float_formatter_epilogues(void)
     g_fp_top = saved_fp_top;
     memcpy(g_st, saved_st, sizeof saved_st);
     memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+}
+
+
+static void test_crt_stream_epilogues(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    /* The stream-byte reader has a frameless POP ESI; RET failure tail. */
+    {
+        const uint32_t saved_esi = UINT32_C(0x13579BDF);
+        const uint32_t caller_ebp = UINT32_C(0x00916380);
+
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA, saved_esi);
+        write_u32(STACK_VA + 4U, UINT32_C(0x00401234));
+        write_u32(STACK_VA + 8U, UINT32_C(0xCAFEBABE));
+        g_eax = UINT32_C(0x12345678);
+        g_esi = UINT32_C(0xDEADBEEF);
+        g_ebp = caller_ebp;
+
+        sub_0041796D();
+
+        check("CRT stream-reader failure tail returns EOF and restores ESI",
+              g_eax == UINT32_MAX && g_esi == saved_esi);
+        check("CRT stream-reader failure tail performs POP ESI; RET",
+              g_esp == STACK_VA + 8U && g_ebp == caller_ebp);
+        check("CRT stream-reader failure tail does not call another helper",
+              call_count == 0U);
+    }
+
+    /*
+     * B60 and 1804A set EAX to -1 before restoring the parent's saved
+     * EDI/ESI/EBX and LEAVE; RET frame. B63 is the same cleanup with EAX
+     * supplied by the preceding data path.
+     */
+    {
+        static void (*const epilogues[3])(void) = {
+            sub_00417B60, sub_00417B63, sub_0041804A
+        };
+        static const uint32_t expected_eax[3] = {
+            UINT32_MAX, UINT32_C(0x2468ACE0), UINT32_MAX
+        };
+        static const char *const labels[3] = {
+            "CRT stream-read error epilogue",
+            "CRT stream-read common epilogue",
+            "CRT stream-flush error epilogue"
+        };
+        const uint32_t frame = UINT32_C(0x00918000);
+        const uint32_t caller_ebp = UINT32_C(0x00918100);
+        const uint32_t saved_edi = UINT32_C(0x11112222);
+        const uint32_t saved_esi = UINT32_C(0x33334444);
+        const uint32_t saved_ebx = UINT32_C(0x55556666);
+
+        for (unsigned int i = 0U; i < 3U; ++i) {
+            const uint32_t entry_esp = frame - 12U;
+            reset_calls();
+            write_u32(entry_esp, saved_edi);
+            write_u32(entry_esp + 4U, saved_esi);
+            write_u32(entry_esp + 8U, saved_ebx);
+            write_u32(frame, caller_ebp);
+            write_u32(frame + 4U, UINT32_C(0x00405678));
+
+            g_esp = entry_esp;
+            g_ebp = frame;
+            g_eax = UINT32_C(0x2468ACE0);
+            g_ebx = 0U;
+            g_esi = 0U;
+            g_edi = 0U;
+
+            epilogues[i]();
+
+            check("CRT cdecl epilogue restores saved EDI/ESI/EBX",
+                  g_edi == saved_edi && g_esi == saved_esi &&
+                  g_ebx == saved_ebx);
+            check("CRT cdecl epilogue restores caller EBP and RET stack",
+                  g_ebp == caller_ebp && g_esp == frame + 8U);
+            check("CRT cdecl epilogue returns the correct EAX value",
+                  g_eax == expected_eax[i]);
+            check("CRT cdecl epilogue performs no extra helper calls",
+                  call_count == 0U);
+        }
+    }
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }

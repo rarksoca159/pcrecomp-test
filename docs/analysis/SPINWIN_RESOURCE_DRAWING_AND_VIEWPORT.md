@@ -958,3 +958,44 @@ and x87 effects. Existing floating-point helper cases continue to cover the
 already reconstructed category, handler-table, rounding, classification,
 status-word, and control-word paths. The larger math-error handler,
 decimal conversion, x87 setup, and stream-input routines remain lifted.
+
+
+# Manifest continuation: entries 656–670
+
+## CRT stream-input/output paths and shared epilogues
+
+- `sub_0041796D` is the frameless failure return of the CRT stream-byte
+  reader. It sets EAX to `0xFFFFFFFF`, restores ESI with `POP`, and returns.
+  It now has a readable HLE and a regression test for the restored register
+  and exact cdecl stack position.
+- `sub_00417972` is the main stateful stream-input routine. It maps the
+  descriptor to its stream record, handles mode and end-of-line flags,
+  refills input through indirect CRT callbacks, and updates the stream
+  cursor/status. Its descriptor and callback behavior remains lifted.
+- `sub_00417A79`, `sub_00417B08`, `sub_00417B0D`, `sub_00417B22`,
+  `sub_00417B25`, `sub_00417B26`, `sub_00417B34`, and `sub_00417B44`
+  are interior continuations inside that stream-input routine. They share
+  its EBP frame and active register state, so they remain lifted.
+- `sub_00417B60` sets the EOF/error return value and falls into the common
+  stream-input cleanup. It now has a readable HLE.
+- `sub_00417B63` is the common stream-input epilogue: restore EDI/ESI/EBX,
+  execute `LEAVE; RET`, and preserve the incoming EAX. It now has a readable
+  HLE and direct frame-restoration coverage.
+- `sub_00417B70` is the existing overlap-safe memory-move helper. Its HLE
+  implementation and overlap regression coverage were retained unchanged.
+- `sub_00417EA5` is the large stateful CRT stream-output/flush routine. It
+  builds a large local conversion buffer, handles stream mode and newline
+  translation, and dispatches low-level read/write callbacks. This routine
+  remains lifted.
+- `sub_0041804A` is the stream-output routine's EOF/error epilogue. It sets
+  EAX to `0xFFFFFFFF`, restores EDI/ESI/EBX, then executes `LEAVE; RET`.
+  It now has a readable HLE and direct stack/register regression coverage.
+
+## Verification
+
+The new epilogue tests cover the frameless ESI restore, the stream-input
+error and common cleanup paths, and the stream-output error cleanup path.
+They verify EAX, all restored nonvolatile registers, the caller's EBP,
+the final cdecl stack pointer, and the absence of nested helper calls.
+The larger descriptor-aware stream readers and output/flush state machine
+remain instruction-level code.
