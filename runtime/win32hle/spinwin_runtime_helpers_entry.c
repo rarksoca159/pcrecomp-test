@@ -4567,6 +4567,14 @@ void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
 void sub_00416ED2(void);
+void sub_00417635(void);
+void sub_0041765B(void);
+void sub_00417680(void);
+void sub_004176AD(void);
+void sub_004176E8(void);
+void sub_00417803(void);
+void sub_00417811(void);
+void sub_00417820(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -6571,6 +6579,227 @@ void sub_00416ED2(void)
 
     g_eax = result;
     g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00417635: publish the CRT math-error mode and return its category. */
+void sub_00417635(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00417635));
+    mach_enter();
+
+    uint32_t category = 0U;
+    if (stack_range(entry_esp, 8U)) {
+        category = MEM32(entry_esp + 4U);
+        _flag_a = category; _flag_b = 1U;
+        _cf = (uint32_t)(category < 1U); _flag_k = FK_CMP;
+        if (category == 1U) {
+            if (stack_range(UINT32_C(0x00918800), 4U))
+                MEM32(UINT32_C(0x00918800)) = UINT32_C(0x21);
+        } else if ((int32_t)category > 1) {
+            _flag_a = category; _flag_b = 3U;
+            _cf = (uint32_t)(category < 3U); _flag_k = FK_CMP;
+            if ((int32_t)category <= 3 &&
+                stack_range(UINT32_C(0x00918800), 4U))
+                MEM32(UINT32_C(0x00918800)) = UINT32_C(0x22);
+        }
+    }
+    g_eax = category;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041765B: search the fixed 27-entry CRT math-error callback table. */
+void sub_0041765B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t table_begin = UINT32_C(0x00424D68);
+    const uint32_t table_end = UINT32_C(0x00424E40);
+    const uint32_t entry_count = (table_end - table_begin) / 8U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x0041765B));
+    mach_enter();
+
+    uint32_t result = 0U, index = 0U;
+    int found = 0;
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t wanted = MEM32(entry_esp + 4U);
+        for (index = 0U; index < entry_count; ++index) {
+            const uint32_t record = table_begin + index * 8U;
+            if (!stack_range(record, 8U)) break;
+            const uint32_t key = MEM32(record);
+            _flag_a = key; _flag_b = wanted;
+            _cf = (uint32_t)(key < wanted); _flag_k = FK_CMP;
+            g_edx = key;
+            if (key == wanted) {
+                result = MEM32(record + 4U);
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            _flag_a = table_end; _flag_b = table_end;
+            _cf = 0U; _flag_k = FK_CMP;
+        }
+    }
+    g_ecx = index;
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00417680: prioritize the low-byte floating-point exception flags. */
+void sub_00417680(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00417680));
+    mach_enter();
+
+    uint32_t result = 0U;
+    if (stack_range(entry_esp, 5U)) {
+        const uint32_t flags = MEM8(entry_esp + 4U);
+        if ((flags & 0x20U) != 0U) {
+            result = 5U; _flag_a = 0x20U << 24;
+            _flag_b = 0x20U << 24; _flag_k = FK_NARROW(FK_TEST, 24);
+        } else if ((flags & 0x08U) != 0U) {
+            result = 1U; _flag_a = 0x08U << 24;
+            _flag_b = 0x08U << 24; _flag_k = FK_NARROW(FK_TEST, 24);
+        } else if ((flags & 0x04U) != 0U) {
+            result = 2U; _flag_a = 0x04U << 24;
+            _flag_b = 0x04U << 24; _flag_k = FK_NARROW(FK_TEST, 24);
+        } else if ((flags & 0x01U) != 0U) {
+            result = 3U; _flag_a = 0x01U << 24;
+            _flag_b = 0x01U << 24; _flag_k = FK_NARROW(FK_TEST, 24);
+        } else {
+            result = (flags & 0x02U) << 1;
+            _flag_a = recomp_flags_pack(result, 0U, 0, 0);
+            _flag_b = 0U; _flag_k = FK_EFLAGS;
+        }
+    }
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004176AD: FRNDINT using the active x87 control-word rounding mode. */
+void sub_004176AD(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x004176AD));
+    mach_enter();
+
+    if (stack_range(entry_esp + 4U, 8U)) {
+        double value;
+        memcpy(&value, hle_ptr(entry_esp + 4U), sizeof value);
+        push_x87_result(fp_round_cw(value, g_fpu_cw));
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004176E8: classify an IEEE-754 double passed by value. */
+void sub_004176E8(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x004176E8));
+    mach_enter();
+
+    uint32_t result = 0U;
+    if (stack_range(entry_esp + 4U, 8U)) {
+        const uint32_t low = MEM32(entry_esp + 4U);
+        const uint32_t high = MEM32(entry_esp + 8U);
+        g_edx = 0U;
+        if (high == UINT32_C(0x7FF00000) && low == 0U) {
+            result = 1U;
+            _flag_a = high; _flag_b = UINT32_C(0x7FF00000);
+            _flag_k = FK_CMP;
+        } else if (high == UINT32_C(0xFFF00000) && low == 0U) {
+            result = 2U;
+            _flag_a = high; _flag_b = UINT32_C(0xFFF00000);
+            _flag_k = FK_CMP;
+        } else {
+            const uint32_t upper_word = high >> 16;
+            const uint32_t classified = upper_word & UINT32_C(0x7FF8);
+            g_ecx = classified;
+            _flag_a = classified << 16;
+            _flag_b = UINT32_C(0x7FF8) << 16;
+            _flag_k = FK_NARROW(FK_CMP, 16);
+            if (classified == UINT32_C(0x7FF8)) {
+                result = 3U;
+            } else if (classified == UINT32_C(0x7FF0) &&
+                       ((high & UINT32_C(0x0007FFFF)) != 0U || low != 0U)) {
+                result = 4U;
+            }
+        }
+    }
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * The lifted local comparison state in these two status readers is equal,
+ * yielding status word 0x4000. FNclex has no additional pending-exception
+ * state to clear in the current HLE model.
+ */
+void sub_00417803(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00417803));
+    mach_enter();
+    g_eax = UINT32_C(0x4000);
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+void sub_00417811(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00417811));
+    mach_enter();
+    g_eax = UINT32_C(0x4000);
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00417820: update the x87 control word and return its previous value. */
+void sub_00417820(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint16_t old_control = g_fpu_cw;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00417820));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t mask = MEM32(entry_esp + 4U);
+        const uint32_t requested = MEM32(entry_esp + 8U);
+        const uint32_t updated =
+            (requested & mask) | (~requested & (uint32_t)old_control);
+        MEM32(entry_esp + 8U) = updated;
+        g_ecx = updated;
+        g_fpu_cw = (uint16_t)MEM16(entry_esp + 8U);
+        _flag_a = updated; _flag_b = updated;
+        _cf = 0U; _flag_k = FK_TEST;
+    }
+    g_eax = (uint32_t)(int32_t)(int16_t)old_control;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

@@ -2524,6 +2524,7 @@ static void test_crt_cpp_exception_type_matcher(void);
 static void test_crt_exception_record_validator(void);
 static void test_crt_rtti_pmd_adjuster(void);
 static void test_crt_exception_success_callback(void);
+static void test_crt_float_exception_helpers(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
@@ -2577,6 +2578,7 @@ int main(void)
     test_crt_exception_record_validator();
     test_crt_rtti_pmd_adjuster();
     test_crt_exception_success_callback();
+    test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
     test_resource_registry_reset();
     test_config_reader();
@@ -3993,6 +3995,142 @@ static void test_crt_exception_success_callback(void)
     check("CRT exception callback at 0x416FDF returns constant one",
           g_eax == 1U && g_esp == STACK_VA + 4U &&
           call_count == 0U);
+}
+
+
+static void test_crt_float_exception_helpers(void)
+{
+    const uint32_t error_mode = UINT32_C(0x00918800);
+    const uint32_t handler_table = UINT32_C(0x00424D68);
+    const uint16_t original_control = g_fpu_cw;
+    const int original_fp_top = g_fp_top;
+    double original_st[8];
+    int64_t original_st_i64[8];
+    memcpy(original_st, g_st, sizeof original_st);
+    memcpy(original_st_i64, g_st_i64, sizeof original_st_i64);
+
+    {
+        static const struct { uint32_t input, expected; } cases[] = {
+            {0U, UINT32_C(0xDEADBEEF)}, {1U, UINT32_C(0x21)},
+            {2U, UINT32_C(0x22)}, {3U, UINT32_C(0x22)},
+            {4U, UINT32_C(0xDEADBEEF)}, {UINT32_MAX, UINT32_C(0xDEADBEEF)}
+        };
+        for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+            prepare_stack();
+            write_u32(STACK_VA + 4U, cases[i].input);
+            write_u32(error_mode, UINT32_C(0xDEADBEEF));
+            sub_00417635();
+            check("CRT math-error publisher writes the mapped category and returns its input",
+                  g_eax == cases[i].input && MEM32(error_mode) == cases[i].expected &&
+                  g_esp == STACK_VA + 4U);
+        }
+    }
+
+    {
+        const uint32_t wanted_index = 7U;
+        const uint32_t wanted_key = UINT32_C(0x51000000) + wanted_index;
+        for (uint32_t i = 0U; i < 27U; ++i) {
+            write_u32(handler_table + i * 8U, UINT32_C(0x51000000) + i);
+            write_u32(handler_table + i * 8U + 4U, UINT32_C(0x52000000) + i);
+        }
+        prepare_stack();
+        write_u32(STACK_VA + 4U, wanted_key);
+        sub_0041765B();
+        check("CRT math-error table lookup returns the indexed handler",
+              g_eax == UINT32_C(0x52000000) + wanted_index &&
+              g_ecx == wanted_index && g_edx == wanted_key &&
+              g_esp == STACK_VA + 4U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, UINT32_C(0x53000000));
+        sub_0041765B();
+        check("CRT math-error table lookup returns zero for a missing key",
+              g_eax == 0U && g_ecx == 27U &&
+              g_edx == UINT32_C(0x5100001A) && g_esp == STACK_VA + 4U);
+    }
+
+    {
+        static const struct { uint32_t input, expected; } cases[] = {
+            {0x20U, 5U}, {0x08U, 1U}, {0x04U, 2U}, {0x01U, 3U},
+            {0x02U, 4U}, {0U, 0U}, {0x2CU, 5U}, {0x0CU, 1U}
+        };
+        for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+            prepare_stack();
+            write_u32(STACK_VA + 4U, cases[i].input);
+            sub_00417680();
+            check("CRT floating-exception flags map with the original priority",
+                  g_eax == cases[i].expected && g_esp == STACK_VA + 4U);
+        }
+    }
+
+    {
+        static const uint16_t controls[4] = {
+            UINT16_C(0x037F), UINT16_C(0x077F),
+            UINT16_C(0x0B7F), UINT16_C(0x0F7F)
+        };
+        static const double expected[4] = {-3.0, -3.0, -2.0, -2.0};
+        const double input = -2.75;
+        for (unsigned int i = 0U; i < 4U; ++i) {
+            prepare_stack();
+            memcpy(guest_ptr(STACK_VA + 4U), &input, sizeof input);
+            memset(g_st, 0, sizeof g_st);
+            memset(g_st_i64, 0, sizeof g_st_i64);
+            g_fp_top = 0;
+            g_fpu_cw = controls[i];
+            sub_004176AD();
+            check("CRT FRNDINT helper respects all four x87 rounding modes",
+                  g_fp_top == 1 && g_st[0] == expected[i] &&
+                  g_esp == STACK_VA + 4U);
+        }
+    }
+
+    {
+        static const struct {
+            uint32_t low, high, expected;
+        } cases[] = {
+            {0U, UINT32_C(0x3FF00000), 0U},
+            {0U, UINT32_C(0x7FF00000), 1U},
+            {0U, UINT32_C(0xFFF00000), 2U},
+            {0U, UINT32_C(0x7FF80000), 3U},
+            {1U, UINT32_C(0x7FF00000), 4U}
+        };
+        for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+            prepare_stack();
+            write_u32(STACK_VA + 4U, cases[i].low);
+            write_u32(STACK_VA + 8U, cases[i].high);
+            sub_004176E8();
+            check("CRT double classifier distinguishes finite, infinity, and NaN",
+                  g_eax == cases[i].expected && g_esp == STACK_VA + 4U);
+        }
+    }
+
+    prepare_stack();
+    g_fp_top = 3;
+    g_fpu_cw = UINT16_C(0x037F);
+    sub_00417803();
+    check("CRT FNSTSW helper returns the emulated status word",
+          g_eax == UINT32_C(0x4000) && g_fp_top == 3 &&
+          g_fpu_cw == UINT16_C(0x037F) && g_esp == STACK_VA + 4U);
+    prepare_stack();
+    sub_00417811();
+    check("CRT FNSTSW/FNCLEX helper returns the pre-clear status word",
+          g_eax == UINT32_C(0x4000) && g_fp_top == 3 &&
+          g_fpu_cw == UINT16_C(0x037F) && g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    g_fpu_cw = UINT16_C(0x037F);
+    write_u32(STACK_VA + 4U, UINT32_C(0x0000FFFF));
+    write_u32(STACK_VA + 8U, UINT32_C(0x00000800));
+    sub_00417820();
+    check("CRT control-word helper returns the old word and stores the updated word",
+          g_eax == UINT32_C(0x037F) && g_fpu_cw == UINT16_C(0x0B7F) &&
+          g_ecx == UINT32_C(0x0B7F) &&
+          MEM32(STACK_VA + 8U) == UINT32_C(0x0B7F) &&
+          g_esp == STACK_VA + 4U);
+
+    g_fpu_cw = original_control;
+    g_fp_top = original_fp_top;
+    memcpy(g_st, original_st, sizeof original_st);
+    memcpy(g_st_i64, original_st_i64, sizeof original_st_i64);
 }
 
 static void test_crt_runtime_arithmetic_helpers(void)
