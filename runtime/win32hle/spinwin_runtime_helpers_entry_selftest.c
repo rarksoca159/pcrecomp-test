@@ -2518,6 +2518,7 @@ static void test_palette_graphics_initialization(void);
 static void test_resource_shutdown_and_frame_timing(void);
 static void test_crt_fp_initialization_and_conversion(void);
 static void test_overlap_safe_memory_move(void);
+static void test_crt_stream_memory_move(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
@@ -2571,6 +2572,7 @@ int main(void)
     test_resource_shutdown_and_frame_timing();
     test_crt_fp_initialization_and_conversion();
     test_overlap_safe_memory_move();
+    test_crt_stream_memory_move();
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
@@ -2842,6 +2844,90 @@ static void test_overlap_safe_memory_move(void)
           memcmp(guest_ptr(UINT32_C(0x00920A00)),
                  (uint8_t[12]){4U,5U,6U,7U,8U,9U,10U,11U,12U,13U,14U,15U},
                  12U) == 0);
+}
+
+
+static void test_crt_stream_memory_move(void)
+{
+    const uint32_t buffer = UINT32_C(0x00922B00);
+    const uint32_t original_ebp = g_ebp;
+    const uint32_t original_esi = g_esi;
+    const uint32_t original_edi = g_edi;
+    const uint32_t original_ebx = g_ebx;
+
+    /* Destination above source: the backward-overlap case. */
+    for (uint32_t i = 0U; i < 32U; ++i)
+        guest_ptr(buffer)[i] = (uint8_t)i;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer + 4U);
+    write_u32(STACK_VA + 8U, buffer);
+    write_u32(STACK_VA + 12U, 20U);
+    g_ebp = UINT32_C(0x10101010);
+    g_esi = UINT32_C(0x20202020);
+    g_edi = UINT32_C(0x30303030);
+    g_ebx = UINT32_C(0x40404040);
+    sub_00417B70();
+    check("0x417B70 memmove handles destination overlapping above source",
+          g_eax == buffer + 4U &&
+          memcmp(guest_ptr(buffer + 4U),
+                 (uint8_t[20]){0U,1U,2U,3U,4U,5U,6U,7U,8U,9U,
+                               10U,11U,12U,13U,14U,15U,16U,17U,18U,19U},
+                 20U) == 0);
+    check("0x417B70 preserves callee-saved registers and cdecl stack",
+          g_ebp == UINT32_C(0x10101010) &&
+          g_esi == UINT32_C(0x20202020) &&
+          g_edi == UINT32_C(0x30303030) &&
+          g_ebx == UINT32_C(0x40404040) &&
+          g_esp == STACK_VA + 4U && call_count == 0U);
+
+    /* Destination below source: the forward-overlap case. */
+    for (uint32_t i = 0U; i < 32U; ++i)
+        guest_ptr(buffer)[i] = (uint8_t)i;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    write_u32(STACK_VA + 8U, buffer + 4U);
+    write_u32(STACK_VA + 12U, 20U);
+    sub_00417B70();
+    check("0x417B70 memmove handles destination overlapping below source",
+          g_eax == buffer &&
+          memcmp(guest_ptr(buffer),
+                 (uint8_t[20]){4U,5U,6U,7U,8U,9U,10U,11U,12U,13U,
+                               14U,15U,16U,17U,18U,19U,20U,21U,22U,23U},
+                 20U) == 0);
+
+    /* Non-overlap and zero-length requests retain standard memmove results. */
+    for (uint32_t i = 0U; i < 16U; ++i)
+        guest_ptr(buffer + 0x40U)[i] = (uint8_t)(0x80U + i);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer + 0x80U);
+    write_u32(STACK_VA + 8U, buffer + 0x40U);
+    write_u32(STACK_VA + 12U, 16U);
+    sub_00417B70();
+    check("0x417B70 copies non-overlapping ranges and returns destination",
+          g_eax == buffer + 0x80U &&
+          memcmp(guest_ptr(buffer + 0x80U), guest_ptr(buffer + 0x40U), 16U) == 0);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_MAX);
+    write_u32(STACK_VA + 12U, 0U);
+    sub_00417B70();
+    check("0x417B70 zero-length move does not dereference either pointer",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    /* Invalid nonzero ranges are rejected without touching host memory. */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    write_u32(STACK_VA + 8U, UINT32_MAX - 3U);
+    write_u32(STACK_VA + 12U, 8U);
+    sub_00417B70();
+    check("0x417B70 rejects an overflowing/unmapped guest range safely",
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    g_ebp = original_ebp;
+    g_esi = original_esi;
+    g_edi = original_edi;
+    g_ebx = original_ebx;
 }
 
 static void test_crt_callback_vector(void)

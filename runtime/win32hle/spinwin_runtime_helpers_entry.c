@@ -4575,6 +4575,7 @@ void sub_004176E8(void);
 void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
+void sub_00417B70(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -6800,6 +6801,47 @@ void sub_00417820(void)
         _cf = 0U; _flag_k = FK_TEST;
     }
     g_eax = (uint32_t)(int32_t)(int16_t)old_control;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00417B70: CRT overlap-safe memory move, returning the destination. */
+void sub_00417B70(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t destination = 0U, source = 0U, length = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00417B70));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        destination = MEM32(entry_esp + 4U);
+        source = MEM32(entry_esp + 8U);
+        length = MEM32(entry_esp + 12U);
+
+        if (length == 0U ||
+            (stack_range(destination, length) &&
+             stack_range(source, length))) {
+            if (length != 0U) {
+                memmove(hle_ptr(destination), hle_ptr(source), (size_t)length);
+            }
+            g_eax = destination;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

@@ -1211,3 +1211,96 @@ out-of-range values, callback-table lookup hits and misses, exception-flag
 priority, all four FRNDINT rounding modes, IEEE-754 infinity/NaN classes,
 the lifted x87 status-word value, control-word replacement, argument-slot
 writeback, and cdecl stack balance.
+
+
+## Next CRT stream-reading and memory utility entries: sub_00417899–sub_00417EA5
+
+191. **sub_00417899 — buffered CRT character reader.** Checks the stream
+     flags and remaining buffered byte count, refills through the lower-level
+     reader when necessary, updates the stream cursor and count, and returns
+     the next character or the CRT end/error sentinel. It remains lifted
+     because it shares stream state and dispatches through the reader below.
+
+192. **sub_0041796D — character-reader failure epilogue.** Sets EAX to
+     0xFFFFFFFF and restores the saved ESI before returning to the caller.
+     It remains instruction-lifted because it consumes the active reader
+     frame's saved register.
+
+193. **sub_00417972 — low-level CRT text-mode reader.** Resolves the
+     descriptor's callback record through the table at 0x00919C60, invokes
+     the descriptor read callbacks, and translates text-mode input including
+     carriage returns, line feeds, and the DOS end-of-file marker. It remains
+     lifted because its processing loop uses shared stack locals and indirect
+     callbacks.
+
+194. **sub_00417A79 — text-mode character translation loop.** Handles the
+     current input byte, the CR/LF look-ahead, and the end-of-file marker,
+     updating the destination and source cursors in the parent read frame.
+     It remains lifted as a parent-frame continuation.
+
+195. **sub_00417B08 — CR/LF translation continuation.** Continues the
+     parent reader's newline handling and rejoins the common buffer/cursor
+     update path. It remains lifted because its EBP locals and registers are
+     initialized by sub_00417972.
+
+196. **sub_00417B0D — alternate newline translation continuation.**
+     Handles the alternate branch of the same text-mode translation loop.
+     It shares the parent stack and callback state, so it remains lifted.
+
+197. **sub_00417B22 — input conversion result continuation.** Rejoins the
+     read loop's common completion logic after the descriptor callback path.
+     It remains lifted as a frame-dependent target.
+
+198. **sub_00417B25 — input conversion branch continuation.** Continues the
+     same conversion state and transfers into the common read-loop completion.
+     It remains lifted because its parent-frame locals are live.
+
+199. **sub_00417B26 — reader cursor/count continuation.** Reloads the
+     remaining-count local and selects the next text-mode conversion branch.
+     It remains instruction-lifted as a parent-frame entry.
+
+200. **sub_00417B34 — EOF/stream-flag continuation.** Updates the descriptor
+     byte's EOF-related flag when the DOS end marker is detected and
+     calculates the number of bytes returned by the reader. It remains
+     lifted because it uses the parent stream and buffer state.
+
+201. **sub_00417B44 — read-count calculation continuation.** Subtracts the
+     remaining count from the original requested count and enters the common
+     register-restoring epilogue. It remains lifted as a shared-frame block.
+
+202. **sub_00417B60 — failed-read return continuation.** Sets EAX to
+     0xFFFFFFFF and enters the reader's common epilogue. It remains lifted
+     because the saved EBP/EBX/ESI/EDI state belongs to sub_00417972.
+
+203. **sub_00417B63 — shared reader epilogue.** Restores EDI, ESI, EBX, and
+     EBP before returning. It remains lifted because it consumes the active
+     read routine's saved stack frame.
+
+204. **sub_00417B70 — overlap-safe memory move.** Implements the CRT
+     three-argument memmove operation: it copies forward for non-overlap or
+     destination-before-source ranges, and backward when the destination
+     overlaps above the source. It returns the original destination and
+     preserves EBP, ESI, and EDI. This now has a readable HLE replacement
+     reusing the runtime's established guarded guest-memory approach. Tests
+     cover both overlap directions, a non-overlap copy, zero length,
+     invalid guest ranges, saved registers, and cdecl stack balance.
+
+205. **sub_00417EA5 — buffered CRT text-mode writer.** Reserves a 0x414-byte
+     scratch frame, resolves the destination descriptor through the table
+     at 0x00919C60, processes text-mode control characters and line endings,
+     and dispatches the output through descriptor callbacks. It remains
+     instruction-lifted because it uses a large mutable scratch buffer,
+     callback indirection, and shared CRT error state.
+
+For this batch, sub_00417B70 is the one standalone function replaced with
+readable HLE. The other fourteen entries remain instruction-lifted: they
+belong to the buffered input/output routines and the reader's shared
+continuations or epilogues.
+
+## CRT stream memory-move tests
+
+The new sub_00417B70 tests verify destination-above-source and
+destination-below-source overlap, independent source/destination ranges,
+zero-length behavior with otherwise invalid pointers, safe rejection of an
+overflowing unmapped range, callee-saved register preservation, and
+cdecl stack cleanup.
