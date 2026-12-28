@@ -2603,13 +2603,15 @@ batch.
      shifts, normalizes the result, and writes the output words and
      status fields through the destination pointer.
 
-405. **sub_0041C319 — low-word output continuation.** Stores the
-     computed low 16-bit field in the active destination record and
-     enters sub_0041C11F's shared register-restoration path.
+405. **sub_0041C319 — low-word output continuation.** Stores AX at
+     destination offset +0x0A, then enters the shared wide-converter
+     epilogue. Its HLE preserves EAX and the incoming flags while restoring
+     the parent's saved registers and frame; tests cover both effects.
 
-406. **sub_0041C33A — wide-converter epilogue.** Restores EDI, ESI, and
-     EBX, releases sub_0041C11F's local frame, and returns. It is not
-     a stand-alone function.
+406. **sub_0041C33A — wide-converter epilogue.** Performs the original
+     `POP EDI; POP ESI; POP EBX; LEAVE; RET` sequence through the shared
+     CRT-frame restoration helper. Its direct HLE is tested for register,
+     frame, EAX, and lazy-flag preservation.
 
 407. **sub_0041C33F — exponent/scale conversion helper.** Decomposes a
      signed decimal exponent into base-eight digits, selects the matching
@@ -2683,11 +2685,12 @@ batch.
      the distinct object pointer and identical caller-stack effects.
 
 For the final manifest tail, entries 866–879 (the remaining 14
-entries in the 879-entry function manifest), nine routines now have direct
+entries in the 879-entry function manifest), eleven routines now have direct
 HLE implementations and focused tests:
 
 - sub_0041C0A6 — 12-byte runtime record lookup.
 - sub_0041C3BB — locale-table byte transform.
+- sub_0041C319 and sub_0041C33A — wide-converter output and epilogue continuations.
 - sub_0041C33F — exponent/scale conversion using the original lifted wide converter.
 - sub_0041C450 — locale-aware case-insensitive string comparison.
 - sub_0041C4DC — CRT string duplication.
