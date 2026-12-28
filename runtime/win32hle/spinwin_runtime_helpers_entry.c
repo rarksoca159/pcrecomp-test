@@ -8005,10 +8005,12 @@ void sub_0041997B(void)
             result |= UINT32_C(0x00040000);
             _flag_a = result;
             _flag_b = UINT32_C(0x00040000);
+            _cf = 0U;
             _flag_k = FK_TEST;
         } else {
             _flag_a = (input & UINT32_C(0xFF00)) << 8;
             _flag_b = UINT32_C(0x00100000);
+            _cf = 0U;
             _flag_k = FK_NARROW(FK_TEST, 16);
         }
         g_eax = result;
@@ -8038,10 +8040,12 @@ void sub_00419A0D(void)
         if (input & UINT32_C(0x40000)) {
             _flag_a = (result & UINT32_C(0xFF00)) << 8;
             _flag_b = UINT32_C(0x00100000);
+            _cf = 0U;
             _flag_k = FK_NARROW(FK_TEST, 16);
         } else {
             _flag_a = input;
             _flag_b = UINT32_C(0x00040000);
+            _cf = 0U;
             _flag_k = FK_TEST;
         }
         g_eax = result;
@@ -8096,7 +8100,7 @@ void sub_00419BD6(void)
                         if (word != 0U) {
                             _flag_a = word;
                             _flag_b = 0U;
-                            _cf = (uint32_t)(word >> 31);
+                            _cf = 0U;
                             _flag_k = FK_CMP;
                             break;
                         }
@@ -8141,8 +8145,10 @@ void sub_00419D01(void)
                 MEM32(destination + i * 4U) = value;
             }
             g_eax = source + 12U;
+            g_edx = 0U;
             _flag_a = 1U;
             _flag_b = 1U;
+            _cf = 0U;
             _flag_k = FK_DEC;
         }
     }
