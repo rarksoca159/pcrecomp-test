@@ -2714,12 +2714,13 @@ attempting a host fault. Host-specific guard-page growth is not emulated.
 The wide multiply at sub_0041C11F now has a direct HLE with regression
 coverage for multi-limb accumulation, normalization in both directions,
 sticky-bit handling, exponent saturation, sign propagation, and zero
-operands. Its tie-to-even rounding path is implemented from the lifted
-comparison and carry sequence; further dedicated rounding-boundary vectors
-remain useful. sub_0041C319 and sub_0041C33A remain separately tested
-continuation HLEs. The sub_0041C440 thunk is confirmed as the Kernel32
-RtlUnwind import and keeps its nonlocal guest tail-jump behavior. The manifest
-ends at entry 879 (sub_0041C538); entry 880 does not exist.
+operands. Exact halfway rounding vectors cover both ties-to-even outcomes:
+an even retained low bit remains unchanged, while an odd retained low bit
+rounds upward. The odd case also exercises the normalization shift before
+rounding. sub_0041C319 and sub_0041C33A remain separately tested continuation
+HLEs. The sub_0041C440 thunk is confirmed as the Kernel32 RtlUnwind import
+and keeps its nonlocal guest tail-jump behavior. The manifest ends at entry
+879 (sub_0041C538); entry 880 does not exist.
 
 
 ## Additional shared return tails — 28 December 2026
