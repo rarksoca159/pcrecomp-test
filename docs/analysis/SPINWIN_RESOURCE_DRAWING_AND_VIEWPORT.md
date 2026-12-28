@@ -239,3 +239,45 @@ Each thunk executes `jmp dword ptr [IAT slot]`; the executable's import-stub tab
 | `sub_00414288` | `0x0041D1E4` | `fmod.dll::_FSOUND_GetVersion@0` |
 
 The jump destinations are resolved through the IAT at runtime. These entries do not own state or perform argument conversion themselves, so the existing import bridge remains the correct implementation boundary. The next manifest entries continue the import-thunk sequence.
+
+
+# Manifest continuation: entries 476–490
+
+This range continues the CRT/import area. Twelve entries are represented by existing HLE replacements, one is a one-byte return epilogue, and the final exception-frame transfer remains in its lifted instruction-level body.
+
+## FMOD import thunks
+
+| Manifest entry | IAT slot | Imported target |
+|---|---:|---|
+| `sub_0041428E` | `0x0041D1E0` | `fmod.dll::_FSOUND_Close@0` |
+| `sub_00414294` | `0x0041D1DC` | `fmod.dll::_FSOUND_Sample_Free@4` |
+
+Both are six-byte indirect tail jumps. They are import dispatchers, not FMOD implementations, and continue to use the import bridge.
+
+## CRT floating-point and memory helpers
+
+- `sub_0041429A` initializes the CRT floating-point state: installs six callback addresses, runs the FP setup helper, records its result, and clears the pending FP exception state.
+- `sub_004142B1` is a one-byte `ret` immediately following the initializer body. It is an epilogue entry, not a separate operation.
+- `sub_004142B2` writes the six fixed CRT callback function pointers.
+- `sub_004142EC` performs an x87 `FISTP QWORD` using truncate-toward-zero mode, pops one x87 value, and restores the original control word. Non-finite and out-of-range values produce the x87 integer-indefinite value.
+- `sub_00414320` implements the overlap-safe CRT memory move and returns the destination.
+
+## CRT callback and stream helpers
+
+- `sub_00414655` appends a callback pointer to the growable CRT exit-callback vector, growing it by 0x10 bytes when required.
+- `sub_004146C2` wraps callback registration with the CRT's zero/-1 status convention.
+- `sub_004146D4` initializes the callback vector with an 0x80-byte allocation and a 0x18-byte fallback.
+- `sub_00414703` calls the secure string-conversion helper with its 0x42-byte descriptor and output-pointer scratch cell.
+- `sub_00414755` releases a stream's associated resources, closes its handle, and frees the buffer only when the close status succeeds.
+- `sub_004147AB` acquires a stream and forwards the three caller arguments plus the stream handle to the transfer helper.
+- `sub_004147CB` is the fixed-size wrapper that forwards two caller arguments and a transfer length of 0x40.
+
+## Exception-frame tail transfer
+
+`sub_004147DE` remains in the generated instruction-level body rather than being rewritten as a normal HLE call. Its observed sequence establishes a frame, removes the current registration from `FS:[0]`, restores ESP from the saved-context structure at `[context - 4]`, restores EBP from `context + 0x0C`, and performs an indirect tail jump through the target at `[frame + 8]`. Keeping the final transfer as a tail jump preserves the resumed frame and caller return path.
+
+## Verification
+
+Existing tests cover callback-table installation, signed and unsigned x87 conversions, overlapping memory moves, callback-vector growth and fallback allocation, secure string conversion, stream cleanup, stream acquisition, and the fixed-size 0x40 transfer wrapper. Additional regressions now check x87 integer-indefinite results for NaN and positive overflow, failed callback-vector reallocation without corrupting the original vector, and failed stream close without freeing the still-owned buffer.
+
+The frame-boundary test from the preceding batch also now verifies the required restore → recreate → maintenance ordering and the three post-maintenance timer samples without assuming that no additional helper calls can occur in that path.

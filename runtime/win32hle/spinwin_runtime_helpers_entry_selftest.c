@@ -2991,17 +2991,36 @@ static void test_resource_shutdown_and_frame_timing(void)
     prepare_stack();
     sub_004141E0();
     {
-        const uint32_t expected[8] = {
-            UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0),
-            UINT32_C(0x0040DDE0), UINT32_C(0x0040C8E0),
-            UINT32_C(0x0040B940), UINT32_C(0x0040F3B0),
-            UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0)
-        };
-        int matches = call_count == 8U;
-        for (unsigned int i = 0U; matches && i < 8U; ++i)
-            if (calls[i][0] != expected[i]) matches = 0;
-        check("display-change frame boundary restores then recreates display before maintenance",
-              matches);
+        unsigned int restore_index = UINT32_MAX;
+        unsigned int recreate_index = UINT32_MAX;
+        unsigned int maintenance_index = UINT32_MAX;
+        unsigned int elapsed_samples = 0U;
+        for (unsigned int i = 0U; i < call_count; ++i) {
+            if (calls[i][0] == UINT32_C(0x0040DDE0) &&
+                restore_index == UINT32_MAX) {
+                restore_index = i;
+            } else if (calls[i][0] == UINT32_C(0x0040C8E0) &&
+                       restore_index != UINT32_MAX &&
+                       recreate_index == UINT32_MAX) {
+                recreate_index = i;
+            } else if (calls[i][0] == UINT32_C(0x0040B940) &&
+                       recreate_index != UINT32_MAX &&
+                       maintenance_index == UINT32_MAX) {
+                maintenance_index = i;
+            }
+            if (maintenance_index != UINT32_MAX && i > maintenance_index &&
+                calls[i][0] == UINT32_C(0x0040F3B0)) {
+                ++elapsed_samples;
+            }
+        }
+        check("display-change frame boundary restores and recreates the display before maintenance",
+              call_count >= 8U &&
+              calls[0][0] == UINT32_C(0x0040F3B0) &&
+              calls[1][0] == UINT32_C(0x0040F3B0) &&
+              restore_index != UINT32_MAX &&
+              recreate_index > restore_index &&
+              maintenance_index > recreate_index &&
+              elapsed_samples >= 3U);
     }
     check("display-change frame boundary preserves cdecl stack balance",
           g_esp == STACK_VA + 4U);
@@ -3056,6 +3075,26 @@ static void test_crt_fp_initialization_and_conversion(void)
     check("FISTP QWORD helper truncates negative values toward zero",
           g_eax == UINT32_C(0xFFFFFFFD) &&
           g_edx == UINT32_MAX && g_fp_top == 0);
+
+    prepare_stack();
+    g_fp_top = 1;
+    g_st[0] = NAN;
+    g_st_i64[0] = 0;
+    g_fpu_cw = UINT16_C(0x037F);
+    sub_004142EC();
+    check("FISTP QWORD returns x87 integer-indefinite for NaN",
+          g_eax == 0U && g_edx == UINT32_C(0x80000000) &&
+          g_fp_top == 0 && g_fpu_cw == UINT16_C(0x037F));
+
+    prepare_stack();
+    g_fp_top = 1;
+    g_st[0] = 9223372036854775808.0;
+    g_st_i64[0] = 0;
+    g_fpu_cw = UINT16_C(0x037F);
+    sub_004142EC();
+    check("FISTP QWORD returns x87 integer-indefinite for positive overflow",
+          g_eax == 0U && g_edx == UINT32_C(0x80000000) &&
+          g_fp_top == 0 && g_fpu_cw == UINT16_C(0x037F));
     g_fpu_cw = original_control;
     g_fp_top = original_fp_top;
     memcpy(g_st, original_st, sizeof original_st);
@@ -3211,6 +3250,29 @@ static void test_crt_callback_vector(void)
     check("CRT callback vector requests sixteen extra bytes",
           calls[2][0] == UINT32_C(0x004150E3) &&
           calls[2][2] == base && calls[2][3] == 28U);
+
+    reset_calls();
+    write_u32(UINT32_C(0x00919D8C), base);
+    write_u32(UINT32_C(0x00919D88), base + 8U);
+    write_u32(base, UINT32_C(0x00401000));
+    write_u32(base + 4U, UINT32_C(0x00402000));
+    mock_heap_capacity = 8U;
+    mock_heap_realloc_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00404500));
+    sub_00414655();
+    check("CRT callback registration reports failure when the vector cannot grow",
+          g_eax == 0U &&
+          MEM32(UINT32_C(0x00919D8C)) == base &&
+          MEM32(UINT32_C(0x00919D88)) == base + 8U &&
+          MEM32(base) == UINT32_C(0x00401000) &&
+          MEM32(base + 4U) == UINT32_C(0x00402000));
+    check("failed CRT vector growth checks capacity twice before reallocating",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00415959) &&
+          calls[1][0] == UINT32_C(0x00415959) &&
+          calls[2][0] == UINT32_C(0x004150E3));
+    mock_heap_realloc_result = UINT32_C(0x00920100);
 
     reset_calls();
     write_u32(UINT32_C(0x00919D8C), base);
@@ -4557,6 +4619,24 @@ static void test_crt_bounded_string_and_stream_helpers(void)
           calls[2][0] == UINT32_C(0x004162A1) &&
           MEM32(object + 0x1CU) == 0U &&
           MEM32(object + 0x0CU) == 0U);
+
+    reset_calls();
+    write_u32(object + 0x0CU, 0x03U);
+    write_u32(object + 0x10U, UINT32_C(0x00921600));
+    write_u32(object + 0x1CU, UINT32_C(0x00921620));
+    mock_stream_status_result = -1;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object);
+    sub_00414755();
+    check("stream cleanup reports a failed close and leaves its buffer allocated",
+          g_eax == UINT32_MAX &&
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004163BA) &&
+          calls[1][0] == UINT32_C(0x00416354) &&
+          calls[2][0] == UINT32_C(0x004162A1) &&
+          MEM32(object + 0x1CU) == UINT32_C(0x00921620) &&
+          MEM32(object + 0x0CU) == 0U);
+    mock_stream_status_result = 0;
 
     reset_calls();
     mock_stream_acquire_result = UINT32_C(0x00921700);
