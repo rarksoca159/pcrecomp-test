@@ -8452,6 +8452,148 @@ void sub_0041A251(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* sub_0041A25A: initialize a stream descriptor and its 0x1000-byte buffer. */
+void sub_0041A25A(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t allocation_size = UINT32_C(0x1000);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041A25A));
+    mach_enter();
+
+    if (stack_range(UINT32_C(0x009189B0), 4U))
+        MEM32(UINT32_C(0x009189B0))++;
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t descriptor = MEM32(entry_esp + 4U);
+        if (stack_range(descriptor, 0x1CU)) {
+            const uint32_t buffer =
+                hle_call_guest(UINT32_C(0x00414FF2), 1, &allocation_size);
+            RECOMP_FLAGS_IN();
+
+            if (buffer != 0U) {
+                MEM32(descriptor + 8U) = buffer;
+                MEM32(descriptor + 0x0CU) |= 8U;
+                MEM32(descriptor + 0x18U) = UINT32_C(0x1000);
+            } else {
+                MEM32(descriptor + 0x0CU) |= 4U;
+                MEM32(descriptor + 8U) = descriptor + 0x14U;
+                MEM32(descriptor + 0x18U) = 2U;
+            }
+
+            MEM32(descriptor + 4U) = 0U;
+            MEM32(descriptor) = MEM32(descriptor + 8U);
+            g_ecx = descriptor;
+            g_eax = MEM32(descriptor);
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A369: finish allocator cleanup, then enter the optional page sweep. */
+void sub_0041A369(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041A369));
+    mach_enter();
+
+    g_eax = hle_call_guest(UINT32_C(0x00416416), 0, NULL);
+    RECOMP_FLAGS_IN();
+
+    if (stack_range(UINT32_C(0x00918840), 1U)) {
+        const uint32_t cleanup_pending = MEM8(UINT32_C(0x00918840));
+        _flag_a = cleanup_pending;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+        if (cleanup_pending != 0U) {
+            g_eax = hle_call_guest(UINT32_C(0x0041BDDB), 0, NULL);
+            RECOMP_FLAGS_IN();
+        }
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A4D5: map a CRT errno through the executable's fixed 45-entry table. */
+void sub_0041A4D5(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t table = UINT32_C(0x00425480);
+    const uint32_t table_end = UINT32_C(0x004255E8);
+    const uint32_t entry_count = 45U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = table_end;
+    uint32_t index = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041A4D5));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t code = MEM32(entry_esp + 4U);
+        g_ecx = code;
+        if (stack_range(UINT32_C(0x00918804), 4U))
+            MEM32(UINT32_C(0x00918804)) = code;
+
+        if (stack_range(table, entry_count * 8U)) {
+            for (index = 0U; index < entry_count; ++index) {
+                const uint32_t entry = table + index * 8U;
+                const uint32_t key = MEM32(entry);
+                _flag_a = code;
+                _flag_b = key;
+                _cf = (uint32_t)(code < key);
+                _flag_k = FK_CMP;
+                if (code == key) {
+                    result = MEM32(entry + 4U);
+                    if (stack_range(UINT32_C(0x00918800), 4U))
+                        MEM32(UINT32_C(0x00918800)) = result;
+                    break;
+                }
+            }
+        }
+
+        g_edx = index;
+        if (index == entry_count) {
+            _flag_a = code;
+            _flag_b = UINT32_C(0xCA);
+            _cf = (uint32_t)(code < UINT32_C(0xCA));
+            _flag_k = FK_CMP;
+
+            if (code >= UINT32_C(0x13) && code <= UINT32_C(0x24)) {
+                if (stack_range(UINT32_C(0x00918800), 4U))
+                    MEM32(UINT32_C(0x00918800)) = UINT32_C(0x0D);
+            } else if (code >= UINT32_C(0xBC) && code <= UINT32_C(0xCA)) {
+                if (stack_range(UINT32_C(0x00918800), 4U))
+                    MEM32(UINT32_C(0x00918800)) = 8U;
+            } else {
+                if (stack_range(UINT32_C(0x00918800), 4U))
+                    MEM32(UINT32_C(0x00918800)) = UINT32_C(0x16);
+            }
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* Resolve the 8-byte allocator record for a page in the 32-page region table. */
 static uint32_t spinwin_allocator_page_record(uint32_t page_index)
 {
