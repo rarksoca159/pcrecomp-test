@@ -3977,6 +3977,20 @@ static void test_crt_exception_success_callback(void)
     check("C++ exception success callback returns constant one",
           g_eax == 1U && g_esp == STACK_VA + 4U &&
           call_count == 0U);
+
+    prepare_stack();
+    g_eax = 0U;
+    sub_00416F89();
+    check("CRT cleanup callback at 0x416F89 returns constant one",
+          g_eax == 1U && g_esp == STACK_VA + 4U &&
+          call_count == 0U);
+
+    prepare_stack();
+    g_eax = 0U;
+    sub_00416FDF();
+    check("CRT exception callback at 0x416FDF returns constant one",
+          g_eax == 1U && g_esp == STACK_VA + 4U &&
+          call_count == 0U);
 }
 
 static void test_crt_runtime_arithmetic_helpers(void)

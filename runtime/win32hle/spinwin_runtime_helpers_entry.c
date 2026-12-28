@@ -4564,6 +4564,8 @@ void sub_00416680(void);
 void sub_004169E5(void);
 void sub_00416C7D(void);
 void sub_00416E5F(void);
+void sub_00416F89(void);
+void sub_00416FDF(void);
 void sub_00416ED2(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
@@ -6467,6 +6469,34 @@ void sub_00416E5F(void)
     uint32_t _cf = 0U, _flag_a = 1U, _flag_b = 1U, _flag_k = FK_TEST;
 
     RECOMP_ENTER(UINT32_C(0x00416E5F));
+    mach_enter();
+    g_eax = 1U;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416F89: constant-success CRT cleanup callback. */
+void sub_00416F89(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 1U, _flag_b = 1U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00416F89));
+    mach_enter();
+    g_eax = 1U;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416FDF: constant-success CRT exception callback. */
+void sub_00416FDF(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 1U, _flag_b = 1U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00416FDF));
     mach_enter();
     g_eax = 1U;
     mach_leave();

@@ -1015,3 +1015,100 @@ The new tests verify every field in the Microsoft C++ exception-record
 signature, rejection of null exception pointers, non-virtual PMD member
 adjustment, virtual-base vbtable lookup and displacement, ESI preservation,
 constant-success callback behavior, and cdecl stack balance.
+
+
+## Next CRT exception cleanup and floating-point translation helpers: sub_00416F4C–sub_004170E3
+
+161. **sub_00416F4C — SEH-protected CRT cleanup dispatcher.** Installs an
+     FS:[0] registration frame, invokes the optional cleanup callback stored
+     at 0x00918858, and then enters the shared CRT cleanup tail. The tail
+     calls sub_004197DD with mode 0x0A, sub_0041BF79 with mode 0x16, and
+     sub_00415895 with argument 3 before returning zero. It remains lifted
+     because the callback and cleanup sequence share the active SEH frame.
+
+162. **sub_00416F89 — constant-success CRT callback.** Returns one without
+     reading arguments or changing guest state. This is now readable HLE;
+     tests verify the return value, no nested guest calls, and cdecl stack
+     balance.
+
+163. **sub_00416F8D — cleanup-frame stack restoration continuation.** Restores
+     ESP from the parent frame's saved local at EBP-0x18, resets the local
+     unwind marker, and joins the shared CRT cleanup tail. It remains lifted
+     because it operates on the dispatcher's live frame.
+
+164. **sub_00416F90 — cleanup-state reset continuation.** Clears the
+     parent-frame unwind marker and falls through to the common cleanup
+     transfer. It remains lifted as a parent-frame continuation.
+
+165. **sub_00416F94 — cleanup-state completion continuation.** Sets the
+     parent-frame unwind marker to -1 and enters sub_00416F9D, which
+     transfers into the shared cleanup sequence at 0x0041AB74. It remains
+     lifted because it uses the dispatcher's local state.
+
+166. **sub_00416F9D — shared CRT cleanup tail.** Calls sub_004197DD with
+     0x0A, sub_0041BF79 with 0x16, and sub_00415895 with 3, then returns
+     zero. It remains instruction-lifted because this tail is entered from
+     several live SEH continuations and preserves their active stack state.
+
+167. **sub_00416FA2 — secondary SEH-protected callback dispatcher.** Installs
+     a second FS:[0] frame, conditionally invokes the callback at 0x00424D64,
+     and then routes through the shared exception/cleanup path at
+     0x00416F4C. It remains lifted because the callback, unwind labels, and
+     common cleanup share the active frame.
+
+168. **sub_00416FDF — constant-success CRT exception callback.** Returns one
+     without inspecting its inputs. This is now readable HLE; tests verify
+     the return value, no nested calls, and cdecl stack balance.
+
+169. **sub_00416FE3 — secondary callback unwind continuation.** Restores
+     ESP from EBP-0x18 and rejoins the secondary dispatcher's cleanup path.
+     It remains lifted because it requires the parent SEH frame.
+
+170. **sub_00416FE6 — callback-return state continuation.** Clears the
+     local callback/unwind marker after the indirect callback returns, then
+     proceeds to the common cleanup transfer. It remains lifted as a
+     parent-frame continuation.
+
+171. **sub_00416FEA — secondary cleanup-state continuation.** Marks the
+     unwind state complete and calls sub_00416FF3, which branches into the
+     common dispatcher at 0x00416F4C. It remains lifted because its frame
+     state is shared with sub_00416FA2.
+
+172. **sub_00416FF3 — common-dispatch transfer.** Branches directly into
+     the shared handler at 0x00416F4C without creating an independent
+     frame. It remains lifted as a frame-dependent control-flow target.
+
+173. **sub_00416FF8 — CRT floating-point math-error bridge.** Checks the
+     global mode at 0x004255F0. In the default branch it packages the
+     incoming code and floating-point values for sub_004175AD; in the
+     alternate branch it publishes error code 0x21 at 0x00918800 and calls
+     sub_00417820. It remains lifted because it handles x87 values and
+     depends on the CRT math-error mode.
+
+174. **sub_0041704B — floating-point operation/error wrapper.** Reserves a
+     0x58-byte local context, calls sub_00417396 to prepare the operation
+     result and status, and invokes sub_004170E3 when the helper reports the
+     exceptional path. It then finalizes the result through sub_00417680
+     and dispatches either the normal math-error callback at sub_004175AD
+     or the error-reporting path through sub_00417635 and sub_00417820.
+     It remains lifted because the result, x87 temporaries, and exception
+     context span several shared helpers.
+
+175. **sub_004170E3 — x87/Win32 floating-point exception translator.**
+     Initializes the exception record fields, maps the supplied x87 status
+     flags to the corresponding Win32 floating-point exception codes, and
+     updates the floating-point exception context. It remains lifted because
+     the bit mapping and context update form a large stateful translation
+     routine.
+
+For this batch, two functions now have readable HLE replacements:
+sub_00416F89 and sub_00416FDF. The other thirteen remain instruction-lifted,
+including the two SEH cleanup dispatchers and their parent-frame continuations,
+the CRT math-error bridge, and the x87 exception translator.
+
+## CRT cleanup callback and exception tests
+
+The new tests extend the constant-success callback coverage to both new HLE
+entries, checking their constant return values, absence of unexpected guest
+callbacks, and exact cdecl return-stack movement. The remaining exception and
+floating-point paths stay under the original instruction-lifted execution.
