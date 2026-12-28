@@ -95,3 +95,47 @@ The address range \`0x00414240–0x00414294\` contains import jump thunks (indir
 The graphics initializer preserves the sixteen observed RGB tuples, uses the active pixel depth for conversion, initializes the two named map roots, and constructs the root viewport object. The shutdown helper drains the four 0x18-byte map control blocks using their stored count/record pointers. The QWORD conversion helper preserves the caller's x87 control word and pops exactly one x87 value. Guest-memory move delegates to host \`memmove\` after validating both guest ranges, preserving overlap semantics.
 
 Tests cover the alias/timer call sequence, every palette entry, four-map shutdown, frame-boundary timing, CRT floating-point callback addresses, positive and negative truncating FISTP, overlapping memory moves in both directions, callback-vector growth/fallback allocation, string conversion scratch arguments, stream cleanup and stream transfer.
+
+
+# Manifest continuation: entries 416–430
+
+In the repository's ordered `functions.json` manifest, entries 416–430 span
+`0x00412D50–0x004134DD`. This is not a set of fifteen independent C
+routines: the disassembler also records several branch destinations and
+interior continuation points as separate entries. The runtime HLE implements
+the enclosing callable routines once, rather than duplicating those shared
+blocks.
+
+| Entry | Address | Recovered role |
+|---:|---|---|
+| 416 | `sub_00412D50` | Reorder adjacent records in the selected active-resource group when their timestamps are out of order. |
+| 417 | `sub_00412D5F` | Entry after the reorder routine's saved-register prologue; begins the active-list scan. |
+| 418 | `sub_00412D6D` | Internal group-key scan loop. |
+| 419 | `sub_00412D9D` | Internal next-record validation and timestamp comparison block. |
+| 420 | `sub_00412DF0` | Shared saved-register epilogue for the reorder routine. |
+| 421 | `sub_00412E00` | Draw an interpolated resource frame, selecting the affine or basic sprite backend. |
+| 422 | `sub_00412FA6` | Interior fallback block that forwards the prepared frame to the basic sprite renderer. |
+| 423 | `sub_00412FC0` | Draw through the legacy affine tile backend. |
+| 424 | `sub_00413120` | Draw through the masked tile backend when its optional texture is present; otherwise use the ordinary tile backend. |
+| 425 | `sub_004132E0` | Draw an indexed frame at the supplied origin. |
+| 426 | `sub_00413320` | Draw an indexed frame after adding caller-provided x/y offsets. |
+| 427 | `sub_00413370` | Walk the active-resource list, apply each record's viewport bounds, render eligible frames, and call the record callback. |
+| 428 | `sub_004133B8` | Interior active-record iteration entry after the viewport routine's prologue and initial state capture. |
+| 429 | `sub_004134D7` | Internal final-edge clamp in the viewport-bound calculation. |
+| 430 | `sub_004134DD` | Internal draw-eligibility checks and selection between interpolated and tile rendering. |
+
+## Reorder comparison correction
+
+The original instructions at `0x00412DB4–0x00412DC8` load the candidate
+record's float at `+0x78` and compare it with the predecessor's float at
+`+0x78`. The carry/status test is a strict less-than test: equal timestamps
+do not trigger a reorder. The HLE implementation now uses that same field
+instead of the unrelated `+0xA0` field. When the next record is earlier, it
+is unlinked and reinserted through the existing timestamp-aware ordered-list
+helper; the scan then restarts from the head.
+
+The viewport integration test now drives a populated active list through the
+masked tile path, checks the record's draw coordinates, and verifies that the
+prior clipping rectangle is restored. Together with the reorder regression
+test, this covers the active paths that the earlier no-active-key and
+empty-viewport tests did not exercise.

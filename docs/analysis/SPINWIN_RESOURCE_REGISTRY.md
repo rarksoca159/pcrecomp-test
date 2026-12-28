@@ -20,8 +20,8 @@ This batch reconstructs ten consecutive entries from \`0x004124B0\` through \`0x
 - \`sub_00412AC0\` unlinks a pooled record, updates neighboring links or the head/tail globals, and marks both links unused.
 - \`sub_00412B40\` finds a free slot in the 512-record pool, initializes the record from its source metadata, links its optional parent, inserts it into the active list, and invokes its initial callback.
 - \`sub_00412C80\` snapshots per-frame fields, advances the primary/secondary countdowns, invokes the update callback when due, and retires linked records.
-- \`sub_00412D50\` scans records belonging to the active key and reinserts those whose time has crossed the previous record's threshold.
+- \`sub_00412D50\` scans adjacent records belonging to the active key and, when the next record's \`+0x78\` timestamp is strictly less than its predecessor's \`+0x78\` timestamp, unlinks and reinserts it to restore time order.
 
 ## Verification
 
-The self-test covers pointer-array compaction and field clearing, expanded path data and length, empty manager initialization paths, cleanup-thunk delegation, doubly linked insertion and removal, pool allocation, update snapshots/countdowns, and the no-active-key reorder gate.
+The self-test covers pointer-array compaction and field clearing, expanded path data and length, empty manager initialization paths, cleanup-thunk delegation, doubly linked insertion and removal, pool allocation, update snapshots/countdowns, the no-active-key reorder gate, and a timestamp-based reorder case that distinguishes the observed \`+0x78\` field from unrelated record fields. See [sprite drawing and viewport lifecycle](SPINWIN_RESOURCE_DRAWING_AND_VIEWPORT.md) for the shared renderer entries and their interior manifest aliases.

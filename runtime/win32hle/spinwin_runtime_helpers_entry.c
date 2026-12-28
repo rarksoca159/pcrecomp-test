@@ -3356,7 +3356,7 @@ void sub_00412C80(void)
     RECOMP_FLAGS_OUT();
 }
 
-/* sub_00412D50: reinsert active resources whose time passed their predecessor. */
+/* sub_00412D50: reorder adjacent active resources by their +0x78 timestamps. */
 void sub_00412D50(void)
 {
     const uint32_t entry_esp = g_esp;
@@ -3395,8 +3395,8 @@ restart:
             if (previous == 0U) break;
 
             const float next_time = *(const float *)hle_ptr(next + 0x78U);
-            const float previous_limit = *(const float *)hle_ptr(previous + 0xA0U);
-            if (next_time < previous_limit) {
+            const float previous_time = *(const float *)hle_ptr(previous + 0x78U);
+            if (next_time < previous_time) {
                 const uint32_t args[1] = {next};
                 (void)spinwin_invoke_hle(sub_00412AC0, args, 1U);
                 (void)spinwin_invoke_hle(sub_00412940, args, 1U);

@@ -2054,6 +2054,40 @@ static void test_resource_active_reorder_gate(void)
 }
 
 
+static void test_resource_active_reorder_uses_timestamp(void)
+{
+    const uint32_t previous = resource_record(0U);
+    const uint32_t next = resource_record(1U);
+
+    reset_calls();
+    memset(guest_ptr(previous), 0, RESOURCE_POOL_STRIDE);
+    memset(guest_ptr(next), 0, RESOURCE_POOL_STRIDE);
+    write_u32(RESOURCE_ACTIVE_ID, 7U);
+    write_u32(RESOURCE_HEAD, 0U);
+    write_u32(RESOURCE_TAIL, 1U);
+    write_u32(previous + 0x138U, UINT32_MAX);
+    write_u32(previous + 0x13CU, 1U);
+    write_u32(next + 0x138U, 0U);
+    write_u32(next + 0x13CU, UINT32_MAX);
+    write_u32(previous + 0x28U, 7U);
+    write_u32(next + 0x28U, 7U);
+    write_f32(previous + 0x78U, 10.0f);
+    write_f32(previous + 0xA0U, 1.0f);
+    write_f32(next + 0x78U, 5.0f);
+
+    prepare_stack();
+    sub_00412D50();
+
+    check("active-resource reorder compares adjacent timestamps at record offset +0x78",
+          MEM32(RESOURCE_HEAD) == 1U && MEM32(RESOURCE_TAIL) == 0U &&
+          MEM32(next + 0x138U) == UINT32_MAX &&
+          MEM32(next + 0x13CU) == 0U &&
+          MEM32(previous + 0x138U) == 1U &&
+          MEM32(previous + 0x13CU) == UINT32_MAX);
+    check("active-resource timestamp reorder preserves cdecl stack balance",
+          g_esp == STACK_VA + 4U);
+}
+
 static void seed_draw_font(uint32_t font)
 {
     memset(guest_ptr(font), 0, 0x50U);
@@ -2193,6 +2227,54 @@ static void test_resource_viewport_empty_list(void)
           MEM32(UINT32_C(0x008ECF40)) == 240U);
     check("empty viewport pass performs no drawing callbacks",
           call_count == 0U && g_esp == STACK_VA + 4U);
+}
+
+static void test_resource_viewport_draws_visible_record(void)
+{
+    const uint32_t record = resource_record(0U);
+
+    reset_calls();
+    memset(guest_ptr(record), 0, RESOURCE_POOL_STRIDE);
+    seed_draw_font(OBJECT_VA);
+    write_u32(RESOURCE_HEAD, 0U);
+    write_u32(RESOURCE_TAIL, 0U);
+    write_u32(record, 1U);
+    write_u32(record + 4U, 1U);
+    write_u32(record + 8U, 1U);
+    write_u32(record + 0x18U, 0U);
+    write_u32(record + 0x20U, 1U);
+    write_u32(record + 0x24U, 0U);
+    write_u32(record + 0x4CU, 0U);
+    write_u32(record + 0x50U, OBJECT_VA);
+    write_u32(record + 0x138U, UINT32_MAX);
+    write_u32(record + 0x13CU, UINT32_MAX);
+    write_u32(record + 0x3CU, 100U);
+    write_u32(record + 0x40U, 50U);
+    write_u32(record + 0x44U, 400U);
+    write_u32(record + 0x48U, 300U);
+    write_f32(record + 0x74U, 42.0f);
+    write_f32(record + 0x78U, 64.0f);
+    write_f32(record + 0x7CU, 0.0f);
+    write_f32(record + 0x80U, 1.0f);
+    write_f32(record + 0x84U, 1.0f);
+    write_u32(UINT32_C(0x008ECCC0), 11U);
+    write_u32(UINT32_C(0x008ECF1C), 12U);
+    write_u32(UINT32_C(0x008ECE78), 320U);
+    write_u32(UINT32_C(0x008ECF40), 240U);
+
+    prepare_stack();
+    sub_00413370();
+
+    check("viewport pass renders an eligible active record through the masked tile backend",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0040E5E0));
+    check("viewport pass forwards the record position and restores the prior clip rectangle",
+          calls[0][2] == 42U && calls[0][3] == 64U &&
+          MEM32(UINT32_C(0x008ECCC0)) == 11U &&
+          MEM32(UINT32_C(0x008ECF1C)) == 12U &&
+          MEM32(UINT32_C(0x008ECE78)) == 320U &&
+          MEM32(UINT32_C(0x008ECF40)) == 240U);
+    check("non-empty viewport pass returns with cdecl stack balance",
+          g_esp == STACK_VA + 4U);
 }
 
 static void test_resource_pool_full_reset(void)
@@ -2584,11 +2666,13 @@ int main(void)
     test_resource_pool_allocate();
     test_resource_active_update();
     test_resource_active_reorder_gate();
+    test_resource_active_reorder_uses_timestamp();
     test_resource_animated_drawers();
     test_resource_tile_affine_drawer();
     test_resource_masked_tile_drawer();
     test_resource_indexed_frame_drawers();
     test_resource_viewport_empty_list();
+    test_resource_viewport_draws_visible_record();
     test_resource_pool_full_reset();
     test_resource_viewport_initialize();
     test_resource_map_reload();
