@@ -10068,7 +10068,6 @@ void sub_0041C11F(void)
     uint32_t last_edx = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     int valid_frame = 0;
-    int early_zero_compare = 0;
     int completed_normalization = 0;
     uint16_t words[6] = {0U, 0U, 0U, 0U, 0U, 0U};
 
@@ -10098,6 +10097,10 @@ void sub_0041C11F(void)
     MEM32(frame_ebp - UINT32_C(0x28)) = saved_ebx;
     MEM32(frame_ebp - UINT32_C(0x2C)) = saved_esi;
     MEM32(frame_ebp - UINT32_C(0x30)) = saved_edi;
+    MEM32(frame_ebp - UINT32_C(0x14)) = 0U;
+    MEM32(frame_ebp - UINT32_C(0x24)) = 0U;
+    MEM32(frame_ebp - UINT32_C(0x20)) = 0U;
+    MEM32(frame_ebp - UINT32_C(0x1C)) = 0U;
 
     exponent_a = (uint32_t)(MEM16(destination + 10U) & UINT16_C(0x7FFF));
     exponent_b = (uint32_t)(MEM16(source + 10U) & UINT16_C(0x7FFF));
@@ -10156,7 +10159,6 @@ void sub_0041C11F(void)
             _flag_b = 0U;
             _cf = 0U;
             _flag_k = FK_CMP;
-            early_zero_compare = 1;
             goto sub_0041C11F_finish;
         }
     }
@@ -10180,7 +10182,6 @@ void sub_0041C11F(void)
             _flag_b = 0U;
             _cf = 0U;
             _flag_k = FK_CMP;
-            early_zero_compare = 1;
             goto sub_0041C11F_finish;
         }
     }
@@ -10190,10 +10191,6 @@ void sub_0041C11F(void)
      * and loop locals live at their original guest-frame addresses, preserving
      * the carry destination and the native argument-slot side effects.
      */
-    MEM32(frame_ebp - UINT32_C(0x14)) = 0U;
-    MEM32(frame_ebp - UINT32_C(0x24)) = 0U;
-    MEM32(frame_ebp - UINT32_C(0x20)) = 0U;
-    MEM32(frame_ebp - UINT32_C(0x1C)) = 0U;
     MEM32(frame_ebp - 4U) = frame_ebp - UINT32_C(0x20);
     MEM32(frame_ebp - UINT32_C(0x10)) = 0U;
     MEM32(frame_ebp + 12U) = 5U;
@@ -10244,7 +10241,6 @@ void sub_0041C11F(void)
         MEM32(frame_ebp + 12U) -= 1U;
     }
 
-    last_edx = last_edx;
     exponent += UINT32_C(0xC002);
     MEM32(frame_ebp + 8U) = exponent;
 
@@ -10295,7 +10291,6 @@ void sub_0041C11F(void)
         }
     }
 
-    exponent &= UINT32_C(0xFFFFFFFF);
     MEM32(frame_ebp + 8U) = exponent;
 
     /* Round the retained 80-bit significand to nearest, ties to even. */
