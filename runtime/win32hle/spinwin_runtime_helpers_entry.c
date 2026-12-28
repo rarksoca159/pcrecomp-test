@@ -9592,6 +9592,66 @@ void sub_0041B5B0(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_0041C0F0: compiler stack-probe helper.
+ *
+ * The native helper touches each 4 KiB boundary crossed by the requested
+ * allocation, then the final stack address. Its PUSH ECX / indirect RET
+ * sequence restores ECX, resumes at the saved return address, and leaves
+ * ESP at entry_ESP + 4 - allocation. A live guest reservation is already
+ * committed at the HLE VM's reservation granularity, so volatile reads
+ * preserve the page-touch ordering without relying on the host C stack.
+ */
+void sub_0041C0F0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t allocation = g_eax;
+    uint32_t new_esp = 0U;
+    uint32_t remaining = allocation;
+    uint32_t probe_address = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041C0F0));
+    mach_enter();
+
+    /*
+     * The original sequence faults when any probe leaves committed guest
+     * memory. The HLE uses the same valid-stack path and declines malformed
+     * or unreserved ranges before performing any guest read.
+     */
+    if (entry_esp >= 4U && entry_esp <= UINT32_MAX - 4U &&
+        (uint64_t)allocation <= (uint64_t)entry_esp + 4U) {
+        new_esp = entry_esp + 4U - allocation;
+        const uint32_t probe_span = allocation < 4U ? 4U : allocation;
+
+        if (stack_range(entry_esp - 4U, 8U) &&
+            stack_range(new_esp, probe_span)) {
+            const uint32_t saved_ecx = MEM32(entry_esp - 4U);
+            const uint32_t return_address = MEM32(entry_esp);
+
+            probe_address = entry_esp + 4U;
+            while (remaining >= UINT32_C(0x1000)) {
+                probe_address -= UINT32_C(0x1000);
+                remaining -= UINT32_C(0x1000);
+                (void)*(volatile const uint32_t *)hle_ptr(probe_address);
+            }
+
+            probe_address -= remaining;
+            _flag_a = *(volatile const uint32_t *)hle_ptr(probe_address);
+            _flag_b = entry_esp - 4U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            g_ecx = saved_ecx;
+            g_eax = return_address;
+            g_esp = new_esp;
+        }
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041C0A6: find a 12-byte runtime record by its DWORD key. */
 void sub_0041C0A6(void)
 {
