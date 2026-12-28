@@ -4539,6 +4539,9 @@ void sub_004147AB(void);
 void sub_0041486F(void);
 void sub_00414A47(void);
 void sub_00414AE4(void);
+void sub_00414B6E(void);
+void sub_00414B91(void);
+void sub_00414B9A(void);
 void sub_00414D40(void);
 void sub_00415203(void);
 void sub_004153A3(void);
@@ -5401,6 +5404,103 @@ void sub_00414AE4(void)
  * sub_00414D40: MSVC-style 64-bit multiply helper. Four DWORD arguments form
  * two unsigned 64-bit operands; the low/high result is returned in EDX:EAX.
  */
+/*
+ * sub_00414B6E: recognize this CRT's active C++ exception registration.
+ * The filter is true only when FS:[0] is one of the 0x414AE4 frames and
+ * its saved context chain points back at the registration's stack marker.
+ */
+void sub_00414B6E(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414B6E));
+    mach_enter();
+
+    if (stack_range(FS_BASE, 4U)) {
+        const uint32_t frame = MEM32(FS_BASE);
+        if (stack_range(frame, 16U)) {
+            g_ecx = frame;
+            _flag_a = MEM32(frame + 4U);
+            _flag_b = UINT32_C(0x00414AE4);
+            _cf = (uint32_t)(_flag_a < _flag_b);
+            _flag_k = FK_CMP;
+
+            if (_flag_a == _flag_b) {
+                const uint32_t context = MEM32(frame + 0x0CU);
+                if (stack_range(context, 0x10U)) {
+                    g_edx = MEM32(context + 0x0CU);
+                    _flag_a = MEM32(frame + 8U);
+                    _flag_b = g_edx;
+                    _cf = (uint32_t)(_flag_a < _flag_b);
+                    _flag_k = FK_CMP;
+                    result = (_flag_a == _flag_b) ? 1U : 0U;
+                }
+            }
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* Save EAX/ECX/EBP into the CRT's fixed exception-context record. */
+void sub_00414B91(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414B91));
+    mach_enter();
+
+    if (stack_range(UINT32_C(0x00424CF0), 0x10U)) {
+        MEM32(UINT32_C(0x00424CF4)) = g_eax;
+        MEM32(UINT32_C(0x00424CF8)) = saved_ecx;
+        MEM32(UINT32_C(0x00424CFC)) = g_ebp;
+    }
+
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    mach_leave();
+    g_esp = entry_esp + 8U; /* ret 4 */
+    RECOMP_FLAGS_OUT();
+}
+
+/* Save the frame's [EBP+8] context value in the same CRT record. */
+void sub_00414B9A(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx;
+    uint32_t context_value = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414B9A));
+    mach_enter();
+
+    if ((uint64_t)g_ebp + 12U <= UINT32_MAX &&
+        stack_range(g_ebp + 8U, 4U)) {
+        context_value = MEM32(g_ebp + 8U);
+    }
+
+    if (stack_range(UINT32_C(0x00424CF0), 0x10U)) {
+        MEM32(UINT32_C(0x00424CF4)) = g_eax;
+        MEM32(UINT32_C(0x00424CF8)) = context_value;
+        MEM32(UINT32_C(0x00424CFC)) = g_ebp;
+    }
+
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    mach_leave();
+    g_esp = entry_esp + 8U; /* ret 4 */
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_00414D40(void)
 {
     const uint32_t entry_esp = g_esp;

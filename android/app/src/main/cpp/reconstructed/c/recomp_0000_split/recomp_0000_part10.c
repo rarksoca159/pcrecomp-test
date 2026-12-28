@@ -870,91 +870,11 @@ L_00414B60:
 
 }
 
-void sub_00414B6E(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00414B6Eu);
+void sub_00414B6E(void) { /* HLE replacement */ }
 
-L_00414B6E:
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x00414B6E: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    ecx = MEM32(FS_BASE + (0)); /* 0x00414B70: mov ecx, dword ptr fs:[0] */
-    /* cmp MEM32(ecx + 0x4), 0x00414AE4u */ /* 0x00414B77: cmp dword ptr [ecx + 4], 0x414ae4 */
-    _flag_a = (uint32_t)(MEM32(ecx + 0x4)); _flag_b = (uint32_t)(0x00414AE4u);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_00414B90; /* 0x00414B7E: jne 0x414b90 */
+void sub_00414B91(void) { /* HLE replacement */ }
 
-L_00414B80:
-    edx = MEM32(ecx + 0xC); /* 0x00414B80: mov edx, dword ptr [ecx + 0xc] */
-    edx = MEM32(edx + 0xC); /* 0x00414B83: mov edx, dword ptr [edx + 0xc] */
-    /* cmp MEM32(ecx + 0x8), edx */ /* 0x00414B86: cmp dword ptr [ecx + 8], edx */
-    _flag_a = (uint32_t)(MEM32(ecx + 0x8)); _flag_b = (uint32_t)(edx);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_00414B90; /* 0x00414B89: jne 0x414b90 */
-
-L_00414B8B:
-    eax = 1; /* 0x00414B8B: mov eax, 1 */
-
-L_00414B90:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00414B90: ret  */
-
-}
-
-void sub_00414B91(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00414B91u);
-
-L_00414B91:
-    PUSH32(esp, ebx); /* 0x00414B91: push ebx */
-    PUSH32(esp, ecx); /* 0x00414B92: push ecx */
-    ebx = 0x00424CF0u; /* 0x00414B93: mov ebx, 0x424cf0 */
-    goto L_00414BA4; /* 0x00414B98: jmp 0x414ba4 */
-
-L_00414BA4:
-    MEM32(ebx + 0x8) = ecx; /* 0x00414BA4: mov dword ptr [ebx + 8], ecx */
-    MEM32(ebx + 0x4) = eax; /* 0x00414BA7: mov dword ptr [ebx + 4], eax */
-    MEM32(ebx + 0xC) = ebp; /* 0x00414BAA: mov dword ptr [ebx + 0xc], ebp */
-    ecx = POP32_VAL(esp); /* 0x00414BAD: pop ecx */
-    ebx = POP32_VAL(esp); /* 0x00414BAE: pop ebx */
-    RECOMP_FLAGS_OUT(); esp += 8; return; /* 0x00414BAF: ret 4 */
-
-}
-
-void sub_00414B9A(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00414B9Au);
-
-L_00414B9A:
-    PUSH32(esp, ebx); /* 0x00414B9A: push ebx */
-    PUSH32(esp, ecx); /* 0x00414B9B: push ecx */
-    ebx = 0x00424CF0u; /* 0x00414B9C: mov ebx, 0x424cf0 */
-    ecx = MEM32(ebp + 0x8); /* 0x00414BA1: mov ecx, dword ptr [ebp + 8] */
-    MEM32(ebx + 0x8) = ecx; /* 0x00414BA4: mov dword ptr [ebx + 8], ecx */
-    MEM32(ebx + 0x4) = eax; /* 0x00414BA7: mov dword ptr [ebx + 4], eax */
-    MEM32(ebx + 0xC) = ebp; /* 0x00414BAA: mov dword ptr [ebx + 0xc], ebp */
-    ecx = POP32_VAL(esp); /* 0x00414BAD: pop ecx */
-    ebx = POP32_VAL(esp); /* 0x00414BAE: pop ebx */
-    RECOMP_FLAGS_OUT(); esp += 8; return; /* 0x00414BAF: ret 4 */
-
-}
+void sub_00414B9A(void) { /* HLE replacement */ }
 
 void sub_00414BA4(void) {
     int _fpu_cmp = 0;

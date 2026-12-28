@@ -124,6 +124,7 @@ void sub_00415959(void);
 #define RESOURCE_PATH_VA UINT32_C(0x00908400)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
+uint32_t g_fs_base;
 uint32_t g_ebx, g_esi, g_edi, g_ebp;
 uint32_t g_cur_func, g_cur_caller_func;
 ptrdiff_t g_mem_base;
@@ -132,6 +133,9 @@ int g_fp_top;
 uint16_t g_fpu_cw;
 static uint8_t guest_memory[GUEST_BYTES];
 
+void sub_00414B6E(void);
+void sub_00414B91(void);
+void sub_00414B9A(void);
 void sub_00411420(void);
 void sub_00411460(void);
 void sub_00411490(void);
@@ -2673,6 +2677,90 @@ static void test_resource_object_lifecycle(void)
 }
 
 
+static void test_crt_exception_context_helpers(void)
+{
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_fs = g_fs_base;
+    const uint32_t frame = UINT32_C(0x00925000);
+    const uint32_t context = UINT32_C(0x00925020);
+    const uint32_t tib = UINT32_C(0x00925040);
+    const uint32_t saved_marker = UINT32_C(0x00925060);
+    const uint32_t record = UINT32_C(0x00424CF0);
+
+    /* The exception predicate recognizes only the active game handler frame. */
+    g_fs_base = tib;
+    write_u32(tib, frame);
+    write_u32(frame + 4U, UINT32_C(0x00414AE4));
+    write_u32(frame + 8U, saved_marker);
+    write_u32(frame + 0x0CU, context);
+    write_u32(context + 0x0CU, saved_marker);
+    prepare_stack();
+    g_edx = UINT32_C(0xDEADBEEF);
+    sub_00414B6E();
+    check("CRT SEH predicate accepts a matching 0x414AE4 registration and context marker",
+          g_eax == 1U && g_ecx == frame && g_edx == saved_marker &&
+          g_esp == STACK_VA + 4U);
+
+    write_u32(frame + 4U, UINT32_C(0x00414AE5));
+    prepare_stack();
+    g_edx = UINT32_C(0xAABBCCDD);
+    sub_00414B6E();
+    check("CRT SEH predicate rejects a different registration handler",
+          g_eax == 0U && g_ecx == frame &&
+          g_edx == UINT32_C(0xAABBCCDD) &&
+          g_esp == STACK_VA + 4U);
+
+    write_u32(frame + 4U, UINT32_C(0x00414AE4));
+    write_u32(context + 0x0CU, saved_marker + 4U);
+    prepare_stack();
+    g_edx = UINT32_C(0xAABBCCDD);
+    sub_00414B6E();
+    check("CRT SEH predicate rejects a mismatched saved context marker",
+          g_eax == 0U && g_edx == saved_marker + 4U &&
+          g_esp == STACK_VA + 4U);
+
+    /* sub_00414B91 saves the live ECX value and consumes one stack argument. */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x13572468));
+    g_eax = UINT32_C(0x11223344);
+    g_ecx = UINT32_C(0x55667788);
+    g_ebp = UINT32_C(0x00925100);
+    g_ebx = UINT32_C(0xAABBCCDD);
+    sub_00414B91();
+    check("CRT exception-context saver stores EAX, ECX, and EBP in its fixed record",
+          MEM32(record + 4U) == UINT32_C(0x11223344) &&
+          MEM32(record + 8U) == UINT32_C(0x55667788) &&
+          MEM32(record + 12U) == UINT32_C(0x00925100));
+    check("CRT exception-context saver preserves EBX/ECX and performs ret-4 cleanup",
+          g_ebx == UINT32_C(0xAABBCCDD) &&
+          g_ecx == UINT32_C(0x55667788) &&
+          g_esp == STACK_VA + 8U);
+
+    /* The alternate saver takes its context value from the inherited EBP frame. */
+    write_u32(UINT32_C(0x00925108), UINT32_C(0xCAFEBABE));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x24681357));
+    g_eax = UINT32_C(0x0F1E2D3C);
+    g_ecx = UINT32_C(0x89ABCDEF);
+    g_ebp = UINT32_C(0x00925100);
+    g_ebx = UINT32_C(0x76543210);
+    sub_00414B9A();
+    check("CRT exception-context alternate saver reads the context value from EBP plus eight",
+          MEM32(record + 4U) == UINT32_C(0x0F1E2D3C) &&
+          MEM32(record + 8U) == UINT32_C(0xCAFEBABE) &&
+          MEM32(record + 12U) == UINT32_C(0x00925100));
+    check("CRT exception-context alternate saver preserves live ECX/EBX and performs ret-4 cleanup",
+          g_ecx == UINT32_C(0x89ABCDEF) &&
+          g_ebx == UINT32_C(0x76543210) &&
+          g_esp == STACK_VA + 8U);
+
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_fs_base = saved_fs;
+}
+
+
 static void test_resource_tick_alias_and_frame_converter(void);
 static void test_palette_graphics_initialization(void);
 static void test_resource_shutdown_and_frame_timing(void);
@@ -2691,6 +2779,7 @@ static void test_crt_numeric_word_helpers(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
 static void test_crt_exception_runtime_helpers(void);
+static void test_crt_exception_context_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
 static void test_crt_callback_table_runner_and_heap_size(void);
@@ -2758,6 +2847,7 @@ int main(void)
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
     test_crt_exception_runtime_helpers();
+    test_crt_exception_context_helpers();
     test_crt_runtime_arithmetic_helpers();
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
@@ -4681,6 +4771,28 @@ static void test_crt_runtime_arithmetic_helpers(void)
           g_eax == UINT32_C(0x04C8A298) &&
           g_edx == UINT32_C(0x3AB44B1F) &&
           g_esp == STACK_VA + 20U);
+
+    {
+        const uint64_t left = UINT64_C(0xFEDCBA9876543210);
+        const uint64_t right = UINT64_C(0x123456789ABCDEF0);
+        const uint64_t product = left * right;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, (uint32_t)left);
+        write_u32(STACK_VA + 8U, (uint32_t)(left >> 32U));
+        write_u32(STACK_VA + 12U, (uint32_t)right);
+        write_u32(STACK_VA + 16U, (uint32_t)(right >> 32U));
+        sub_00414D40();
+        check("CRT 64-bit multiply returns the low 64 bits for full-width operands",
+              g_eax == (uint32_t)product &&
+              g_edx == (uint32_t)(product >> 32U) &&
+              g_esp == STACK_VA + 20U);
+    }
+
+    g_esp = UINT32_C(0xFFFFFFF0);
+    sub_00414D40();
+    check("CRT 64-bit multiply safely rejects a wrapped argument frame",
+          g_eax == 0U && g_edx == 0U &&
+          g_esp == UINT32_C(0x00000004));
 
     g_ebx = original_ebx;
     g_esi = original_esi;

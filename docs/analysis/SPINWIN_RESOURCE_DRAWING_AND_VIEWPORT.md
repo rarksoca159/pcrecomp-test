@@ -358,3 +358,92 @@ Entries `sub_00414848`, `sub_004149A4`, `sub_004149CA`, and
 `sub_00414ADC` remain continuation/epilogue entry points in their owning
 frame paths. The instruction-level implementations for frame setup,
 callback invocation, and final tail transfers remain intact.
+
+
+# Manifest continuation: entries 506–520
+
+This window continues the CRT exception runtime, then covers numeric
+conversion, buffered stream I/O, stream-buffer configuration, and a dynamic
+CRT table lookup. The small SEH state helpers now have readable HLE bodies;
+the larger numeric and stream routines remain in their lifted instruction
+sequences so their x87 state, callback ordering, and partial-I/O behavior stay
+visible.
+
+## Exception handling and context save
+
+- `sub_00414B06` walks a three-DWORD callback/handler table supplied through
+  the exception state. It installs a temporary `FS:[0]` registration using
+  `sub_00414AE4`, advances the table's current callback index, skips entries
+  already marked complete, initializes the pending callback context through
+  `sub_00414B9A`, then invokes the function pointer in the record. It removes
+  its temporary registration on the normal exit path.
+- `sub_00414B6E` is now a readable HLE predicate. It returns one only when
+  the active `FS:[0]` frame uses handler `0x00414AE4` and its saved stack
+  marker matches the marker stored in the referenced context.
+- `sub_00414B91` saves the live EAX, ECX, and EBP values to the fixed context
+  record at `0x00424CF0`; its original `ret 4` argument cleanup is retained.
+- `sub_00414B9A` saves the same record, but sources the ECX field from
+  `[EBP + 8]`. Both save helpers preserve EBX and the caller's ECX.
+  `sub_00414BA4` is their shared store/epilogue continuation and remains in
+  generated code rather than becoming a separate HLE API.
+
+## Floating-point and integer arithmetic
+
+- `sub_00414BB2` is the CRT's floating-value formatting path. It reads the
+  input double from the stack, obtains the active formatting state through
+  `sub_00417820`, branches on the IEEE-754 exponent field, and routes normal
+  and exceptional formatting cases through the CRT conversion helpers
+  `sub_004176E8`, `sub_004176AD`, `sub_00416FF8`, and
+  `sub_0041704B`. The routine's x87 loads, comparisons, and stack pops are
+  kept in the lifted body.
+- `sub_00414C90` is the signed 64-bit division helper. It normalizes the signs
+  of the dividend and divisor, uses a two-stage DWORD divide when the divisor
+  high word is zero, and otherwise uses a shift-and-subtract quotient path.
+  The result is returned in EDX:EAX.
+- `sub_00414D40` is the readable 64-bit multiply HLE. It multiplies the two
+  stack-supplied QWORD operands and returns the low 64 product bits in
+  EDX:EAX. Tests now cover the low-DWORD fast path, cross-product carry,
+  full-width operands, register preservation, ret-16 cleanup, and invalid
+  wrapped stack input.
+
+## Buffered stream input/output
+
+- `sub_00414D74` is an fread-style transfer routine. It computes
+  `size * count`, consumes buffered bytes first when the stream has a usable
+  read buffer, and falls back to the stream's block/single-byte callbacks.
+  It updates the stream buffer pointer and remaining-byte count as bytes are
+  consumed, sets EOF/error state flags on the corresponding callback results,
+  and returns the number of complete items transferred.
+- `sub_00414E41` is the shared register/frame epilogue for that input path.
+- `sub_00414E5C` is the corresponding fwrite-style path. It consumes the
+  requested byte range in bounded chunks, uses the stream's block callback
+  when buffering permits, and falls back to byte-at-a-time output when the
+  stream mode requires it. Its completion and error paths converge on
+  `sub_00414F4D`.
+- `sub_00414F4D` is the output path's common epilogue; it is not an
+  independent operation.
+
+## Stream configuration and table growth
+
+- `sub_00414F66` configures a stream's buffering mode. It accepts the three
+  CRT modes (0, 1, and 2), clears the prior buffering flag, flushes a stream
+  when switching to the unbuffered mode, refreshes the stream state, installs
+  the default 0x200-byte buffer size where needed, and passes the final buffer
+  arguments to `sub_00418052`. Unsupported modes set the CRT invalid-argument
+  value `0x16` and return failure.
+- `sub_00414FF2` is a wrapper that passes the caller's key and the global
+  table pointer at `0x0091885C` into `sub_00415004`.
+- `sub_00415004` searches the current table for the requested entry by
+  repeatedly resolving its candidate through `sub_00415030`. If the
+  candidate does not match, it advances/resizes through `sub_00418244`;
+  it returns the matching table value or zero when the search reaches the
+  table's terminal boundary.
+
+## Verification
+
+New HLE tests cover the exception-frame predicate's positive, wrong-handler,
+and mismatched-marker cases, plus both fixed-record context-save entry points
+and their register/stack contracts. The 64-bit multiply test now additionally
+checks full-width QWORD operands and a wrapping argument frame. The larger
+floating-point, division, stream read/write, and stream-buffer routines remain
+instruction-level implementations in the generated source.
