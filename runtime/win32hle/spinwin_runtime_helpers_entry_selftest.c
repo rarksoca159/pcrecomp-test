@@ -7,6 +7,13 @@
 
 void sub_004161D8(void);
 void sub_0041620D(void);
+void sub_0041623E(void);
+void sub_00416276(void);
+void sub_00416283(void);
+void sub_00416293(void);
+void sub_00416354(void);
+void sub_004163BA(void);
+void sub_00416680(void);
 
 void sub_0041593F(void);
 void sub_00415959(void);
@@ -243,6 +250,7 @@ static uint32_t mock_string_length_result;
 static uint32_t mock_string_move_result;
 static uint32_t mock_stream_character_result;
 static uint32_t mock_stream_buffer_write_result;
+static uint32_t mock_stream_write_result;
 static int mock_stream_emit_failure;
 static unsigned int mock_invalid_parameter_count;
 
@@ -314,6 +322,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         if (hle_vm_accessible(args[2], 4U)) MEM32(args[2])++;
         return args[0] & 0xFFU;
     }
+    if (target == UINT32_C(0x00417EA5) &&
+        nargs == 3 && args != NULL) return mock_stream_write_result;
     if (target == UINT32_C(0x00415203)) return 0U;
     if (target == UINT32_C(0x0040CF80) ||
         target == UINT32_C(0x00412010) ||
@@ -473,6 +483,7 @@ static void reset_calls(void)
     mock_string_move_result = 0U;
     mock_stream_character_result = UINT32_C(0x7F);
     mock_stream_buffer_write_result = UINT32_C(0x41);
+    mock_stream_write_result = 5U;
     mock_stream_emit_failure = 0;
     mock_invalid_parameter_count = 0U;
     mock_map_result = MAP_ENTRY_VA;
@@ -2495,6 +2506,9 @@ static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
 static void test_crt_callback_table_runner_and_heap_size(void);
 static void test_crt_buffered_character_and_repeat_writers(void);
+static void test_crt_variadic_argument_readers(void);
+static void test_crt_bounded_byte_stream_writer(void);
+static void test_crt_stream_buffer_flush_and_strlen(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 
@@ -2541,6 +2555,9 @@ int main(void)
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
     test_crt_buffered_character_and_repeat_writers();
+    test_crt_variadic_argument_readers();
+    test_crt_bounded_byte_stream_writer();
+    test_crt_stream_buffer_flush_and_strlen();
     test_crt_float_and_stream_format_helpers();
     test_resource_registry_reset();
     test_config_reader();
@@ -3494,6 +3511,218 @@ static void test_crt_buffered_character_and_repeat_writers(void)
     g_ebp = original_ebp;
     g_esi = original_esi;
     g_edi = original_edi;
+}
+
+
+static void test_crt_variadic_argument_readers(void)
+{
+    const uint32_t cursor_slot = UINT32_C(0x00923000);
+    const uint32_t dword_value = UINT32_C(0x00923100);
+    const uint32_t qword_value = UINT32_C(0x00923200);
+    const uint32_t word_value = UINT32_C(0x00923300);
+
+    prepare_stack();
+    write_u32(cursor_slot, dword_value);
+    write_u32(dword_value, UINT32_C(0x89ABCDEF));
+    write_u32(STACK_VA + 4U, cursor_slot);
+    sub_00416276();
+    check("CRT va_arg DWORD reader returns the current slot and advances by four",
+          g_eax == UINT32_C(0x89ABCDEF) &&
+          MEM32(cursor_slot) == dword_value + 4U &&
+          g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(cursor_slot, qword_value);
+    write_u32(qword_value, UINT32_C(0x76543210));
+    write_u32(qword_value + 4U, UINT32_C(0xFEDCBA98));
+    write_u32(STACK_VA + 4U, cursor_slot);
+    sub_00416283();
+    check("CRT va_arg QWORD reader returns EDX:EAX and advances by eight",
+          g_eax == UINT32_C(0x76543210) &&
+          g_edx == UINT32_C(0xFEDCBA98) &&
+          g_ecx == qword_value + 8U &&
+          MEM32(cursor_slot) == qword_value + 8U &&
+          g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(cursor_slot, word_value);
+    write_u16(word_value, UINT16_C(0xBEEF));
+    write_u32(STACK_VA + 4U, cursor_slot);
+    sub_00416293();
+    check("CRT va_arg WORD reader loads AX but consumes a four-byte slot",
+          g_eax == ((word_value & UINT32_C(0xFFFF0000)) |
+                    UINT32_C(0xBEEF)) &&
+          MEM32(cursor_slot) == word_value + 4U &&
+          g_esp == STACK_VA + 4U);
+}
+
+static void test_crt_bounded_byte_stream_writer(void)
+{
+    const uint32_t source = UINT32_C(0x00923400);
+    const uint32_t stream = UINT32_C(0x00923500);
+    const uint32_t output_count = UINT32_C(0x00923600);
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+
+    reset_calls();
+    memcpy(guest_ptr(source), "A\\0C", 3U);
+    write_u32(output_count, 6U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 3U);
+    write_u32(STACK_VA + 12U, stream);
+    write_u32(STACK_VA + 16U, output_count);
+    g_ebx = UINT32_C(0xBBBB1623);
+    g_esi = UINT32_C(0xEEEE1623);
+    g_edi = UINT32_C(0xDDDD1623);
+    sub_0041623E();
+    check("CRT bounded byte writer forwards each source byte including embedded NUL",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004161D8) &&
+          calls[0][1] == 3U && calls[0][2] == UINT32_C(0x41) &&
+          calls[1][2] == 0U && calls[2][2] == UINT32_C(0x43) &&
+          calls[0][3] == stream && calls[0][4] == output_count &&
+          MEM32(output_count) == 9U && g_eax == 0U);
+    check("CRT bounded byte writer preserves EBX/ESI/EDI and caller stack",
+          g_ebx == UINT32_C(0xBBBB1623) &&
+          g_esi == UINT32_C(0xEEEE1623) &&
+          g_edi == UINT32_C(0xDDDD1623) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    mock_stream_emit_failure = 1;
+    write_u32(output_count, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 5U);
+    write_u32(STACK_VA + 12U, stream);
+    write_u32(STACK_VA + 16U, output_count);
+    sub_0041623E();
+    check("CRT bounded byte writer stops immediately when the output count becomes EOF",
+          call_count == 1U &&
+          MEM32(output_count) == UINT32_MAX &&
+          g_eax == UINT32_MAX &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, UINT32_MAX);
+    write_u32(STACK_VA + 12U, stream);
+    write_u32(STACK_VA + 16U, output_count);
+    sub_0041623E();
+    check("CRT bounded byte writer treats a nonpositive signed count as a no-op",
+          call_count == 0U && g_eax == UINT32_MAX &&
+          g_esp == STACK_VA + 4U);
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+}
+
+static void test_crt_stream_buffer_flush_and_strlen(void)
+{
+    const uint32_t stream = UINT32_C(0x00923700);
+    const uint32_t buffer = UINT32_C(0x00923800);
+    const uint32_t source = UINT32_C(0x00923901);
+
+    reset_calls();
+    write_u32(stream, UINT32_C(0x11111111));
+    write_u32(stream + 4U, 7U);
+    write_u32(stream + 8U, buffer);
+    write_u32(stream + 12U, UINT32_C(0x8B));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00416354();
+    check("CRT stream reset releases the selected buffer and calls its cleanup helper",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00415203) &&
+          calls[0][1] == 1U && calls[0][2] == buffer &&
+          MEM32(stream) == 0U && MEM32(stream + 4U) == 0U &&
+          MEM32(stream + 8U) == 0U &&
+          (MEM16(stream + 12U) == UINT16_C(0x83)) &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(stream, UINT32_C(0x22222222));
+    write_u32(stream + 4U, 9U);
+    write_u32(stream + 8U, buffer);
+    write_u32(stream + 12U, UINT32_C(0x03));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00416354();
+    check("CRT stream reset leaves a non-write stream untouched",
+          call_count == 0U &&
+          MEM32(stream) == UINT32_C(0x22222222) &&
+          MEM32(stream + 4U) == 9U &&
+          MEM32(stream + 8U) == buffer &&
+          g_eax == UINT32_C(0x03));
+
+    reset_calls();
+    write_u32(stream, buffer + 5U);
+    write_u32(stream + 4U, 5U);
+    write_u32(stream + 8U, buffer);
+    write_u32(stream + 12U, UINT32_C(0x18A));
+    write_u32(stream + 16U, UINT32_C(0x1234));
+    mock_stream_write_result = 5U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_004163BA();
+    check("CRT stream flush forwards descriptor, buffer, and byte count",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00417EA5) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == UINT32_C(0x1234) &&
+          calls[0][3] == buffer && calls[0][4] == 5U);
+    check("CRT stream flush resets the buffer and clears write-state bit after success",
+          g_eax == 0U &&
+          MEM32(stream) == buffer && MEM32(stream + 4U) == 0U &&
+          MEM32(stream + 12U) == UINT32_C(0x188) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    write_u32(stream, buffer + 5U);
+    write_u32(stream + 4U, 5U);
+    write_u32(stream + 8U, buffer);
+    write_u32(stream + 12U, UINT32_C(0x18A));
+    write_u32(stream + 16U, UINT32_C(0x1234));
+    mock_stream_write_result = 2U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_004163BA();
+    check("CRT stream flush marks the stream error bit after a short write",
+          call_count == 1U && g_eax == UINT32_MAX &&
+          MEM32(stream + 12U) == UINT32_C(0x1AA) &&
+          MEM32(stream) == buffer && MEM32(stream + 4U) == 0U);
+
+    reset_calls();
+    write_u32(stream, buffer + 3U);
+    write_u32(stream + 4U, 3U);
+    write_u32(stream + 8U, buffer);
+    write_u32(stream + 12U, UINT32_C(0x89));
+    write_u32(stream + 16U, UINT32_C(0x1234));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_004163BA();
+    check("CRT stream flush skips non-write-mode streams but resets their buffer cursor",
+          call_count == 0U && g_eax == 0U &&
+          MEM32(stream) == buffer && MEM32(stream + 4U) == 0U);
+
+    reset_calls();
+    memcpy(guest_ptr(source), "hello", 6U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    sub_00416680();
+    check("CRT strlen counts an unaligned string across word boundaries",
+          g_eax == 5U && g_ecx == source && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    guest_ptr(source)[0] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    sub_00416680();
+    check("CRT strlen returns zero for an empty string", g_eax == 0U);
 }
 
 static void test_crt_runtime_arithmetic_helpers(void)

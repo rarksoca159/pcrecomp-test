@@ -722,3 +722,101 @@ The new tests cover direct buffered writes, full-buffer delegation,
 EOF/error publication through the output-count pointer, repeated-character
 argument forwarding, early termination, nonpositive counts, callee-saved
 registers, and caller stack balance.
+
+
+## Next CRT byte-stream, FILE lifecycle, and string helpers: sub_0041623E–sub_00416680
+
+116. **sub_0041623E — bounded byte-stream writer.** Reads the requested
+     number of bytes from the source buffer and emits each byte through
+     sub_004161D8. Embedded NUL bytes are preserved as data. It stops when
+     the shared output counter becomes EOF. This is now readable HLE with
+     byte forwarding, early failure, signed-count, register, and stack tests.
+
+117. **sub_00416276 — DWORD va_list reader.** Advances the caller's va_list
+     cursor by four bytes and returns the consumed DWORD. This is now
+     readable HLE with cursor-advance and return-value tests.
+
+118. **sub_00416283 — QWORD va_list reader.** Advances the cursor by eight
+     bytes and returns the low/high DWORDs in EAX and EDX. This is now
+     readable HLE with both halves, ECX cursor state, and stack tests.
+
+119. **sub_00416293 — WORD va_list reader.** Reads the low WORD from the
+     current argument slot while advancing the cursor by four bytes. The
+     high half of EAX remains from the updated cursor value. This is now
+     readable HLE with the original partial-register behavior tested.
+
+120. **sub_004162A1 — CRT descriptor close.** Validates the descriptor
+     against the CRT descriptor table, obtains its OS handle, handles the
+     standard-input/output handle-alias case, calls the Win32 close path,
+     maps errors, and releases the CRT descriptor slot. It remains lifted
+     because the OS-handle and errno paths depend on imported runtime state.
+
+121. **sub_00416354 — stream-buffer release/reset helper.** For a stream
+     with active buffered-write state, calls sub_00415203 with the buffer,
+     clears the corresponding mode bits, and zeros the current pointer,
+     buffer pointer, and count. This is now readable HLE with active and
+     inactive stream-state tests.
+
+122. **sub_0041637F — CRT stream close wrapper.** A null stream requests
+     the close-all path. A non-null stream first flushes through
+     sub_004163BA, then conditionally invokes the stream's descriptor-close
+     callback. It remains lifted because it joins both flush and callback
+     error paths.
+
+123. **sub_004163BA — buffered stream flush.** For a write-mode stream with
+     pending bytes, calls the low-level writer at 0x00417EA5 with the
+     descriptor, buffer, and byte count. A short write sets the stream error
+     flag; successful line-buffered output clears the write-state bit. It
+     always resets the buffer cursor/count. This is now readable HLE with
+     successful, short-write, and inactive-mode tests.
+
+124. **sub_00416416 — close-all stream wrapper.** Calls the shared stream
+     table routine with mode one to close all active streams. It remains a
+     small lifted forwarding entry.
+
+125. **sub_0041641F — stream-table flush/close dispatcher.** Walks the CRT
+     stream table and either closes active streams or flushes the selected
+     output streams depending on its mode argument. It remains lifted
+     because it owns aggregate error/count state across nested stream calls.
+
+126. **sub_0041648C — CRT file-open mode parser.** Parses the initial
+     `r`, `w`, or `a` mode and subsequent modifiers, builds CRT access,
+     sharing, and text/binary flags, then calls the open helper with the
+     recovered permission constant 0x1A4. It remains lifted because the
+     parser and open operation share a local frame and CRT global state.
+
+127. **sub_004164D0 — file-open modifier continuation.** Handles the
+     remaining mode-string characters, rejects duplicate/conflicting
+     modifiers, and rejoins the shared open path. It remains lifted as a
+     continuation of the mode parser's active frame.
+
+128. **sub_004165F7 — file-open parser epilogue.** Restores the saved
+     registers and stack frame after the open result has been copied into
+     the FILE object. It remains instruction-lifted because it is entered
+     only with the parent parser's live frame.
+
+129. **sub_004165FC — CRT FILE-slot acquisition.** Searches the global
+     stream table for an unused slot, allocates a 32-byte FILE record when
+     the next table slot is empty, initializes the stream fields, and
+     returns the record. It remains lifted because the table growth path
+     and allocation helper share global stream-table state.
+
+130. **sub_00416680 — optimized strlen.** Uses an alignment prologue and
+     word-at-a-time zero-byte detection to return the byte length of a
+     NUL-terminated string. This is now readable HLE; tests cover empty and
+     unaligned strings spanning multiple words.
+
+For this batch, seven functions now have readable HLE replacements:
+sub_0041623E, sub_00416276, sub_00416283, sub_00416293,
+sub_00416354, sub_004163BA, and sub_00416680. The other eight retain
+their instruction-lifted translations, including descriptor close, stream
+close, stream-table traversal, the open-mode parser continuations, and
+FILE-slot allocation.
+
+## Byte-stream, va_list, and stream-flush tests
+
+The new tests verify embedded-NUL byte forwarding, EOF early termination,
+signed byte-count handling, DWORD/QWORD/WORD va_list cursor movement,
+partial-register behavior for WORD fetches, stream-buffer release/reset,
+low-level descriptor-write arguments, short-write error publication,
+buffer cursor reset, and strlen results for empty and unaligned strings.

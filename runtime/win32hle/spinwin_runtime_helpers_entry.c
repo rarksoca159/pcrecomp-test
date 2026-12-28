@@ -4554,6 +4554,13 @@ void sub_0041593F(void);
 void sub_00415959(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
+void sub_0041623E(void);
+void sub_00416276(void);
+void sub_00416283(void);
+void sub_00416293(void);
+void sub_00416354(void);
+void sub_004163BA(void);
+void sub_00416680(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
@@ -6017,6 +6024,314 @@ void sub_0041620D(void)
 
     g_esi = saved_esi;
     g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_0041623E: write exactly the requested number of bytes from a source
+ * buffer through the stream's buffered character writer. Embedded NUL bytes
+ * are data; the output-count sentinel terminates the loop on failure.
+ */
+void sub_0041623E(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041623E));
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U)) {
+        const uint32_t source = MEM32(entry_esp + 4U);
+        const int32_t requested = (int32_t)MEM32(entry_esp + 8U);
+        const uint32_t stream = MEM32(entry_esp + 12U);
+        const uint32_t output_count = MEM32(entry_esp + 16U);
+
+        if (requested <= 0) {
+            g_eax = (uint32_t)requested;
+        } else if (!stack_range(output_count, 4U)) {
+            g_eax = UINT32_MAX;
+        } else {
+            g_eax = 0U;
+            for (int32_t i = 0; i < requested; ++i) {
+                const uint64_t address = (uint64_t)source + (uint32_t)i;
+                if (address > UINT32_MAX ||
+                    !stack_range((uint32_t)address, 1U)) {
+                    g_eax = UINT32_MAX;
+                    break;
+                }
+
+                const uint32_t character =
+                    (uint32_t)(int32_t)(int8_t)MEM8((uint32_t)address);
+                const uint32_t args[3] = {
+                    character, stream, output_count
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x004161D8), 3, args);
+                RECOMP_FLAGS_IN();
+
+                if (MEM32(output_count) == UINT32_MAX) {
+                    break;
+                }
+
+                if (i + 1 == requested) {
+                    g_eax = 0U;
+                }
+            }
+        }
+    } else {
+        g_eax = UINT32_MAX;
+    }
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416276: fetch one DWORD from a va_list cursor. */
+void sub_00416276(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416276));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t cursor_slot = MEM32(entry_esp + 4U);
+        if (stack_range(cursor_slot, 4U)) {
+            const uint32_t cursor = MEM32(cursor_slot);
+            MEM32(cursor_slot) = cursor + 4U;
+            g_eax = stack_range(cursor, 4U) ? MEM32(cursor) : 0U;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416283: fetch a QWORD from a va_list cursor into EDX:EAX. */
+void sub_00416283(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416283));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t cursor_slot = MEM32(entry_esp + 4U);
+        if (stack_range(cursor_slot, 4U)) {
+            const uint32_t cursor = MEM32(cursor_slot);
+            const uint32_t next = cursor + 8U;
+            MEM32(cursor_slot) = next;
+            g_ecx = next;
+            if (stack_range(cursor, 8U)) {
+                g_eax = MEM32(cursor);
+                g_edx = MEM32(cursor + 4U);
+            } else {
+                g_eax = 0U;
+                g_edx = 0U;
+            }
+        } else {
+            g_eax = 0U;
+            g_edx = 0U;
+        }
+    } else {
+        g_eax = 0U;
+        g_edx = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00416293: fetch the low WORD of the next DWORD slot. The cursor still
+ * advances by four bytes, and the original pointer's upper EAX half survives
+ * the 16-bit load.
+ */
+void sub_00416293(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416293));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t cursor_slot = MEM32(entry_esp + 4U);
+        if (stack_range(cursor_slot, 4U)) {
+            const uint32_t cursor = MEM32(cursor_slot);
+            MEM32(cursor_slot) = cursor + 4U;
+            g_eax = stack_range(cursor, 2U)
+                ? ((cursor & UINT32_C(0xFFFF0000)) | MEM16(cursor))
+                : 0U;
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00416354: release a stream's active output buffer and reset its
+ * cursor/count fields when the stream is in a buffered write state.
+ */
+void sub_00416354(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416354));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t stream = MEM32(entry_esp + 4U);
+        if (stack_range(stream, 16U)) {
+            const uint32_t flags = MEM32(stream + 12U);
+            g_eax = flags;
+            if ((flags & UINT32_C(0x83)) != 0U &&
+                (flags & UINT32_C(0x08)) != 0U) {
+                const uint32_t buffer = MEM32(stream + 8U);
+                (void)hle_call_guest(
+                    UINT32_C(0x00415203), 1, &buffer);
+                RECOMP_FLAGS_IN();
+
+                MEM16(stream + 12U) =
+                    (uint16_t)(MEM16(stream + 12U) & UINT16_C(0xFBF7));
+                MEM32(stream) = 0U;
+                MEM32(stream + 8U) = 0U;
+                MEM32(stream + 4U) = 0U;
+                g_eax = 0U;
+            }
+        } else {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_004163BA: flush pending bytes to the stream's low-level descriptor
+ * writer, set the stream error bit on a short write, then reset its buffer.
+ */
+void sub_004163BA(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004163BA));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t stream = MEM32(entry_esp + 4U);
+        if (stack_range(stream, 20U)) {
+            uint32_t result = 0U;
+            uint32_t flags = MEM32(stream + 12U);
+
+            if ((flags & 3U) == 2U &&
+                (flags & UINT32_C(0x108)) != 0U) {
+                const uint32_t start = MEM32(stream + 8U);
+                const uint32_t end = MEM32(stream);
+                const uint32_t length = end - start;
+
+                if ((int32_t)length > 0) {
+                    const uint32_t args[3] = {
+                        MEM32(stream + 16U), start, length
+                    };
+                    const uint32_t written = hle_call_guest(
+                        UINT32_C(0x00417EA5), 3, args);
+                    RECOMP_FLAGS_IN();
+
+                    if (written != length) {
+                        flags |= UINT32_C(0x20);
+                        MEM32(stream + 12U) = flags;
+                        result = UINT32_MAX;
+                    } else if ((flags & UINT32_C(0x80)) != 0U) {
+                        flags &= ~UINT32_C(0x02);
+                        MEM32(stream + 12U) = flags;
+                    }
+                }
+            }
+
+            MEM32(stream + 4U) = 0U;
+            MEM32(stream) = MEM32(stream + 8U);
+            g_eax = result;
+        } else {
+            g_eax = UINT32_MAX;
+        }
+    } else {
+        g_eax = UINT32_MAX;
+    }
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00416680: compute the byte length of a NUL-terminated string. The
+ * original uses an alignment prologue and word-at-a-time zero-byte test;
+ * byte-wise HLE preserves its return value and input-pointer register.
+ */
+void sub_00416680(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416680));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t source = MEM32(entry_esp + 4U);
+        uint64_t cursor = source;
+
+        g_ecx = source;
+        while (cursor <= UINT32_MAX &&
+               stack_range((uint32_t)cursor, 1U) &&
+               MEM8((uint32_t)cursor) != 0U) {
+            ++cursor;
+        }
+        g_eax = (cursor <= UINT32_MAX)
+            ? (uint32_t)(cursor - source)
+            : 0U;
+    } else {
+        g_eax = 0U;
+    }
+
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
