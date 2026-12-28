@@ -319,7 +319,7 @@ rather than treated as unrelated C routines.
   continuations inside that same frame; neither owns an independent prologue.
 - `sub_004149D2` is the unwind/dispatch continuation. It checks the frame
   metadata mask `0x66`; on the flagged path it marks `[frame + 0x24]` and
-  transfers to the saved continuation. Otherwise it dispatches through
+  returns disposition 1. Otherwise it dispatches through
   `sub_004166FB`; when that leaves the frame unhandled, it enters
   `sub_00414820`, restores ESP and EBP from the saved frame fields, and
   tail-jumps through the saved target at `[frame + 0x18]`.
