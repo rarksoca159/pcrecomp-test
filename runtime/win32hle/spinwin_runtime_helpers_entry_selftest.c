@@ -2932,24 +2932,78 @@ static void test_resource_shutdown_and_frame_timing(void)
           MEM32(TABLE_B + 4U) == 0U &&
           MEM32(TABLE_C + 4U) == 0U &&
           MEM32(TABLE_D + 4U) == 0U);
+    check("resource shutdown clears each map's count, table pointer and record pointer",
+          MEM32(TABLE_A + 8U) == 0U && MEM32(TABLE_A + 0x14U) == 0U &&
+          MEM32(TABLE_B + 8U) == 0U && MEM32(TABLE_B + 0x14U) == 0U &&
+          MEM32(TABLE_C + 8U) == 0U && MEM32(TABLE_C + 0x14U) == 0U &&
+          MEM32(TABLE_D + 8U) == 0U && MEM32(TABLE_D + 0x14U) == 0U);
     check("resource shutdown frees the four map payloads and arrays",
           free_count >= 8U);
+    {
+        const uint32_t ordered_targets[3] = {
+            UINT32_C(0x0040A4F0), UINT32_C(0x0040CB20),
+            UINT32_C(0x0040A900)
+        };
+        unsigned int next = 0U;
+        for (unsigned int i = 0U; i < call_count && next < 3U; ++i) {
+            if (calls[i][0] == ordered_targets[next]) ++next;
+        }
+        check("resource shutdown preserves package-close, font-release and manager-reset order",
+              next == 3U);
+    }
     check("resource shutdown preserves cdecl stack balance",
           g_esp == STACK_VA + 4U);
 
+    /* No display restore and no pending map reload: pin down the idle path. */
     reset_calls();
     mock_timer_value = 2000U;
     write_u32(UINT32_C(0x008ED550), 0U);
+    write_u32(UINT32_C(0x008EEE8C), 0U);
+    write_u32(UINT32_C(0x00917774), 2000U);
+    write_u32(UINT32_C(0x0091776C), 0U);
     write_u32(UINT32_C(0x008EDE50), 1500U);
     prepare_stack();
     sub_004141E0();
-    check("frame boundary records the initial timer and updates the delta",
+    {
+        const uint32_t expected[5] = {
+            UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0),
+            UINT32_C(0x0040B940), UINT32_C(0x0040F3B0),
+            UINT32_C(0x0040F3B0)
+        };
+        int matches = call_count == 5U;
+        for (unsigned int i = 0U; matches && i < 5U; ++i)
+            if (calls[i][0] != expected[i]) matches = 0;
+        check("frame boundary follows timer, tick pacing, maintenance and final timer samples in order",
+              matches);
+    }
+    check("idle frame boundary stores elapsed deltas and the latest timer baseline",
           MEM32(UINT32_C(0x0091776C)) == 0U &&
-          MEM32(UINT32_C(0x008EDE50)) == 2000U);
-    check("frame boundary invokes pacing, resource reload and frame maintenance",
-          calls[1][0] == UINT32_C(0x0040F3B0) ||
-          call_count >= 6U);
-    check("frame boundary returns with a balanced cdecl stack",
+          MEM32(UINT32_C(0x008EDE50)) == 2000U &&
+          MEM32(UINT32_C(0x00424C90)) == 1U);
+    check("idle frame boundary returns with a balanced cdecl stack",
+          g_esp == STACK_VA + 4U);
+
+    /* A set display-change flag restores and recreates the display first. */
+    reset_calls();
+    write_u32(UINT32_C(0x008ED550), 1U);
+    write_u32(UINT32_C(0x008EEE8C), 0U);
+    write_u32(UINT32_C(0x00917774), 2000U);
+    prepare_stack();
+    sub_004141E0();
+    {
+        const uint32_t expected[7] = {
+            UINT32_C(0x0040F3B0), UINT32_C(0x0040F3B0),
+            UINT32_C(0x0040DDE0), UINT32_C(0x0040C8E0),
+            UINT32_C(0x0040B940), UINT32_C(0x0040F3B0),
+            UINT32_C(0x0040F3B0)
+        };
+        int matches = call_count == 7U;
+        for (unsigned int i = 0U; matches && i < 7U; ++i)
+            if (calls[i][0] != expected[i]) matches = 0;
+        check("display-change frame boundary restores then recreates display before maintenance",
+              matches);
+    }
+    check("display-change frame boundary preserves cdecl stack balance",
           g_esp == STACK_VA + 4U);
 }
 

@@ -205,3 +205,37 @@ The ordered manifest window `0x00413BCB–0x00413F50` contains thirteen callable
 The existing HLE suite covers the shared resource tick, both alternate tick wrappers, the one-time manager guard, manager reset, global object construction/destruction, the QWORD timer-converter argument, all sixteen palette values, and root viewport dimensions. Additional regression checks now exercise both successful selected-map lookup and cached-entry fallback during package reload, including the remove/load call arguments. Palette checks also assert the active pixel depth passed to each conversion and the order of the two resource-map roots.
 
 These entries reuse the runtime replacements already present in `spinwin_runtime_helpers_entry.c`; no duplicate wrappers were added for the two interior blocks.
+
+
+# Manifest continuation: entries 461–475
+
+This manifest window contains two ordinary resource-lifecycle routines followed by thirteen import jump thunks. The two C routines already have readable HLE replacements; the import thunks preserve the original six-byte indirect tail-jump behavior and must not be rewritten as standalone function logic.
+
+## Resource shutdown and frame boundary
+
+- `sub_00414190` shuts down the package/font-side state, then drains resource maps A–D. Each map releases its record payloads and backing array, then clears its count and pointers.
+- `sub_004141E0` samples the frame timer, applies the bounded tick calculation in `sub_00413830`, optionally restores and recreates the display when `0x008ED550` is nonzero, reloads a pending package through `sub_00413670`, runs frame maintenance, and updates the two elapsed-time globals.
+
+The strengthened self-test now checks all four map control blocks are cleared, validates the package-close/font-release/manager-reset ordering, and pins down both frame-boundary paths: the normal idle path and the display-change restore/recreate path. It checks exact helper-call order and caller stack balance.
+
+## Import jump thunks
+
+Each thunk executes `jmp dword ptr [IAT slot]`; the executable's import-stub table names the resolved import associated with that slot.
+
+| Manifest entry | IAT slot | Imported target |
+|---|---:|---|
+| `sub_00414240` | `0x0041D000` | `DDRAW.dll::DirectDrawCreate` |
+| `sub_00414246` | `0x0041D1C0` | `fmod.dll::_FSOUND_SetSFXMasterVolume@4` |
+| `sub_0041424C` | `0x0041D1C4` | `fmod.dll::_FSOUND_PlaySound@8` |
+| `sub_00414252` | `0x0041D1C8` | `fmod.dll::_FSOUND_SetPaused@8` |
+| `sub_00414258` | `0x0041D1CC` | `fmod.dll::_FSOUND_SetPan@8` |
+| `sub_0041425E` | `0x0041D1D0` | `fmod.dll::_FSOUND_SetVolume@8` |
+| `sub_00414264` | `0x0041D1D4` | `fmod.dll::_FSOUND_SetFrequency@8` |
+| `sub_0041426A` | `0x0041D1D8` | `fmod.dll::_FSOUND_PlaySoundEx@16` |
+| `sub_00414270` | `0x0041D1F4` | `fmod.dll::_FSOUND_StopSound@4` |
+| `sub_00414276` | `0x0041D1F0` | `fmod.dll::_FSOUND_Sample_Load@20` |
+| `sub_0041427C` | `0x0041D1EC` | `fmod.dll::_FSOUND_Init@12` |
+| `sub_00414282` | `0x0041D1E8` | `fmod.dll::_FSOUND_SetMemorySystem@20` |
+| `sub_00414288` | `0x0041D1E4` | `fmod.dll::_FSOUND_GetVersion@0` |
+
+The jump destinations are resolved through the IAT at runtime. These entries do not own state or perform argument conversion themselves, so the existing import bridge remains the correct implementation boundary. The next manifest entries continue the import-thunk sequence.
