@@ -6817,7 +6817,10 @@ static void test_crt_stream_epilogues(void)
         const uint32_t saved_ebx = UINT32_C(0x55556666);
 
         for (unsigned int i = 0U; i < 3U; ++i) {
-            const uint32_t entry_esp = frame - 12U;
+            static const uint32_t saved_register_offsets[3] = {
+            UINT32_C(0x18), UINT32_C(0x18), UINT32_C(0x420)
+        };
+            const uint32_t entry_esp = frame - saved_register_offsets[i];
             reset_calls();
             write_u32(entry_esp, saved_edi);
             write_u32(entry_esp + 4U, saved_esi);
