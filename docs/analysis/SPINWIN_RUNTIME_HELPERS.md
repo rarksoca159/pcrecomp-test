@@ -2675,7 +2675,7 @@ batch.
 For the final manifest tail, entries 866–879 (the remaining 14
 entries in the 879-entry function manifest), four routines now have
 direct HLE implementations and focused tests: sub_0041C0A6 (12-byte
-runtime record lookup), sub_0041C3BB (locale-table byte transform), and
+runtime record lookup), sub_0041C3BB (locale-table byte transform),
 sub_0041C450 (locale-aware case-insensitive string comparison), and
 sub_0041C4DC (CRT string duplication). The
 stack-page probe at sub_0041C0F0 remains lifted because it touches the
@@ -2684,8 +2684,7 @@ sub_0041C11F and exponent helper at sub_0041C33F remain lifted pending
 end-to-end multiword precision, rounding, exponent, and error-record
 tests; sub_0041C319 and sub_0041C33A are converter continuations. The
 indirect thunk at sub_0041C440 retains its guest tail-jump behavior.
-The sub_0041C4DC duplicator now has a direct HLE reproducing the CRT
-length, allocation, and copy sequence. The two exception-frame continuations
+The two exception-frame continuations
 at sub_0041C510 and sub_0041C530 share their caller's SEH frame; the
 static initializer thunks at sub_0041C518 and sub_0041C538 continue
 to jump into the common CRT initializer. These remain instruction-
