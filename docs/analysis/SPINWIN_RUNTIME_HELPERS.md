@@ -1594,9 +1594,11 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      through 0xFF and applies the caller's classification mask. Larger
      codepoints use the table's high-byte marker to select a one- or
      two-byte source sequence, then delegate conversion to sub_0041B13E
-     and mask the returned WORD. It now has a readable HLE with tests for
-     the 0xFF fast-path boundary, both multibyte widths, exact forwarded
-     arguments and source bytes, masked results, and conversion failure.
+     and mask the returned WORD. The HLE reproduces the saved EBP/ECX frame
+     slots, the overlapping output word in the caller's argument area, and
+     the one-byte fallback's untouched high byte. Tests cover the 0xFF
+     fast-path boundary, both multibyte widths, exact forwarded arguments
+     and source bytes, masked results, and conversion failure.
 
 255. **sub_00419B0B — locale multibyte character converter.** Handles
      single-byte and DBCS input, checks the active locale lead-byte table,
