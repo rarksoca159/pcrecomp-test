@@ -3011,7 +3011,7 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
         const uint32_t frame = UINT32_C(0x00928E00);
         const uint32_t return_value = UINT32_C(0x13579BDF);
         g_ebp = frame;
-        write_u8(frame + 0x0CU, 0x7FU);
+        guest_ptr(frame + 0x0CU)[0] = 0x7FU;
         prepare_stack();
         g_ebp = frame;
         g_edx = return_value;
@@ -3021,7 +3021,7 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
         check("CRT exception byte predicate preserves EBP and consumes its return address",
               g_ebp == frame && g_esp == STACK_VA + 4U);
 
-        write_u8(frame + 0x0CU, 0U);
+        guest_ptr(frame + 0x0CU)[0] = 0U;
         prepare_stack();
         g_ebp = frame;
         sub_00416EC1();
