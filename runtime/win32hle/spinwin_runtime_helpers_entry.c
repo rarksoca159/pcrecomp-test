@@ -10049,6 +10049,49 @@ void sub_0041C538(void)
 }
 
 
+
+/*
+ * The 0x41C510 and 0x41C530 entries are tail continuations from an active
+ * SEH parent frame. Each loads the object pointer from [EBP-0x10] and jumps
+ * to the one-instruction leaf at 0x0040B4C0, which stores vtable 0x0041D434
+ * through ECX and returns. No flags are changed by the original sequence.
+ */
+static void spinwin_crt_seh_vtable_continuation(uint32_t entrypoint)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame = g_ebp;
+    uint32_t object = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(entrypoint);
+    mach_enter();
+
+    if (frame >= 0x10U && stack_range(frame - 0x10U, 4U)) {
+        object = MEM32(frame - 0x10U);
+        g_ecx = object;
+        if (stack_range(object, 4U))
+            MEM32(object) = UINT32_C(0x0041D434);
+    }
+
+    mach_leave();
+    /* The tail-called 0x0040B4C0 finishes with RET into the SEH owner. */
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041C510: install the CRT vtable from the parent SEH frame. */
+void sub_0041C510(void)
+{
+    spinwin_crt_seh_vtable_continuation(UINT32_C(0x0041C510));
+}
+
+/* sub_0041C530: second parent-frame vtable installation continuation. */
+void sub_0041C530(void)
+{
+    spinwin_crt_seh_vtable_continuation(UINT32_C(0x0041C530));
+}
+
+
 /*
  * Shared CRT stream epilogues. Each enters with the parent frame active:
  * POP EDI; POP ESI; POP EBX; LEAVE; RET. The checked helper restores those
