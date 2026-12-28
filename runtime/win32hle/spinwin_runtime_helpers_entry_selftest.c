@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 
+void sub_004161D8(void);
+void sub_0041620D(void);
+
 void sub_0041593F(void);
 void sub_00415959(void);
 
