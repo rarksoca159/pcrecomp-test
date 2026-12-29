@@ -9468,6 +9468,53 @@ void sub_0041A7B2(void)
 }
 
 
+
+/* sub_0041AA2F: MSVC C++ exception filter and optional user-filter dispatch. */
+void sub_0041AA2F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t exception_pointers = 0U, exception_record = 0U, result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AA2F));
+    mach_enter();
+    if (stack_range(entry_esp, 8U)) {
+        exception_pointers = MEM32(entry_esp + 4U);
+        if (stack_range(exception_pointers, 4U))
+            exception_record = MEM32(exception_pointers);
+    }
+
+    if (stack_range(exception_record, 0x18U) &&
+        MEM32(exception_record) == UINT32_C(0xE06D7363) &&
+        MEM32(exception_record + 0x10U) == 3U &&
+        MEM32(exception_record + 0x14U) == UINT32_C(0x19930520)) {
+        /* The protected 0x416F4C cleanup dispatcher retains its lifted SEH frame. */
+        result = hle_call_guest(UINT32_C(0x00416F4C), 0, NULL);
+        RECOMP_FLAGS_IN();
+    } else {
+        const uint32_t filter = stack_range(UINT32_C(0x009189B8), 4U)
+            ? MEM32(UINT32_C(0x009189B8)) : 0U;
+        if (filter != 0U) {
+            const uint32_t bad = spinwin_call_import_slot(
+                UINT32_C(0x0041D040), 1, &filter);
+            RECOMP_FLAGS_IN();
+            if (bad == 0U) {
+                result = hle_call_guest(filter, 1, &exception_pointers);
+                RECOMP_FLAGS_IN();
+            }
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 8U;
+    _flag_a = result; _flag_b = result; _cf = 0U; _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041AA75: install the game's unhandled-exception filter. */
 void sub_0041AA75(void)
 {
