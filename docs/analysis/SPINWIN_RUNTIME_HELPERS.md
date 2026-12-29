@@ -1744,27 +1744,32 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      enters the appropriate byte/word tail. It remains lifted as shared
      string-loop code.
 
-278. **sub_0041A0C0 — decimal text conversion helper.** Creates a
-     NUL-terminated numeric text buffer, applies leading-zero/sign handling,
-     and delegates digit-count and conversion work to the common string
-     helpers. It remains lifted because the output and locale state are
-     supplied by its caller.
+278. **sub_0041A0C0 — decimal digit-copy and rounding helper.** Creates the
+     guard-zero-prefixed text buffer, copies the requested decimal digits,
+     rounds at the next digit, propagates carry through trailing nines, and
+     increments the record's decimal scale when rounding overflows the
+     leading digit. Its direct HLE tests cover ordinary rounding, all-nine
+     carry and the below-five path.
 
 279. **sub_0041A137 — runtime numeric-information initializer.** Converts
-     the supplied extended-precision value through sub_0041A19B, passes
-     the resulting fields to sub_0041BB48, and stores the resulting numeric
-     information in globals at 0x009189A0–0x009189AC. It remains lifted.
+     the caller's ten-byte extended record through sub_0041A19B, passes the
+     resulting significand/exponent fields to sub_0041BB48, and publishes
+     the formatted numeric information at 0x009189A0–0x009189AC. Its HLE
+     preserves ESI/EDI/EBP and cdecl stack cleanup; tests cover the returned
+     information pointer, text record, derived fields and register state.
 
-280. **sub_0041A19B — 80-bit extended-float record converter.** Reads the
-     sign, exponent, and 64-bit significand from a ten-byte extended
-     floating-point value, normalizes the significand, and writes the
-     converted sign/exponent and high/low words to the output record. It
-     remains lifted because of its bit-normalization loop and caller-owned
-     output structure.
+280. **sub_0041A19B — extended-float record normalizer.** Reads the sign,
+     exponent and 64-bit significand from the ten-byte input record, shifts
+     the significand into the normalized window, handles zero and special
+     exponent values, then writes the two significand DWORDs and exponent
+     WORD to the caller's output record. Tests cover zero, positive and
+     negative one, the smallest subnormal, truncated input, saved registers
+     and cdecl stack behavior.
 
 281. **sub_0041A251 — CRT initialization selector.** Calls the shared
-     initializer sub_0041535A with mode value 2, then returns. It remains
-     lifted as an entry-specific initialization wrapper.
+     initializer sub_0041535A with mode value 2, returns its EAX result,
+     reproduces the argument pop into ECX, and performs the wrapper's RET.
+     The HLE has direct argument, result, flags and stack tests.
 
 282. **sub_0041A25A — CRT buffer/descriptor initializer.** Increments the
      stream allocation counter, requests a 0x1000-byte buffer, and selects
@@ -1788,22 +1793,26 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      the page/region cleanup loop at 0x0041BDDB. It now has readable HLE
      with both paths, call order, flags, result and stack tests.
 
-286. **sub_0041A37D — locale narrow-character conversion helper.** Uses the
-     direct one-byte path when multibyte conversion is inactive; otherwise
-     dispatches the character conversion through the configured code-page
-     callback and updates the conversion error global. It remains lifted.
+286. **sub_0041A37D — locale-aware UTF-16 character to ANSI conversion.**
+     Uses a direct byte store when locale conversion is disabled and the
+     character fits in one byte. Otherwise it calls WideCharToMultiByte
+     with the active code page, flags, source character, output buffer,
+     capacity and used-default-character pointer. Failed or lossy conversion
+     publishes CRT error 0x2A. Tests cover the fast path, out-of-range
+     character, exact API arguments, successful conversion and failure.
 
-287. **sub_0041A3F0 — 64-bit integer division helper.** Handles the
-     zero-high-word divisor path with two 32-bit divides and uses a
-     normalized long-division path for a full-width divisor. It returns
-     the quotient in EDX:EAX and uses 16-byte argument cleanup. It remains
-     lifted pending exact divide-by-zero and overflow behavior tests.
+287. **sub_0041A3F0 — unsigned 64-bit quotient helper.** Divides the
+     caller's 64-bit dividend by a 32-bit or full-width 64-bit divisor and
+     returns the quotient in EDX:EAX. Its HLE preserves EBX/ESI and the
+     native ret 16 stack cleanup. Tests cover both divisor widths.
+     Divide-by-zero remains a fidelity limitation: the HLE safely returns
+     zero rather than synthesizing the native x86 #DE exception.
 
-288. **sub_0041A460 — companion 64-bit division/remainder helper.** Uses
-     a fast path for a zero high divisor word and a normalized multiword
-     path with quotient correction for a full-width divisor. It remains
-     lifted because its full-width result semantics and edge conditions
-     need dedicated arithmetic coverage.
+288. **sub_0041A460 — unsigned 64-bit remainder helper.** Computes the
+     dividend remainder for both 32-bit and full-width 64-bit divisors,
+     returns the value in EDX:EAX, preserves EBX and uses native ret 16
+     cleanup. Tests cover both divisor widths. Divide-by-zero returns
+     zero in the HLE instead of raising the native x86 #DE exception.
 
 289. **sub_0041A4D5 — CRT error-code mapper.** Searches the executable's
      45-entry, 8-byte translation table at 0x00425480 and writes the
@@ -1845,11 +1854,14 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      exponent/mantissa cases, and builds a formatted numeric result through
      its working buffer. It remains lifted pending numeric edge-case tests.
 
-For this batch, four entries now have readable HLE replacements:
-sub_00419FD0, sub_00419FE0, sub_0041A29E, and sub_0041A6C2. The other
-twenty-six remain instruction-lifted, including descriptor/bitmap
-continuations, locale and extended-float conversion, stateful allocator
-initialization/cleanup, and indirect callback paths.
+Across manifest entries 731–760, nineteen entries now have readable HLE
+replacements: sub_00419F37, sub_00419F3C, sub_00419F52, sub_00419F68,
+sub_00419F95, sub_00419FD0, sub_00419FE0, sub_0041A0C0, sub_0041A137,
+sub_0041A19B, sub_0041A251, sub_0041A25A, sub_0041A29E, sub_0041A369,
+sub_0041A37D, sub_0041A3F0, sub_0041A460, sub_0041A4D5 and
+sub_0041A6C2. The remaining eleven entries stay in generated instruction
+form because they are shared continuations or retain stateful allocator,
+string-loop and callback behavior.
 
 ## CRT string and allocator page-helper tests
 
@@ -1872,15 +1884,15 @@ The next 15 manifest entries were checked against the Library `SpinWin.exe`:
 - **747 — `sub_0041A29E`:** existing readable page-flag query; its 32-entry region lookup remains covered by boundary and invalid-table tests.
 - **748 — `sub_0041A2C4`:** region-table allocation and initialization; remains instruction-lifted because allocation retry and global-table replacement are coupled.
 - **749 — `sub_0041A369`:** now has readable HLE for the shared allocator cleanup call and conditional dispatch to `0x0041BDDB`.
-- **750 — `sub_0041A37D`:** locale narrow-character conversion; remains instruction-lifted because multibyte conversion depends on runtime code-page callbacks.
-- **751–752 — `sub_0041A3F0` / `sub_0041A460`:** 64-bit quotient and remainder helpers. They remain instruction-lifted pending exact divide-by-zero exception and full-width edge-case coverage.
+- **750 — `sub_0041A37D`:** locale-aware UTF-16 character to ANSI conversion; now has readable HLE for direct-byte and WideCharToMultiByte paths, with tests for the exact API arguments, used-default-character pointer, success and failure.
+- **751–752 — `sub_0041A3F0` / `sub_0041A460`:** unsigned 64-bit quotient and remainder HLEs. Both cover 64/32 and full-width 64/64 operands, EDX:EAX results, saved-register preservation and ret 16 cleanup. The HLEs return zero on divide-by-zero; they do not synthesize the native x86 #DE exception.
 - **753 — `sub_0041A4D5`:** now has readable HLE for the exact 45-record error translation table, including the original range fallbacks and result/register behavior.
 - **754–756 — `sub_0041A53C`, `sub_0041A5D1`, and `sub_0041A648`:** allocator region growth, page-record update and release; remain instruction-lifted because they allocate or mutate shared page state and may invoke indirect callbacks.
 - **757 — `sub_0041A6C2`:** existing readable page-backing lookup, with valid/invalid record and error-state tests.
 - **758 — `sub_0041A6FF`:** page allocation/registration dispatcher; remains instruction-lifted because callback results and rollback state are interdependent.
 - **759–760 — `sub_0041A756` / `sub_0041A7B2`:** extended-precision conversion and its failure continuation; remain instruction-lifted because they share a floating-point conversion frame.
 
-Three new HLEs were added in this window: `sub_0041A25A`, `sub_0041A369`, and `sub_0041A4D5`. Together with the existing `sub_0041A29E` and `sub_0041A6C2`, five of the 15 entries have readable HLE replacements. The ten remaining entries stay in generated instruction form.
+Three additional HLEs are now covered in this window: `sub_0041A37D`, `sub_0041A3F0`, and `sub_0041A460`. Together with the five already reconstructed helpers in this 15-entry range, eight entries have readable HLE replacements and seven remain instruction-lifted.
 
 The focused tests cover buffer allocation success and fallback, descriptor fields and counter changes, cleanup dispatch with and without the global flag, and error-map hits plus both fallback ranges and the default category. The mapping tests seed the exact 45 key/category pairs from the Library executable, including the duplicate key whose first occurrence wins.
 
@@ -2078,7 +2090,7 @@ sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
 sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
 lifted because they depend on the live FS:[0] chain, shared SEH frames,
-exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 983 passed and zero failed tests.
+exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 1022 passed and zero failed tests.
 
 ## CRT string, locale and state-helper tests
 
