@@ -9469,6 +9469,102 @@ void sub_0041A7B2(void)
 
 
 
+
+/*
+ * sub_00416F4C: SEH-protected CRT fatal-cleanup dispatcher.
+ *
+ * Preserve the real guest registration record and try-level state while the
+ * optional callback and CRT error-reporting tail execute. The portable host
+ * still does not dispatch guest exceptions through this FS:[0] record.
+ */
+void sub_00416F4C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t tib = FS_BASE;
+    uint32_t old_fs_head = 0U;
+    uint32_t frame_ebp = 0U;
+    uint32_t frame_esp = 0U;
+    uint32_t seh_record = 0U;
+    uint32_t callback = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416F4C));
+    mach_enter();
+
+    if (entry_esp >= 0x28U &&
+        stack_range(entry_esp - 0x28U, 0x28U) &&
+        stack_range(tib, 4U)) {
+        frame_ebp = entry_esp - 4U;
+        frame_esp = entry_esp - 0x28U;
+        seh_record = frame_ebp - 0x10U;
+        old_fs_head = MEM32(tib);
+
+        /* push EBP; push -1; push scope table; push handler; push old FS:[0] */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+        MEM32(frame_ebp - 0x08U) = UINT32_C(0x0041D578);
+        MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
+        MEM32(seh_record) = old_fs_head;
+        MEM32(frame_ebp - 0x14U) = saved_ecx;
+        MEM32(frame_ebp - 0x18U) = saved_ecx;
+        MEM32(frame_ebp - 0x1CU) = saved_ebx;
+        MEM32(frame_ebp - 0x20U) = saved_esi;
+        MEM32(frame_ebp - 0x24U) = saved_edi;
+
+        /* The original overwrites the second ECX local with its saved ESP. */
+        MEM32(frame_ebp - 0x18U) = frame_esp;
+        MEM32(tib) = seh_record;
+        g_ebp = frame_ebp;
+        g_esp = frame_esp;
+        MEM32(frame_ebp - 0x04U) = 0U;
+
+        callback = MEM32(UINT32_C(0x00918858));
+        _flag_a = callback;
+        _flag_b = callback;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        if (callback != 0U) {
+            MEM32(frame_ebp - 0x04U) = 1U;
+            (void)hle_call_guest(callback, 0, NULL);
+            RECOMP_FLAGS_IN();
+            MEM32(frame_ebp - 0x04U) = 0U;
+        }
+
+        /* The shared tail's -1 state marks the cleanup scope complete. */
+        MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+        (void)spinwin_runtime_call1(UINT32_C(0x004197DD), 0x0AU);
+        (void)spinwin_runtime_call1(UINT32_C(0x0041BF79), 0x16U);
+        (void)spinwin_runtime_call1(UINT32_C(0x00415895), 3U);
+
+        /*
+         * The real termination routine does not return. Restore the link only
+         * for portable hosts/tests whose terminal shim returns to its caller.
+         */
+        MEM32(tib) = old_fs_head;
+    }
+
+    g_eax = 0U;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_ecx = saved_ecx;
+    g_esp = entry_esp + 4U;
+
+    mach_leave();
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041AA2F: MSVC C++ exception filter and optional user-filter dispatch. */
 void sub_0041AA2F(void)
 {
