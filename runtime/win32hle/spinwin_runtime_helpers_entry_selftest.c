@@ -94,6 +94,7 @@ void sub_0041B44B(void);
 void sub_0041B5B0(void);
 void sub_0041B677(void);
 void sub_0041BB48(void);
+void sub_0041BDDB(void);
 void sub_0041AF94(void);
 void sub_0041B237(void);
 void sub_0041B397(void);
@@ -190,6 +191,13 @@ void sub_004165F7(void);
 #define DUPLICATED_PATH_VA UINT32_C(0x00908200)
 #define RESOURCE_KEY_VA UINT32_C(0x00908300)
 #define RESOURCE_PATH_VA UINT32_C(0x00908400)
+#define RESOURCE_SWEEP_ARRAY_GLOBAL UINT32_C(0x00918C28)
+#define RESOURCE_SWEEP_COUNT_GLOBAL UINT32_C(0x00919C40)
+#define RESOURCE_SWEEP_VECTOR UINT32_C(0x00922000)
+#define RESOURCE_SWEEP_RECORD_3 UINT32_C(0x00922400)
+#define RESOURCE_SWEEP_RECORD_4 UINT32_C(0x00922440)
+#define RESOURCE_SWEEP_RECORD_20 UINT32_C(0x00922500)
+#define RESOURCE_SWEEP_RECORD_21 UINT32_C(0x00922540)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_fs_base;
@@ -361,6 +369,7 @@ static uint16_t mock_locale_convert_output = UINT16_C(0xA5A5);
 static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
+static uint32_t mock_resource_cleanup_result;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
 static uint32_t mock_buffer_descriptor;
@@ -403,6 +412,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_cf = 0U;
 
 
+    if (target == UINT32_C(0x00414755) && nargs == 1 && args != NULL)
+        return mock_resource_cleanup_result;
     if (target == UINT32_C(0x00417820) && nargs == 2 && args != NULL) {
         const uint16_t old_control = g_fpu_cw;
         const uint32_t updated =
@@ -3408,6 +3419,7 @@ static void test_crt_float_exception_helpers(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_callback_table_finalizer(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
+static void test_crt_runtime_resource_table_sweep(void);
 
 static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_formatter_epilogues(void);
@@ -3875,6 +3887,7 @@ int main(void)
     test_crt_callback_vector();
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
+    test_crt_runtime_resource_table_sweep();
     test_crt_exception_runtime_helpers();
     test_crt_exception_context_helpers();
     test_crt_runtime_arithmetic_helpers();
@@ -9830,4 +9843,116 @@ static void test_crt_stack_page_probe(void)
     g_ebp = saved_ebp; g_esp = saved_esp;
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+
+/* sub_0041BDDB: walk the global table and release secondary slots from 20. */
+static void test_crt_runtime_resource_table_sweep(void)
+{
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+
+    write_u32(RESOURCE_SWEEP_ARRAY_GLOBAL, RESOURCE_SWEEP_VECTOR);
+
+    /* The reserved first three entries are never visited. */
+    reset_calls();
+    write_u32(RESOURCE_SWEEP_COUNT_GLOBAL, 3U);
+    prepare_stack();
+    g_esi = UINT32_C(0x11112222);
+    g_edi = UINT32_C(0x33334444);
+    sub_0041BDDB();
+    check("resource sweep skips the three reserved entries",
+          call_count == 0U && g_eax == 0U);
+    check("resource sweep preserves ESI/EDI and returns with cdecl stack",
+          g_esi == UINT32_C(0x11112222) &&
+          g_edi == UINT32_C(0x33334444) &&
+          g_esp == STACK_VA + 4U);
+    check("resource sweep leaves the initial count comparison in flags",
+          g_flag_k == FK_CMP && g_flag_a == 3U && g_flag_b == 3U);
+
+    /* Only non-null records with one of the 0x83 flag bits are visited. */
+    memset(guest_ptr(RESOURCE_SWEEP_VECTOR), 0, 8U * sizeof(uint32_t));
+    write_u32(RESOURCE_SWEEP_COUNT_GLOBAL, 6U);
+    write_u32(RESOURCE_SWEEP_VECTOR + 3U * 4U, RESOURCE_SWEEP_RECORD_3);
+    write_u32(RESOURCE_SWEEP_VECTOR + 4U * 4U, RESOURCE_SWEEP_RECORD_4);
+    write_u32(RESOURCE_SWEEP_RECORD_3 + 0x0CU, 0x83U);
+    write_u32(RESOURCE_SWEEP_RECORD_4 + 0x0CU, 0x40U);
+    mock_resource_cleanup_result = 0U;
+    reset_calls();
+    prepare_stack();
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    sub_0041BDDB();
+    check("resource sweep cleans only populated records with mask 0x83",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00414755) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == RESOURCE_SWEEP_RECORD_3);
+    check("resource sweep counts successful cleanup results",
+          g_eax == 1U);
+    check("resource sweep restores ESI/EDI after nested cleanup",
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* The native comparison excludes -1 from the success count. */
+    memset(guest_ptr(RESOURCE_SWEEP_VECTOR), 0, 8U * sizeof(uint32_t));
+    write_u32(RESOURCE_SWEEP_COUNT_GLOBAL, 4U);
+    write_u32(RESOURCE_SWEEP_VECTOR + 3U * 4U, RESOURCE_SWEEP_RECORD_3);
+    write_u32(RESOURCE_SWEEP_RECORD_3 + 0x0CU, 0x01U);
+    mock_resource_cleanup_result = UINT32_MAX;
+    reset_calls();
+    prepare_stack();
+    sub_0041BDDB();
+    check("resource sweep does not count the cleanup failure sentinel",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00414755) &&
+          g_eax == 0U);
+
+    /*
+     * At and above index 20, secondary release runs even for a null entry,
+     * then the corresponding pointer slot is zeroed.
+     */
+    memset(guest_ptr(RESOURCE_SWEEP_VECTOR), 0, 24U * sizeof(uint32_t));
+    write_u32(RESOURCE_SWEEP_COUNT_GLOBAL, 23U);
+    write_u32(RESOURCE_SWEEP_VECTOR + 20U * 4U, RESOURCE_SWEEP_RECORD_20);
+    write_u32(RESOURCE_SWEEP_VECTOR + 21U * 4U, RESOURCE_SWEEP_RECORD_21);
+    write_u32(RESOURCE_SWEEP_RECORD_20 + 0x0CU, 0x83U);
+    write_u32(RESOURCE_SWEEP_RECORD_21 + 0x0CU, 0U);
+    mock_resource_cleanup_result = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_0041BDDB();
+    check("resource sweep performs stream cleanup before secondary release at index 20",
+          call_count == 4U &&
+          calls[0][0] == UINT32_C(0x00414755) &&
+          calls[0][2] == RESOURCE_SWEEP_RECORD_20 &&
+          calls[1][0] == UINT32_C(0x00415203) &&
+          calls[1][2] == RESOURCE_SWEEP_RECORD_20);
+    check("resource sweep releases later non-null and null slots",
+          calls[2][0] == UINT32_C(0x00415203) &&
+          calls[2][2] == RESOURCE_SWEEP_RECORD_21 &&
+          calls[3][0] == UINT32_C(0x00415203) &&
+          calls[3][2] == 0U);
+    check("resource sweep clears every secondary slot after the release call",
+          MEM32(RESOURCE_SWEEP_VECTOR + 20U * 4U) == 0U &&
+          MEM32(RESOURCE_SWEEP_VECTOR + 21U * 4U) == 0U &&
+          MEM32(RESOURCE_SWEEP_VECTOR + 22U * 4U) == 0U);
+    check("resource sweep returns the successful count and final compare state",
+          g_eax == 1U &&
+          g_flag_k == FK_CMP &&
+          g_flag_a == 23U && g_flag_b == 23U &&
+          g_flag_cf == 0U &&
+          g_ecx == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    mock_resource_cleanup_result = 0U;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_ecx = saved_ecx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
 }
