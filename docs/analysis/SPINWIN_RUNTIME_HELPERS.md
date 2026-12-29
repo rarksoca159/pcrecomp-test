@@ -2019,11 +2019,13 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      The initialized fast path preserves EAX/ECX and the CMP flags. It
      now has readable HLE and first-call/repeated-call tests.
 
-316. **sub_0041AFB0 — runtime callback registration and teardown.** Uses
-     indirect callbacks to register the runtime's three function entries,
-     save their handles, invoke initialization/cleanup callbacks, and
-     clear global state. It remains lifted because callback addresses and
-     handles are runtime-provided.
+316. **sub_0041AFB0 — lazy user32 dialog loader and owner-window selector.**
+     Loads user32.dll on first use, resolves and caches MessageBoxA,
+     GetActiveWindow and GetLastActivePopup, then invokes MessageBoxA with
+     the last active popup as owner when available (otherwise the active
+     window or NULL). It now has readable HLE and focused tests for lazy
+     loading, export resolution, the cached path, window selection, missing
+     exports, load failure, callee-saved registers and cdecl stack balance.
 
 317. **sub_0041B040 — CRT strncpy helper.** Copies at most the supplied
      count of bytes from the source; after encountering NUL, fills the
