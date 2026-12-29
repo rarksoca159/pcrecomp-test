@@ -58,6 +58,7 @@ void sub_0041950F(void);
 void sub_0041997B(void);
 void sub_00419A0D(void);
 void sub_00419A96(void);
+void sub_00419B0B(void);
 void sub_00419BD6(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
@@ -379,6 +380,8 @@ static uint32_t mock_bad_pointer_result;
 static uint32_t mock_character_class_result = 1U;
 static uint32_t mock_locale_convert_result = UINT32_C(0xA5A5A5A5);
 static uint16_t mock_locale_convert_output = UINT16_C(0xA5A5);
+static uint32_t mock_locale_character_result = 1U;
+static uint16_t mock_locale_character_output = (uint16_t)'a';
 static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
@@ -438,6 +441,11 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 
     if (target == UINT32_C(0x00414755) && nargs == 1 && args != NULL)
         return mock_resource_cleanup_result;
+    if (target == UINT32_C(0x0041B287) && nargs == 8 && args != NULL) {
+        if (hle_vm_accessible(args[4], 2U))
+            MEM16(args[4]) = mock_locale_character_output;
+        return mock_locale_character_result;
+    }
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         if (args[2] == 1U) return mock_page_mode1_result;
         if (args[2] == 2U) return mock_page_mode2_result;
@@ -3871,6 +3879,7 @@ static void test_crt_decimal_extended_conversion_and_success_leaf(void);
 static void test_crt_stack_page_probe(void);
 static void test_crt_cleanup_initializer_and_success_returns(void);
 static void test_crt_locale_table_byte_transform(void);
+static void test_crt_locale_character_conversion(void);
 
 int main(void)
 {
@@ -3921,6 +3930,7 @@ int main(void)
     test_crt_string_copy_and_allocator_page_helpers();
     test_crt_string_locale_and_state_helpers();
     test_crt_locale_aware_string_compare();
+    test_crt_locale_character_conversion();
     test_crt_string_duplication_wrapper();
     test_crt_static_initializer_thunks();
     test_crt_seh_vtable_continuations();
@@ -10429,4 +10439,168 @@ static void test_crt_runtime_selector_dispatcher(void)
     g_edi = saved_edi;
     g_ebp = saved_ebp;
     g_ecx = saved_ecx;
+}
+
+
+static void test_crt_locale_character_conversion(void)
+{
+    const uint32_t locale_state = UINT32_C(0x009189DC);
+    const uint32_t max_char_size = UINT32_C(0x00424FB0);
+    const uint32_t table_pointer = UINT32_C(0x00424FBC);
+    const uint32_t table = UINT32_C(0x00928000);
+    const uint32_t old_locale = MEM32(locale_state);
+    const uint32_t old_max_char_size = MEM32(max_char_size);
+    const uint32_t old_table_pointer = MEM32(table_pointer);
+    const uint32_t old_argument = MEM32(STACK_VA + 4U);
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_eax = g_eax, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_table[0x200];
+
+    memcpy(saved_table, guest_ptr(table), sizeof saved_table);
+    write_u32(table_pointer, table);
+
+    /* No active locale: only ASCII uppercase characters are folded. */
+    write_u32(locale_state, 0U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, (uint32_t)'A');
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    sub_00419B0B();
+    check("0x419B0B folds ASCII uppercase when locale conversion is disabled",
+          g_eax == (uint32_t)'a' && call_count == 0U);
+    check("0x419B0B restores nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, (uint32_t)'?');
+    sub_00419B0B();
+    check("0x419B0B leaves non-uppercase ASCII unchanged",
+          g_eax == (uint32_t)'?' && call_count == 0U);
+
+    /* Locale path: a one-byte ctype entry delegates to sub_0041B287. */
+    memset(guest_ptr(table), 0, sizeof saved_table);
+    write_u32(locale_state, 1U);
+    write_u32(max_char_size, 1U);
+    guest_ptr(table)[(uint32_t)'A' * 2U] = 1U;
+    guest_ptr(table)[(uint32_t)'B' * 2U] = 1U;
+    mock_locale_character_result = 1U;
+    mock_locale_character_output = (uint16_t)'a';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, (uint32_t)'A');
+    g_ebx = UINT32_C(0xAABBCCDD);
+    g_esi = UINT32_C(0x11223344);
+    g_edi = UINT32_C(0x55667788);
+    g_ebp = UINT32_C(0x99AABBCC);
+    sub_00419B0B();
+    check("0x419B0B passes a single-byte character through the locale converter",
+          g_eax == (uint32_t)'a' &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041B287) &&
+          calls[0][1] == 8U);
+    check("0x419B0B forwards locale, maximum width, source and output arguments",
+          calls[0][2] == 1U &&
+          calls[0][3] == 0x100U &&
+          calls[0][4] == STACK_VA + 4U &&
+          calls[0][5] == 1U &&
+          calls[0][6] == STACK_VA - 8U &&
+          calls[0][7] == 3U &&
+          calls[0][8] == 0U &&
+          calls[0][9] == 1U);
+    check("0x419B0B constructs the NUL-terminated single-byte source",
+          MEM8(STACK_VA + 4U) == (uint8_t)'A' &&
+          MEM8(STACK_VA + 5U) == 0U &&
+          MEM8(STACK_VA - 8U) == (uint8_t)'a');
+    check("0x419B0B restores nonvolatile registers after locale conversion",
+          g_ebx == UINT32_C(0xAABBCCDD) &&
+          g_esi == UINT32_C(0x11223344) &&
+          g_edi == UINT32_C(0x55667788) &&
+          g_ebp == UINT32_C(0x99AABBCC) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A non-classified byte is returned unchanged without invoking B287. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, (uint32_t)'!');
+    sub_00419B0B();
+    check("0x419B0B skips locale conversion when the ctype byte lacks bit zero",
+          g_eax == (uint32_t)'!' && call_count == 0U);
+
+    /* A multibyte code point uses the locale table's high-byte DBCS marker. */
+    guest_ptr(table)[0x81U * 2U + 1U] = 0x80U;
+    mock_locale_character_result = 2U;
+    mock_locale_character_output = UINT16_C(0xA1C2);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x8141));
+    sub_00419B0B();
+    check("0x419B0B converts a DBCS character and combines the two output bytes",
+          g_eax == UINT32_C(0xA1C2) &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041B287) &&
+          calls[0][3] == 2U);
+    check("0x419B0B stores DBCS input high byte first and terminates it",
+          MEM8(STACK_VA + 4U) == 0x81U &&
+          MEM8(STACK_VA + 5U) == 0x41U &&
+          MEM8(STACK_VA + 6U) == 0U);
+
+    /* A failed locale conversion returns the original code point. */
+    mock_locale_character_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x8141));
+    sub_00419B0B();
+    check("0x419B0B preserves the original code point on conversion failure",
+          g_eax == UINT32_C(0x8141) &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041B287));
+
+    /* A multibyte locale uses the full 16-bit ctype result via sub_00419A96. */
+    write_u32(max_char_size, 2U);
+    write_u16(table + (uint32_t)'B' * 2U, 1U);
+    mock_locale_character_result = 1U;
+    mock_locale_character_output = (uint16_t)'b';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, (uint32_t)'B');
+    sub_00419B0B();
+    check("0x419B0B consults the wide ctype helper when max-char-size exceeds one",
+          g_eax == (uint32_t)'b' &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041B287));
+    check("0x419B0B uses the 16-bit ctype-class path without losing the character",
+          calls[0][2] == 1U &&
+          calls[0][4] == STACK_VA + 4U &&
+          calls[0][5] == 1U);
+
+    mock_locale_character_result = 1U;
+    mock_locale_character_output = (uint16_t)'a';
+    memcpy(guest_ptr(table), saved_table, sizeof saved_table);
+    write_u32(locale_state, old_locale);
+    write_u32(max_char_size, old_max_char_size);
+    write_u32(table_pointer, old_table_pointer);
+    write_u32(STACK_VA + 4U, old_argument);
+    g_eax = saved_eax;
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
 }
