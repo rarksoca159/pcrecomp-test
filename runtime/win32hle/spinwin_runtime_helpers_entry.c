@@ -9800,6 +9800,174 @@ void sub_0041C0F0(void)
     RECOMP_FLAGS_OUT();
 }
 
+void sub_0041C0A6(void);
+
+/*
+ * sub_0041BF79: dispatch a CRT runtime-state selector through its callback.
+ *
+ * Selectors 2, 15, 21 and 22 address fixed state slots. Selectors 4, 8 and
+ * 11 resolve the callback slot in the 12-byte runtime-record table. Selector
+ * 8 also drains the seven callback slots in the active runtime range while
+ * temporarily replacing the value at 0x00424F14.
+ */
+void sub_0041BF79(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t selector = 0U;
+    uint32_t callback_slot = 0U;
+    uint32_t callback = 0U;
+    uint32_t previous_state = 0U;
+    uint32_t previous_runtime_value = 0U;
+    uint32_t runtime_argument = 0U;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int uses_shared_state = 0;
+    int is_selector_eight = 0;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041BF79));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        selector = MEM32(entry_esp + 4U);
+        g_edi = selector;
+        switch (selector) {
+        case 2U:
+            callback_slot = UINT32_C(0x009189F8);
+            break;
+        case 4U:
+        case 8U:
+        case 11U: {
+            const uint32_t args[1] = {selector};
+            if (spinwin_call_hle_frame(
+                    sub_0041C0A6, UINT32_C(0x0041BFD7), args, 1U)) {
+                const uint32_t record = g_eax;
+                if (record != 0U && stack_range(record + 8U, 4U)) {
+                    callback_slot = record + 8U;
+                    valid = 1;
+                }
+            }
+            is_selector_eight = selector == 8U;
+            uses_shared_state = 1;
+            break;
+        }
+        case 15U:
+            callback_slot = UINT32_C(0x00918A04);
+            break;
+        case 21U:
+            callback_slot = UINT32_C(0x009189FC);
+            break;
+        case 22U:
+            callback_slot = UINT32_C(0x00918A00);
+            break;
+        default:
+            break;
+        }
+
+        if (callback_slot != 0U && !uses_shared_state)
+            valid = stack_range(callback_slot, 4U);
+        if (valid && stack_range(callback_slot, 4U)) {
+            callback = MEM32(callback_slot);
+            g_esi = callback;
+            if (callback == 1U) {
+                result = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                goto sub_0041BF79_finish;
+            }
+
+            /*
+             * The PE reports selector 3 through its stream wrapper before
+             * attempting the null callback. A null callback cannot be
+             * invoked safely by the HLE dispatcher, so surface failure.
+             */
+            if (callback == 0U) {
+                const uint32_t error_args[1] = {3U};
+                (void)spinwin_call_hle_frame(
+                    sub_00415895, UINT32_C(0x0041BFFA),
+                    error_args, 1U);
+                result = UINT32_MAX;
+                _flag_a = UINT32_MAX;
+                _flag_b = UINT32_MAX;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                goto sub_0041BF79_finish;
+            }
+
+            if (uses_shared_state) {
+                previous_state = MEM32(UINT32_C(0x0091886C));
+                g_ebx = previous_state;
+                MEM32(UINT32_C(0x0091886C)) = 0U;
+            } else {
+                g_ebx = selector;
+            }
+
+            if (is_selector_eight) {
+                previous_runtime_value = MEM32(UINT32_C(0x00424F14));
+                MEM32(UINT32_C(0x00424F14)) = UINT32_C(0x8C);
+                runtime_argument = UINT32_C(0x8C);
+
+                const uint32_t first = MEM32(UINT32_C(0x00424F08));
+                const uint32_t count = MEM32(UINT32_C(0x00424F0C));
+                const uint64_t end = (uint64_t)first + count;
+                if (end <= UINT32_MAX && count <= 0x10000U) {
+                    uint64_t index = first;
+                    while (index < end) {
+                        const uint64_t slot =
+                            UINT64_C(0x00424E98) + index * 12U;
+                        if (slot > UINT32_MAX ||
+                            !stack_range((uint32_t)slot, 4U))
+                            break;
+                        MEM32((uint32_t)slot) = 0U;
+                        ++index;
+                    }
+                }
+            }
+
+            /* Clear the selected callback slot before invoking the callback. */
+            MEM32(callback_slot) = 0U;
+            if (is_selector_eight) {
+                const uint32_t args[2] = {
+                    8U, runtime_argument
+                };
+                (void)hle_call_guest(callback, 2, args);
+                RECOMP_FLAGS_IN();
+            } else {
+                const uint32_t args[1] = {selector};
+                (void)hle_call_guest(callback, 1, args);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (uses_shared_state)
+                MEM32(UINT32_C(0x0091886C)) = previous_state;
+            if (is_selector_eight)
+                MEM32(UINT32_C(0x00424F14)) = previous_runtime_value;
+
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+sub_0041BF79_finish:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_0041C3BB(void);
 
 /*
