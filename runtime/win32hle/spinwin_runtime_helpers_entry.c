@@ -9195,6 +9195,8 @@ void sub_0041B040(void)
 
 
 
+void sub_0041B4AB(void);
+
 /* Reproduce the native stack-probe allocations within the guest stack. */
 static uint32_t spinwin_locale_stack_alloc(uint32_t *stack_top,
                                            uint32_t bytes)
