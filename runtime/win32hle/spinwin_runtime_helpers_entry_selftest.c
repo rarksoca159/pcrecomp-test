@@ -10830,9 +10830,30 @@ static void test_crt_locale_conversion_backend(void)
     check("0x41B287 sort-key query returns the mapped byte count without WideCharToMultiByte",
           g_eax == 1U && call_count == 3U &&
           calls[0][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          calls[0][3] == 9U &&
           calls[1][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          calls[1][3] == 1U &&
           calls[2][0] == MOCK_LOCALE_LCMAP_W &&
           calls[2][6] == 0U);
+
+    /* A populated sort-key destination is written directly by LCMapStringW. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0x0409U);
+    write_u32(STACK_VA + 8U, 0x500U);
+    write_u32(STACK_VA + 0x0CU, source);
+    write_u32(STACK_VA + 0x10U, 1U);
+    write_u32(STACK_VA + 0x14U, destination);
+    write_u32(STACK_VA + 0x18U, 8U);
+    write_u32(STACK_VA + 0x1CU, 0U);
+    write_u32(STACK_VA + 0x20U, 0U);
+    sub_0041B287();
+    check("0x41B287 writes a requested sort key directly into the caller's buffer",
+          g_eax == 1U && call_count == 4U &&
+          calls[3][0] == MOCK_LOCALE_LCMAP_W &&
+          calls[3][6] == destination &&
+          calls[3][7] == 8U &&
+          MEM8(destination) == (uint8_t)'A');
 
     MEM32(LOCALE_CONVERSION_STATE) = old_state;
     MEM32(LOCALE_CODEPAGE) = old_codepage;
