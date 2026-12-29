@@ -3102,6 +3102,7 @@ static void test_crt_wide_converter_epilogues(void);
 static void test_crt_wide_numeric_record_multiply(void);
 static void test_crt_numeric_word_helpers(void);
 static void test_crt_locale_numeric_parser(void);
+static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void);
 static void test_crt_locale_ctype_lookup(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
