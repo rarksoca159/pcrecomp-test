@@ -170,7 +170,7 @@ void sub_00411420(void)
         }
     }
 
-    g_eax = result;
+    g_eax = valid_frame ? MEM32(frame_ebp - 4U) : result;
     g_ebx = saved_ebx;
     g_ebp = saved_ebp;
     g_esi = saved_esi;
