@@ -102,6 +102,7 @@ void sub_0041BDDB(void);
 void sub_0041AF94(void);
 void sub_0041B237(void);
 void sub_0041B23B(void);
+void sub_0041B242(void);
 void sub_0041B397(void);
 void sub_0041B4AB(void);
 void sub_0041B4D6(void);
@@ -3410,6 +3411,166 @@ static void test_crt_exception_locale_unwind_continuation(void)
     g_flag_k = saved_flag_k;
 }
 
+static void test_crt_locale_character_type_conversion_tail(void)
+{
+    const uint32_t frame = UINT32_C(0x00928800);
+    const uint32_t fs_head = UINT32_C(0x00928A00);
+    const uint32_t previous_fs = UINT32_C(0x00928010);
+    const uint32_t source = UINT32_C(0x00928300);
+    const uint32_t output = UINT32_C(0x00928400);
+    const uint32_t wide_source = UINT32_C(0x00928700);
+    const uint32_t caller_ebp = UINT32_C(0x00928C00);
+    const uint32_t saved_edi = UINT32_C(0x11112222);
+    const uint32_t saved_esi = UINT32_C(0x33334444);
+    const uint32_t saved_ebx = UINT32_C(0x55556666);
+    const uint32_t old_mb_iat = MEM32(LOCALE_MB_TO_WIDE_IAT);
+    const uint32_t old_w_iat = MEM32(LOCALE_GET_STRING_TYPE_W_IAT);
+    const uint32_t old_mb_result = mock_locale_mb_to_wide_result;
+    const uint32_t old_w_result = mock_locale_get_string_type_w_result;
+    const uint16_t old_wide_input = mock_locale_wide_input;
+    const uint16_t old_type_output = mock_locale_get_string_type_output;
+    const uint32_t saved_eax = g_eax, saved_ebx_reg = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi_reg = g_esi, saved_edi_reg = g_edi;
+    const uint32_t saved_ebp_reg = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_fs_base = g_fs_base;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_frame[0x50], saved_fs[4], saved_source[8], saved_output[8];
+
+    memcpy(saved_frame, guest_ptr(frame - 0x34U), sizeof saved_frame);
+    memcpy(saved_fs, guest_ptr(fs_head), sizeof saved_fs);
+    memcpy(saved_source, guest_ptr(source), sizeof saved_source);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+
+    MEM32(LOCALE_MB_TO_WIDE_IAT) = MOCK_LOCALE_MB_TO_WIDE;
+    MEM32(LOCALE_GET_STRING_TYPE_W_IAT) = MOCK_LOCALE_GET_STRING_TYPE_W;
+    mock_locale_mb_to_wide_result = 3U;
+    mock_locale_get_string_type_w_result = 5U;
+    mock_locale_wide_input = UINT16_C(0x1234);
+    mock_locale_get_string_type_output = UINT16_C(0x6A5B);
+    memcpy(guest_ptr(source), "Test", 4U);
+
+    /* Enter B242 after the initial UTF-16 stack buffer has been allocated
+     * and zero-filled by sub_00418DE0. */
+    write_u32(frame - 0x34U, saved_edi);
+    write_u32(frame - 0x30U, saved_esi);
+    write_u32(frame - 0x2CU, saved_ebx);
+    write_u32(frame - 0x20U, 7U);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(frame - 4U, 0U);
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x00401234));
+    write_u32(frame + 8U, 1U);
+    write_u32(frame + 0x0CU, source);
+    write_u32(frame + 0x10U, 4U);
+    write_u32(frame + 0x14U, output);
+    write_u32(frame + 0x18U, 932U);
+    write_u32(fs_head, UINT32_C(0x00928020));
+
+    g_fs_base = fs_head;
+    g_ebp = frame;
+    g_esp = frame - 0x34U;
+    g_ebx = 0U;
+    g_esi = wide_source;
+    g_edx = UINT32_C(0xAABBCCDD);
+    reset_calls();
+    sub_0041B242();
+
+    check("0x41B242 converts the UTF-8/codepage input with the saved codepage and capacity",
+          call_count == 2U &&
+          calls[0][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          calls[0][1] == 6U &&
+          calls[0][2] == 932U &&
+          calls[0][3] == 1U &&
+          calls[0][4] == source &&
+          calls[0][5] == 4U &&
+          calls[0][6] == wide_source &&
+          calls[0][7] == 7U);
+    check("0x41B242 forwards the converted UTF-16 buffer and returned character count to GetStringTypeW",
+          calls[1][0] == MOCK_LOCALE_GET_STRING_TYPE_W &&
+          calls[1][1] == 4U &&
+          calls[1][2] == 1U &&
+          calls[1][3] == wide_source &&
+          calls[1][4] == 3U &&
+          calls[1][5] == output &&
+          MEM16(output) == UINT16_C(0x6A5B));
+    check("0x41B242 returns GetStringTypeW's result and restores the parent SEH frame",
+          g_eax == 5U &&
+          g_esp == frame + 8U &&
+          g_ebp == caller_ebp &&
+          g_edi == saved_edi && g_esi == saved_esi &&
+          g_ebx == saved_ebx &&
+          MEM32(fs_head) == previous_fs &&
+          g_ecx == previous_fs &&
+          g_edx == UINT32_C(0xAABBCCDD));
+
+    /* A failed MultiByteToWideChar call must skip GetStringTypeW and use
+     * the same zero-return shared epilogue. */
+    mock_locale_mb_to_wide_result = 0U;
+    write_u32(frame - 4U, 0U);
+    write_u32(frame, caller_ebp);
+    write_u32(frame - 0x34U, saved_edi);
+    write_u32(frame - 0x30U, saved_esi);
+    write_u32(frame - 0x2CU, saved_ebx);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(fs_head, UINT32_C(0x00928020));
+    g_ebp = frame;
+    g_esp = frame - 0x34U;
+    g_ebx = 0U;
+    g_esi = wide_source;
+    reset_calls();
+    sub_0041B242();
+    check("0x41B242 returns zero and skips classification when UTF-16 conversion fails",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          MEM32(fs_head) == previous_fs &&
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+
+    /* The zero ESI/EBX branch is also a valid direct entry to B242. */
+    write_u32(frame - 4U, 0U);
+    write_u32(frame, caller_ebp);
+    write_u32(frame - 0x34U, saved_edi);
+    write_u32(frame - 0x30U, saved_esi);
+    write_u32(frame - 0x2CU, saved_ebx);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(fs_head, UINT32_C(0x00928020));
+    g_ebp = frame;
+    g_esp = frame - 0x34U;
+    g_ebx = 0U;
+    g_esi = 0U;
+    reset_calls();
+    sub_0041B242();
+    check("0x41B242 takes the zero-buffer branch without calling Win32 APIs",
+          g_eax == 0U && call_count == 0U &&
+          MEM32(fs_head) == previous_fs &&
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+
+    MEM32(LOCALE_MB_TO_WIDE_IAT) = old_mb_iat;
+    MEM32(LOCALE_GET_STRING_TYPE_W_IAT) = old_w_iat;
+    mock_locale_mb_to_wide_result = old_mb_result;
+    mock_locale_get_string_type_w_result = old_w_result;
+    mock_locale_wide_input = old_wide_input;
+    mock_locale_get_string_type_output = old_type_output;
+    memcpy(guest_ptr(frame - 0x34U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(fs_head), saved_fs, sizeof saved_fs);
+    memcpy(guest_ptr(source), saved_source, sizeof saved_source);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    g_fs_base = saved_fs_base;
+    g_eax = saved_eax;
+    g_ebx = saved_ebx_reg;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi_reg;
+    g_edi = saved_edi_reg;
+    g_ebp = saved_ebp_reg;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
+}
+
 static void test_crt_exception_shared_epilogues(void)
 {
     const uint32_t saved_eax = g_eax;
@@ -4158,6 +4319,7 @@ int main(void)
     test_crt_parser_shared_epilogue();
     test_crt_exception_shared_epilogues();
     test_crt_exception_locale_unwind_continuation();
+    test_crt_locale_character_type_conversion_tail();
     test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
