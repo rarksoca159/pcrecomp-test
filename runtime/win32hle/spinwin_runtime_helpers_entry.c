@@ -8885,6 +8885,7 @@ allocator_region_done:
     RECOMP_FLAGS_OUT();
 }
 
+/* The success XOR EAX,EAX clears the native zero/carry flag snapshots. */
 /* sub_0041A5D1: write a value to a free page record and notify special pages. */
 void sub_0041A5D1(void)
 {

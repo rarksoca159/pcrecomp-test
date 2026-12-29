@@ -8701,7 +8701,6 @@ static void test_crt_seh_vtable_continuations(void)
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
-    mock_callback_alloc_result = old_alloc_result;
 }
 
 
@@ -13036,7 +13035,6 @@ static void test_crt_allocator_region_and_page_management_entries(void)
     const uint32_t old_iat_update = MEM32(UINT32_C(0x0041D058));
     const uint32_t old_iat_activate = MEM32(UINT32_C(0x0041D054));
     const uint32_t old_iat_fallback = MEM32(UINT32_C(0x0041D0A8));
-    const uint32_t old_alloc_result = mock_callback_alloc_result;
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
     const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
     const uint32_t saved_esi = g_esi, saved_edi = g_edi;
@@ -13337,7 +13335,6 @@ static void test_crt_allocator_region_and_page_management_entries(void)
     MEM32(UINT32_C(0x0041D058)) = old_iat_update;
     MEM32(UINT32_C(0x0041D054)) = old_iat_activate;
     MEM32(UINT32_C(0x0041D0A8)) = old_iat_fallback;
-    mock_callback_alloc_result = old_alloc_result;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
