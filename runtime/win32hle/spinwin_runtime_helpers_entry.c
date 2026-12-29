@@ -13599,6 +13599,291 @@ void sub_0041B417(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* Validate the full inherited locale/SEH frame used by B429..B4A4. */
+static int spinwin_exception_filter_locale_frame_valid(uint32_t frame_ebp)
+{
+    return frame_ebp >= 0x38U &&
+           stack_range(frame_ebp - 0x38U, 0x60U) &&
+           stack_range(g_fs_base, 4U);
+}
+
+/* Invoke the final WideCharToMultiByte stage shared by B429/B45D/B48A. */
+static uint32_t spinwin_exception_filter_wide_to_mb(
+    uint32_t frame_ebp, uint32_t wide_source, uint32_t wide_count,
+    uint32_t output, uint32_t output_capacity,
+    uint32_t default_char, uint32_t used_default_char)
+{
+    const uint32_t arguments[8] = {
+        MEM32(frame_ebp + 0x20U), UINT32_C(0x220),
+        wide_source, wide_count, output, output_capacity,
+        default_char, used_default_char
+    };
+    return spinwin_call_import_slot(
+        SPINWIN_WIDE_TO_MULTI_BYTE_IAT, 8, arguments);
+}
+
+/* sub_0041B429: temporary-wide-buffer exception cleanup continuation. */
+void sub_0041B429(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t wide_count = g_esi;
+    const uint32_t zero = g_edi;
+    uint32_t allocation = 0U, temp_top = 0U, temp_buffer = 0U;
+    uint32_t mapped = 0U, result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int success = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B429));
+    mach_enter();
+
+    if (spinwin_exception_filter_locale_frame_valid(frame_ebp)) {
+        MEM32(frame_ebp - 4U) = 1U;
+        allocation = (wide_count * 2U + 3U) & ~UINT32_C(3);
+        temp_top = g_esp;
+        if (allocation == 0U)
+            temp_buffer = temp_top;
+        else
+            temp_buffer = spinwin_locale_stack_alloc(&temp_top, allocation);
+
+        if (temp_buffer != 0U) {
+            MEM32(frame_ebp - 0x18U) = temp_top;
+            g_ebx = temp_buffer;
+            MEM32(frame_ebp - 0x20U) = temp_buffer;
+            MEM32(frame_ebp - 4U) |= UINT32_MAX;
+
+            _flag_a = temp_buffer;
+            _flag_b = zero;
+            _cf = (uint32_t)(temp_buffer < zero);
+            _flag_k = FK_CMP;
+
+            if (temp_buffer != zero) {
+                const uint32_t map_args[6] = {
+                    MEM32(frame_ebp + 8U), MEM32(frame_ebp + 0x0CU),
+                    MEM32(frame_ebp - 0x24U),
+                    MEM32(frame_ebp - 0x1CU),
+                    temp_buffer, wide_count
+                };
+                mapped = spinwin_call_import_slot(
+                    SPINWIN_LC_MAP_STRING_W_IAT, 6, map_args);
+                RECOMP_FLAGS_IN();
+
+                _flag_a = mapped;
+                _flag_b = mapped;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+
+                if (mapped != 0U) {
+                    const uint32_t capacity = MEM32(frame_ebp + 0x1CU);
+                    const uint32_t output = capacity == zero
+                        ? zero : MEM32(frame_ebp + 0x18U);
+                    const uint32_t output_count = capacity == zero
+                        ? zero : capacity;
+                    result = spinwin_exception_filter_wide_to_mb(
+                        frame_ebp, temp_buffer, wide_count,
+                        output, output_count, zero, zero);
+                    RECOMP_FLAGS_IN();
+
+                    g_esi = result;
+                    _flag_a = result;
+                    _flag_b = zero;
+                    _cf = (uint32_t)(result < zero);
+                    _flag_k = FK_CMP;
+                    if (result != zero)
+                        success = 1;
+                }
+            }
+        }
+    }
+
+    if (!success) {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    if (spinwin_exception_filter_locale_frame_valid(frame_ebp))
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, result);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B44F: alternate cleanup entry whose zeroed comparison fails fast. */
+void sub_0041B44F(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B44F));
+    mach_enter();
+
+    if (spinwin_exception_filter_locale_frame_valid(frame_ebp)) {
+        g_esp = MEM32(frame_ebp - 0x18U);
+        g_edi = 0U;
+        g_ebx = 0U;
+        MEM32(frame_ebp - 4U) |= UINT32_MAX;
+        g_esi = MEM32(frame_ebp - 0x28U);
+
+        /* CMP EBX,EDI is equal, so execution immediately reaches B415. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, 0U);
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B45D: shared mapping and multibyte-output continuation. */
+void sub_0041B45D(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t wide_buffer = g_ebx;
+    const uint32_t wide_count = g_esi;
+    const uint32_t zero = g_edi;
+    uint32_t mapped = 0U, result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int success = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B45D));
+    mach_enter();
+
+    if (spinwin_exception_filter_locale_frame_valid(frame_ebp)) {
+        _flag_a = wide_buffer;
+        _flag_b = zero;
+        _cf = (uint32_t)(wide_buffer < zero);
+        _flag_k = FK_CMP;
+
+        if (wide_buffer != zero) {
+            const uint32_t map_args[6] = {
+                MEM32(frame_ebp + 8U), MEM32(frame_ebp + 0x0CU),
+                MEM32(frame_ebp - 0x24U), MEM32(frame_ebp - 0x1CU),
+                wide_buffer, wide_count
+            };
+            mapped = spinwin_call_import_slot(
+                SPINWIN_LC_MAP_STRING_W_IAT, 6, map_args);
+            RECOMP_FLAGS_IN();
+
+            _flag_a = mapped;
+            _flag_b = mapped;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if (mapped != 0U) {
+                const uint32_t capacity = MEM32(frame_ebp + 0x1CU);
+                const uint32_t output = capacity == zero
+                    ? zero : MEM32(frame_ebp + 0x18U);
+                const uint32_t output_count = capacity == zero
+                    ? zero : capacity;
+                result = spinwin_exception_filter_wide_to_mb(
+                    frame_ebp, wide_buffer, wide_count,
+                    output, output_count, zero, zero);
+                RECOMP_FLAGS_IN();
+
+                g_esi = result;
+                _flag_a = result;
+                _flag_b = zero;
+                _cf = (uint32_t)(result < zero);
+                _flag_k = FK_CMP;
+                if (result != zero)
+                    success = 1;
+            }
+        }
+    }
+
+    if (!success) {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    if (spinwin_exception_filter_locale_frame_valid(frame_ebp))
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, result);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B48A: WideCharToMultiByte tail with four arguments already stacked. */
+void sub_0041B48A(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t entry_esp = g_esp;
+    const uint32_t wide_buffer = g_ebx;
+    const uint32_t wide_count = g_esi;
+    const uint32_t zero = g_edi;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int success = 0;
+    int frame_valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B48A));
+    mach_enter();
+
+    frame_valid = spinwin_exception_filter_locale_frame_valid(frame_ebp);
+    if (frame_valid && stack_range(entry_esp, 16U)) {
+        result = spinwin_exception_filter_wide_to_mb(
+            frame_ebp, wide_buffer, wide_count,
+            MEM32(entry_esp), MEM32(entry_esp + 4U),
+            MEM32(entry_esp + 8U), MEM32(entry_esp + 12U));
+        RECOMP_FLAGS_IN();
+
+        g_esi = result;
+        _flag_a = result;
+        _flag_b = zero;
+        _cf = (uint32_t)(result < zero);
+        _flag_k = FK_CMP;
+        if (result != zero)
+            success = 1;
+    }
+
+    if (!success) {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    if (frame_valid)
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, result);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B4A4: success tail returning the incoming ESI through B417. */
+void sub_0041B4A4(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t result = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B4A4));
+    mach_enter();
+
+    g_eax = result;
+    if (spinwin_exception_filter_locale_frame_valid(frame_ebp))
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, result);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B397: second exception filter success leaf (PUSH 1; POP EAX; RET). */
 void sub_0041B397(void)
 {

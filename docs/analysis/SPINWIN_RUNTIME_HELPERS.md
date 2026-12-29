@@ -2128,32 +2128,41 @@ the two success leaves' EAX, register, flag and stack effects.
      Six direct checks cover its return value, lazy flags, exception-chain
      unlink, saved registers, caller stack and absence of callbacks.
 
-330. **sub_0041B429 — alternate exception cleanup path.** Allocates
-     temporary stack state, invokes the runtime cleanup callback in a
-     loop, and dispatches a secondary callback for the selected record.
-     It remains lifted because its locals and callback outcomes belong to
-     the parent SEH frame.
+330. **sub_0041B429 — temporary-wide-buffer cleanup path.** Allocates an
+     aligned UTF-16 destination on the guest stack, maps the inherited wide
+     source with LCMapStringW, and converts the result with
+     WideCharToMultiByte. The HLE preserves the stack allocation, cleanup
+     marker, callback arguments and shared SEH return. Regression checks
+     cover the temporary buffer, both imports, success and failure exits.
 
 331. **sub_0041B44B — exception cleanup success leaf.** Executes
      PUSH 1 / POP EAX / RET, returning one while preserving the incoming
      flags and all other registers. It now has readable HLE and exact
      register, flag and stack tests.
 
-332. **sub_0041B44F — alternate cleanup-loop entry.** Shares the callback
-     loop and handler locals established by the preceding SEH routine.
-     It remains lifted as a split control-flow entry.
+332. **sub_0041B44F — alternate cleanup failure entry.** Restores the
+     saved temporary ESP, clears EDI and EBX, loads the inherited ESI local,
+     and follows the equal-register branch to B415. The HLE marks cleanup
+     complete, returns zero, and restores the shared SEH frame. Tests cover
+     the marker, zero flags, FS chain, saved registers and caller stack.
 
-333. **sub_0041B45D — exception cleanup callback loop.** Repeats the
-     record callback while updating the active unwind state and follows
-     the parent's shared exit. It remains lifted.
+333. **sub_0041B45D — shared wide-map and output conversion path.**
+     Compares the inherited wide destination with EDI, calls LCMapStringW
+     with the parent frame's source and count, then calls
+     WideCharToMultiByte with the optional output buffer and capacity. The
+     HLE covers the equality fast-fail, import failure and success returns.
 
-334. **sub_0041B48A — callback-argument continuation.** Builds the
-     secondary cleanup callback's argument block and joins the shared
-     completion path. It remains lifted.
+334. **sub_0041B48A — final conversion call continuation.** Consumes the
+     four output/default arguments already placed on the guest stack and
+     invokes WideCharToMultiByte with the inherited code page, flags,
+     temporary wide buffer and count. The HLE preserves the native argument
+     order and shares the success/failure SEH epilogue.
 
-335. **sub_0041B4A4 — exception cleanup common return.** Selects the
-     callback result and enters the common frame-restoring epilogue.
-     It remains lifted as a shared continuation.
+335. **sub_0041B4A4 — exception cleanup common success return.** Moves
+     the inherited ESI result to EAX and enters the B417 frame epilogue.
+     The HLE preserves the incoming lazy flags and restores FS:[0], saved
+     registers, caller EBP and ESP. Direct checks cover the result and
+     complete frame restoration.
 
 336. **sub_0041B4AB — bounded string-length helper.** Reads at most the
      supplied count and returns the first NUL offset, or the count when
