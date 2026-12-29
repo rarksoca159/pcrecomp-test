@@ -10549,7 +10549,7 @@ static void test_crt_locale_character_conversion(void)
           g_eax == UINT32_C(0xA1C2) &&
           call_count == 1U &&
           calls[0][0] == UINT32_C(0x0041B287) &&
-          calls[0][3] == 2U);
+          calls[0][5] == 2U);
     check("0x419B0B stores DBCS input high byte first and terminates it",
           MEM8(STACK_VA + 4U) == 0x81U &&
           MEM8(STACK_VA + 5U) == 0x41U &&
