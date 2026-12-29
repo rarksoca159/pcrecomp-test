@@ -9625,6 +9625,12 @@ void sub_0041AE0F(void)
         _flag_b = 0U;
         _cf = 0U;
         _flag_k = FK_TEST;
+    } else {
+        /* Both loops finish with CMP EAX,ESI (256 == 256). */
+        _flag_a = 0x100U;
+        _flag_b = 0x100U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
     }
 
     g_eax = result;
