@@ -1019,12 +1019,14 @@ constant-success callback behavior, and cdecl stack balance.
 
 ## Next CRT exception cleanup and floating-point translation helpers: sub_00416F4C–sub_004170E3
 
-161. **sub_00416F4C — SEH-protected CRT cleanup dispatcher.** Installs an
-     FS:[0] registration frame, invokes the optional cleanup callback stored
-     at 0x00918858, and then enters the shared CRT cleanup tail. The tail
-     calls sub_004197DD with mode 0x0A, sub_0041BF79 with mode 0x16, and
-     sub_00415895 with argument 3 before returning zero. It remains lifted
-     because the callback and cleanup sequence share the active SEH frame.
+161. **sub_00416F4C — SEH-protected CRT cleanup dispatcher.** Installs the
+     FS:[0] registration record with handler 0x004196CC and scope table
+     0x0041D578, invokes the optional cleanup callback stored at 0x00918858
+     with try level 1, then marks the scope complete (-1) and enters the CRT
+     error-reporting tail (category 10, errno 22, termination code 3). It now
+     has readable HLE for the normal callback/reporting path. The portable
+     host still does not implement guest SEH unwinding, so exceptions raised
+     by the callback are not dispatched through this registration frame.
 
 162. **sub_00416F89 — constant-success CRT callback.** Returns one without
      reading arguments or changing guest state. This is now readable HLE;
@@ -1925,8 +1927,9 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      records to the existing SEH-protected cleanup dispatcher, and otherwise
      validates and invokes the registered user filter stored at 0x009189B8.
      It now has readable HLE for filter validation and callback dispatch.
-     The nested cleanup dispatcher at 0x00416F4C remains instruction-lifted
-     because it owns the active FS:[0] frame.
+     Its nested 0x00416F4C path now uses readable HLE for the normal callback
+     and CRT error-reporting path; guest exception unwinding remains
+     unsupported by the portable host.
 
 300. **sub_0041AA75 — install the C++ exception filter.** Calls
      SetUnhandledExceptionFilter through IAT slot 0x0041D048 with
@@ -2105,10 +2108,11 @@ sub_0041AB74, sub_0041AB8B, sub_0041AB8E, sub_0041AB9F, sub_0041ABD0,
 sub_0041AD69, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
 sub_0041AFB0, sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B,
 sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397.
-The runtime callback teardown routine and nested SEH cleanup dispatcher
-retain their generated bodies because they depend on runtime-provided
-callbacks and the live FS:[0] chain. The latest helper suite passed 1,091
-tests with zero failures, and GitHub Actions completed all 36 workflow steps.
+The runtime callback teardown routine retains its generated body because
+it depends on runtime-provided callbacks. The 0x00416F4C dispatcher now has
+readable HLE for its normal callback and CRT error-reporting path, preserving
+its guest FS:[0] registration record while those operations run. Full guest
+SEH unwinding remains unsupported by the portable host.
 
 ## CRT string, locale and state-helper tests
 
@@ -2937,7 +2941,9 @@ The next 15 manifest entries were checked against the Library `SpinWin.exe` disa
 - **773 — `sub_0041AB9F`:** existing readable byte/locale character-class predicate, with primary table, fallback table, miss, and disabled-fallback tests.
 - **774–775 — `sub_0041ABD0` / `sub_0041AD69`:** now have readable HLE for locale/codepage initialization and OEM/ANSI/default codepage selection.
 
-Thirteen HLEs are now covered in this window: `sub_0041A9EC`, `sub_0041AA0A`, `sub_0041AA2F`, `sub_0041AA75`, `sub_0041AA86`, `sub_0041AA93`, `sub_0041AAAF`, `sub_0041AACB`, `sub_0041AB74`, `sub_0041AB8B`, `sub_0041AB8E`, `sub_0041ABD0`, and `sub_0041AD69`. Together with the existing `sub_0041AAF0` and `sub_0041AB9F`, all fifteen entries in this range now have readable HLE replacements. The nested 0x416F4C SEH dispatcher remains generated instruction code.
+Thirteen HLEs are now covered in this window: `sub_0041A9EC`, `sub_0041AA0A`, `sub_0041AA2F`, `sub_0041AA75`, `sub_0041AA86`, `sub_0041AA93`, `sub_0041AAAF`, `sub_0041AACB`, `sub_0041AB74`, `sub_0041AB8B`, `sub_0041AB8E`, `sub_0041ABD0`, and `sub_0041AD69`. Together with the existing `sub_0041AAF0` and `sub_0041AB9F`, all fifteen entries in this range now have readable HLE replacements. The 0x416F4C dispatcher now has readable HLE for normal callback execution
+and CRT error reporting. The portable host still does not dispatch guest
+exceptions through the FS:[0] registration chain.
 
 The focused tests verify shared-frame restoration, preserved registers and flags, filter IAT target/argument and registration storage, both pointer-and-length validators, the single-pointer code validator, exception-report callback ordering, and the character-class wrapper's arguments and stack-add flags. The full runtime-helper HLE suite passed **684 tests with zero failures**; the complete CI workflow passed **36/36 steps**.
 
