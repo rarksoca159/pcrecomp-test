@@ -1864,9 +1864,8 @@ sub_00419F95, sub_00419FD0, sub_00419FE0, sub_0041A0C0, sub_0041A137,
 sub_0041A19B, sub_0041A251, sub_0041A25A, sub_0041A29E, sub_0041A2C4,
 sub_0041A369, sub_0041A37D, sub_0041A3F0, sub_0041A460, sub_0041A4D5,
 sub_0041A53C, sub_0041A5D1, sub_0041A648, sub_0041A6C2, sub_0041A6FF,
-sub_0041A756 and sub_0041A7B2. The remaining four entries stay in generated
-instruction form because they are shared continuations or retain stateful
-string-loop and callback behavior.
+sub_0041A756 and sub_0041A7B2. All entries in the 746–760 manifest window
+now have readable HLE replacements.
 
 ## CRT string and allocator page-helper tests
 
@@ -1923,9 +1922,11 @@ The focused tests cover buffer allocation success and fallback, descriptor field
 
 299. **sub_0041AA2F — C++ exception filter.** Recognizes the Microsoft C++
      exception record signature and version marker, routes recognized
-     records to the C++ cleanup handler, and otherwise consults the
-     registered user filter stored at 0x009189B8. It remains lifted because
-     it dispatches indirect exception callbacks.
+     records to the existing SEH-protected cleanup dispatcher, and otherwise
+     validates and invokes the registered user filter stored at 0x009189B8.
+     It now has readable HLE for filter validation and callback dispatch.
+     The nested cleanup dispatcher at 0x00416F4C remains instruction-lifted
+     because it owns the active FS:[0] frame.
 
 300. **sub_0041AA75 — install the C++ exception filter.** Calls
      SetUnhandledExceptionFilter through IAT slot 0x0041D048 with
@@ -1977,16 +1978,17 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      HLE and tests for byte-table matches, locale fallback, misses and
      disabled fallback.
 
-310. **sub_0041ABD0 — CRT exception/unwind coordinator.** Sets up the
-     runtime exception state, runs the registered callback and walks
-     cleanup records, invoking indirect callbacks for resources that need
-     release. It remains lifted because callback-driven traversal modifies
-     shared exception state.
+310. **sub_0041ABD0 — CRT locale/codepage initializer.** Resolves the
+     requested codepage through sub_0041AD69, checks the eight precomputed
+     0x30-byte codepage records, and falls back to GetCPInfo for unlisted
+     values. It builds lead-byte classification flags, updates the codepage
+     and locale globals, and invokes the existing locale case-map builder.
+     This now has readable HLE and focused selector, CPINFO, and fallback tests.
 
-311. **sub_0041AD69 — CRT exception disposition dispatcher.** Resets the
-     disposition flag and tail-dispatches the registered handler selected
-     by status values -2 and -3, or returns the saved runtime handler for
-     status -4. It remains lifted due to its indirect tail calls.
+311. **sub_0041AD69 — CRT codepage selector.** Resolves selector -2 through
+     GetOEMCP, -3 through GetACP, and -4 through the cached default-codepage
+     global. Explicit codepage values pass through unchanged. This now has
+     readable HLE and selector/global/import tests.
 
 312. **sub_0041ADB3 — CRT internal error-code mapper.** Maps input codes
      0x3A4, 0x3A8, 0x3B5 and 0x3B6 to 0x411, 0x804, 0x412 and 0x404,
@@ -2919,16 +2921,16 @@ The next 15 manifest entries were checked against the Library `SpinWin.exe` disa
 
 - **761 — `sub_0041A9EC`:** shared CRT failure continuation. It now has readable HLE that sets EAX to `0xFFFFFFFF`, publishes the original OR flags, restores EDI/ESI/EBX and the parent EBP frame, then returns.
 - **762 — `sub_0041AA0A`:** shared CRT register/frame epilogue. It now has readable HLE for the exact saved-register and `LEAVE; RET` behavior while preserving EAX and incoming flags.
-- **763 — `sub_0041AA2F`:** C++ exception filter. It remains instruction-lifted because it recognizes MSVC exception records and dispatches to the registered user filter/exception-cleanup path.
+- **763 — `sub_0041AA2F`:** now has readable HLE for MSVC exception-signature recognition, registered-filter validation, callback dispatch, register preservation, and RET 4 stack cleanup. The nested SEH cleanup dispatcher remains instruction-lifted.
 - **764–765 — `sub_0041AA75` / `sub_0041AA86`:** now have readable HLE for installing and removing the unhandled-exception filter through the relocated `SetUnhandledExceptionFilter` IAT slot at `0x0041D048`. The install path stores the returned previous filter at `0x009189B8`.
 - **766–768 — `sub_0041AA93`, `sub_0041AAAF`, and `sub_0041AACB`:** now have readable HLE wrappers for `IsBadReadPtr`, `IsBadWritePtr`, and `IsBadCodePtr`, respectively. Each preserves the original arguments and converts the API's bad-pointer result into the executable's valid-pointer boolean.
 - **769 — `sub_0041AAF0`:** existing readable unsigned-byte `strcmp` HLE; its equality, mismatch, prefix, high-byte and invalid-range tests remain in place.
 - **770–771 — `sub_0041AB74` / `sub_0041AB8B`:** now have readable HLE for the ordered CRT error-report calls (category `0x0A`, runtime error `0x16`, follow-up callback value `3`) and the zero-return continuation.
 - **772 — `sub_0041AB8E`:** now has readable HLE for the fixed character-class wrapper, forwarding byte mask `4` and no locale-word fallback to `sub_0041AB9F`.
 - **773 — `sub_0041AB9F`:** existing readable byte/locale character-class predicate, with primary table, fallback table, miss, and disabled-fallback tests.
-- **774–775 — `sub_0041ABD0` / `sub_0041AD69`:** remain instruction-lifted. The former walks exception cleanup records and indirect handlers; the latter selects and tail-dispatches registered exception disposition handlers through the runtime callback table.
+- **774–775 — `sub_0041ABD0` / `sub_0041AD69`:** now have readable HLE for locale/codepage initialization and OEM/ANSI/default codepage selection.
 
-Ten new HLEs were added in this window: `sub_0041A9EC`, `sub_0041AA0A`, `sub_0041AA75`, `sub_0041AA86`, `sub_0041AA93`, `sub_0041AAAF`, `sub_0041AACB`, `sub_0041AB74`, `sub_0041AB8B`, and `sub_0041AB8E`. Together with the existing `sub_0041AAF0` and `sub_0041AB9F`, twelve of the fifteen entries have readable HLE replacements. The three exception-filter/state-machine entries remain generated instruction code.
+Thirteen HLEs are now covered in this window: `sub_0041A9EC`, `sub_0041AA0A`, `sub_0041AA2F`, `sub_0041AA75`, `sub_0041AA86`, `sub_0041AA93`, `sub_0041AAAF`, `sub_0041AACB`, `sub_0041AB74`, `sub_0041AB8B`, `sub_0041AB8E`, `sub_0041ABD0`, and `sub_0041AD69`. Together with the existing `sub_0041AAF0` and `sub_0041AB9F`, all fifteen entries in this range now have readable HLE replacements. The nested 0x416F4C SEH dispatcher remains generated instruction code.
 
 The focused tests verify shared-frame restoration, preserved registers and flags, filter IAT target/argument and registration storage, both pointer-and-length validators, the single-pointer code validator, exception-report callback ordering, and the character-class wrapper's arguments and stack-add flags. The full runtime-helper HLE suite passed **684 tests with zero failures**; the complete CI workflow passed **36/36 steps**.
 
