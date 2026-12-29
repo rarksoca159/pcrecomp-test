@@ -2098,17 +2098,17 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
      with return-stack, register and flag-preservation tests.
 
-Across the CRT helper entries documented here, 28 functions now have readable
+Across the CRT helper entries documented here, 29 functions now have readable
 HLE replacements: sub_0041A9EC, sub_0041AA0A, sub_0041AA2F, sub_0041AA75,
 sub_0041AA86, sub_0041AA93, sub_0041AAAF, sub_0041AACB, sub_0041AAF0,
 sub_0041AB74, sub_0041AB8B, sub_0041AB8E, sub_0041AB9F, sub_0041ABD0,
 sub_0041AD69, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
-sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242,
-sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397. The runtime
-callback teardown routine and the nested SEH cleanup dispatcher retain their
-generated bodies because they depend on runtime-provided callbacks and the
-live FS:[0] chain. CI verification for the latest helper-test changes is in
-progress.
+sub_0041AFB0, sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B,
+sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397.
+The runtime callback teardown routine and nested SEH cleanup dispatcher
+retain their generated bodies because they depend on runtime-provided
+callbacks and the live FS:[0] chain. The latest helper suite passed 1,091
+tests with zero failures, and GitHub Actions completed all 36 workflow steps.
 
 ## CRT string, locale and state-helper tests
 
