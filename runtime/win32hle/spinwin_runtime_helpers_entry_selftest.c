@@ -23,6 +23,9 @@ void sub_00416FDF(void);
 void sub_00416ED2(void);
 void sub_00416FF8(void);
 void sub_0041704B(void);
+void sub_0041758B(void);
+void sub_004175AD(void);
+void sub_00417742(void);
 void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
@@ -576,6 +579,8 @@ static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
 static double mock_float_exception_output = -9.5;
 static uint32_t mock_matherr_result = UINT32_C(0xAABBCCDD);
+static uint32_t mock_matherr_dispatch_result;
+static uint32_t mock_x87_constant_result;
 static double mock_matherr_output = 123.5;
 static uint32_t mock_buffer_descriptor;
 static uint32_t mock_buffer_release_result;
@@ -871,6 +876,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
                    sizeof mock_float_exception_output);
         return 0U;
     }
+    if (target == UINT32_C(0x0041765B) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041765B, args[0]);
+    if (target == UINT32_C(0x0041AB8B) && nargs == 1 && args != NULL)
+        return mock_matherr_dispatch_result;
+    if (target == UINT32_C(0x00417843) && nargs == 1 && args != NULL)
+        return mock_x87_constant_result;
     if (target == UINT32_C(0x00417680) && nargs == 1 && args != NULL)
         return test_invoke_guest1(sub_00417680, args[0]);
     if (target == UINT32_C(0x00417635) && nargs == 1 && args != NULL)
@@ -5212,6 +5223,9 @@ static void test_crt_runtime_selector_dispatcher(void);
 
 static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_operation_error_wrapper(void);
+static void test_crt_matherr_callback_bridge(void);
+static void test_crt_float_exception_epilogue(void);
+static void test_crt_frexp_converter(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_stream_epilogues(void);
 
@@ -5868,6 +5882,9 @@ int main(void)
     test_crt_exception_success_callback();
     test_crt_float_error_report_wrapper();
     test_crt_float_operation_error_wrapper();
+    test_crt_matherr_callback_bridge();
+    test_crt_float_exception_epilogue();
+    test_crt_frexp_converter();
     test_crt_float_formatter_epilogues();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
@@ -7850,6 +7867,294 @@ static void test_crt_float_error_report_wrapper(void)
     memcpy(g_st, saved_st, sizeof saved_st);
     memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
 }
+
+
+static void test_crt_matherr_callback_bridge(void)
+{
+    const uint32_t table = UINT32_C(0x00424D68);
+    const uint32_t error_code = UINT32_C(0x00918800);
+    const uint32_t old_error_code = MEM32(error_code);
+    const uint16_t old_control = g_fpu_cw;
+    const uint32_t old_eax = g_eax, old_ecx = g_ecx, old_esi = g_esi;
+    const uint32_t old_esp = g_esp, old_ebp = g_ebp;
+    const int old_fp_top = g_fp_top;
+    const uint32_t old_dispatch_result = mock_matherr_dispatch_result;
+    const uint32_t key = UINT32_C(0x51000022);
+    const uint32_t category = 2U;
+    const uint32_t caller_ebp = UINT32_C(0x0092A100);
+    const uint32_t frame = STACK_VA - 4U;
+    const uint32_t control_mask = UINT32_C(0x0C00);
+    const double operand_a = -9.25;
+    const double operand_b = 42.5;
+    uint32_t old_table[54];
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+    for (uint32_t i = 0U; i < 54U; ++i)
+        old_table[i] = MEM32(table + i * 4U);
+
+    for (uint32_t i = 0U; i < 27U; ++i) {
+        write_u32(table + i * 8U, UINT32_C(0x60000000) + i);
+        write_u32(table + i * 8U + 4U, 0U);
+    }
+    write_u32(table + 3U * 8U, key);
+    write_u32(table + 3U * 8U + 4U, UINT32_C(0x62000003));
+
+    prepare_stack();
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x00401234));
+    write_u32(frame + 8U, category);
+    write_u32(frame + 0x0CU, key);
+    memcpy(guest_ptr(frame + 0x10U), &operand_a, sizeof operand_a);
+    memcpy(guest_ptr(frame + 0x18U), &operand_b, sizeof operand_b);
+    memcpy(guest_ptr(frame + 0x20U), &operand_a, sizeof operand_a);
+    write_u32(frame + 0x28U, control_mask);
+    g_esp = STACK_VA;
+    g_ebp = UINT32_C(0xDEADBEEF);
+    g_esi = UINT32_C(0xA1B2C3D4);
+    g_fpu_cw = UINT16_C(0x037F);
+    g_fp_top = 0;
+    memset(g_st, 0, sizeof g_st);
+    memset(g_st_i64, 0, sizeof g_st_i64);
+    mock_matherr_dispatch_result = 0U;
+    write_u32(error_code, UINT32_C(0xDEADBEEF));
+    reset_calls();
+
+    sub_004175AD();
+
+    check("CRT 175AD finds the category handler and constructs the matherr record",
+          call_count == 4U &&
+          calls[0][0] == UINT32_C(0x0041765B) &&
+          calls[0][2] == key &&
+          calls[2][0] == UINT32_C(0x0041AB8B) &&
+          calls[2][2] == frame - 0x20U &&
+          MEM32(frame - 0x20U) == category &&
+          MEM32(frame - 0x18U) == MEM32(frame + 0x10U) &&
+          MEM32(frame - 0x14U) == MEM32(frame + 0x14U) &&
+          MEM32(frame - 0x10U) == MEM32(frame + 0x18U) &&
+          MEM32(frame - 0x0CU) == MEM32(frame + 0x1CU) &&
+          MEM32(frame - 0x08U) == MEM32(frame + 0x20U) &&
+          MEM32(frame - 0x04U) == MEM32(frame + 0x24U));
+    check("CRT 175AD updates the control word and publishes the mapped errno",
+          calls[1][0] == UINT32_C(0x00417820) &&
+          calls[1][1] == 2U &&
+          calls[1][2] == UINT32_C(0xFFFF) &&
+          calls[1][3] == control_mask &&
+          calls[3][0] == UINT32_C(0x00417635) &&
+          calls[3][2] == category &&
+          g_fpu_cw == UINT16_C(0x0F7F) &&
+          MEM32(error_code) == UINT32_C(0x22));
+    check("CRT 175AD returns the original result double in ST(0)",
+          g_fp_top == 1 && g_st[0] == operand_a);
+    check("CRT 175AD restores ESI, EBP, and the caller return stack",
+          g_esi == UINT32_C(0xA1B2C3D4) &&
+          g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+
+    /* A missing handler bypasses the local-record dispatch call. */
+    write_u32(frame + 0x0CU, UINT32_C(0x7F000000));
+    write_u32(error_code, UINT32_C(0xDEADBEEF));
+    g_esp = STACK_VA;
+    g_ebp = UINT32_C(0xDEADBEEF);
+    g_fp_top = 0;
+    memset(g_st, 0, sizeof g_st);
+    g_fpu_cw = UINT16_C(0x037F);
+    reset_calls();
+    sub_004175AD();
+    check("CRT 175AD missing-handler path skips the matherr dispatcher",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x0041765B) &&
+          calls[1][0] == UINT32_C(0x00417820) &&
+          calls[2][0] == UINT32_C(0x00417635) &&
+          g_eax == category &&
+          MEM32(error_code) == UINT32_C(0x22));
+    check("CRT 175AD missing-handler path returns the supplied double",
+          g_fp_top == 1 && g_st[0] == operand_a &&
+          g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+
+    for (uint32_t i = 0U; i < 54U; ++i)
+        MEM32(table + i * 4U) = old_table[i];
+    MEM32(error_code) = old_error_code;
+    g_fpu_cw = old_control;
+    g_eax = old_eax; g_ecx = old_ecx; g_esi = old_esi;
+    g_esp = old_esp; g_ebp = old_ebp;
+    g_fp_top = old_fp_top;
+    mock_matherr_dispatch_result = old_dispatch_result;
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+    reset_calls();
+}
+
+static void test_crt_float_exception_epilogue(void)
+{
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_edi = g_edi;
+    const uint32_t old_esp = g_esp, old_ebp = g_ebp;
+    const uint32_t old_constant_result = mock_x87_constant_result;
+    const uint32_t frame = STACK_VA - 0x100U;
+    const uint32_t caller_ebp = UINT32_C(0x0092B100);
+    const uint32_t saved_edi = UINT32_C(0x11112222);
+    const uint32_t saved_ebx = UINT32_C(0x33334444);
+
+    prepare_stack();
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x00405678));
+    write_u32(frame + 8U, UINT32_C(0x10));
+    write_u32(frame + 0x10U, UINT32_C(0x20));
+    write_u32(frame - 0x14U, saved_edi);
+    write_u32(frame - 0x10U, saved_ebx);
+    g_ebp = frame;
+    g_esp = frame - 0x14U;
+    g_edi = UINT32_C(0x10);
+    g_ebx = 0U;
+    mock_x87_constant_result = UINT32_C(0x12345678);
+    reset_calls();
+
+    sub_0041758B();
+
+    check("CRT 1758B invokes the pending x87 constant side effect and clears its result bit",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00417843) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x20) &&
+          g_eax == 1U);
+    check("CRT 1758B restores saved EDI/EBX and leaves the parent frame",
+          g_edi == saved_edi && g_ebx == saved_ebx &&
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+
+    write_u32(frame + 8U, 0U);
+    write_u32(frame + 0x10U, 0x20U);
+    write_u32(frame - 0x14U, saved_edi);
+    write_u32(frame - 0x10U, saved_ebx);
+    g_ebp = frame;
+    g_esp = frame - 0x14U;
+    g_edi = 2U;
+    g_ebx = 0U;
+    reset_calls();
+    sub_0041758B();
+    check("CRT 1758B skips an unrequested constant and returns a nonzero accumulator",
+          call_count == 0U && g_eax == 0U &&
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+
+    mock_x87_constant_result = old_constant_result;
+    g_eax = old_eax; g_ebx = old_ebx; g_edi = old_edi;
+    g_esp = old_esp; g_ebp = old_ebp;
+    reset_calls();
+}
+
+static void test_crt_frexp_converter(void)
+{
+    const uint32_t old_eax = g_eax, old_esi = g_esi;
+    const uint32_t old_esp = g_esp, old_ebp = g_ebp;
+    const int old_fp_top = g_fp_top;
+    const uint32_t frame = STACK_VA - 4U;
+    const uint32_t caller_ebp = UINT32_C(0x0092C100);
+    const uint32_t output = STACK_VA + 0x200U;
+    const struct {
+        double value;
+        int exponent;
+        double fraction;
+    } cases[] = {
+        {0.0, 0, 0.0},
+        {1.0, 1, 0.5},
+        {-13.25, 4, -0.828125},
+        {3.0, 2, 0.75}
+    };
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+
+    for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+        prepare_stack();
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x00406789));
+        memcpy(guest_ptr(frame + 8U), &cases[i].value, sizeof(double));
+        write_u32(frame + 0x10U, output);
+        write_u32(output, UINT32_C(0xDEADBEEF));
+        g_esp = STACK_VA;
+        g_ebp = UINT32_C(0xDEADC0DE);
+        g_esi = UINT32_C(0xAABBCCDD);
+        g_fp_top = 0;
+        memset(g_st, 0, sizeof g_st);
+        memset(g_st_i64, 0, sizeof g_st_i64);
+        reset_calls();
+
+        sub_00417742();
+
+        check("CRT 17742 converts the input to a normalized frexp significand",
+              g_fp_top == 1 && g_st[0] == cases[i].fraction);
+        check("CRT 17742 stores the exact binary exponent through its output pointer",
+              MEM32(output) == (uint32_t)cases[i].exponent &&
+              g_eax == output);
+        check("CRT 17742 enters the shared epilogue and restores its caller frame",
+              g_esi == UINT32_C(0xAABBCCDD) &&
+              g_ebp == caller_ebp && g_esp == STACK_VA + 4U &&
+              call_count == 0U);
+    }
+
+    /* Smallest positive subnormal exercises the denormal normalization path. */
+    {
+        const uint64_t smallest_subnormal_bits = 1U;
+        double input, expected;
+        int expected_exponent = 0;
+        memcpy(&input, &smallest_subnormal_bits, sizeof input);
+        expected = frexp(input, &expected_exponent);
+
+        prepare_stack();
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x00406789));
+        memcpy(guest_ptr(frame + 8U), &input, sizeof input);
+        write_u32(frame + 0x10U, output);
+        g_esp = STACK_VA;
+        g_ebp = 0U;
+        g_esi = 0U;
+        g_fp_top = 0;
+        sub_00417742();
+        check("CRT 17742 normalizes the smallest subnormal double",
+              g_fp_top == 1 && g_st[0] == expected &&
+              (int32_t)MEM32(output) == expected_exponent);
+    }
+
+    /* The all-ones exponent is normalized into the same packed significand. */
+    {
+        const uint64_t special_bits[] = {
+            UINT64_C(0x7FF0000000000000),
+            UINT64_C(0xFFF8000000001234)
+        };
+        for (unsigned int i = 0U; i < 2U; ++i) {
+            const uint64_t expected_bits =
+                (special_bits[i] & UINT64_C(0x800FFFFFFFFFFFFF)) |
+                (UINT64_C(0x3FE) << 52U);
+            double input, expected;
+            memcpy(&input, &special_bits[i], sizeof input);
+            memcpy(&expected, &expected_bits, sizeof expected);
+            prepare_stack();
+            write_u32(frame, caller_ebp);
+            write_u32(frame + 4U, UINT32_C(0x00406789));
+            memcpy(guest_ptr(frame + 8U), &input, sizeof input);
+            write_u32(frame + 0x10U, output);
+            g_esp = STACK_VA;
+            g_ebp = 0U;
+            g_esi = 0U;
+            g_fp_top = 0;
+            sub_00417742();
+            check("CRT 17742 normalizes infinity/NaN significand and returns exponent 1025",
+                  g_fp_top == 1 &&
+                  MEM32(output) == UINT32_C(1025) &&
+                  memcmp(&g_st[0], &expected, sizeof expected) == 0);
+        }
+    }
+
+    g_eax = old_eax; g_esi = old_esi;
+    g_esp = old_esp; g_ebp = old_ebp;
+    g_fp_top = old_fp_top;
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+    reset_calls();
+}
+
 
 static void test_crt_float_exception_helpers(void)
 {
