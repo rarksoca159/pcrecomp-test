@@ -1882,7 +1882,7 @@ growth; A5D1's special-page update callbacks; A648's live-page release; and
 A6FF's two registration callbacks and error-detail propagation.
 
 
-## CRT string, locale, error-map, and exception helpers: sub_0041A7B2–sub_0041B397
+## CRT file opening, strings, locale, error-map, and exception helpers: sub_0041A756–sub_0041B397
 
 ### CRT allocator and error-code helpers — manifest entries 746–760
 
@@ -1890,31 +1890,31 @@ The next 15 manifest entries were checked against the Library `SpinWin.exe`:
 
 - **746 — `sub_0041A25A`:** now has readable HLE for its 0x1000-byte buffer request, descriptor initialization, allocation-success flags, inline-buffer fallback, counter and cursor updates.
 - **747 — `sub_0041A29E`:** existing readable page-flag query; its 32-entry region lookup remains covered by boundary and invalid-table tests.
-- **748 — `sub_0041A2C4`:** region-table allocation and initialization; remains instruction-lifted because allocation retry and global-table replacement are coupled.
+- **748 — `sub_0041A2C4`:** now has readable HLE for region-table allocation, default/minimum capacity normalization, retry, failure reporting and initial metadata sentinels.
 - **749 — `sub_0041A369`:** now has readable HLE for the shared allocator cleanup call and conditional dispatch to `0x0041BDDB`.
 - **750 — `sub_0041A37D`:** locale-aware UTF-16 character to ANSI conversion; now has readable HLE for direct-byte and WideCharToMultiByte paths, with tests for the exact API arguments, used-default-character pointer, success and failure.
 - **751–752 — `sub_0041A3F0` / `sub_0041A460`:** unsigned 64-bit quotient and remainder HLEs. Both cover 64/32 and full-width 64/64 operands, EDX:EAX results, saved-register preservation and ret 16 cleanup. The HLEs return zero on divide-by-zero; they do not synthesize the native x86 #DE exception.
 - **753 — `sub_0041A4D5`:** now has readable HLE for the exact 45-record error translation table, including the original range fallbacks and result/register behavior.
 - **754–756 — `sub_0041A53C`, `sub_0041A5D1`, and `sub_0041A648`:** allocator region growth, page-record update and release; remain instruction-lifted because they allocate or mutate shared page state and may invoke indirect callbacks.
 - **757 — `sub_0041A6C2`:** existing readable page-backing lookup, with valid/invalid record and error-state tests.
-- **758 — `sub_0041A6FF`:** page allocation/registration dispatcher; remains instruction-lifted because callback results and rollback state are interdependent.
-- **759–760 — `sub_0041A756` / `sub_0041A7B2`:** extended-precision conversion and its failure continuation; remain instruction-lifted because they share a floating-point conversion frame.
+- **758 — `sub_0041A6FF`:** now has readable HLE for primary page activation, fallback callback handling, and error-detail propagation.
+- **759–760 — `sub_0041A756` / `sub_0041A7B2`:** now have readable HLE for the CRT `_sopen` descriptor opener and its invalid-argument continuation. A756 maps access/share/disposition flags to `CreateFileA`, allocates and registers a descriptor, classifies character devices and pipes, and handles text-mode Ctrl-Z EOF markers. A7B2 sets `errno=0x16` and preserves the incoming error context before unwinding the inherited frame. Tests cover argument translation, invalid flags, descriptor exhaustion, Win32 failures, device metadata, Ctrl-Z trimming, saved registers and stack restoration.
 
 Three additional HLEs are now covered in this window: `sub_0041A37D`, `sub_0041A3F0`, and `sub_0041A460`. Together with the five already reconstructed helpers in this 15-entry range, eight entries have readable HLE replacements and seven remain instruction-lifted.
 
 The focused tests cover buffer allocation success and fallback, descriptor fields and counter changes, cleanup dispatch with and without the global flag, and error-map hits plus both fallback ranges and the default category. The mapping tests seed the exact 45 key/category pairs from the Library executable, including the duplicate key whose first occurrence wins.
 
-296. **sub_0041A7B2 — extended-float conversion error continuation.**
+296. **sub_0041A7B2 — `_sopen` invalid-argument continuation.**
      Stores internal error category 0x16 and saved error context, then
      joins the shared failure epilogue. It remains lifted because it uses
      the preceding routine's saved EBX/EBP frame.
 
-297. **sub_0041A9EC — extended-float failure continuation.** Sets EAX to
+297. **sub_0041A9EC — shared CRT failure continuation.** Sets EAX to
      -1, reproduces the original OR/test flag state, restores the saved
      caller registers and returns through the shared frame. It now has
      readable HLE with exact register, stack and flag tests.
 
-298. **sub_0041AA0A — extended-float shared epilogue.** Restores EDI, ESI,
+298. **sub_0041AA0A — shared CRT register/frame epilogue.** Restores EDI, ESI,
      EBX and EBP, then returns while preserving EAX and flags. It now has
      readable HLE and shared-frame restoration tests.
 
@@ -2092,13 +2092,11 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      with return-stack, register and flag-preservation tests.
 
 Across manifest entries 761–790 (documentation entries 297–326), 25
-functions now have readable HLE replacements: sub_0041A9EC,
+functions have readable HLE replacements: sub_0041A9EC,
 sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
 sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
-sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
-lifted because they depend on the live FS:[0] chain, shared SEH frames,
-exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 1021 passed and zero failed tests.
+sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-lifted because they depend on the live FS:[0] chain, shared SEH frames, exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 1021 passed and zero failed tests.
 
 ## CRT string, locale and state-helper tests
 
