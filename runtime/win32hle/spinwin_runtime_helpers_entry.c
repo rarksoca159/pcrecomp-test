@@ -9195,17 +9195,18 @@ void sub_0041B040(void)
 
 
 
-/* Guest-heap buffers are used only on the CRT's wide-locale path. */
-static uint32_t spinwin_locale_buffer_alloc(uint32_t bytes)
+/* Reproduce the native stack-probe allocations within the guest stack. */
+static uint32_t spinwin_locale_stack_alloc(uint32_t *stack_top,
+                                           uint32_t bytes)
 {
-    void *buffer = hle_alloc(bytes);
-    return buffer != NULL ? hle_va(buffer) : 0U;
-}
-
-static void spinwin_locale_buffer_free(uint32_t address)
-{
-    if (address != 0U)
-        hle_free(hle_ptr(address));
+    if (stack_top == NULL || bytes == 0U || *stack_top < bytes)
+        return 0U;
+    const uint32_t address = *stack_top - bytes;
+    if (!stack_range(address, bytes))
+        return 0U;
+    *stack_top = address;
+    g_esp = address;
+    return address;
 }
 
 /*
@@ -9232,6 +9233,7 @@ void sub_0041B287(void)
     uint32_t codepage = 0U, wide_mode = 0U, state = 0U, result = 0U;
     uint32_t wide_source = 0U, wide_destination = 0U;
     uint32_t wide_source_count = 0U, mapped_count = 0U, mapped_result = 0U;
+    uint32_t frame_ebp = 0U, temp_stack_top = 0U;
     uint32_t mb_flags = 1U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     int valid = 0, failed = 0;
@@ -9239,7 +9241,13 @@ void sub_0041B287(void)
     RECOMP_ENTER(UINT32_C(0x0041B287));
     mach_enter();
 
-    if (stack_range(entry_esp, 0x24U)) {
+    if (entry_esp >= 0x3CU &&
+        stack_range(entry_esp, 0x24U) &&
+        stack_range(entry_esp - 0x3CU, 0x38U)) {
+        frame_ebp = entry_esp - 4U;
+        temp_stack_top = frame_ebp - 0x38U;
+        g_ebp = frame_ebp;
+        g_esp = temp_stack_top;
         locale = MEM32(entry_esp + 4U);
         map_flags = MEM32(entry_esp + 8U);
         source = MEM32(entry_esp + 0x0CU);
@@ -9329,8 +9337,8 @@ void sub_0041B287(void)
                 if (buffer_bytes > UINT32_MAX) {
                     failed = 1;
                 } else {
-                    wide_source = spinwin_locale_buffer_alloc(
-                        (uint32_t)buffer_bytes);
+                    wide_source = spinwin_locale_stack_alloc(
+                        &temp_stack_top, (uint32_t)buffer_bytes);
                     if (wide_source == 0U)
                         failed = 1;
                 }
@@ -9382,8 +9390,8 @@ void sub_0041B287(void)
                 if (buffer_bytes > UINT32_MAX) {
                     failed = 1;
                 } else {
-                    wide_destination = spinwin_locale_buffer_alloc(
-                        (uint32_t)buffer_bytes);
+                    wide_destination = spinwin_locale_stack_alloc(
+                        &temp_stack_top, (uint32_t)buffer_bytes);
                     if (wide_destination == 0U)
                         failed = 1;
                 }
@@ -9420,8 +9428,8 @@ void sub_0041B287(void)
         failed = 1;
     }
 
-    spinwin_locale_buffer_free(wide_destination);
-    spinwin_locale_buffer_free(wide_source);
+    /* The native shared epilogue discards both probed stack buffers at once. */
+    g_esp = temp_stack_top;
 
     if (failed) {
         result = 0U;
