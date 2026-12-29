@@ -514,8 +514,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             hle_vm_accessible(args[3], 0x200U)) {
             for (uint32_t i = 0U; i < 256U; ++i)
                 MEM16(args[3] + i * 2U) = mock_locale_ctype_table[i];
+            return mock_locale_ctype_result;
         }
-        return mock_locale_ctype_result;
+        if (mock_locale_convert_result != 0U &&
+            hle_vm_accessible(args[3], 2U))
+            MEM16(args[3]) = mock_locale_convert_output;
+        return mock_locale_convert_result;
     }
     if (target == UINT32_C(0x0041B287) && nargs == 8 && args != NULL &&
         args[3] == 0x100U && args[5] == 0x100U) {
@@ -584,11 +588,6 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         if (value >= (uint32_t)'A' && value <= (uint32_t)'Z')
             value += (uint32_t)('a' - 'A');
         return value;
-    }
-    if (target == UINT32_C(0x0041B13E) && nargs == 7 && args != NULL) {
-        if (mock_locale_convert_result != 0U)
-            MEM16(args[3]) = mock_locale_convert_output;
-        return mock_locale_convert_result;
     }
     if (target == UINT32_C(0x00415A97)) return mock_string_convert_result;
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
