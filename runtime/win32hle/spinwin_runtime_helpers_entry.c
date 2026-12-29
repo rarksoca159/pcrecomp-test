@@ -11006,6 +11006,7 @@ void sub_0041BDDB(void)
                         stack_range(resource, 0x10U) &&
                         (MEM8(resource + 0x0CU) & UINT8_C(0x83)) != 0U) {
                         const uint32_t args[1] = {resource};
+                        g_eax = resource;
                         g_eax = hle_call_guest(
                             SPINWIN_RESOURCE_SWEEP_CLEANUP, 1, args);
                         RECOMP_FLAGS_IN();
@@ -11034,10 +11035,13 @@ void sub_0041BDDB(void)
                          */
                         if (resource == 0U || stack_range(resource, 1U)) {
                             const uint32_t args[1] = {resource};
-                            g_eax = hle_call_guest(
+                            g_eax = table;
+                            (void)hle_call_guest(
                                 SPINWIN_RESOURCE_SWEEP_RELEASE, 1, args);
                             RECOMP_FLAGS_IN();
                         }
+                        /* MOV EAX,[global table] follows the native call. */
+                        g_eax = table;
                         g_ecx = resource;
                         MEM32(slot) = 0U;
                     }
