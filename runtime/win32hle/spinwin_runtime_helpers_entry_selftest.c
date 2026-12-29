@@ -11155,9 +11155,9 @@ static void test_crt_buffered_stream_character_reader(void)
     MEM32(stream + 0x0CU) = UINT32_C(0x181);
     MEM32(stream + 0x10U) = 7U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
+    reset_calls();
     mock_sopen_read_result = 3U;
     mock_sopen_read_byte = (uint8_t)'Q';
-    reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
     g_esi = UINT32_C(0x13579BDF);
@@ -11184,8 +11184,8 @@ static void test_crt_buffered_stream_character_reader(void)
     MEM32(stream + 0x10U) = 7U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
     MEM32(stream + 4U) = 99U;
-    mock_sopen_read_result = 0U;
     reset_calls();
+    mock_sopen_read_result = 0U;
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
     sub_00417899();
@@ -11196,8 +11196,8 @@ static void test_crt_buffered_stream_character_reader(void)
 
     MEM32(stream + 0x0CU) = UINT32_C(0x181);
     MEM32(stream + 4U) = 99U;
-    mock_sopen_read_result = UINT32_MAX;
     reset_calls();
+    mock_sopen_read_result = UINT32_MAX;
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
     sub_00417899();
@@ -11223,9 +11223,9 @@ static void test_crt_buffered_stream_character_reader(void)
     MEM32(stream + 0x0CU) = UINT32_C(0x81);
     MEM32(stream + 0x10U) = 9U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
+    reset_calls();
     mock_sopen_read_result = 1U;
     mock_sopen_read_byte = (uint8_t)'I';
-    reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
     sub_00417899();
@@ -11244,9 +11244,9 @@ static void test_crt_buffered_stream_character_reader(void)
     MEM32(stream + 0x0CU) = UINT32_C(0x101);
     MEM32(stream + 0x10U) = 3U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
+    reset_calls();
     mock_sopen_read_result = 1U;
     mock_sopen_read_byte = (uint8_t)'D';
-    reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
     sub_00417899();
@@ -11260,9 +11260,9 @@ static void test_crt_buffered_stream_character_reader(void)
     MEM32(stream + 0x0CU) = UINT32_C(0x189);
     MEM32(stream + 0x10U) = 7U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
+    reset_calls();
     mock_sopen_read_result = 1U;
     mock_sopen_read_byte = (uint8_t)'G';
-    reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
     sub_00417899();
