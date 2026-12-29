@@ -1085,20 +1085,21 @@ constant-success callback behavior, and cdecl stack balance.
      present on the guest stack.
 
 173. **sub_00416FF8 — CRT floating-point math-error bridge.** Checks the
-     global mode at 0x004255F0. In the default branch it packages the
-     incoming code and floating-point values for sub_004175AD; in the
-     alternate branch it publishes error code 0x21 at 0x00918800 and calls
-     sub_00417820. It remains lifted because it handles x87 values and
-     depends on the CRT math-error mode.
+     global mode at 0x004255F0. With reporting disabled it forwards the
+     original operation and double arguments to sub_004175AD; with reporting
+     enabled it publishes error code 0x21, updates the x87 control word, and
+     leaves the input double in ST(0). This is now readable HLE with tests for
+     both branches, exact callback arguments, control-word updates, and x87
+     return state.
 
-174. **sub_0041704B — floating-point operation/error wrapper.** Reserves a
-     0x58-byte local context, calls sub_00417396 to prepare the operation
-     result and status, and invokes sub_004170E3 when the helper reports the
-     exceptional path. It then finalizes the result through sub_00417680
-     and dispatches either the normal math-error callback at sub_004175AD
-     or the error-reporting path through sub_00417635 and sub_00417820.
-     It remains lifted because the result, x87 temporaries, and exception
-     context span several shared helpers.
+174. **sub_0041704B — floating-point operation/error wrapper.** Reserves its
+     0x58-byte local context, calls sub_00417396 to prepare the result, and
+     invokes sub_004170E3 when the translator requests exception handling.
+     It maps the operation flags through sub_00417680, then chooses the
+     registered matherr callback or the error-reporting/control-word path.
+     This is now readable HLE; regression tests cover both branches, argument
+     pointers and ordering, error-code publication, x87 control-word updates,
+     ST(0), and caller-frame restoration.
 
 175. **sub_004170E3 — x87/Win32 floating-point exception translator.**
      Initializes the exception record fields, maps the supplied x87 status
@@ -1116,13 +1117,18 @@ verify its stack restoration, try-state transitions, nested registration link,
 and portable terminal-shim behavior. The host still does not implement the
 guest SEH unwinder or exception-dispatch selection.
 
-## CRT cleanup callback and exception tests
+## CRT cleanup callback, exception, and math-error tests
 
 Regression tests cover both full cleanup dispatchers and each secondary
 continuation. They verify callback order, the parent-to-child FS:[0] chain,
 saved ESP, scope-state transitions, and restoration of the original FS head
 when the host terminal shim returns. These tests do not imply that guest
 exceptions can currently be raised and unwound end-to-end on the portable host.
+
+The math-error wrapper tests cover sub_00416FF8 and sub_0041704B, including
+both reporting modes, operation/exception translation routing, exact matherr
+arguments, the CRT error-code global, x87 control-word updates, ST(0), and
+caller stack/frame restoration.
 
 
 ## Next CRT math-error and floating-point environment helpers: sub_00417396–sub_00417843
