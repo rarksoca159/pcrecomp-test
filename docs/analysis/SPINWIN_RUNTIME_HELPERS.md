@@ -1065,22 +1065,24 @@ constant-success callback behavior, and cdecl stack balance.
      the return value, no nested calls, and cdecl stack balance.
 
 169. **sub_00416FE3 — secondary callback unwind continuation.** Restores
-     ESP from EBP-0x18 and rejoins the secondary dispatcher's cleanup path.
-     It remains lifted because it requires the parent SEH frame.
+     ESP from EBP-0x18, clears the callback try-state, marks the scope complete,
+     and enters the common cleanup tail. The HLE operates on the active parent
+     frame rather than treating this address as an ordinary callable routine.
 
 170. **sub_00416FE6 — callback-return state continuation.** Clears the
      local callback/unwind marker after the indirect callback returns, then
-     proceeds to the common cleanup transfer. It remains lifted as a
-     parent-frame continuation.
+     proceeds to the common cleanup transfer. The HLE preserves the parent
+     EBP frame and its linked FS:[0] registration.
 
 171. **sub_00416FEA — secondary cleanup-state continuation.** Marks the
-     unwind state complete and calls sub_00416FF3, which branches to the
-     inlined 0x00416F4C cleanup block inside sub_00416FA2. It remains lifted
-     because its frame state is shared with the secondary dispatcher.
+     unwind state complete and calls sub_00416FF3. The HLE sends that call
+     through the common tail entry, then restores the prior FS:[0] head when
+     the portable terminal shim returns.
 
-172. **sub_00416FF3 — common-dispatch transfer.** Branches directly into
-     the inlined 0x00416F4C cleanup block in sub_00416FA2 without creating
-     an independent frame. It remains lifted as a frame-dependent target.
+172. **sub_00416FF3 — common-dispatch transfer.** Tail-jumps directly into
+     sub_00416F4C without creating an independent frame. Its HLE calls the
+     readable common cleanup implementation using the return address already
+     present on the guest stack.
 
 173. **sub_00416FF8 — CRT floating-point math-error bridge.** Checks the
      global mode at 0x004255F0. In the default branch it packages the
@@ -1105,17 +1107,22 @@ constant-success callback behavior, and cdecl stack balance.
      the bit mapping and context update form a large stateful translation
      routine.
 
-For this batch, two functions now have readable HLE replacements:
-sub_00416F89 and sub_00416FDF. The other thirteen remain instruction-lifted,
-including the two SEH cleanup dispatchers and their parent-frame continuations,
-the CRT math-error bridge, and the x87 exception translator.
+The CRT SEH cluster now has readable HLE replacements for the shared cleanup
+dispatcher (sub_00416F4C), the secondary dispatcher (sub_00416FA2), the
+constant-success callback (sub_00416FDF), and the four secondary continuation
+entries (sub_00416FE3, sub_00416FE6, sub_00416FEA, and sub_00416FF3). The
+continuations are frame-dependent: tests construct the parent SEH frame and
+verify its stack restoration, try-state transitions, nested registration link,
+and portable terminal-shim behavior. The host still does not implement the
+guest SEH unwinder or exception-dispatch selection.
 
 ## CRT cleanup callback and exception tests
 
-The new tests extend the constant-success callback coverage to both new HLE
-entries, checking their constant return values, absence of unexpected guest
-callbacks, and exact cdecl return-stack movement. The remaining exception and
-floating-point paths stay under the original instruction-lifted execution.
+Regression tests cover both full cleanup dispatchers and each secondary
+continuation. They verify callback order, the parent-to-child FS:[0] chain,
+saved ESP, scope-state transitions, and restoration of the original FS head
+when the host terminal shim returns. These tests do not imply that guest
+exceptions can currently be raised and unwound end-to-end on the portable host.
 
 
 ## Next CRT math-error and floating-point environment helpers: sub_00417396–sub_00417843
