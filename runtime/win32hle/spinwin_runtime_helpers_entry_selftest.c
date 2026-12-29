@@ -105,6 +105,7 @@ void sub_0041B555(void);
 void sub_0041B583(void);
 void sub_0041C0F0(void);
 void sub_0041BE33(void);
+void sub_0041BF79(void);
 void sub_0041C0A6(void);
 void sub_0041C3BB(void);
 void sub_0041C450(void);
@@ -3467,6 +3468,7 @@ static void test_crt_decimal_record_formatter(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 static void test_crt_runtime_resource_table_sweep(void);
 static void test_crt_paged_resource_backing_manager(void);
+static void test_crt_runtime_selector_dispatcher(void);
 
 static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_formatter_epilogues(void);
@@ -3936,6 +3938,7 @@ int main(void)
     test_crt_bounded_string_and_stream_helpers();
     test_crt_runtime_resource_table_sweep();
     test_crt_paged_resource_backing_manager();
+    test_crt_runtime_selector_dispatcher();
     test_crt_exception_runtime_helpers();
     test_crt_exception_context_helpers();
     test_crt_runtime_arithmetic_helpers();
@@ -10221,6 +10224,206 @@ static void test_crt_paged_resource_backing_manager(void)
     write_u32(PAGE_MANAGER_REQUEST, old_manager_request);
     write_u32(PAGE_SET_END_OF_FILE_SLOT, old_set_end_slot);
     write_u32(PAGE_GET_LAST_ERROR_SLOT, old_get_error_slot);
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_ecx = saved_ecx;
+}
+
+
+/* sub_0041BF79: selector-to-callback mapping and transient runtime state. */
+static void test_crt_runtime_selector_dispatcher(void)
+{
+    const uint32_t table = UINT32_C(0x00424E90);
+    const uint32_t table_count_va = UINT32_C(0x00424F10);
+    const uint32_t range_first_va = UINT32_C(0x00424F08);
+    const uint32_t range_count_va = UINT32_C(0x00424F0C);
+    const uint32_t runtime_value_va = UINT32_C(0x00424F14);
+    const uint32_t shared_state_va = UINT32_C(0x0091886C);
+    const uint32_t global_slots[4] = {
+        UINT32_C(0x009189F8),
+        UINT32_C(0x00918A04),
+        UINT32_C(0x009189FC),
+        UINT32_C(0x00918A00)
+    };
+    const uint32_t selectors[4] = {2U, 15U, 21U, 22U};
+    const uint32_t callback_targets[4] = {
+        UINT32_C(0x00406020), UINT32_C(0x00406030),
+        UINT32_C(0x00406040), UINT32_C(0x00406050)
+    };
+    uint8_t saved_table[10U * 12U];
+    uint32_t saved_global_slots[4];
+    const uint32_t saved_count = MEM32(table_count_va);
+    const uint32_t saved_first = MEM32(range_first_va);
+    const uint32_t saved_range_count = MEM32(range_count_va);
+    const uint32_t saved_runtime_value = MEM32(runtime_value_va);
+    const uint32_t saved_shared_state = MEM32(shared_state_va);
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+
+    memcpy(saved_table, guest_ptr(table), sizeof saved_table);
+    for (unsigned int i = 0U; i < 4U; ++i)
+        saved_global_slots[i] = MEM32(global_slots[i]);
+
+    write_u32(table_count_va, 10U);
+    write_u32(range_first_va, 3U);
+    write_u32(range_count_va, 7U);
+
+    /* The table keys mirror the PE's 11, 4, 4, then seven 8 records. */
+    memset(guest_ptr(table), 0, sizeof saved_table);
+    write_u32(table + 4U, 11U);
+    write_u32(table + 12U + 4U, 4U);
+    write_u32(table + 24U + 4U, 4U);
+    for (uint32_t i = 3U; i < 10U; ++i)
+        write_u32(table + i * 12U + 4U, 8U);
+
+    /* A callback slot containing 1 is a native no-op sentinel. */
+    write_u32(global_slots[0], 1U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 2U);
+    sub_0041BF79();
+    check("runtime selector dispatcher treats callback value one as an early success",
+          g_eax == 0U && call_count == 0U &&
+          MEM32(global_slots[0]) == 1U &&
+          g_esp == STACK_VA + 4U);
+
+    /* Fixed global selectors clear their own slot and pass the selector. */
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        write_u32(global_slots[i], callback_targets[i]);
+        reset_calls();
+        prepare_stack();
+        g_ebx = UINT32_C(0x11223344);
+        g_esi = UINT32_C(0x55667788);
+        g_edi = UINT32_C(0x99AABBCC);
+        g_ebp = UINT32_C(0xDDEEFF00);
+        write_u32(STACK_VA + 4U, selectors[i]);
+        sub_0041BF79();
+        check("runtime selector dispatcher maps a fixed state slot to its callback",
+              g_eax == 0U && call_count == 1U &&
+              calls[0][0] == callback_targets[i] &&
+              calls[0][1] == 1U &&
+              calls[0][2] == selectors[i] &&
+              MEM32(global_slots[i]) == 0U);
+        check("fixed runtime selector preserves the unrelated shared-state word",
+              MEM32(shared_state_va) == saved_shared_state &&
+              g_ebx == UINT32_C(0x11223344) &&
+              g_esi == UINT32_C(0x55667788) &&
+              g_edi == UINT32_C(0x99AABBCC) &&
+              g_ebp == UINT32_C(0xDDEEFF00) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* Selector 4 resolves its callback slot in the matching runtime record. */
+    {
+        const uint32_t callback_slot = table + 12U + 8U;
+        const uint32_t callback = UINT32_C(0x00406100);
+        const uint32_t state_value = UINT32_C(0xA1B2C3D4);
+        write_u32(callback_slot, callback);
+        write_u32(shared_state_va, state_value);
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 4U);
+        sub_0041BF79();
+        check("runtime selector four uses its keyed record callback",
+              g_eax == 0U && call_count == 1U &&
+              calls[0][0] == callback &&
+              calls[0][1] == 1U && calls[0][2] == 4U &&
+              MEM32(callback_slot) == 0U);
+        check("runtime selector four restores the shared-state word",
+              MEM32(shared_state_va) == state_value);
+    }
+
+    /* Selector 11 is a separate keyed callback with the same state guard. */
+    {
+        const uint32_t callback_slot = table + 8U;
+        const uint32_t callback = UINT32_C(0x00406110);
+        const uint32_t state_value = UINT32_C(0xB2C3D4E5);
+        write_u32(callback_slot, callback);
+        write_u32(shared_state_va, state_value);
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 11U);
+        sub_0041BF79();
+        check("runtime selector eleven resolves and clears the key-eleven callback",
+              g_eax == 0U && call_count == 1U &&
+              calls[0][0] == callback &&
+              calls[0][1] == 1U && calls[0][2] == 11U &&
+              MEM32(callback_slot) == 0U);
+        check("runtime selector eleven restores the shared-state word",
+              MEM32(shared_state_va) == state_value);
+    }
+
+    /* Selector eight drains all seven callback slots and uses the pair (8, 0x8c). */
+    {
+        const uint32_t callback = UINT32_C(0x00406120);
+        const uint32_t state_value = UINT32_C(0xC3D4E5F6);
+        const uint32_t runtime_value = UINT32_C(0x12345678);
+        write_u32(shared_state_va, state_value);
+        write_u32(runtime_value_va, runtime_value);
+        for (uint32_t i = 3U; i < 10U; ++i)
+            write_u32(table + i * 12U + 8U,
+                      callback + (i - 3U) * 4U);
+        reset_calls();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 8U);
+        sub_0041BF79();
+        check("runtime selector eight passes the special callback argument pair",
+              g_eax == 0U && call_count == 1U &&
+              calls[0][0] == callback &&
+              calls[0][1] == 2U &&
+              calls[0][2] == 8U &&
+              calls[0][3] == 0x8CU);
+        check("runtime selector eight drains all seven keyed callback slots",
+              MEM32(table + 3U * 12U + 8U) == 0U &&
+              MEM32(table + 4U * 12U + 8U) == 0U &&
+              MEM32(table + 5U * 12U + 8U) == 0U &&
+              MEM32(table + 6U * 12U + 8U) == 0U &&
+              MEM32(table + 7U * 12U + 8U) == 0U &&
+              MEM32(table + 8U * 12U + 8U) == 0U &&
+              MEM32(table + 9U * 12U + 8U) == 0U);
+        check("runtime selector eight restores both temporary global values",
+              MEM32(shared_state_va) == state_value &&
+              MEM32(runtime_value_va) == runtime_value);
+    }
+
+    /* A null callback takes the original stream-error reporting path. */
+    write_u32(global_slots[0], 0U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 2U);
+    sub_0041BF79();
+    check("runtime selector null callback reports selector three and returns failure safely",
+          g_eax == UINT32_MAX && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004158A6) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == 3U &&
+          calls[0][3] == 1U &&
+          calls[0][4] == 0U &&
+          MEM32(global_slots[0]) == 0U);
+
+    /* Unsupported selectors return -1 without touching callbacks or globals. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 3U);
+    sub_0041BF79();
+    check("runtime selector dispatcher rejects unsupported selectors",
+          g_eax == UINT32_MAX && call_count == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    /* Restore executable data and test fixture registers. */
+    memcpy(guest_ptr(table), saved_table, sizeof saved_table);
+    write_u32(table_count_va, saved_count);
+    write_u32(range_first_va, saved_first);
+    write_u32(range_count_va, saved_range_count);
+    write_u32(runtime_value_va, saved_runtime_value);
+    write_u32(shared_state_va, saved_shared_state);
+    for (unsigned int i = 0U; i < 4U; ++i)
+        write_u32(global_slots[i], saved_global_slots[i]);
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
