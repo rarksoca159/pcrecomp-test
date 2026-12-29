@@ -8701,6 +8701,7 @@ static void test_crt_seh_vtable_continuations(void)
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
+    mock_callback_alloc_result = old_alloc_result;
 }
 
 
@@ -13165,6 +13166,17 @@ static void test_crt_allocator_region_and_page_management_entries(void)
           MEM8(new_region + 5U) == 0x0AU &&
           MEM32(new_region + 31U * 8U) == UINT32_MAX &&
           MEM8(new_region + 31U * 8U + 5U) == 0x0AU);
+    {
+        int all_records_initialized = 1;
+        for (uint32_t i = 0U; i < 32U; ++i) {
+            const uint32_t record = new_region + i * 8U;
+            if (MEM32(record) != UINT32_MAX ||
+                MEM8(record + 4U) != 0U || MEM8(record + 5U) != 0x0AU)
+                all_records_initialized = 0;
+        }
+        check("CRT A53C initializes all 32 records in the new region",
+              all_records_initialized);
+    }
     reset_calls();
     for (uint32_t i = 0U; i < 64U; ++i)
         MEM32(UINT32_C(0x00919C60) + i * 4U) = 0U;

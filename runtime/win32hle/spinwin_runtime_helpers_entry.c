@@ -8822,7 +8822,7 @@ void sub_0041A53C(void)
     const uint32_t entry_esp = g_esp;
     const uint32_t saved_ebx = g_ebx, saved_esi = g_esi, saved_edi = g_edi;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
-    uint32_t result = UINT32_MAX, last_region = 0U;
+    uint32_t result = UINT32_MAX, last_slot = UINT32_C(0x00919C60), last_end = 0U;
 
     RECOMP_ENTER(UINT32_C(0x0041A53C));
     mach_enter();
@@ -8830,7 +8830,7 @@ void sub_0041A53C(void)
         const uint32_t slot = UINT32_C(0x00919C60) + region_index * 4U;
         if (!stack_range(slot, 4U)) break;
         const uint32_t region = MEM32(slot);
-        last_region = region;
+        last_slot = slot;
         _flag_a = region; _flag_b = region; _cf = 0U; _flag_k = FK_TEST;
         if (region == 0U) {
             const uint32_t bytes = UINT32_C(0x100);
@@ -8849,13 +8849,17 @@ void sub_0041A53C(void)
                     MEM8(record + 5U) = 0x0AU;
                 }
                 result = region_index * UINT32_C(0x20);
-                last_region = allocated;
+                last_end = allocated + UINT32_C(0x100);
             }
             break;
         }
         const uint64_t end = (uint64_t)region + UINT32_C(0x100);
+        last_end = (uint32_t)end;
         if (end > UINT32_MAX || end <= region ||
-            !stack_range(region, UINT32_C(0x100))) continue;
+            !stack_range(region, UINT32_C(0x100))) {
+            last_slot = slot + 4U;
+            continue;
+        }
         for (uint32_t i = 0U; i < 32U; ++i) {
             const uint32_t record = region + i * 8U;
             const uint32_t flags = MEM8(record + 4U);
@@ -8869,10 +8873,12 @@ void sub_0041A53C(void)
                 goto allocator_region_done;
             }
         }
+        last_slot = slot + 4U;
     }
 allocator_region_done:
     g_eax = result;
-    g_ecx = last_region;
+    g_ecx = last_slot;
+    g_edx = last_end;
     g_ebx = saved_ebx; g_esi = saved_esi; g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
@@ -8898,6 +8904,8 @@ void sub_0041A5D1(void)
         if (page_index < page_count) {
             const uint32_t record = spinwin_allocator_page_record(page_index);
             if (record != 0U && MEM32(record) == UINT32_MAX) {
+                g_ecx = MEM32(UINT32_C(0x00919C60) +
+                              (page_index >> 5U) * 4U);
                 if (MEM32(UINT32_C(0x00424D14)) == 1U && page_index < 3U) {
                     const uint32_t args[2] = {
                         (uint32_t)(-10 - (int32_t)page_index), value
@@ -8938,6 +8946,7 @@ void sub_0041A648(void)
     if (stack_range(entry_esp, 8U)) {
         const uint32_t page_index = MEM32(entry_esp + 4U);
         const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        g_ecx = page_index;
         _flag_a = page_index; _flag_b = page_count;
         _cf = (uint32_t)(page_index < page_count); _flag_k = FK_CMP;
         if (page_index < page_count) {
@@ -8988,13 +8997,13 @@ void sub_0041A6FF(void)
     if (stack_range(entry_esp, 8U)) {
         const uint32_t page_index = MEM32(entry_esp + 4U);
         const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        g_ecx = page_index;
         _flag_a = page_index; _flag_b = page_count;
         _cf = (uint32_t)(page_index < page_count); _flag_k = FK_CMP;
         if (page_index < page_count) {
             const uint32_t record = spinwin_allocator_page_record(page_index);
             if (record != 0U && (MEM8(record + 4U) & 1U) != 0U) {
                 const uint32_t backing = MEM32(record);
-                g_ecx = record;
                 const uint32_t activated = spinwin_allocator_iat_call(
                     UINT32_C(0x0041D054), 1, &backing);
                 RECOMP_FLAGS_IN();

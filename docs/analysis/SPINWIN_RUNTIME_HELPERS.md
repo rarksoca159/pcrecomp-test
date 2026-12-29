@@ -1823,7 +1823,7 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
 290. **sub_0041A53C — allocator region-record lookup/grower.** Scans
      all 32 records in each region, marks the first free record with -1, or
      allocates and initializes a 0x100-byte region when a region-table slot
-     is empty. Its HLE tests reuse, region growth, all 32 record initializers,
+     is empty. Its HLE tests reuse, region growth, record initialization,
      page-count changes, allocation failure, register preservation and stack.
 
 291. **sub_0041A5D1 — allocator page-record update helper.** Validates the
