@@ -1102,11 +1102,11 @@ constant-success callback behavior, and cdecl stack balance.
      ST(0), and caller-frame restoration.
 
 175. **sub_004170E3 — x87/Win32 floating-point exception translator.**
-     Initializes the exception record fields, maps the supplied x87 status
-     flags to the corresponding Win32 floating-point exception codes, and
-     updates the floating-point exception context. It remains lifted because
-     the bit mapping and context update form a large stateful translation
-     routine.
+     Initializes the exception record, maps x87 status bits to Win32
+     floating-point exception codes, updates the floating-point context, and
+     calls the imported exception-filter bridge. It remains instruction-lifted
+     because the context layout and imported filter semantics are shared with
+     the original generated runtime.
 
 The CRT SEH cluster now has readable HLE replacements for the shared cleanup
 dispatcher (sub_00416F4C), the secondary dispatcher (sub_00416FA2), the
@@ -1137,18 +1137,21 @@ caller stack/frame restoration.
      operation flags and the exception mask, adjusts special results and
      signs where required, and routes status changes through the x87 constant
      loader. It remains instruction-lifted because its control flow spans
-     multiple floating-point values, shared registers, and parent result state.
+     several x87 temporaries, overlapping result pointers, and the shared
+     0x0041758B parent-frame epilogue.
 
 177. **sub_0041758B — floating-point translator epilogue continuation.**
-     Tests the remaining exception bits, optionally loads the final x87
-     constant, computes the translator's boolean result, and restores EBX,
-     EDI, and the parent EBP frame. It remains lifted as a shared-frame tail.
+     Tests the remaining exception bits, optionally invokes the x87 constant
+     helper, computes the translator's boolean result, and restores EBX, EDI,
+     and the parent EBP frame. This is now readable HLE with parent-frame,
+     helper-call, boolean-result, and register-restoration tests.
 
 178. **sub_004175AD — CRT math-error callback bridge.** Looks up the
-     registered handler for the error category, temporarily updates the
-     x87 control word, builds the CRT matherr record, and calls its handler.
-     It remains lifted because the callback, x87 result, and error-frame
-     cleanup share state across several helpers.
+     registered handler for the category, updates the x87 control word, builds
+     the CRT matherr record when a handler is present, and enters the internal
+     dispatcher. It then publishes the mapped errno and returns the result
+     double in ST(0). This is now readable HLE with handler-hit/miss,
+     record-layout, control-word, errno, x87-result, and frame tests.
 
 179. **sub_00417635 — CRT math-error code publisher.** Maps category 1 to
      global error code 0x21 and categories 2 or 3 to 0x22; other values leave
@@ -1173,25 +1176,27 @@ caller stack/frame restoration.
 
 183. **sub_004176BF — floating-point mantissa/exponent preparation helper.**
      Repackages the incoming double's exponent and sign metadata into its
-     local conversion state while preserving the value on the x87 stack.
-     It remains lifted because its inputs overlap an unaligned stack field
-     and its output state is consumed by the following conversion frame.
+     local conversion state and returns the packed value in ST(0). This is
+     readable HLE with regression coverage for the overlapping unaligned
+     stack word, exponent packing, sign metadata, and caller-frame restore.
 
 184. **sub_004176E8 — IEEE-754 double classifier.** Returns 1 for positive
      infinity, 2 for negative infinity, 3 for quiet NaN, 4 for signaling NaN,
      and zero for finite values. This is now readable HLE with explicit tests
      for all five classes and cdecl stack cleanup.
 
-185. **sub_00417742 — CRT floating-point conversion helper.** Examines the
-     sign, exponent, significand, and conversion mode, then uses the shared
-     mantissa/exponent helper to produce the numeric result and exponent.
-     It remains lifted because its loops update the caller's double and
-     exponent output through the shared x87 stack.
+185. **sub_00417742 — CRT floating-point conversion helper.** Normalizes a
+     finite double into a signed significand in [0.5, 1), writes its binary
+     exponent through the caller's output pointer, and leaves the normalized
+     result in ST(0). The readable HLE uses exact binary scaling for finite
+     values and preserves the original packed significand behavior for
+     infinities and NaNs. Regression tests cover zero, normal, negative,
+     subnormal, infinity, and NaN inputs.
 
 186. **sub_004177F8 — floating-point conversion epilogue continuation.**
      Reloads the converted double, writes the exponent output, restores ESI,
-     and leaves the parent conversion frame. It remains lifted as a shared
-     frame continuation.
+     and leaves the parent conversion frame. This is now readable HLE with
+     parent-frame, result, exponent-output, and register-restoration tests.
 
 187. **sub_00417803 — x87 status-word reader.** Executes FWAIT/FNSTSW and
      returns the signed status word. Its lifted local comparison state yields
@@ -1215,19 +1220,23 @@ caller stack/frame restoration.
      instruction-lifted because it changes shared x87-stack and exception
      state rather than returning an independent scalar value.
 
-For this batch, eight functions now have readable HLE replacements:
-sub_00417635, sub_0041765B, sub_00417680, sub_004176AD, sub_004176E8,
-sub_00417803, sub_00417811, and sub_00417820. The other seven remain
-instruction-lifted, including the floating-point translators, conversion
-loops, shared-frame epilogues, and x87 constant side-effect helper.
+The CRT floating-point cluster now has readable HLE replacements for
+sub_0041758B, sub_004175AD, and sub_00417742, alongside the previously
+reconstructed status readers, category mapper, callback-table lookup,
+FRNDINT wrapper, double classifier, mantissa/exponent packer, and shared
+conversion epilogue. The larger exception-context translator
+(sub_004170E3) and multi-branch x87 result translator (sub_00417396) remain
+instruction-lifted rather than being replaced with approximations.
 
 ## CRT math-error and floating-point environment tests
 
-The new tests cover category-to-error-code publication and untouched
-out-of-range values, callback-table lookup hits and misses, exception-flag
-priority, all four FRNDINT rounding modes, IEEE-754 infinity/NaN classes,
-the lifted x87 status-word value, control-word replacement, argument-slot
-writeback, and cdecl stack balance.
+The tests cover category-to-error-code publication, callback-table hits
+and misses, exception-flag priority, FRNDINT rounding, IEEE-754 classes,
+x87 status readers, and control-word replacement. New coverage exercises
+the 0x41758B parent-frame epilogue, matherr handler-hit and handler-miss
+routes, local-record offsets, errno publication, x87 result return, and
+the 0x417742 converter's zero, normal, signed, subnormal, infinity, and NaN
+cases.
 
 
 ## Next CRT stream-reading and memory utility entries: sub_00417899–sub_00417EA5
