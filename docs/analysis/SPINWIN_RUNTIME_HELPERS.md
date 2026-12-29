@@ -1054,9 +1054,9 @@ constant-success callback behavior, and cdecl stack balance.
 
 167. **sub_00416FA2 — secondary SEH-protected callback dispatcher.** Installs
      a second FS:[0] frame, conditionally invokes the callback at 0x00424D64,
-     and then routes through the shared exception/cleanup path at
-     0x00416F4C. It remains lifted because the callback, unwind labels, and
-     common cleanup share the active frame.
+     and then enters the overlapping 0x00416F4C cleanup block embedded in
+     its own generated body. It remains lifted because this inlined cleanup
+     path shares the secondary dispatcher's active frame.
 
 168. **sub_00416FDF — constant-success CRT exception callback.** Returns one
      without inspecting its inputs. This is now readable HLE; tests verify
@@ -1072,13 +1072,13 @@ constant-success callback behavior, and cdecl stack balance.
      parent-frame continuation.
 
 171. **sub_00416FEA — secondary cleanup-state continuation.** Marks the
-     unwind state complete and calls sub_00416FF3, which branches into the
-     common dispatcher at 0x00416F4C. It remains lifted because its frame
-     state is shared with sub_00416FA2.
+     unwind state complete and calls sub_00416FF3, which branches to the
+     inlined 0x00416F4C cleanup block inside sub_00416FA2. It remains lifted
+     because its frame state is shared with the secondary dispatcher.
 
 172. **sub_00416FF3 — common-dispatch transfer.** Branches directly into
-     the shared handler at 0x00416F4C without creating an independent
-     frame. It remains lifted as a frame-dependent control-flow target.
+     the inlined 0x00416F4C cleanup block in sub_00416FA2 without creating
+     an independent frame. It remains lifted as a frame-dependent target.
 
 173. **sub_00416FF8 — CRT floating-point math-error bridge.** Checks the
      global mode at 0x004255F0. In the default branch it packages the
