@@ -4614,6 +4614,7 @@ void sub_004176AD(void);
 void sub_004176E8(void);
 void sub_004176BF(void);
 void sub_004177F8(void);
+void sub_00417899(void);
 void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
@@ -7587,6 +7588,151 @@ static void spinwin_crt_restore_cleanup_frame(uint32_t entry_esp)
         g_ecx = restored_ecx;
         g_esp = entry_esp + 28U;
     }
+}
+
+
+/*
+ * sub_00417899: buffered CRT character reader.
+ *
+ * A FILE-like stream supplies its descriptor, buffer, cursor, count, flags,
+ * and buffer size. The lower-level text-mode reader remains the lifted
+ * sub_00417972; this entry owns stream initialization and the one-byte
+ * buffered return.
+ */
+void sub_00417899(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00417899));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t stream = MEM32(entry_esp + 4U);
+        if (stack_range(stream, 0x1CU)) {
+            uint32_t stream_flags = MEM32(stream + 0x0CU);
+
+            if ((stream_flags & UINT32_C(0x83)) != 0U &&
+                (stream_flags & UINT32_C(0x40)) == 0U) {
+                if ((stream_flags & UINT32_C(0x02)) != 0U) {
+                    MEM32(stream + 0x0CU) =
+                        stream_flags | UINT32_C(0x20);
+                } else {
+                    stream_flags |= UINT32_C(0x01);
+                    MEM32(stream + 0x0CU) = stream_flags;
+                    g_esi = stream;
+
+                    if ((stream_flags & UINT32_C(0x10C)) == 0U) {
+                        const uint32_t init_args[1] = {stream};
+                        (void)hle_call_guest(UINT32_C(0x0041A25A),
+                                             1, init_args);
+                        RECOMP_FLAGS_IN();
+                    } else {
+                        const uint32_t base = MEM32(stream + 0x08U);
+                        MEM32(stream) = base;
+                        g_ecx = base;
+                    }
+
+                    const uint32_t read_args[3] = {
+                        MEM32(stream + 0x10U),
+                        MEM32(stream + 0x08U),
+                        MEM32(stream + 0x18U)
+                    };
+                    result = hle_call_guest(UINT32_C(0x00417972),
+                                            3, read_args);
+                    RECOMP_FLAGS_IN();
+                    MEM32(stream + 0x04U) = result;
+
+                    if (result == 0U || result == UINT32_MAX) {
+                        const uint32_t error_flag =
+                            result == 0U ? UINT32_C(0x10)
+                                         : UINT32_C(0x20);
+                        MEM32(stream + 0x0CU) |= error_flag;
+                        MEM32(stream + 0x04U) = 0U;
+                        result = UINT32_MAX;
+                    } else {
+                        stream_flags = MEM32(stream + 0x0CU);
+                        if ((stream_flags & UINT32_C(0x82)) == 0U) {
+                            const uint32_t descriptor =
+                                MEM32(stream + 0x10U);
+                            uint32_t descriptor_record = 0U;
+
+                            if (descriptor == UINT32_MAX) {
+                                descriptor_record = UINT32_C(0x00424F18);
+                            } else if ((int32_t)descriptor >= 0) {
+                                const uint32_t page = descriptor >> 5U;
+                                const uint32_t table_slot =
+                                    UINT32_C(0x00919C60) + page * 4U;
+                                if (page < 64U &&
+                                    stack_range(table_slot, 4U)) {
+                                    const uint32_t records =
+                                        MEM32(table_slot);
+                                    const uint64_t record_address =
+                                        (uint64_t)records +
+                                        (uint64_t)(descriptor & 31U) * 8U;
+                                    if (records != 0U &&
+                                        record_address <= UINT32_MAX &&
+                                        stack_range((uint32_t)record_address,
+                                                    8U)) {
+                                        descriptor_record =
+                                            (uint32_t)record_address;
+                                    }
+                                }
+                            }
+
+                            if (descriptor_record != 0U &&
+                                stack_range(descriptor_record + 4U, 1U) &&
+                                (MEM8(descriptor_record + 4U) &
+                                 UINT8_C(0x82)) == UINT8_C(0x82)) {
+                                stream_flags |= UINT32_C(0x20);
+                                MEM32(stream + 0x0CU) = stream_flags;
+                            }
+                        }
+
+                        if (MEM32(stream + 0x18U) == UINT32_C(0x200) &&
+                            (stream_flags & UINT32_C(0x08)) != 0U &&
+                            (stream_flags & UINT32_C(0x400)) == 0U) {
+                            MEM32(stream + 0x18U) = UINT32_C(0x1000);
+                        }
+
+                        const uint32_t cursor = MEM32(stream);
+                        if (stack_range(cursor, 1U)) {
+                            const uint32_t remaining = result - 1U;
+                            const uint32_t next_cursor = cursor + 1U;
+                            result = MEM8(cursor);
+                            MEM32(stream + 0x04U) = remaining;
+                            MEM32(stream) = next_cursor;
+                            g_ecx = next_cursor;
+                            _flag_a = cursor;
+                            _flag_b = 1U;
+                            _cf = 0U;
+                            _flag_k = FK_ADD;
+                        } else {
+                            result = UINT32_MAX;
+                        }
+                        g_edx = stream_flags;
+                    }
+                }
+            }
+        }
+    }
+
+    g_esi = saved_esi;
+    g_eax = result;
+    if (result == UINT32_MAX) {
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
 }
 
 /*
