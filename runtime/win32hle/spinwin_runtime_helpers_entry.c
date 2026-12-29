@@ -9089,6 +9089,385 @@ static uint32_t spinwin_call_import_slot(uint32_t slot,
     return hle_call_guest(target, argument_count, arguments);
 }
 
+
+/* Set the errno and unwind the active _sopen frame through its shared tail. */
+static void spinwin_sopen_invalid_mode_exit(
+    uint32_t frame_esp, uint32_t frame_ebp, uint32_t error_context,
+    uint32_t *flag_a, uint32_t *flag_b,
+    uint32_t *flag_cf, uint32_t *flag_k)
+{
+    if (stack_range(UINT32_C(0x00918800), 8U)) {
+        MEM32(UINT32_C(0x00918800)) = UINT32_C(0x16);
+        MEM32(UINT32_C(0x00918804)) = error_context;
+    }
+
+    g_eax = UINT32_MAX;
+    *flag_a = UINT32_MAX;
+    *flag_b = UINT32_MAX;
+    *flag_cf = 0U;
+    *flag_k = FK_TEST;
+    spinwin_crt_restore_saved_frame(frame_esp, frame_ebp);
+}
+
+/*
+ * sub_0041A756: MSVCRT _sopen worker.
+ *
+ * Converts the CRT access/share/disposition flags to CreateFileA arguments,
+ * reserves a descriptor, records the returned handle and handles text-mode
+ * Ctrl-Z EOF markers. The stack frame is deliberately represented in guest
+ * memory because the A7B2/A9EC continuations unwind this inherited frame.
+ */
+void sub_0041A756(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebx = g_ebx;
+    const uint32_t caller_esi = g_esi;
+    const uint32_t caller_edi = g_edi;
+    const uint32_t caller_ebp = g_ebp;
+    uint32_t frame_ebp = 0U;
+    uint32_t frame_esp = 0U;
+    uint32_t result = UINT32_MAX;
+    uint32_t access = 0U;
+    uint32_t share = 0U;
+    uint32_t disposition = 0U;
+    uint32_t attributes = 0x80U;
+    uint32_t descriptor = UINT32_MAX;
+    uint32_t handle = UINT32_MAX;
+    uint32_t record = 0U;
+    uint32_t special_flags = 0U;
+    uint32_t local_flags = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int frame_ready = 0;
+    int frame_restored = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A756));
+    mach_enter();
+
+    if (entry_esp >= 0x2CU && stack_range(entry_esp, 20U)) {
+        frame_ebp = entry_esp - 4U;
+        frame_esp = frame_ebp - 0x28U;
+        if (stack_range(frame_esp, 0x30U) &&
+            stack_range(frame_ebp, 8U)) {
+            frame_ready = 1;
+        }
+    }
+
+    if (!frame_ready) {
+        g_eax = UINT32_MAX;
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        g_esp = entry_esp + 4U;
+        goto finish;
+    }
+
+    /* push EBP; push EBX/ESI/EDI; sub ESP,1Ch */
+    MEM32(frame_ebp) = caller_ebp;
+    MEM32(frame_ebp - 0x20U) = caller_ebx;
+    MEM32(frame_ebp - 0x24U) = caller_esi;
+    MEM32(frame_ebp - 0x28U) = caller_edi;
+    g_ebp = frame_ebp;
+    g_esp = frame_esp;
+    g_ebx = 0U;
+    g_esi = 3U;
+    g_edi = 0U;
+
+    {
+        const uint32_t filename = MEM32(entry_esp + 4U);
+        const uint32_t oflag = MEM32(entry_esp + 8U);
+        const uint32_t share_flag = MEM32(entry_esp + 12U);
+        const uint32_t permission = MEM32(entry_esp + 16U);
+        const uint32_t open_mode = oflag & 0x700U;
+        int invalid = 0;
+
+        /* SECURITY_ATTRIBUTES { sizeof, NULL, inherit-handle }. */
+        MEM32(frame_ebp - 0x1CU) = 12U;
+        MEM32(frame_ebp - 0x18U) = 0U;
+        MEM32(frame_ebp - 0x14U) =
+            (oflag & 0x80U) != 0U ? 0U : 1U;
+        if ((oflag & 0x80U) != 0U)
+            local_flags |= 0x10U;
+
+        /* _O_BINARY/_O_TEXT override the process default text mode. */
+        if ((oflag & 0x8000U) == 0U &&
+            (oflag & 0x4000U) == 0U &&
+            MEM32(UINT32_C(0x009189F4)) != 0x8000U) {
+            local_flags |= 0x80U;
+        }
+        MEM8(frame_ebp - 1U) = (uint8_t)local_flags;
+
+        switch (oflag & 3U) {
+        case 0U: access = UINT32_C(0x80000000); break;
+        case 1U: access = UINT32_C(0x40000000); break;
+        case 2U: access = UINT32_C(0xC0000000); break;
+        default: invalid = 1; break;
+        }
+
+        switch (share_flag) {
+        case 0x10U: share = 0U; break;
+        case 0x20U: share = 1U; break;
+        case 0x30U: share = 2U; break;
+        case 0x40U: share = 3U; break;
+        default: invalid = 1; break;
+        }
+
+        switch (open_mode) {
+        case 0x000U:
+        case 0x400U: disposition = 3U; break;
+        case 0x100U: disposition = 4U; break;
+        case 0x200U:
+        case 0x600U: disposition = 5U; break;
+        case 0x300U: disposition = 2U; break;
+        case 0x500U:
+        case 0x700U: disposition = 1U; break;
+        default: invalid = 1; break;
+        }
+
+        if (invalid) {
+            spinwin_sopen_invalid_mode_exit(
+                frame_esp, frame_ebp, g_ebx,
+                &_flag_a, &_flag_b, &_cf, &_flag_k);
+            frame_restored = 1;
+            goto finish;
+        }
+
+        MEM32(frame_ebp - 0x10U) = share;
+        MEM32(frame_ebp - 0x0CU) = access;
+        MEM32(frame_ebp - 0x08U) = disposition;
+
+        if ((oflag & 0x100U) != 0U) {
+            const uint32_t umask = stack_range(
+                UINT32_C(0x00918808), 4U)
+                ? MEM32(UINT32_C(0x00918808)) : 0U;
+            if (((permission & ~umask) & 0x80U) == 0U)
+                attributes = 1U;
+        }
+        if ((oflag & 0x40U) != 0U) {
+            attributes |= UINT32_C(0x04000000);
+            MEM8(frame_ebp - 0x0AU) |= 1U;
+        }
+        if ((oflag & 0x1000U) != 0U)
+            attributes |= 0x100U;
+        if ((oflag & 0x20U) != 0U)
+            attributes |= UINT32_C(0x08000000);
+        else if ((oflag & 0x10U) != 0U)
+            attributes |= UINT32_C(0x10000000);
+
+        g_ecx = oflag;
+        g_esi = attributes;
+
+        descriptor = hle_call_guest(UINT32_C(0x0041A53C), 0, NULL);
+        RECOMP_FLAGS_IN();
+        g_ebx = descriptor;
+        g_edi = UINT32_MAX;
+        _flag_a = descriptor;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+
+        if (descriptor == UINT32_MAX) {
+            if (stack_range(UINT32_C(0x00918804), 4U))
+                MEM32(UINT32_C(0x00918804)) = 0U;
+            if (stack_range(UINT32_C(0x00918800), 4U))
+                MEM32(UINT32_C(0x00918800)) = 0x18U;
+            g_eax = UINT32_MAX;
+            frame_restored = 0;
+            goto finish;
+        }
+
+        {
+            const uint32_t security_attributes = frame_ebp - 0x1CU;
+            const uint32_t create_args[7] = {
+                filename, access, share, security_attributes,
+                disposition, attributes, 0U
+            };
+            handle = spinwin_call_import_slot(
+                UINT32_C(0x0041D050), 7, create_args);
+            RECOMP_FLAGS_IN();
+            g_esi = handle;
+        }
+
+        if (handle == UINT32_MAX) {
+            const uint32_t os_error = spinwin_call_import_slot(
+                UINT32_C(0x0041D0A8), 0, NULL);
+            RECOMP_FLAGS_IN();
+            (void)hle_call_guest(UINT32_C(0x0041A4D5), 1, &os_error);
+            RECOMP_FLAGS_IN();
+            g_eax = UINT32_MAX;
+            goto finish;
+        }
+
+        {
+            const uint32_t file_type = spinwin_call_import_slot(
+                UINT32_C(0x0041D05C), 1, &handle);
+            RECOMP_FLAGS_IN();
+            if (file_type == 0U) {
+                (void)spinwin_call_import_slot(
+                    UINT32_C(0x0041D0A4), 1, &handle);
+                RECOMP_FLAGS_IN();
+                const uint32_t os_error = spinwin_call_import_slot(
+                    UINT32_C(0x0041D0A8), 0, NULL);
+                RECOMP_FLAGS_IN();
+                (void)hle_call_guest(
+                    UINT32_C(0x0041A4D5), 1, &os_error);
+                RECOMP_FLAGS_IN();
+                g_eax = UINT32_MAX;
+                goto finish;
+            }
+            if (file_type == 2U)
+                local_flags |= 0x40U;
+            else if (file_type == 3U)
+                local_flags |= 0x08U;
+        }
+
+        {
+            const uint32_t set_args[2] = {descriptor, handle};
+            (void)hle_call_guest(UINT32_C(0x0041A5D1), 2, set_args);
+            RECOMP_FLAGS_IN();
+        }
+
+        /* The original uses the now-dead filename high byte as a scratch byte. */
+        local_flags |= 1U;
+        if (stack_range(frame_ebp + 0x0BU, 1U)) {
+            MEM8(frame_ebp + 0x0BU) = (uint8_t)local_flags;
+            MEM8(frame_ebp + 0x0BU) &= 0x48U;
+            special_flags = MEM8(frame_ebp + 0x0BU);
+        }
+        record = spinwin_allocator_page_record(descriptor);
+        if (record != 0U)
+            MEM8(record + 4U) = (uint8_t)special_flags;
+
+        _flag_a = local_flags << 24U;
+        _flag_b = 0x48U << 24U;
+        _cf = 0U;
+        _flag_k = FK_NARROW(FK_TEST, 24);
+
+        if (special_flags == 0U &&
+            (local_flags & 0x80U) != 0U &&
+            (oflag & 0x02U) != 0U) {
+            const uint32_t seek_end_args[3] = {
+                descriptor, UINT32_MAX, 2U
+            };
+            const uint32_t end_position = hle_call_guest(
+                UINT32_C(0x00418052), 3, seek_end_args);
+            RECOMP_FLAGS_IN();
+            MEM32(frame_ebp - 0x10U) = end_position;
+
+            if (end_position == UINT32_MAX) {
+                const uint32_t os_error = stack_range(
+                    UINT32_C(0x00918804), 4U)
+                    ? MEM32(UINT32_C(0x00918804)) : 0U;
+                if (os_error != 0x83U) {
+                    (void)hle_call_guest(
+                        UINT32_C(0x004162A1), 1, &descriptor);
+                    RECOMP_FLAGS_IN();
+                    g_eax = UINT32_MAX;
+                    _flag_a = UINT32_MAX;
+                    _flag_b = UINT32_MAX;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    goto finish;
+                }
+            } else {
+                if (stack_range(frame_ebp + 0x13U, 1U))
+                    MEM8(frame_ebp + 0x13U) = 0U;
+                {
+                    const uint32_t read_args[3] = {
+                        descriptor, frame_ebp + 0x13U, 1U
+                    };
+                    const uint32_t bytes_read = hle_call_guest(
+                        UINT32_C(0x00417972), 3, read_args);
+                    RECOMP_FLAGS_IN();
+
+                    if (bytes_read == 0U &&
+                        stack_range(frame_ebp + 0x13U, 1U) &&
+                        MEM8(frame_ebp + 0x13U) == 0x1AU) {
+                        const uint32_t truncate_args[2] = {
+                            descriptor, end_position
+                        };
+                        const uint32_t truncated = hle_call_guest(
+                            UINT32_C(0x0041BE33), 2, truncate_args);
+                        RECOMP_FLAGS_IN();
+                        if (truncated == UINT32_MAX) {
+                            (void)hle_call_guest(
+                                UINT32_C(0x004162A1), 1, &descriptor);
+                            RECOMP_FLAGS_IN();
+                            g_eax = UINT32_MAX;
+                            _flag_a = UINT32_MAX;
+                            _flag_b = UINT32_MAX;
+                            _cf = 0U;
+                            _flag_k = FK_TEST;
+                            goto finish;
+                        }
+                    } else {
+                        const uint32_t rewind_args[3] = {
+                            descriptor, 0U, 0U
+                        };
+                        const uint32_t rewound = hle_call_guest(
+                            UINT32_C(0x00418052), 3, rewind_args);
+                        RECOMP_FLAGS_IN();
+                        if (rewound == UINT32_MAX) {
+                            (void)hle_call_guest(
+                                UINT32_C(0x004162A1), 1, &descriptor);
+                            RECOMP_FLAGS_IN();
+                            g_eax = UINT32_MAX;
+                            _flag_a = UINT32_MAX;
+                            _flag_b = UINT32_MAX;
+                            _cf = 0U;
+                            _flag_k = FK_TEST;
+                            goto finish;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (special_flags == 0U && (oflag & 0x08U) != 0U &&
+            record != 0U) {
+            MEM8(record + 4U) |= 0x20U;
+            _flag_a = (oflag & 0x08U) << 24U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+        }
+
+        result = descriptor;
+        g_eax = result;
+    }
+
+    if (!frame_restored) {
+        g_eax = result;
+        spinwin_crt_restore_saved_frame(frame_esp, frame_ebp);
+    }
+
+finish:
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_0041A7B2: invalid _sopen flags/share-mode continuation.
+ * This is an interior target in the A756 frame, not a second prologue.
+ */
+void sub_0041A7B2(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041A7B2));
+    mach_enter();
+
+    spinwin_sopen_invalid_mode_exit(
+        entry_esp, frame_ebp, g_ebx,
+        &_flag_a, &_flag_b, &_cf, &_flag_k);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041AA75: install the game's unhandled-exception filter. */
 void sub_0041AA75(void)
 {
