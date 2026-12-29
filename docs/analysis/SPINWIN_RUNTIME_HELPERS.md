@@ -2551,13 +2551,21 @@ live parent frame.
      failure-sentinel handling, the index-20 transition, null releases,
      slot clearing, and cdecl register/stack behavior.
 
-399. **sub_0041BE33 — paged resource backing manager.** Owns an EBP
-     frame, probes stack space, checks the requested slot against the
-     global entry count, and consults per-page metadata. Its paths
-     allocate or map backing storage, transfer resource data in page
-     chunks, update allocation/error status, and release temporary
-     resources. It calls several allocation and memory-mapping helpers,
-     so a replacement must preserve those external side effects.
+399. **sub_0041BE33 — paged resource backing manager.** This now has
+     a readable HLE and focused regression tests. It reserves a 4 KiB
+     stack buffer through sub_0041C0F0, checks the page-count boundary
+     and allocator record's live bit, then queries the current file
+     pointer and backing extent through sub_00418052. Growth zero-fills
+     the transfer buffer and writes the missing range in chunks no
+     larger than 4096 bytes through sub_00417EA5, temporarily clearing
+     and then restoring the page's high-bit state through sub_0041C3BB.
+     Shrink seeks to the requested size and calls SetEndOfFile through
+     the IAT; failures set status 13 and preserve GetLastError. Invalid
+     pages set status 9, and transfer errors apply the original
+     request-code 5 status rule. Tests cover count/live-bit rejection,
+     size-query failure, multi-chunk growth, transfer failure, equal
+     sizes, truncation success/failure, page-mode restoration, and
+     callee-saved register/stack behavior.
 
 400. **sub_0041BF79 — CRT locale/runtime-state dispatcher.** Decodes a
      small set of selector values, updates shared runtime fields at
@@ -2596,13 +2604,13 @@ The owning formatter entry 854 (0x0041BB48) now has a readable HLE
 replacement and focused regression tests. Entries 855–861 remain generated
 continuations because they share the formatter's live EBP frame and do not
 have independent call contracts. Entries 851–853 also remain parser-frame
-continuations. The resource sweep (entry 862, 0x0041BDDB) now has a readable
-HLE and focused regression tests. The paged-resource manager and selector
-dispatcher (entries 863–864), together with the shared selector epilogue
-(entry 865), remain instruction-lifted because their complete behavior
-depends on global tables, callbacks, allocations, and shared error state.
-The separately implemented runtime record-key lookup at 0x0041C0A6 is
-manifest entry 866, outside this batch.
+continuations. The resource sweep (entry 862, 0x0041BDDB) and paged-resource
+manager (entry 863, 0x0041BE33) now have readable HLE replacements and
+focused regression tests. The locale/runtime-state selector dispatcher
+(entry 864, 0x0041BF79) and its shared selector epilogue (entry 865,
+0x0041C0A2) remain instruction-lifted. The separately implemented
+runtime record-key lookup at 0x0041C0A6 is manifest entry 866, outside
+this batch.
 
 402. **sub_0041C0A6 — runtime record-key lookup.** Reads the record count
      at 0x00424F10 and scans 12-byte records beginning at 0x00424E90.
