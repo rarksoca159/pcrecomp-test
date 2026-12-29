@@ -10618,6 +10618,416 @@ void sub_0041C33F(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* Return whether a byte has the CRT digit class (ctype bit 0x04). */
+static int spinwin_parser_is_digit(uint8_t character)
+{
+    if (MEM32(UINT32_C(0x00424FB0)) > 1U) {
+        const uint32_t args[2] = {(uint32_t)character, UINT32_C(4)};
+        if (!spinwin_call_hle_frame(sub_00419A96,
+                                    UINT32_C(0x0041B7C6), args, 2U)) {
+            return 0;
+        }
+        return g_eax != 0U;
+    }
+
+    const uint32_t table = MEM32(UINT32_C(0x00424FBC));
+    const uint64_t entry = (uint64_t)table +
+                           (uint64_t)character * 2U;
+    if (entry > UINT32_MAX || !stack_range((uint32_t)entry, 1U)) {
+        return 0;
+    }
+    return (MEM8((uint32_t)entry) & UINT8_C(0x04)) != 0U;
+}
+
+/*
+ * sub_0041B677: locale-aware decimal parser.
+ *
+ * The input is a NUL-terminated byte string. The owning routine uses one
+ * 0x5c-byte frame for the digit buffer and parser state, then delegates the
+ * packed significand and decimal-power conversion to the already reconstructed
+ * B5B0 and C33F arithmetic helpers. The caller supplies output, end-pointer,
+ * input, and four optional scale/format arguments.
+ */
+void sub_0041B677(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t output = 0U;
+    uint32_t end_pointer = 0U;
+    uint32_t input = 0U;
+    uint32_t initialize_output = 0U;
+    uint32_t caller_scale_add = 0U;
+    uint32_t caller_scale_sub = 0U;
+    uint32_t sign_mask = 0U;
+    uint32_t digit_buffer = 0U;
+    uint32_t temporary = 0U;
+    uint32_t cursor = 0U;
+    uint32_t end_cursor = 0U;
+    uint32_t count = 0U;
+    int32_t decimal_scale = 0;
+    int32_t exponent_sign = 1;
+    uint32_t exponent_value = 0U;
+    uint32_t status = 4U;
+    uint32_t result_low = 0U;
+    uint32_t result_middle = 0U;
+    uint32_t result_high = 0U;
+    uint32_t result_exponent = 0U;
+    uint32_t flag_value = 0U;
+    int frame_valid = 0;
+    int input_valid = 0;
+    int has_number = 0;
+    int has_decimal = 0;
+    int has_exponent = 0;
+    int leading_integer_zeroes_only = 0;
+    int overflow = 0;
+    int underflow = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B677));
+    mach_enter();
+
+    if (entry_esp >= UINT32_C(0x6C) &&
+        stack_range(entry_esp - UINT32_C(0x6C),
+                    UINT32_C(0x8C)) &&
+        stack_range(entry_esp, 32U)) {
+        const uint32_t frame_ebp = entry_esp - 4U;
+        const uint32_t locals = frame_ebp - UINT32_C(0x5C);
+        const uint32_t current_esp = locals - 12U;
+
+        /* Native prologue: PUSH EBP / MOV EBP,ESP / SUB ESP,5C /
+         * PUSH EBX / PUSH ESI / PUSH EDI. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(current_esp + 8U) = saved_ebx;
+        MEM32(current_esp + 4U) = saved_esi;
+        MEM32(current_esp) = saved_edi;
+        g_ebp = frame_ebp;
+        g_esp = current_esp;
+
+        output = MEM32(frame_ebp + 8U);
+        end_pointer = MEM32(frame_ebp + 0x0CU);
+        input = MEM32(frame_ebp + 0x10U);
+        initialize_output = MEM32(frame_ebp + 0x14U);
+        caller_scale_add = MEM32(frame_ebp + 0x18U);
+        caller_scale_sub = MEM32(frame_ebp + 0x1CU);
+        const uint32_t allow_sign_after_mantissa =
+            MEM32(frame_ebp + 0x20U);
+
+        digit_buffer = frame_ebp - UINT32_C(0x5C);
+        temporary = frame_ebp - UINT32_C(0x40);
+
+        if (stack_range(output, 12U) &&
+            stack_range(end_pointer, 4U) &&
+            stack_range(input, 1U) &&
+            stack_range(UINT32_C(0x00424FB4), 4U) &&
+            stack_range(UINT32_C(0x00424FBC), 4U)) {
+            frame_valid = 1;
+            input_valid = 1;
+            memset(hle_ptr(locals), 0, 0x5CU);
+            MEM32(frame_ebp - 0x0CU) = digit_buffer;
+            MEM32(frame_ebp - 0x28U) = 0U;
+            MEM32(frame_ebp - 0x18U) = 1U;
+            MEM32(frame_ebp - 0x04U) = 0U;
+            MEM32(frame_ebp - 0x10U) = 0U;
+            MEM32(frame_ebp - 0x24U) = 0U;
+            MEM32(frame_ebp - 0x20U) = 0U;
+            MEM32(frame_ebp - 0x2CU) = 0U;
+            MEM32(frame_ebp - 0x30U) = 0U;
+            MEM32(frame_ebp - 0x1CU) = 0U;
+            MEM32(frame_ebp - 0x08U) = 0U;
+            MEM32(frame_ebp - 0x14U) = 1U;
+            MEM32(frame_ebp + 0x10U) = input;
+
+            /* Skip only the four whitespace bytes recognized by the native
+             * entry: SPACE, TAB, LF and CR. */
+            cursor = input;
+            for (uint32_t skipped = 0U; skipped < UINT32_C(0x10000);
+                 ++skipped) {
+                if (!stack_range(cursor, 1U)) {
+                    input_valid = 0;
+                    break;
+                }
+                const uint8_t ch = MEM8(cursor);
+                if (ch != UINT8_C(0x20) && ch != UINT8_C(0x09) &&
+                    ch != UINT8_C(0x0A) && ch != UINT8_C(0x0D)) {
+                    break;
+                }
+                if (cursor == UINT32_MAX) {
+                    input_valid = 0;
+                    break;
+                }
+                ++cursor;
+            }
+            const uint32_t first_nonspace = cursor;
+
+            if (input_valid && stack_range(cursor, 1U)) {
+                uint8_t ch = MEM8(cursor);
+
+                /* Optional leading sign. */
+                if (ch == (uint8_t)'+' || ch == (uint8_t)'-') {
+                    if (ch == (uint8_t)'-') {
+                        sign_mask = UINT32_C(0x8000);
+                        MEM32(frame_ebp - 0x28U) = sign_mask;
+                    }
+                    ++cursor;
+                    if (!stack_range(cursor, 1U)) {
+                        input_valid = 0;
+                    }
+                }
+
+                /* Integer digits. Leading zeroes are consumed without
+                 * occupying the significant-digit buffer. */
+                int saw_integer_digit = 0;
+                int saw_nonzero_integer_digit = 0;
+                if (input_valid) {
+                    while (stack_range(cursor, 1U) &&
+                           spinwin_parser_is_digit(MEM8(cursor))) {
+                        ch = MEM8(cursor);
+                        saw_integer_digit = 1;
+                        has_number = 1;
+                        if (count == 0U && !saw_nonzero_integer_digit &&
+                            ch == (uint8_t)'0') {
+                            leading_integer_zeroes_only = 1;
+                        } else {
+                            saw_nonzero_integer_digit = 1;
+                            leading_integer_zeroes_only = 0;
+                            if (count < 25U) {
+                                MEM8(digit_buffer + count) =
+                                    (uint8_t)(ch - (uint8_t)'0');
+                                ++count;
+                            } else {
+                                ++decimal_scale;
+                            }
+                        }
+                        ++cursor;
+                    }
+                }
+
+                /* The locale decimal separator starts the fractional scan.
+                 * Each retained fractional digit moves the decimal scale
+                 * down by one; leading fractional zeroes do so even before
+                 * a nonzero significand digit has been stored. */
+                const uint8_t decimal_separator =
+                    MEM8(UINT32_C(0x00424FB4));
+                if (input_valid && stack_range(cursor, 1U) &&
+                    MEM8(cursor) == decimal_separator) {
+                    has_decimal = 1;
+                    leading_integer_zeroes_only = 0;
+                    ++cursor;
+                    while (stack_range(cursor, 1U) &&
+                           spinwin_parser_is_digit(MEM8(cursor))) {
+                        ch = MEM8(cursor);
+                        has_number = 1;
+                        if (count == 0U && ch == (uint8_t)'0') {
+                            --decimal_scale;
+                        } else if (count < 25U) {
+                            MEM8(digit_buffer + count) =
+                                (uint8_t)(ch - (uint8_t)'0');
+                            ++count;
+                            --decimal_scale;
+                        }
+                        ++cursor;
+                    }
+                }
+
+                /* D/d and E/e are both native exponent introducers. A marker
+                 * with no following exponent digit is left unconsumed. */
+                if (input_valid && has_number && stack_range(cursor, 1U)) {
+                    ch = MEM8(cursor);
+                    if (ch == (uint8_t)'D' || ch == (uint8_t)'d' ||
+                        ch == (uint8_t)'E' || ch == (uint8_t)'e') {
+                        const uint32_t exponent_marker = cursor;
+                        uint32_t exponent_cursor = cursor + 1U;
+                        int32_t parsed_exponent_sign = 1;
+                        int exponent_has_digit = 0;
+                        if (stack_range(exponent_cursor, 1U)) {
+                            const uint8_t sign_ch = MEM8(exponent_cursor);
+                            if (sign_ch == (uint8_t)'+' ||
+                                sign_ch == (uint8_t)'-') {
+                                if (sign_ch == (uint8_t)'-')
+                                    parsed_exponent_sign = -1;
+                                ++exponent_cursor;
+                            }
+                        }
+
+                        while (stack_range(exponent_cursor, 1U) &&
+                               spinwin_parser_is_digit(
+                                   MEM8(exponent_cursor))) {
+                            const uint8_t digit_ch = MEM8(exponent_cursor);
+                            exponent_has_digit = 1;
+                            if (exponent_value <= UINT32_C(0x1450)) {
+                                const uint32_t next =
+                                    exponent_value * 10U +
+                                    (uint32_t)(digit_ch - (uint8_t)'0');
+                                exponent_value =
+                                    next > UINT32_C(0x1450) ?
+                                    UINT32_C(0x1451) : next;
+                            }
+                            ++exponent_cursor;
+                        }
+
+                        if (exponent_has_digit) {
+                            cursor = exponent_cursor;
+                            exponent_sign = parsed_exponent_sign;
+                            has_exponent = exponent_value != 0U;
+                            MEM32(frame_ebp - 0x20U) =
+                                has_exponent ? 1U : 0U;
+                            MEM32(frame_ebp - 0x1CU) = exponent_value;
+                            MEM32(frame_ebp - 0x18U) =
+                                (uint32_t)exponent_sign;
+                        } else {
+                            cursor = exponent_marker;
+                            exponent_value = 0U;
+                        }
+                    }
+                }
+
+                /* A sign following a completed mantissa is normally a
+                 * delimiter. The optional seventh argument enables the
+                 * native exponent-sign continuation. */
+                if (input_valid && allow_sign_after_mantissa != 0U &&
+                    stack_range(cursor, 1U) &&
+                    (MEM8(cursor) == (uint8_t)'+' ||
+                     MEM8(cursor) == (uint8_t)'-')) {
+                    const uint8_t sign_ch = MEM8(cursor);
+                    ++cursor;
+                    if (sign_ch == (uint8_t)'-')
+                        exponent_sign = -1;
+                    MEM32(frame_ebp - 0x18U) =
+                        (uint32_t)exponent_sign;
+                }
+
+                if (!has_number) {
+                    /* The native no-conversion branch restores the caller's
+                     * original string pointer, including leading whitespace. */
+                    cursor = input;
+                    status = 4U;
+                } else {
+                    /* Match the parser's 25th-digit reduction step. */
+                    if (count > 24U) {
+                        if (MEM8(digit_buffer + 23U) >= 5U)
+                            MEM8(digit_buffer + 23U) =
+                                (uint8_t)(MEM8(digit_buffer + 23U) + 1U);
+                        count = 24U;
+                        ++decimal_scale;
+                    }
+
+                    /* Strip insignificant trailing zeroes and compensate
+                     * the decimal power for every removed digit. */
+                    while (count != 0U &&
+                           MEM8(digit_buffer + count - 1U) == 0U) {
+                        --count;
+                        ++decimal_scale;
+                    }
+
+                    if (count != 0U) {
+                        const uint32_t convert_args[3] = {
+                            digit_buffer, count, temporary
+                        };
+                        if (spinwin_call_hle_frame(
+                                sub_0041B5B0, UINT32_C(0x0041BA46),
+                                convert_args, 3U)) {
+                            RECOMP_FLAGS_IN();
+                        }
+                    }
+
+                    int64_t scale = (int64_t)decimal_scale;
+                    if (has_exponent) {
+                        scale += (int64_t)exponent_sign *
+                                 (int64_t)exponent_value;
+                    } else {
+                        scale += (int64_t)(int32_t)caller_scale_add;
+                    }
+                    if (!has_decimal)
+                        scale -= (int64_t)(int32_t)caller_scale_sub;
+
+                    if (scale > INT32_C(0x1450)) {
+                        overflow = 1;
+                    } else if (scale < -INT32_C(0x1450)) {
+                        underflow = 1;
+                    } else if (count != 0U) {
+                        const uint32_t scale_args[3] = {
+                            temporary, (uint32_t)(int32_t)scale,
+                            initialize_output
+                        };
+                        if (spinwin_call_hle_frame(
+                                sub_0041C33F, UINT32_C(0x0041BABC),
+                                scale_args, 3U)) {
+                            RECOMP_FLAGS_IN();
+                        }
+                    }
+
+                    status = overflow ? 2U : 1U;
+                }
+
+                /* All-zero values stay zero, but retain successful status. */
+                if (!overflow && !underflow && has_number && count == 0U) {
+                    result_low = 0U;
+                    result_middle = 0U;
+                    result_high = 0U;
+                    result_exponent = sign_mask;
+                    flag_value = sign_mask;
+                } else if (overflow) {
+                    result_low = 0U;
+                    result_middle = 0U;
+                    result_high = UINT32_C(0x80000000);
+                    result_exponent = UINT32_C(0x7FFF) | sign_mask;
+                    flag_value = result_exponent;
+                } else if (underflow || !has_number) {
+                    result_low = 0U;
+                    result_middle = 0U;
+                    result_high = 0U;
+                    result_exponent = sign_mask;
+                    flag_value = sign_mask;
+                } else {
+                    result_low = MEM32(temporary);
+                    result_middle = MEM32(temporary + 2U);
+                    result_high = MEM32(temporary + 6U);
+                    flag_value = MEM32(temporary + 10U) | sign_mask;
+                    result_exponent = flag_value & UINT32_C(0xFFFF);
+                }
+            } else {
+                input_valid = 0;
+                cursor = input;
+            }
+
+            end_cursor = has_number && input_valid ? cursor : input;
+            MEM32(end_pointer) = end_cursor;
+            MEM16(output) = (uint16_t)result_low;
+            MEM32(output + 2U) = result_middle;
+            MEM32(output + 6U) = result_high;
+            MEM16(output + 10U) = (uint16_t)result_exponent;
+        }
+    }
+
+    if (!frame_valid) {
+        status = 4U;
+        result_low = 0U;
+        result_middle = 0U;
+        result_high = 0U;
+        result_exponent = 0U;
+        flag_value = 0U;
+    }
+
+    g_eax = status;
+    g_ecx = output;
+    g_edx = result_low;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+
+    _flag_a = flag_value;
+    _flag_b = flag_value;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
 
 
 /*
