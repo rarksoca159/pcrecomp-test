@@ -499,10 +499,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_LOCALE_GET_CP_INFO && nargs == 2 && args != NULL) {
         if (mock_get_cp_info_result == 1U &&
             hle_vm_accessible(args[1], 20U)) {
-            memset(hle_ptr(args[1]), 0, 20U);
+            memset(guest_ptr(args[1]), 0, 20U);
             MEM32(args[1]) = mock_cp_info_max_char_size;
             MEM8(args[1] + 4U) = (uint8_t)'?';
-            memcpy(hle_ptr(args[1] + 6U),
+            memcpy(guest_ptr(args[1] + 6U),
                    mock_cp_info_lead_ranges,
                    sizeof mock_cp_info_lead_ranges);
         }
@@ -521,7 +521,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         const uint8_t *mapped = args[1] == 0x100U
             ? mock_locale_lower_table : mock_locale_upper_table;
         if (hle_vm_accessible(args[4], 0x100U))
-            memcpy(hle_ptr(args[4]), mapped, 0x100U);
+            memcpy(guest_ptr(args[4]), mapped, 0x100U);
         return mock_locale_case_map_result;
     }
     if (target == UINT32_C(0x00414755) && nargs == 1 && args != NULL)
