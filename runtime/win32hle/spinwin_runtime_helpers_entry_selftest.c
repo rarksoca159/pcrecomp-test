@@ -22,6 +22,7 @@ void sub_00416F89(void);
 void sub_00416FDF(void);
 void sub_00416ED2(void);
 void sub_00416FF8(void);
+void sub_0041704B(void);
 void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
@@ -571,6 +572,11 @@ static uint8_t mock_sopen_read_byte = (uint8_t)'X';
 static uint32_t mock_sopen_chsize_result = 0U;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
+static uint32_t mock_float_translate_result = 1U;
+static double mock_float_translated_output = 23.75;
+static double mock_float_exception_output = -9.5;
+static uint32_t mock_matherr_result = UINT32_C(0xAABBCCDD);
+static double mock_matherr_output = 123.5;
 static uint32_t mock_buffer_descriptor;
 static uint32_t mock_buffer_release_result;
 static uint32_t mock_heap_free_result;
@@ -853,6 +859,30 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_set_end_of_file_result;
     if (target == MOCK_GET_LAST_ERROR && nargs == 0)
         return mock_get_last_error_result;
+    if (target == UINT32_C(0x00417396) && nargs == 3 && args != NULL) {
+        if (args[1] != 0U && hle_vm_accessible(args[1], 8U))
+            memcpy(guest_ptr(args[1]), &mock_float_translated_output,
+                   sizeof mock_float_translated_output);
+        return mock_float_translate_result;
+    }
+    if (target == UINT32_C(0x004170E3) && nargs == 6 && args != NULL) {
+        if (args[5] != 0U && hle_vm_accessible(args[5], 8U))
+            memcpy(guest_ptr(args[5]), &mock_float_exception_output,
+                   sizeof mock_float_exception_output);
+        return 0U;
+    }
+    if (target == UINT32_C(0x00417680) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_00417680, args[0]);
+    if (target == UINT32_C(0x00417635) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_00417635, args[0]);
+    if (target == UINT32_C(0x004175AD) && nargs == 9 && args != NULL) {
+        if (g_fp_top >= 0 && g_fp_top < 8) {
+            g_st[g_fp_top] = mock_matherr_output;
+            g_st_i64[g_fp_top] = 0;
+            ++g_fp_top;
+        }
+        return mock_matherr_result;
+    }
     if (target == UINT32_C(0x00417820) && nargs == 2 && args != NULL) {
         const uint16_t old_control = g_fpu_cw;
         const uint32_t updated =
@@ -5026,6 +5056,151 @@ static void test_crt_cpp_exception_type_matcher(void);
 static void test_crt_exception_record_validator(void);
 static void test_crt_rtti_pmd_adjuster(void);
 static void test_crt_exception_success_callback(void);
+
+static void test_crt_float_operation_error_wrapper(void)
+{
+    const uint32_t report_toggle = UINT32_C(0x004255F0);
+    const uint32_t error_code = UINT32_C(0x00918800);
+    const uint32_t old_report_toggle = MEM32(report_toggle);
+    const uint32_t old_error_code = MEM32(error_code);
+    const uint32_t old_eax = g_eax, old_ecx = g_ecx, old_esp = g_esp;
+    const uint32_t old_ebp = g_ebp;
+    const uint16_t old_control = g_fpu_cw;
+    const int old_fp_top = g_fp_top;
+    const uint32_t old_translate_result = mock_float_translate_result;
+    const double old_translated_output = mock_float_translated_output;
+    const double old_exception_output = mock_float_exception_output;
+    const uint32_t old_matherr_result = mock_matherr_result;
+    const double old_matherr_output = mock_matherr_output;
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+    const uint32_t frame = STACK_VA - 4U;
+    const uint32_t caller_ebp = UINT32_C(0x00928F80);
+    const uint32_t operation_flags = UINT32_C(0x28);
+    const uint32_t operation_code = UINT32_C(0x1234ABCD);
+    const uint32_t error_mask = UINT32_C(0x00000800);
+    const double original_operand = -13.25;
+    const double translated_result = 23.75;
+
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+
+    /* The direct translator success path reports through the registered matherr bridge. */
+    reset_calls();
+    write_u32(report_toggle, 0U);
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 8U, operation_flags);
+    write_u32(frame + 0x0CU, operation_code);
+    memcpy(guest_ptr(frame + 0x10U), &original_operand, sizeof original_operand);
+    memcpy(guest_ptr(frame + 0x18U), &original_operand, sizeof original_operand);
+    write_u32(frame + 0x20U, error_mask);
+    mock_float_translate_result = 1U;
+    mock_float_translated_output = translated_result;
+    mock_matherr_result = UINT32_C(0xAABBCCDD);
+    mock_matherr_output = 123.5;
+    g_fp_top = 0;
+    memset(g_st, 0, sizeof g_st);
+    memset(g_st_i64, 0, sizeof g_st_i64);
+    g_esp = STACK_VA;
+    g_ebp = frame;
+    sub_0041704B();
+
+    uint64_t operand_bits, translated_bits;
+    memcpy(&operand_bits, &original_operand, sizeof operand_bits);
+    memcpy(&translated_bits, &translated_result, sizeof translated_bits);
+    check("CRT 1704B calls the operation translator with the caller's result slot",
+          calls[0][0] == UINT32_C(0x00417396) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == operation_flags &&
+          calls[0][3] == frame + 0x18U &&
+          calls[0][4] == error_mask);
+    check("CRT 1704B maps the operation flags and forwards the matherr record",
+          call_count == 3U &&
+          calls[1][0] == UINT32_C(0x00417680) &&
+          calls[1][2] == operation_flags &&
+          calls[2][0] == UINT32_C(0x004175AD) &&
+          calls[2][1] == 9U &&
+          calls[2][2] == 5U &&
+          calls[2][3] == operation_code &&
+          calls[2][4] == (uint32_t)operand_bits &&
+          calls[2][5] == (uint32_t)(operand_bits >> 32U) &&
+          calls[2][6] == 0U && calls[2][7] == 0U &&
+          calls[2][8] == (uint32_t)translated_bits &&
+          calls[2][9] == (uint32_t)(translated_bits >> 32U));
+    check("CRT 1704B callback path returns the matherr result and preserves its ST(0)",
+          g_eax == mock_matherr_result &&
+          g_fp_top == 1 && g_st[0] == mock_matherr_output);
+    check("CRT 1704B callback path restores its caller frame and return stack",
+          g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+
+    /* An untranslated operation enters the exception translator and control-word fallback. */
+    reset_calls();
+    write_u32(report_toggle, 1U);
+    write_u32(error_code, 0U);
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 8U, UINT32_C(0x08));
+    write_u32(frame + 0x0CU, operation_code);
+    memcpy(guest_ptr(frame + 0x10U), &original_operand, sizeof original_operand);
+    memcpy(guest_ptr(frame + 0x18U), &original_operand, sizeof original_operand);
+    write_u32(frame + 0x20U, error_mask);
+    mock_float_translate_result = 0U;
+    mock_float_translated_output = translated_result;
+    mock_float_exception_output = -9.5;
+    g_fpu_cw = UINT16_C(0x037F);
+    g_fp_top = 0;
+    memset(g_st, 0, sizeof g_st);
+    memset(g_st_i64, 0, sizeof g_st_i64);
+    g_esp = STACK_VA;
+    g_ebp = frame;
+    sub_0041704B();
+
+    check("CRT 1704B enters the exception translator with all six original context pointers",
+          calls[0][0] == UINT32_C(0x00417396) &&
+          calls[1][0] == UINT32_C(0x004170E3) &&
+          calls[1][1] == 6U &&
+          calls[1][2] == frame - 0x58U &&
+          calls[1][3] == frame + 0x20U &&
+          calls[1][4] == UINT32_C(0x08) &&
+          calls[1][5] == operation_code &&
+          calls[1][6] == frame + 0x10U &&
+          calls[1][7] == frame + 0x18U);
+    check("CRT 1704B maps the translated exception and configures the x87 control word",
+          call_count == 5U &&
+          calls[2][0] == UINT32_C(0x00417680) &&
+          calls[3][0] == UINT32_C(0x00417635) &&
+          calls[3][2] == 1U &&
+          calls[4][0] == UINT32_C(0x00417820) &&
+          calls[4][1] == 2U &&
+          calls[4][2] == UINT32_C(0xFFFF) &&
+          calls[4][3] == error_mask &&
+          MEM32(error_code) == UINT32_C(0x21));
+    check("CRT 1704B fallback returns the old x87 word and the translated double",
+          g_eax == UINT32_C(0x037F) &&
+          g_fpu_cw == (uint16_t)(UINT16_C(0x037F) | error_mask) &&
+          g_fp_top == 1 && g_st[0] == -9.5 &&
+          g_ecx == UINT32_C(0xFFFF));
+    check("CRT 1704B fallback restores its caller frame and return stack",
+          g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+
+    MEM32(report_toggle) = old_report_toggle;
+    MEM32(error_code) = old_error_code;
+    mock_float_translate_result = old_translate_result;
+    mock_float_translated_output = old_translated_output;
+    mock_float_exception_output = old_exception_output;
+    mock_matherr_result = old_matherr_result;
+    mock_matherr_output = old_matherr_output;
+    g_eax = old_eax;
+    g_ecx = old_ecx;
+    g_esp = old_esp;
+    g_ebp = old_ebp;
+    g_fpu_cw = old_control;
+    g_fp_top = old_fp_top;
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+    reset_calls();
+}
+
+
 static void test_crt_float_exception_helpers(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_callback_table_finalizer(void);
@@ -5036,6 +5211,7 @@ static void test_crt_paged_resource_backing_manager(void);
 static void test_crt_runtime_selector_dispatcher(void);
 
 static void test_crt_float_error_report_wrapper(void);
+static void test_crt_float_operation_error_wrapper(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_stream_epilogues(void);
 
@@ -5691,6 +5867,7 @@ int main(void)
     test_crt_rtti_pmd_adjuster();
     test_crt_exception_success_callback();
     test_crt_float_error_report_wrapper();
+    test_crt_float_operation_error_wrapper();
     test_crt_float_formatter_epilogues();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
