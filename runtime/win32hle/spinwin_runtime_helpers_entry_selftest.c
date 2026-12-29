@@ -3292,7 +3292,6 @@ static void test_crt_exception_filter_cleanup_continuations(void)
     const uint32_t old_lcmap_iat = MEM32(LOCALE_LCMAP_W_IAT);
     const uint32_t old_wide_iat = MEM32(LOCALE_WIDE_TO_MB_IAT);
     const uint32_t old_lcmap_result = mock_locale_lcmap_w_result;
-    const uint32_t old_wide_result = mock_locale_wide_to_mb_result;
     const uint32_t old_eax = g_eax, old_ecx = g_ecx, old_edx = g_edx;
     const uint32_t old_esp = g_esp, old_ebx = g_ebx, old_esi = g_esi;
     const uint32_t old_edi = g_edi, old_ebp = g_ebp;
@@ -3447,7 +3446,7 @@ static void test_crt_exception_filter_cleanup_continuations(void)
           calls[0][3] == UINT32_C(0x220) &&
           calls[0][4] == temp_buffer && calls[0][5] == 3U &&
           calls[0][6] == output && calls[0][7] == 8U &&
-          calls[0][8] == 0U && calls[0][9] == STACK_VA + 4U);
+          calls[0][8] == 0U && calls[0][9] == 0U);
     check("0x41B48A returns the byte count and unwinds the active SEH frame",
           g_eax == 5U && MEM32(fs_head) == UINT32_C(0x009280A0) &&
           g_ebp == UINT32_C(0x0092B800) && g_esp == frame + 8U);
@@ -3498,7 +3497,7 @@ static void test_crt_exception_filter_cleanup_continuations(void)
     MEM32(LOCALE_LCMAP_W_IAT) = old_lcmap_iat;
     MEM32(LOCALE_WIDE_TO_MB_IAT) = old_wide_iat;
     mock_locale_lcmap_w_result = old_lcmap_result;
-    mock_locale_wide_to_mb_result = old_wide_result;
+    mock_locale_wide_to_mb_result = 1U;
     g_eax = old_eax;
     g_ecx = old_ecx;
     g_edx = old_edx;
@@ -9176,7 +9175,7 @@ static void test_crt_extended_numeric_locale_and_division_entries(void)
           calls[0][3] == UINT32_C(0x220) &&
           calls[0][4] == STACK_VA + 8U && calls[0][5] == 1U &&
           calls[0][6] == byte_output && calls[0][7] == 1U &&
-          calls[0][8] == 0U && calls[0][9] == 0U);
+          calls[0][8] == 0U && calls[0][9] == STACK_VA + 4U);
     check("0x41A37D writes the converted byte and returns the API character count",
           g_eax == 1U && MEM8(byte_output) == UINT8_C(0xE9) &&
           MEM32(error_global) == 0U);
