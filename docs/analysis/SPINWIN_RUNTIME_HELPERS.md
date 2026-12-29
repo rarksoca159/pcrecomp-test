@@ -1973,11 +1973,12 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      has readable HLE with exact-range, state-reset, register and stack
      tests.
 
-314. **sub_0041AE0F — CRT exception-dispatch coordinator.** Uses the
-     current exception state and indirect runtime callbacks to enter
-     sub_0041B13E or sub_0041B287 and complete the selected cleanup path.
-     It remains lifted because it coordinates nested exception frames and
-     callback results.
+314. **sub_0041AE0F — CRT locale case-map table initializer.** Builds
+     a 256-byte identity source table, calls sub_0041B13E and sub_0041B287
+     to generate locale-dependent character mappings, then copies the
+     resulting lower/upper maps and classification bits into the runtime
+     tables at 0x00918A20 and 0x00918B21. It remains lifted because it owns
+     the large stack-local tables and performs the complete 256-entry update.
 
 315. **sub_0041AF94 — one-time CRT cleanup initializer.** When the global
      flag at 0x00919D84 is clear, calls sub_0041ABD0 with status -3,
@@ -2025,11 +2026,18 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      EBX and EBP and returns through the owning exception frame. It
      remains lifted.
 
-324. **sub_0041B287 — second CRT exception/unwind coordinator.** Installs
-     a second SEH record and dispatches runtime filter, cleanup and
-     deallocation callbacks while updating exception state at 0x009189D0.
-     It remains lifted because nested callback outcomes control the
-     unwind sequence.
+324. **sub_0041B287 — locale case/character mapping backend.** Probes
+     LCMapStringW and then LCMapStringA to select and cache wide mode (1) or
+     ANSI fallback mode (2) at 0x009189D0. It bounds positive source lengths
+     with sub_0041B4AB. ANSI mode forwards the six mapping arguments to
+     LCMapStringA; wide mode performs MultiByteToWideChar, LCMapStringW and
+     WideCharToMultiByte conversions, including the LCMAP_SORTKEY sizing and
+     direct-output paths. This now has readable HLE and focused tests for
+     initialization, ANSI forwarding, failed probes, UTF-16 conversion,
+     output conversion and sort-key queries. Temporary wide buffers use the
+     same aligned sizes below the guest stack frame as the native stack-probe
+     path. The current Win32 shim's unimplemented LCMapStringW probe selects
+     ANSI mode (2) in normal runtime use.
 
 325. **sub_0041B397 — exception cleanup success return block.** Implements
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
@@ -2810,7 +2818,7 @@ The next consecutive runtime-helper window (manifest entries 716–730) was chec
 
 The focused suite covers the converter mappings, register and stack effects, final flag state, bit-range collision cases, forward overlapping-copy order, three-DWORD zeroing, and zero-record detection.
 
-The readable **sub_00419A96** HLE handles the configured single-byte ctype table and the one-/two-byte conversion fallback through sub_0041B13E. **sub_00419B0B** now has a readable locale-conversion HLE and tests for the ASCII path, ctype gate, single-byte and DBCS output, conversion failure, and wide-ctype lookup; the platform-specific conversion work remains delegated to sub_0041B287. **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
+The readable **sub_00419A96** HLE handles the configured single-byte ctype table and the one-/two-byte conversion fallback through sub_0041B13E. **sub_00419B0B** has a readable locale-conversion HLE and tests for the ASCII path, ctype gate, single-byte and DBCS output, conversion failure, and wide-ctype lookup; its backend, **sub_0041B287**, is now also a readable HLE covering locale initialization, ANSI and UTF-16 mapping, and sort-key handling. **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
 
 
 ### CRT descriptor-mask continuations and initialization selector — manifest entries 731–745
