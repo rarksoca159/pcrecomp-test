@@ -2492,15 +2492,17 @@ live parent frame.
      executes the owner's `leave`, and returns the parser status.
      This is an epilogue fragment, not a standalone function.
 
-390. **sub_0041BB48 — floating-point decimal record formatter.** Owns
-     a 0x1C-byte local frame and preserves EBX/ESI/EDI. It decodes the
-     supplied floating-point sign/exponent fields, builds a decimal
-     significand using the shared 96-bit arithmetic helpers, and writes
-     formatting metadata and digit bytes through the caller's record
-     pointer. It also calls the exponent and multiword conversion
-     routines at 0x0041C33F and 0x0041C11F. This is a genuine callable
-     routine, but its rounding, scaling, and output-record behavior
-     should be validated as a unit before replacing it with HLE code.
+390. **sub_0041BB48 — floating-point decimal record formatter.** This
+     now has readable HLE for the native 0x1C-byte local frame and its
+     six-argument contract: the three DWORDs of an 80-bit extended value,
+     precision, format flags, and output-record pointer. It estimates the
+     decimal exponent with the executable's fixed-point constants, scales
+     through sub_0041C33F, applies the native 0.1 normalization multiply,
+     and extracts decimal digits with the shared 96-bit shift/add helpers.
+     It preserves the sign, decimal exponent, special-value spellings
+     (INF, IND, QNAN, and SNAN), rounding/carry behavior, trimmed output
+     length, saved registers, and cdecl stack return. Focused tests cover
+     negative zero, 1.0, 0.5, infinity, and quiet NaN.
 
 391. **sub_0041BBBF — zero/special-value output branch.** Clears the
      formatter's record fields, writes the space/sign and mode bytes,
@@ -2585,14 +2587,16 @@ runtime-state selectors through global locale/state fields and a
 callback selected from the 0x00424E90 record table; entry 865
 (0x0041C0A2) is only that dispatcher's shared epilogue.
 
-No new HLE or isolated self-test was added for manifest entries 851–865.
-The parser and formatter continuations have no independent call contract;
-the resource sweep, paged-resource manager, and selector dispatcher
-require their global-table, callback, allocation, and error-state effects
-to be exercised as complete operations. Their existing instruction-lifted
-translations remain the safest implementation. The separately implemented
-runtime record-key lookup at 0x0041C0A6 is manifest entry 866, outside this
-batch.
+The owning formatter entry 854 (0x0041BB48) now has a readable HLE
+replacement and focused regression tests. Entries 855–861 remain generated
+continuations because they share the formatter's live EBP frame and do not
+have independent call contracts. Entries 851–853 also remain parser-frame
+continuations. The resource sweep, paged-resource manager, and selector
+dispatcher (entries 862–864), together with the shared selector epilogue
+(entry 865), remain instruction-lifted because their complete behavior
+depends on global tables, callbacks, allocations, and shared error state.
+The separately implemented runtime record-key lookup at 0x0041C0A6 is
+manifest entry 866, outside this batch.
 
 402. **sub_0041C0A6 — runtime record-key lookup.** Reads the record count
      at 0x00424F10 and scans 12-byte records beginning at 0x00424E90.
