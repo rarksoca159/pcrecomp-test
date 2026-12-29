@@ -435,11 +435,6 @@ static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
 static uint32_t mock_callback_alloc_result = UINT32_C(0x00920500);
 static uint32_t mock_callback_fallback_result = UINT32_C(0x00920600);
-    mock_page_table_alloc_results[0] = UINT32_C(0x0092A400);
-    mock_page_table_alloc_results[1] = UINT32_C(0x0092A500);
-    mock_page_table_alloc_index = 0U;
-    mock_page_activate_result = 1U;
-    mock_page_fallback_result = 0U;
 static uint32_t mock_page_table_alloc_results[2] = {
     UINT32_C(0x0092A400), UINT32_C(0x0092A500)
 };
@@ -865,6 +860,11 @@ static void reset_calls(void)
     mock_heap_realloc_result = UINT32_C(0x00920100);
     mock_callback_alloc_result = UINT32_C(0x00920500);
     mock_callback_fallback_result = UINT32_C(0x00920600);
+    mock_page_table_alloc_results[0] = UINT32_C(0x0092A400);
+    mock_page_table_alloc_results[1] = UINT32_C(0x0092A500);
+    mock_page_table_alloc_index = 0U;
+    mock_page_activate_result = 1U;
+    mock_page_fallback_result = 0U;
     mock_string_convert_result = UINT32_C(0x00920700);
     mock_stream_acquire_result = UINT32_C(0x00920800);
     mock_stream_status_result = 0;
