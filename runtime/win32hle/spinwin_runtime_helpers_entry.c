@@ -9218,8 +9218,9 @@ static uint32_t spinwin_locale_stack_alloc(uint32_t *stack_top,
  * converted back to the active codepage (or emitted as an LCMAP_SORTKEY).
  *
  * The original uses stack probes and an SEH frame for its two temporary
- * buffers. This HLE uses guest-heap buffers with the same sizes and lifetimes;
- * all API-visible pointers, lengths, flags, and return values are preserved.
+ * buffers. This HLE reserves the same aligned sizes below the guest frame and
+ * releases them together at the common epilogue; API-visible pointers,
+ * lengths, flags, and return values are preserved.
  */
 void sub_0041B287(void)
 {
@@ -9444,6 +9445,8 @@ void sub_0041B287(void)
     g_esi = saved_esi;
     g_edi = saved_edi;
     g_ebp = saved_ebp;
+    if (stack_range(g_fs_base, 4U))
+        g_ecx = MEM32(g_fs_base);
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
