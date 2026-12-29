@@ -7632,10 +7632,10 @@ void sub_00417899(void)
                         (void)hle_call_guest(UINT32_C(0x0041A25A),
                                              1, init_args);
                         RECOMP_FLAGS_IN();
+                        g_ecx = stream; /* Original POP ECX removes the pushed stream arg. */
                     } else {
                         const uint32_t base = MEM32(stream + 0x08U);
                         MEM32(stream) = base;
-                        g_ecx = base;
                     }
 
                     const uint32_t read_args[3] = {
