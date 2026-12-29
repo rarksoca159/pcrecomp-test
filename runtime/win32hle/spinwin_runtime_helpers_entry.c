@@ -9805,6 +9805,250 @@ void sub_0041AB9F(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* sub_0041AD69: resolve OEM, ANSI, default, or explicit codepage selection. */
+void sub_0041AD69(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t status = 0U, result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041AD69));
+    mach_enter();
+    if (stack_range(entry_esp, 8U))
+        status = MEM32(entry_esp + 4U);
+    if (stack_range(UINT32_C(0x009189BC), 4U))
+        MEM32(UINT32_C(0x009189BC)) = 0U;
+
+    _flag_a = status; _flag_b = UINT32_MAX - 1U;
+    _cf = (uint32_t)(status < UINT32_MAX - 1U); _flag_k = FK_CMP;
+    if (status == UINT32_MAX - 1U) {
+        if (stack_range(UINT32_C(0x009189BC), 4U))
+            MEM32(UINT32_C(0x009189BC)) = 1U;
+        result = spinwin_call_import_slot(UINT32_C(0x0041D034), 0, NULL);
+        RECOMP_FLAGS_IN();
+    } else {
+        _flag_a = status; _flag_b = UINT32_MAX - 2U;
+        _cf = (uint32_t)(status < UINT32_MAX - 2U); _flag_k = FK_CMP;
+        if (status == UINT32_MAX - 2U) {
+            if (stack_range(UINT32_C(0x009189BC), 4U))
+                MEM32(UINT32_C(0x009189BC)) = 1U;
+            result = spinwin_call_import_slot(UINT32_C(0x0041D038), 0, NULL);
+            RECOMP_FLAGS_IN();
+        } else {
+            _flag_a = status; _flag_b = UINT32_MAX - 3U;
+            _cf = (uint32_t)(status < UINT32_MAX - 3U); _flag_k = FK_CMP;
+            if (status == UINT32_MAX - 3U) {
+                result = stack_range(UINT32_C(0x009189EC), 4U)
+                    ? MEM32(UINT32_C(0x009189EC)) : 0U;
+                if (stack_range(UINT32_C(0x009189BC), 4U))
+                    MEM32(UINT32_C(0x009189BC)) = 1U;
+            } else result = status;
+        }
+    }
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041ABD0: initialize locale/codepage state and rebuild CRT maps. */
+void sub_0041ABD0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    uint32_t frame_ebp = 0U, cpinfo = 0U, codepage = 0U, result = 0U;
+    uint32_t selected = UINT32_MAX;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041ABD0));
+    mach_enter();
+    if (entry_esp >= 0x2CU && stack_range(entry_esp, 8U)) {
+        frame_ebp = entry_esp - 4U;
+        valid = stack_range(frame_ebp - 0x28U, 0x30U) &&
+                stack_range(frame_ebp, 8U);
+    }
+
+    if (valid) {
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 0x1CU) = saved_ebx;
+        MEM32(frame_ebp - 0x20U) = saved_esi;
+        MEM32(frame_ebp - 0x24U) = saved_edi;
+        cpinfo = frame_ebp - 0x18U;
+        g_ebp = frame_ebp;
+        g_esp = frame_ebp - 0x24U;
+        g_ebx = 0U; g_esi = 0U; g_edi = 0U;
+
+        {
+            const uint32_t status = MEM32(entry_esp + 4U);
+            codepage = hle_call_guest(UINT32_C(0x0041AD69), 1, &status);
+            RECOMP_FLAGS_IN();
+        }
+        g_esi = codepage;
+        MEM32(entry_esp + 4U) = codepage;
+
+        const uint32_t active_cp = stack_range(
+            UINT32_C(0x00918A0C), 4U)
+            ? MEM32(UINT32_C(0x00918A0C)) : 0U;
+        _flag_a = codepage; _flag_b = active_cp;
+        _cf = (uint32_t)(codepage < active_cp); _flag_k = FK_CMP;
+        if (codepage == active_cp) {
+            result = 0U;
+            goto done;
+        }
+
+        if (codepage == 0U) {
+            (void)hle_call_guest(UINT32_C(0x0041ADE6), 0, NULL);
+            RECOMP_FLAGS_IN();
+            (void)hle_call_guest(UINT32_C(0x0041AE0F), 0, NULL);
+            RECOMP_FLAGS_IN();
+            result = 0U;
+            goto done;
+        }
+
+        /* Eight precomputed descriptors, each containing a key and four ranges. */
+        if (stack_range(UINT32_C(0x00425600), 8U * 0x30U)) {
+            for (uint32_t i = 0U; i < 8U; ++i) {
+                const uint32_t record = UINT32_C(0x00425600) + i * 0x30U;
+                _flag_a = MEM32(record); _flag_b = codepage;
+                _cf = (uint32_t)(_flag_a < _flag_b); _flag_k = FK_CMP;
+                if (MEM32(record) == codepage) {
+                    selected = i;
+                    break;
+                }
+            }
+        }
+
+        if (selected != UINT32_MAX) {
+            const uint32_t record =
+                UINT32_C(0x00425600) + selected * 0x30U;
+            const uint32_t ranges = record + 0x10U;
+            const uint32_t mask = stack_range(
+                UINT32_C(0x004255F8) + selected, 1U)
+                ? MEM8(UINT32_C(0x004255F8) + selected) : 0U;
+            if (stack_range(UINT32_C(0x00918B20), 0x41U))
+                memset(hle_ptr(UINT32_C(0x00918B20)), 0, 0x41U);
+
+            for (uint32_t pair = 0U; pair < 4U; ++pair) {
+                const uint32_t base = ranges + pair * 8U;
+                if (!stack_range(base, 8U) || MEM8(base) == 0U) break;
+                for (uint32_t off = 0U; off < 8U; off += 2U) {
+                    const uint32_t first = MEM8(base + off);
+                    const uint32_t last = MEM8(base + off + 1U);
+                    if (first == 0U || last == 0U) break;
+                    if (first <= last) {
+                        for (uint32_t v = first; v <= last; ++v) {
+                            const uint32_t a = UINT32_C(0x00918B21) + v;
+                            if (stack_range(a, 1U)) MEM8(a) |= (uint8_t)mask;
+                        }
+                    }
+                }
+            }
+            if (stack_range(UINT32_C(0x00918A1C), 4U))
+                MEM32(UINT32_C(0x00918A1C)) = 1U;
+            if (stack_range(UINT32_C(0x00918A0C), 4U))
+                MEM32(UINT32_C(0x00918A0C)) = codepage;
+            {
+                const uint32_t arg = codepage;
+                const uint32_t lcid =
+                    hle_call_guest(UINT32_C(0x0041ADB3), 1, &arg);
+                RECOMP_FLAGS_IN();
+                if (stack_range(UINT32_C(0x00918C24), 4U))
+                    MEM32(UINT32_C(0x00918C24)) = lcid;
+            }
+            if (stack_range(UINT32_C(0x00918A10), 12U) &&
+                stack_range(record + 4U, 12U))
+                memcpy(hle_ptr(UINT32_C(0x00918A10)),
+                       hle_ptr(record + 4U), 12U);
+            (void)hle_call_guest(UINT32_C(0x0041AE0F), 0, NULL);
+            RECOMP_FLAGS_IN();
+            result = 0U;
+            goto done;
+        }
+
+        if (stack_range(cpinfo, 20U))
+            memset(hle_ptr(cpinfo), 0, 20U);
+        {
+            const uint32_t args[2] = {codepage, cpinfo};
+            const uint32_t got_info = spinwin_call_import_slot(
+                UINT32_C(0x0041D03C), 2, args);
+            RECOMP_FLAGS_IN();
+            _flag_a = got_info; _flag_b = 1U;
+            _cf = (uint32_t)(got_info < 1U); _flag_k = FK_CMP;
+            if (got_info != 1U) {
+                const uint32_t selector = stack_range(
+                    UINT32_C(0x009189BC), 4U)
+                    ? MEM32(UINT32_C(0x009189BC)) : 0U;
+                if (selector != 0U) {
+                    result = UINT32_MAX;
+                    goto done;
+                }
+                (void)hle_call_guest(UINT32_C(0x0041ADE6), 0, NULL);
+                RECOMP_FLAGS_IN();
+                (void)hle_call_guest(UINT32_C(0x0041AE0F), 0, NULL);
+                RECOMP_FLAGS_IN();
+                result = 0U;
+                goto done;
+            }
+        }
+
+        if (stack_range(UINT32_C(0x00918B20), 0x41U))
+            memset(hle_ptr(UINT32_C(0x00918B20)), 0, 0x41U);
+        if (stack_range(UINT32_C(0x00918A0C), 4U))
+            MEM32(UINT32_C(0x00918A0C)) = codepage;
+        if (stack_range(UINT32_C(0x00918C24), 4U))
+            MEM32(UINT32_C(0x00918C24)) = 0U;
+
+        if (MEM32(cpinfo) > 1U) {
+            for (uint32_t pair = 0U; pair < 6U; ++pair) {
+                const uint32_t first = MEM8(cpinfo + 6U + pair * 2U);
+                const uint32_t last = MEM8(cpinfo + 7U + pair * 2U);
+                if (first == 0U || last == 0U) break;
+                if (first <= last) {
+                    for (uint32_t v = first; v <= last; ++v) {
+                        const uint32_t a = UINT32_C(0x00918B21) + v;
+                        if (stack_range(a, 1U)) MEM8(a) |= 0x04U;
+                    }
+                }
+            }
+            for (uint32_t v = 1U; v <= 0xFFU; ++v) {
+                const uint32_t a = UINT32_C(0x00918B21) + v;
+                if (stack_range(a, 1U)) MEM8(a) |= 0x08U;
+            }
+            {
+                const uint32_t arg = codepage;
+                const uint32_t lcid =
+                    hle_call_guest(UINT32_C(0x0041ADB3), 1, &arg);
+                RECOMP_FLAGS_IN();
+                if (stack_range(UINT32_C(0x00918C24), 4U))
+                    MEM32(UINT32_C(0x00918C24)) = lcid;
+            }
+            if (stack_range(UINT32_C(0x00918A1C), 4U))
+                MEM32(UINT32_C(0x00918A1C)) = 1U;
+        } else if (stack_range(UINT32_C(0x00918A1C), 4U)) {
+            MEM32(UINT32_C(0x00918A1C)) = 0U;
+        }
+        if (stack_range(UINT32_C(0x00918A10), 12U))
+            memset(hle_ptr(UINT32_C(0x00918A10)), 0, 12U);
+        (void)hle_call_guest(UINT32_C(0x0041AE0F), 0, NULL);
+        RECOMP_FLAGS_IN();
+        result = 0U;
+    }
+
+done:
+    g_eax = result;
+    if (valid) {
+        g_ebx = saved_ebx; g_esi = saved_esi; g_edi = saved_edi;
+        g_ebp = MEM32(frame_ebp);
+    } else g_ebp = saved_ebp;
+    g_esp = entry_esp + 4U;
+    _flag_a = result; _flag_b = result; _cf = 0U; _flag_k = FK_TEST;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041ADB3: map four CRT error constants to their internal values. */
 void sub_0041ADB3(void)
 {
