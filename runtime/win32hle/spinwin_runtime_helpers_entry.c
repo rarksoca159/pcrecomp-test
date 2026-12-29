@@ -13029,6 +13029,50 @@ void sub_0041B237(void)
 }
 
 /*
+ * Shared SEH epilogue for the locale character-type conversion block.
+ * B273 enters at XOR EAX,EAX; B242 and B23B reach the same tail after
+ * their conversion/empty-buffer decisions.
+ */
+static void spinwin_locale_character_type_epilogue(uint32_t frame_ebp,
+                                                    uint32_t result,
+                                                    uint32_t flag_a,
+                                                    uint32_t flag_b,
+                                                    uint32_t flag_cf,
+                                                    uint32_t flag_k)
+{
+    if (frame_ebp >= 0x34U &&
+        stack_range(frame_ebp - 0x34U, 0x3CU) &&
+        stack_range(g_fs_base, 4U)) {
+        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+        const uint32_t restored_edi = MEM32(frame_ebp - 0x34U);
+        const uint32_t restored_esi = MEM32(frame_ebp - 0x30U);
+        const uint32_t restored_ebx = MEM32(frame_ebp - 0x2CU);
+        const uint32_t caller_ebp = MEM32(frame_ebp);
+
+        /* B275: LEA ESP,[EBP-34h], unlink FS:[0], and restore the frame. */
+        g_eax = result;
+        g_esp = frame_ebp - 0x34U;
+        g_ecx = previous_fs;
+        MEM32(g_fs_base) = previous_fs;
+        g_edi = restored_edi;
+        g_esi = restored_esi;
+        g_ebx = restored_ebx;
+        g_ebp = caller_ebp;
+        g_esp = frame_ebp + 8U;
+        g_flag_a = flag_a;
+        g_flag_b = flag_b;
+        g_flag_cf = flag_cf;
+        g_flag_k = flag_k;
+    } else {
+        g_eax = 0U;
+        g_flag_a = 0U;
+        g_flag_b = 0U;
+        g_flag_cf = 0U;
+        g_flag_k = FK_TEST;
+    }
+}
+
+/*
  * Shared continuation for the locale character-type helper (0x0041B242).
  * This block consumes the active B13E frame: ESI is the converted UTF-16
  * source, EBX is the expected zero value, and the local at EBP-20 is the
@@ -13039,7 +13083,6 @@ static void spinwin_locale_character_type_finish(void)
     const uint32_t frame_ebp = g_ebp;
     uint32_t result = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
-    int valid = 0;
 
     if (frame_ebp >= 0x34U &&
         stack_range(frame_ebp - 0x34U, 0x3CU) &&
@@ -13051,11 +13094,6 @@ static void spinwin_locale_character_type_finish(void)
         const uint32_t output = MEM32(frame_ebp + 0x14U);
         const uint32_t codepage = MEM32(frame_ebp + 0x18U);
         const uint32_t wide_capacity = MEM32(frame_ebp - 0x20U);
-        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
-        const uint32_t restored_edi = MEM32(frame_ebp - 0x34U);
-        const uint32_t restored_esi = MEM32(frame_ebp - 0x30U);
-        const uint32_t restored_ebx = MEM32(frame_ebp - 0x2CU);
-        const uint32_t caller_ebp = MEM32(frame_ebp);
 
         /* OR [EBP-4],-1; CMP ESI,EBX. */
         MEM32(frame_ebp - 4U) = UINT32_MAX;
@@ -13100,31 +13138,15 @@ static void spinwin_locale_character_type_finish(void)
             }
         }
 
-        /* B275: LEA ESP,[EBP-34h], unlink FS:[0], and restore the frame. */
-        g_eax = result;
-        g_esp = frame_ebp - 0x34U;
-        g_ecx = previous_fs;
-        MEM32(g_fs_base) = previous_fs;
-        g_edi = restored_edi;
-        g_esi = restored_esi;
-        g_ebx = restored_ebx;
-        g_ebp = caller_ebp;
-        g_esp = frame_ebp + 8U;
-        valid = 1;
-    }
-
-    if (!valid) {
+        spinwin_locale_character_type_epilogue(
+            frame_ebp, result, _flag_a, _flag_b, _cf, _flag_k);
+    } else {
         g_eax = 0U;
-        _flag_a = 0U;
-        _flag_b = 0U;
-        _cf = 0U;
-        _flag_k = FK_TEST;
+        g_flag_a = 0U;
+        g_flag_b = 0U;
+        g_flag_cf = 0U;
+        g_flag_k = FK_TEST;
     }
-
-    g_flag_a = _flag_a;
-    g_flag_b = _flag_b;
-    g_flag_cf = _cf;
-    g_flag_k = _flag_k;
 }
 
 /*
@@ -13172,6 +13194,26 @@ void sub_0041B242(void)
     mach_enter();
 
     spinwin_locale_character_type_finish();
+
+    _flag_a = g_flag_a;
+    _flag_b = g_flag_b;
+    _cf = g_flag_cf;
+    _flag_k = g_flag_k;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B273: zero-result branch into the shared locale SEH epilogue. */
+void sub_0041B273(void)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B273));
+    mach_enter();
+
+    /* XOR EAX,EAX sets the zero-result TEST flags before B275 restores the frame. */
+    spinwin_locale_character_type_epilogue(
+        g_ebp, 0U, 0U, 0U, 0U, FK_TEST);
 
     _flag_a = g_flag_a;
     _flag_b = g_flag_b;
