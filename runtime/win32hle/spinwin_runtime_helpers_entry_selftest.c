@@ -3447,7 +3447,7 @@ static void test_crt_exception_filter_cleanup_continuations(void)
           calls[0][3] == UINT32_C(0x220) &&
           calls[0][4] == temp_buffer && calls[0][5] == 3U &&
           calls[0][6] == output && calls[0][7] == 8U &&
-          calls[0][8] == 0U && calls[0][9] == 0U);
+          calls[0][8] == 0U && calls[0][9] == STACK_VA + 4U);
     check("0x41B48A returns the byte count and unwinds the active SEH frame",
           g_eax == 5U && MEM32(fs_head) == UINT32_C(0x009280A0) &&
           g_ebp == UINT32_C(0x0092B800) && g_esp == frame + 8U);
