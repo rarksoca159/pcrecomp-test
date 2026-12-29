@@ -13542,6 +13542,37 @@ void sub_0041B3AA(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* sub_0041B415: zero-result SEH failure return. */
+void sub_0041B415(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B415));
+    mach_enter();
+
+    /* XOR EAX,EAX supplies the failure result and the lazy zero flags. */
+    g_eax = 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    /*
+     * B417 is the shared SEH epilogue: unlink FS:[0], restore EDI/ESI/EBX,
+     * LEAVE and RET. Reuse the same frame validator used by B39B/B3AA.
+     */
+    if (frame_ebp >= 0x38U &&
+        stack_range(frame_ebp - 0x38U, 0x40U) &&
+        stack_range(g_fs_base, 4U)) {
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, 0U);
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B397: second exception filter success leaf (PUSH 1; POP EAX; RET). */
 void sub_0041B397(void)
 {

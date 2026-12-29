@@ -2076,7 +2076,7 @@ sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
 sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275,
 sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
 lifted because they depend on the live FS:[0] chain, shared SEH frames,
-exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 943 passed and zero failed tests.
+exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 949 passed and zero failed tests.
 
 ## CRT string, locale and state-helper tests
 
@@ -2102,7 +2102,8 @@ the two success leaves' EAX, register, flag and stack effects.
      parent EBP frame, and returns with ESP=EBP+8. Six focused checks cover
      the local writes, zero branch, absence of callbacks, SEH-chain unlink,
      saved registers, flags and final stack state. The overlapping entry
-     sub_0041B3AA still starts after this initialization and remains lifted.
+     sub_0041B3AA starts after this initialization and is reconstructed as
+     a separate callback-driven conversion continuation.
 
 327. **sub_0041B3AA — shared exception-filter conversion continuation.**
      Reconstructs the inherited handler path: MultiByteToWideChar fills the
@@ -2115,9 +2116,12 @@ the two success leaves' EAX, register, flag and stack effects.
      checks cover NULL-buffer and import failures, direct query/write/capacity
      paths, temporary allocation, conversion arguments and frame restoration.
 
-328. **sub_0041B415 — exception-handler failure return.** Sets EAX to zero
-     and enters the common SEH epilogue at 0x0041B417. It remains lifted
-     because it is a split return block of the owning handler.
+328. **sub_0041B415 — exception-handler failure return.** Sets EAX to
+     zero, publishes XOR-zero flags and runs the shared SEH restoration
+     sequence. The HLE reuses the B39B/B3AA frame-restoration helper to
+     unlink FS:[0], restore EDI/ESI/EBX and return through the caller frame.
+     Six direct checks cover the result, flags, exception-chain link,
+     preserved registers, stack balance and absence of callbacks.
 
 329. **sub_0041B417 — common SEH epilogue.** Restores the previous FS:[0]
      link, EDI, ESI, EBX and EBP before returning through the active
