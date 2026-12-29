@@ -1973,12 +1973,17 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      has readable HLE with exact-range, state-reset, register and stack
      tests.
 
-314. **sub_0041AE0F — CRT locale case-map table initializer.** Builds
-     a 256-byte identity source table, calls sub_0041B13E and sub_0041B287
-     to generate locale-dependent character mappings, then copies the
-     resulting lower/upper maps and classification bits into the runtime
-     tables at 0x00918A20 and 0x00918B21. It remains lifted because it owns
-     the large stack-local tables and performs the complete 256-entry update.
+314. **sub_0041AE0F — CRT locale case-map table initializer.** Calls
+     GetCPInfo for the active codepage, builds a 256-byte identity source
+     table, replaces NUL and each inclusive CPINFO lead-byte range with
+     spaces, then calls sub_0041B13E for CT_CTYPE1 classification and
+     sub_0041B287 for the lower (0x100) and upper (0x200) maps. It writes
+     the resulting case map to 0x00918A20 and ORs uppercase/lowercase bits
+     0x10/0x20 into 0x00918B21. If GetCPInfo does not return TRUE, it
+     installs the native ASCII-only A-Z/a-z fallback. This now has readable
+     HLE and focused tests for CPINFO range handling, both mapping calls,
+     ctype flags, ASCII fallback, EAX=256, register preservation and cdecl
+     stack cleanup.
 
 315. **sub_0041AF94 — one-time CRT cleanup initializer.** When the global
      flag at 0x00919D84 is clear, calls sub_0041ABD0 with status -3,
@@ -1999,11 +2004,14 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      for padding, exact-count copies, zero-count handling, invalid source
      bounds, callee-saved registers and cdecl stack cleanup.
 
-318. **sub_0041B13E — CRT exception-frame setup and filter dispatch.**
-     Installs an SEH registration record, initializes exception
-     disposition state, and calls runtime filter/unwind callbacks for the
-     selected case. It remains lifted because FS:[0], stack-local frame
-     state and callback return values are interdependent.
+318. **sub_0041B13E — CRT locale character-type query helper.**
+     Caches whether GetStringTypeW or GetStringTypeA is available in the
+     state word at 0x009189CC. ANSI mode forwards the requested LCID, type,
+     byte source, count and WORD output table to GetStringTypeA; wide mode
+     converts the source with MultiByteToWideChar before calling
+     GetStringTypeW. It remains lifted because its SEH frame, codepage
+     selection, stack-probed UTF-16 buffer and conversion cleanup are
+     interdependent.
 
 319. **sub_0041B237 — exception-handler success return block.** Implements
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
@@ -2043,16 +2051,17 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
      with return-stack, register and flag-preservation tests.
 
-Across manifest entries 761–790 (documentation entries 297–326), 18
+Across manifest entries 761–790 (documentation entries 297–326), 20
 functions now have readable HLE replacements: sub_0041A9EC,
 sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
 sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
-sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AF94, sub_0041B040,
-sub_0041B237 and sub_0041B397. The remaining 12 entries stay
-instruction-lifted because they depend on the live FS:[0] chain, shared
-SEH frames, exception-state transitions or runtime-supplied callbacks.
-The latest strict-C11 workflow run passed all 36 steps; its runtime-helper
-HLE suite reported 696 passed and zero failed tests.
+sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
+sub_0041B040, sub_0041B237, sub_0041B287 and sub_0041B397. The
+remaining 10 entries stay instruction-lifted because they depend on the
+live FS:[0] chain, shared SEH frames, exception-state transitions or
+runtime-supplied callbacks. The latest strict-C11 workflow run passed all
+36 steps; its runtime-helper HLE suite reported 895 passed and zero
+failed tests.
 
 ## CRT string, locale and state-helper tests
 
