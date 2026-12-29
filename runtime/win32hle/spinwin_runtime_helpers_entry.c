@@ -9631,7 +9631,10 @@ void sub_0041B5B0(void)
 
             for (uint32_t i = 0U; i < count; ++i) {
                 const uint32_t digit = MEM8(source + i);
-                if (digit > 9U) {
+                /* B677 can increment the 24th retained digit to ten while
+                 * reducing its 25-byte buffer; the native accumulator accepts
+                 * that carry digit as value*10 + 10. */
+                if (digit > 10U) {
                     valid_digits = 0;
                     break;
                 }
