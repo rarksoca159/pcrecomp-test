@@ -10621,6 +10621,338 @@ void sub_0041C33F(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_0041BB48: convert an 80-bit extended value to the CRT decimal record.
+ *
+ * The 0x1c-byte local frame contains the temporary 96-bit significand and
+ * the native 0.1 multiplier. Decimal scaling is delegated to C33F; digit
+ * extraction uses the same B555/B583/B4F7 multiword operations as the PE.
+ */
+void sub_0041BB48(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t frame_ebp = 0U;
+    uint32_t local = 0U;
+    uint32_t tenth = 0U;
+    uint32_t output = 0U;
+    uint32_t low = 0U;
+    uint32_t high = 0U;
+    uint32_t exponent_word = 0U;
+    uint32_t precision = 0U;
+    uint32_t format_flags = 0U;
+    uint32_t decimal_exp_bits = 0U;
+    int32_t decimal_exp = 0;
+    uint32_t result = 1U;
+    uint32_t cursor = 0U;
+    uint32_t digit_count = 0U;
+    int valid_frame = 0;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041BB48));
+    mach_enter();
+
+    if (entry_esp >= UINT32_C(0x2C) &&
+        stack_range(entry_esp, 28U) &&
+        stack_range(entry_esp - UINT32_C(0x2C), UINT32_C(0x2C))) {
+        frame_ebp = entry_esp - 4U;
+        local = frame_ebp - UINT32_C(0x10);
+        tenth = frame_ebp - UINT32_C(0x1C);
+        output = MEM32(frame_ebp + 0x1CU);
+
+        if (stack_range(frame_ebp + 8U, 12U) &&
+            stack_range(output, 26U) &&
+            stack_range(local, 12U) &&
+            stack_range(tenth, 12U)) {
+            valid_frame = 1;
+        }
+    }
+
+    if (valid_frame) {
+        const uint32_t current_esp = frame_ebp - UINT32_C(0x28);
+
+        /* PUSH EBP / MOV EBP,ESP / SUB ESP,1C / PUSH EBX,ESI,EDI. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(current_esp + 8U) = saved_ebx;
+        MEM32(current_esp + 4U) = saved_esi;
+        MEM32(current_esp) = saved_edi;
+        g_ebp = frame_ebp;
+        g_esp = current_esp;
+
+        low = MEM32(frame_ebp + 8U);
+        high = MEM32(frame_ebp + 0x0CU);
+        exponent_word = MEM32(frame_ebp + 0x10U) & UINT32_C(0xFFFF);
+        precision = MEM32(frame_ebp + 0x14U);
+        format_flags = MEM32(frame_ebp + 0x18U);
+
+        /* The PE fills an 80-bit approximation of 0.1 with 0xCC bytes. */
+        memset(hle_ptr(tenth), 0xCC, 10U);
+        MEM16(tenth + 10U) = UINT16_C(0x3FFB);
+        MEM32(frame_ebp - 4U) = 1U;
+
+        const uint32_t sign = exponent_word & UINT32_C(0x8000);
+        const uint32_t exponent = exponent_word & UINT32_C(0x7FFF);
+        MEM8(output + 2U) = sign != 0U ? (uint8_t)'-' : (uint8_t)' ';
+
+        /* Zero is a special fast path; negative zero is printed unsigned. */
+        if (exponent == 0U && high == 0U && low == 0U) {
+            MEM16(output) = 0U;
+            MEM8(output + 2U) = (uint8_t)' ';
+            MEM8(output + 3U) = 1U;
+            MEM8(output + 4U) = (uint8_t)'0';
+            MEM8(output + 5U) = 0U;
+            goto sub_0041BB48_finish;
+        }
+
+        if (exponent == UINT32_C(0x7FFF)) {
+            const char *special = NULL;
+            uint8_t special_length = 0U;
+
+            MEM16(output) = 1U;
+            if ((high != UINT32_C(0x80000000) || low != 0U) &&
+                (high & UINT32_C(0x40000000)) == 0U) {
+                special = "1#SNAN";
+                special_length = 6U;
+            } else if (sign != 0U &&
+                       high == UINT32_C(0xC0000000) && low == 0U) {
+                special = "1#IND";
+                special_length = 5U;
+            } else if (high == UINT32_C(0x80000000) && low == 0U) {
+                special = "1#INF";
+                special_length = 5U;
+            } else {
+                special = "1#QNAN";
+                special_length = 6U;
+            }
+
+            if (special != NULL &&
+                stack_range(output + 4U, (uint32_t)special_length + 1U)) {
+                memcpy(hle_ptr(output + 4U), special,
+                       (size_t)special_length + 1U);
+                MEM8(output + 3U) = special_length;
+            }
+            MEM32(frame_ebp - 4U) = 0U;
+            goto sub_0041BB48_finish;
+        }
+
+        /*
+         * Fixed-point estimate of floor(log10(value)). This is the original
+         * pair of IMUL constants and signed high-word extraction.
+         */
+        {
+            const uint32_t product_exp = exponent * UINT32_C(0x4D10);
+            const uint32_t mantissa_term =
+                ((exponent >> 8U) + ((high >> 24U) * 2U)) *
+                UINT32_C(0x4D);
+            decimal_exp_bits =
+                mantissa_term + product_exp - UINT32_C(0x134312F4);
+            decimal_exp = (int32_t)(int16_t)(uint16_t)
+                (decimal_exp_bits >> 16U);
+        }
+
+        /* Build the padded 12-byte extended record used by the math helpers. */
+        MEM16(local) = 0U;
+        MEM32(local + 2U) = low;
+        MEM32(local + 6U) = high;
+        MEM16(local + 10U) = (uint16_t)exponent;
+
+        {
+            const uint32_t scale_args[3] = {
+                local, (uint32_t)(-decimal_exp), 1U
+            };
+            if (spinwin_call_hle_frame(sub_0041C33F,
+                                       UINT32_C(0x0041BC99),
+                                       scale_args, 3U)) {
+                RECOMP_FLAGS_IN();
+            }
+        }
+
+        /* Values at or above one are brought into the [0.1,1) decade. */
+        if (MEM16(local + 10U) >= UINT16_C(0x3FFF)) {
+            const uint32_t multiply_args[2] = {local, tenth};
+            if (spinwin_call_hle_frame(sub_0041C11F,
+                                       UINT32_C(0x0041BCB2),
+                                       multiply_args, 2U)) {
+                RECOMP_FLAGS_IN();
+                g_ecx = tenth; /* Two native POP ECX instructions. */
+            }
+            ++decimal_exp;
+        }
+
+        /* Flag bit zero requests a precision relative to the decimal exponent. */
+        if ((format_flags & 1U) != 0U) {
+            precision = (uint32_t)((int32_t)precision + decimal_exp);
+            if ((int32_t)precision <= 0) {
+                MEM16(output) = 0U;
+                MEM8(output + 2U) = (uint8_t)' ';
+                MEM8(output + 3U) = 1U;
+                MEM8(output + 4U) = (uint8_t)'0';
+                MEM8(output + 5U) = 0U;
+                goto sub_0041BB48_finish;
+            }
+        }
+
+        if ((int32_t)precision > 21)
+            precision = 21U;
+        MEM16(output) = (uint16_t)decimal_exp;
+
+        /* Normalize the 96-bit significand into the byte-extraction window. */
+        {
+            int32_t binary_exp =
+                (int32_t)MEM16(local + 10U) - INT32_C(0x3FFE);
+            MEM16(local + 10U) = 0U;
+
+            for (uint32_t i = 0U; i < 8U; ++i) {
+                const uint32_t shift_args[1] = {local};
+                if (spinwin_call_hle_frame(sub_0041B555,
+                                           UINT32_C(0x0041BCF8),
+                                           shift_args, 1U)) {
+                    RECOMP_FLAGS_IN();
+                    g_ecx = local; /* The native caller pops the argument. */
+                }
+            }
+
+            if (binary_exp < 0) {
+                uint32_t right_shifts =
+                    (uint32_t)(-(int64_t)binary_exp) & UINT32_C(0xFF);
+                while (right_shifts != 0U) {
+                    const uint32_t shift_args[1] = {local};
+                    if (!spinwin_call_hle_frame(sub_0041B583,
+                                                UINT32_C(0x0041BD15),
+                                                shift_args, 1U))
+                        break;
+                    RECOMP_FLAGS_IN();
+                    g_ecx = local;
+                    --right_shifts;
+                }
+            }
+        }
+
+        digit_count = precision + 1U;
+        cursor = output + 4U;
+        MEM32(frame_ebp + 0x1CU) = cursor;
+        if ((int32_t)digit_count > 0) {
+            MEM32(frame_ebp + 0x14U) = digit_count;
+            memcpy(hle_ptr(frame_ebp + 8U), hle_ptr(local), 12U);
+
+            while (MEM32(frame_ebp + 0x14U) != 0U) {
+                const uint32_t shift_args[1] = {local};
+                if (spinwin_call_hle_frame(sub_0041B555,
+                                           UINT32_C(0x0041BD3B),
+                                           shift_args, 1U)) {
+                    RECOMP_FLAGS_IN();
+                    g_ecx = local;
+                }
+                if (spinwin_call_hle_frame(sub_0041B555,
+                                           UINT32_C(0x0041BD44),
+                                           shift_args, 1U)) {
+                    RECOMP_FLAGS_IN();
+                    g_ecx = local;
+                }
+
+                {
+                    const uint32_t add_args[2] = {
+                        frame_ebp + 8U, local
+                    };
+                    if (spinwin_call_hle_frame(sub_0041B4F7,
+                                               UINT32_C(0x0041BD51),
+                                               add_args, 2U)) {
+                        RECOMP_FLAGS_IN();
+                    }
+                }
+
+                if (spinwin_call_hle_frame(sub_0041B555,
+                                           UINT32_C(0x0041BD5A),
+                                           shift_args, 1U)) {
+                    RECOMP_FLAGS_IN();
+                    g_ecx = local;
+                }
+
+                {
+                    const uint8_t digit = MEM8(frame_ebp - 5U);
+                    MEM8(frame_ebp - 5U) = 0U;
+                    MEM8(cursor) = (uint8_t)(digit + (uint8_t)'0');
+                }
+                ++cursor;
+                MEM32(frame_ebp + 0x1CU) = cursor;
+                MEM32(frame_ebp + 0x14U) -= 1U;
+            }
+        }
+
+        /* Round using the last generated digit as the guard digit. */
+        {
+            uint32_t round_cursor = cursor - 2U;
+            const uint8_t guard = MEM8(cursor - 1U);
+            const uint32_t first_digit = output + 4U;
+            g_ecx = first_digit;
+
+            if (guard >= (uint8_t)'5') {
+                if (round_cursor < first_digit) {
+                    ++round_cursor;
+                    MEM16(output) = (uint16_t)(MEM16(output) + 1U);
+                } else {
+                    while (round_cursor >= first_digit &&
+                           MEM8(round_cursor) == (uint8_t)'9') {
+                        MEM8(round_cursor) = (uint8_t)'0';
+                        if (round_cursor == 0U)
+                            break;
+                        --round_cursor;
+                    }
+                    if (round_cursor < first_digit) {
+                        ++round_cursor;
+                        MEM16(output) = (uint16_t)(MEM16(output) + 1U);
+                    }
+                }
+                MEM8(round_cursor) =
+                    (uint8_t)(MEM8(round_cursor) + 1U);
+            } else {
+                while (round_cursor >= first_digit &&
+                       MEM8(round_cursor) == (uint8_t)'0') {
+                    if (round_cursor == 0U)
+                        break;
+                    --round_cursor;
+                }
+                if (round_cursor < first_digit) {
+                    /* Every retained digit is zero: use the native zero record. */
+                    MEM16(output) = 0U;
+                    MEM8(output + 2U) = (uint8_t)' ';
+                    MEM8(output + 3U) = 1U;
+                    MEM8(output + 4U) = (uint8_t)'0';
+                    MEM8(output + 5U) = 0U;
+                    goto sub_0041BB48_finish;
+                }
+            }
+
+            {
+                const uint8_t length =
+                    (uint8_t)(round_cursor - output - 3U);
+                MEM8(output + 3U) = length;
+                if (stack_range(output + 4U + length, 1U))
+                    MEM8(output + 4U + length) = 0U;
+            }
+        }
+        g_ecx = output + 4U;
+    }
+
+sub_0041BB48_finish:
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* Return whether a byte has the CRT digit class (ctype bit 0x04). */
 static int spinwin_parser_is_digit(uint8_t character)
 {
