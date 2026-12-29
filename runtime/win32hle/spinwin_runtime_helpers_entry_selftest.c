@@ -7873,6 +7873,109 @@ static void test_crt_locale_numeric_parser(void)
           calls[0][0] == UINT32_C(0x0041C11F) &&
           MEM32(end_slot) == input + 4U);
 
+    /* Leading zeroes without a nonzero suffix use the native zero-only
+     * cursor rollback, but still return a valid zero result. */
+    memcpy(guest_ptr(input), "0", 2U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser handles a zero-only significand as a successful zero",
+          g_eax == 1U &&
+          MEM32(output) == 0U &&
+          MEM32(output + 4U) == 0U &&
+          MEM32(output + 8U) == 0U &&
+          MEM32(end_slot) == input);
+
+    /* A malformed exponent is not consumed; the valid mantissa remains. */
+    memcpy(guest_ptr(input), "1e+", 4U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser leaves a malformed exponent marker unconsumed",
+          g_eax == 1U &&
+          MEM16(output + 8U) == UINT16_C(0x8000) &&
+          MEM16(output + 10U) == UINT16_C(0x3FFF) &&
+          MEM32(end_slot) == input + 1U);
+
+    /* Narrow ctype mode and the indirect locale-classifier mode must accept
+     * the same ASCII digit classes. */
+    write_u32(ctype_mode_address, 2U);
+    memcpy(guest_ptr(input), "42", 3U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser uses the locale ctype HLE when narrow mode is disabled",
+          g_eax == 1U &&
+          MEM32(end_slot) == input + 2U &&
+          MEM16(output + 10U) != 0U &&
+          call_count == 0U);
+    write_u32(ctype_mode_address, 1U);
+
+    /* Whitespace is skipped before parsing, but trailing whitespace is left
+     * at the returned end pointer. */
+    memcpy(guest_ptr(input), " \t-123 ", 7U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser skips leading whitespace and stops before trailing whitespace",
+          g_eax == 1U &&
+          MEM16(output + 10U) == UINT16_C(0xC005) &&
+          MEM32(end_slot) == input + 6U);
+
+    /* The 25th significant digit is reduced to 24 retained digits. A carry
+     * can promote the final retained unpacked digit to ten before B5B0. */
+    memcpy(guest_ptr(input), "9999999999999999999999999", 26U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser reduces a 25-digit significand and scales the carry",
+          g_eax == 1U &&
+          MEM16(output + 8U) != 0U &&
+          MEM32(end_slot) == input + 25U &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041C11F) &&
+          calls[0][3] == UINT32_C(0x004256F0));
+
     memcpy(guest_ptr(ctype_table), saved_ctype, sizeof saved_ctype);
     memcpy(guest_ptr(input), saved_input, sizeof saved_input);
     memcpy(guest_ptr(output), saved_output, sizeof saved_output);
