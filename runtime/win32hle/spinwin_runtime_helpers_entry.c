@@ -12504,6 +12504,350 @@ void sub_00419F95(void)
 }
 
 /* sub_0041A0C0: decimal digit copy, rounding, and carry-to-scale helper. */
+
+/*
+ * sub_0041A19B: convert an IEEE-754 binary64 record into the CRT's
+ * normalized 80-bit working record (two significand DWORDs plus exponent).
+ */
+void sub_0041A19B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    uint32_t output = 0U, input = 0U;
+    uint32_t low = 0U, high = 0U, result_exp = 0U, sign = 0U;
+    uint32_t exponent = 0U, _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A19B));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        output = MEM32(entry_esp + 4U);
+        input = MEM32(entry_esp + 8U);
+        valid = stack_range(output, 10U) && stack_range(input, 8U);
+    }
+
+    if (valid) {
+        const uint16_t sign_exp = MEM16(input + 6U);
+        sign = sign_exp & UINT16_C(0x8000);
+        exponent = ((uint32_t)sign_exp >> 4U) & UINT32_C(0x7FF);
+        const uint32_t mantissa_high =
+            MEM32(input + 4U) & UINT32_C(0x000FFFFF);
+        const uint32_t mantissa_low = MEM32(input);
+
+        if (exponent == 0U && mantissa_high == 0U &&
+            mantissa_low == 0U) {
+            MEM32(output) = 0U;
+            MEM32(output + 4U) = 0U;
+            MEM16(output + 8U) = 0U;
+            low = 0U;
+            high = 0U;
+            result_exp = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+        } else {
+            uint64_t significand =
+                ((uint64_t)mantissa_high << 32U) | mantissa_low;
+            significand <<= 11U;
+            low = (uint32_t)significand;
+            high = (uint32_t)(significand >> 32U);
+
+            if (exponent == 0U) {
+                result_exp = UINT32_C(0x3C01);
+            } else {
+                result_exp = exponent == UINT32_C(0x7FF)
+                    ? UINT32_C(0x7FFF)
+                    : exponent + UINT32_C(0x3C00);
+                high |= UINT32_C(0x80000000);
+            }
+
+            while ((high & UINT32_C(0x80000000)) == 0U) {
+                high = (high << 1U) | (low >> 31U);
+                low <<= 1U;
+                result_exp = (result_exp - 1U) & UINT32_C(0xFFFF);
+            }
+
+            MEM32(output) = low;
+            MEM32(output + 4U) = high;
+            MEM16(output + 8U) =
+                (uint16_t)(sign | (result_exp & UINT32_C(0x7FFF)));
+            _flag_a = sign | result_exp;
+            _flag_b = sign | result_exp;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+        g_ecx = sign | result_exp;
+    } else {
+        output = 0U;
+        g_ecx = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = output;
+    g_edx = low;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A137: initialize the shared CRT numeric-information record. */
+void sub_0041A137(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    const uint32_t local = frame_ebp - 0x0CU;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041A137));
+    mach_enter();
+
+    if (entry_esp >= 0x20U &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(local, 12U) &&
+        stack_range(UINT32_C(0x00918980), 0x20U)) {
+        const uint32_t convert_args[2] = {local, entry_esp + 4U};
+        g_ebp = frame_ebp;
+        g_esp = frame_ebp - 0x14U;
+        memset(hle_ptr(local), 0, 12U);
+
+        if (spinwin_call_hle_frame(
+                sub_0041A19B, UINT32_C(0x0041A14C),
+                convert_args, 2U)) {
+            RECOMP_FLAGS_IN();
+            const uint32_t format_args[6] = {
+                MEM32(local), MEM32(local + 4U),
+                MEM16(local + 8U), 17U, 0U,
+                UINT32_C(0x00918980)
+            };
+            if (spinwin_call_hle_frame(
+                    sub_0041BB48, UINT32_C(0x0041A168),
+                    format_args, 6U)) {
+                RECOMP_FLAGS_IN();
+                MEM32(UINT32_C(0x009189A8)) = g_eax;
+            } else {
+                MEM32(UINT32_C(0x009189A8)) = 0U;
+            }
+        } else {
+            MEM32(UINT32_C(0x009189A8)) = 0U;
+        }
+
+        MEM32(UINT32_C(0x009189A0)) =
+            (uint32_t)(int32_t)(int8_t)MEM8(UINT32_C(0x00918982));
+        MEM32(UINT32_C(0x009189A4)) =
+            (uint32_t)(int32_t)(int16_t)MEM16(UINT32_C(0x00918980));
+        MEM32(UINT32_C(0x009189AC)) = UINT32_C(0x00918984);
+        g_eax = UINT32_C(0x009189A0);
+        _flag_a = entry_esp - 0x18U;
+        _flag_b = UINT32_C(0x18);
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A37D: locale-aware one-character UTF-16 to ANSI conversion. */
+void sub_0041A37D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t destination_slot = entry_esp + 4U;
+    const uint32_t character_slot = entry_esp + 8U;
+    const uint32_t original_ebp = g_ebp;
+    uint32_t destination = 0U, character = 0U, result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041A37D));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        destination = MEM32(destination_slot);
+        character = MEM16(character_slot);
+    }
+
+    g_ebp = entry_esp - 4U;
+    if (destination == 0U) {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    } else if (!stack_range(destination, 1U)) {
+        result = UINT32_MAX;
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        MEM32(UINT32_C(0x00918800)) = UINT32_C(0x2A);
+    } else if (MEM32(UINT32_C(0x009189DC)) == 0U) {
+        _flag_a = character;
+        _flag_b = UINT32_C(0xFF);
+        _cf = (uint32_t)(character < UINT32_C(0xFF));
+        _flag_k = FK_CMP;
+        if (character > UINT32_C(0xFF)) {
+            result = UINT32_MAX;
+            MEM32(UINT32_C(0x00918800)) = UINT32_C(0x2A);
+            _flag_a = UINT32_MAX;
+            _flag_b = UINT32_MAX;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            MEM8(destination) = (uint8_t)character;
+            result = 1U;
+        }
+    } else {
+        MEM32(destination_slot) = 0U;
+        const uint32_t arguments[8] = {
+            MEM32(UINT32_C(0x009189EC)), UINT32_C(0x220),
+            character_slot, 1U, destination,
+            MEM32(UINT32_C(0x00424FB0)), 0U, destination_slot
+        };
+        result = spinwin_call_import_slot(
+            SPINWIN_WIDE_TO_MULTI_BYTE_IAT, 8, arguments);
+        RECOMP_FLAGS_IN();
+
+        if (result == 0U || MEM32(destination_slot) != 0U) {
+            result = UINT32_MAX;
+            MEM32(UINT32_C(0x00918800)) = UINT32_C(0x2A);
+            _flag_a = UINT32_MAX;
+            _flag_b = UINT32_MAX;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            _flag_a = result;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    g_ebp = original_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* Shared safe arithmetic for the quotient/remainder entry points. */
+static int spinwin_u64_division_arguments(
+    uint32_t entry_esp, uint64_t *dividend, uint64_t *divisor)
+{
+    if (dividend == NULL || divisor == NULL ||
+        !stack_range(entry_esp, 20U))
+        return 0;
+    *dividend = ((uint64_t)MEM32(entry_esp + 8U) << 32U) |
+                 MEM32(entry_esp + 4U);
+    *divisor = ((uint64_t)MEM32(entry_esp + 16U) << 32U) |
+                MEM32(entry_esp + 12U);
+    return 1;
+}
+
+/* sub_0041A3F0: unsigned 64-bit quotient; see divide-by-zero note below. */
+void sub_0041A3F0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    uint64_t dividend = 0U, divisor = 0U, quotient = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A3F0));
+    mach_enter();
+
+    valid = spinwin_u64_division_arguments(entry_esp, &dividend, &divisor);
+    if (valid && divisor != 0U) {
+        quotient = dividend / divisor;
+        g_eax = (uint32_t)quotient;
+        g_edx = (uint32_t)(quotient >> 32U);
+    } else {
+        g_eax = 0U;
+        g_edx = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    if (valid && (uint32_t)(divisor >> 32U) == 0U) {
+        g_ecx = (uint32_t)divisor;
+    } else if (valid) {
+        g_ecx = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 20U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A460: unsigned 64-bit remainder; zero divisor returns zero here. */
+void sub_0041A460(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    uint64_t dividend = 0U, divisor = 0U, remainder = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A460));
+    mach_enter();
+
+    valid = spinwin_u64_division_arguments(entry_esp, &dividend, &divisor);
+    if (valid && divisor != 0U) {
+        remainder = dividend % divisor;
+        g_eax = (uint32_t)remainder;
+        g_edx = (uint32_t)(remainder >> 32U);
+    } else {
+        g_eax = 0U;
+        g_edx = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    if (valid && (uint32_t)(divisor >> 32U) == 0U) {
+        g_ecx = (uint32_t)divisor;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    } else if (valid) {
+        g_ecx = 0U;
+    }
+    g_ebx = saved_ebx;
+    mach_leave();
+    g_esp = entry_esp + 20U;
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_0041A0C0(void)
 {
     const uint32_t entry_esp = g_esp;
