@@ -13331,6 +13331,217 @@ void sub_0041B39B(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_0041B3AA: shared exception-filter conversion continuation.
+ *
+ * The frame is inherited from the enclosing CRT handler. It first converts
+ * the caller's multibyte input to UTF-16, asks LCMapStringW for the mapped
+ * length, then either writes directly to the caller's wide output or maps
+ * through a temporary wide buffer and converts back to multibyte.
+ */
+void sub_0041B3AA(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t result = 0U, wide_result = 0U, mapped_result = 0U;
+    uint32_t wide_source = 0U, output_capacity = 0U;
+    uint32_t temp_top = 0U, temp_buffer = 0U, allocation = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int success = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B3AA));
+    mach_enter();
+
+    /* Validate the inherited SEH frame and all seven DWORD arguments. */
+    if (frame_ebp >= 0x38U &&
+        stack_range(frame_ebp - 0x38U, 0x60U) &&
+        stack_range(g_fs_base, 4U)) {
+        wide_source = MEM32(frame_ebp - 0x24U);
+
+        /* CMP [EBP-24h],EDI; a NULL wide buffer takes the common failure tail. */
+        _flag_a = wide_source;
+        _flag_b = g_edi;
+        _cf = (uint32_t)(wide_source < g_edi);
+        _flag_k = FK_CMP;
+
+        if (wide_source != g_edi) {
+            const uint32_t convert_args[6] = {
+                MEM32(frame_ebp + 0x20U), 1U,
+                MEM32(frame_ebp + 0x10U), MEM32(frame_ebp + 0x14U),
+                wide_source, g_ebx
+            };
+            wide_result = spinwin_call_import_slot(
+                SPINWIN_MULTI_BYTE_TO_WIDE_IAT, 6, convert_args);
+            RECOMP_FLAGS_IN();
+
+            _flag_a = wide_result;
+            _flag_b = wide_result;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if (wide_result != 0U) {
+                const uint32_t query_args[6] = {
+                    MEM32(frame_ebp + 8U), MEM32(frame_ebp + 0x0CU),
+                    wide_source, g_ebx, g_edi, g_edi
+                };
+                const uint32_t required = spinwin_call_import_slot(
+                    SPINWIN_LC_MAP_STRING_W_IAT, 6, query_args);
+                RECOMP_FLAGS_IN();
+
+                g_esi = required;
+                MEM32(frame_ebp - 0x28U) = required;
+
+                _flag_a = required;
+                _flag_b = g_edi;
+                _cf = (uint32_t)(required < g_edi);
+                _flag_k = FK_CMP;
+
+                if (required != g_edi) {
+                    const uint32_t options =
+                        (uint32_t)MEM8(frame_ebp + 0x0DU) << 24U;
+                    _flag_a = options;
+                    _flag_b = UINT32_C(4) << 24U;
+                    _cf = 0U;
+                    _flag_k = FK_NARROW(FK_TEST, 24);
+
+                    if ((MEM8(frame_ebp + 0x0DU) & 4U) != 0U) {
+                        output_capacity = MEM32(frame_ebp + 0x1CU);
+                        _flag_a = output_capacity;
+                        _flag_b = g_edi;
+                        _cf = (uint32_t)(output_capacity < g_edi);
+                        _flag_k = FK_CMP;
+
+                        if (output_capacity == g_edi) {
+                            /* A zero-capacity query returns the required count. */
+                            result = required;
+                            success = 1;
+                        } else {
+                            _flag_a = required;
+                            _flag_b = output_capacity;
+                            _cf = (uint32_t)(required < output_capacity);
+                            _flag_k = FK_CMP;
+
+                            if ((int32_t)required <= (int32_t)output_capacity) {
+                                const uint32_t map_args[6] = {
+                                    MEM32(frame_ebp + 8U),
+                                    MEM32(frame_ebp + 0x0CU),
+                                    wide_source, g_ebx,
+                                    MEM32(frame_ebp + 0x18U),
+                                    output_capacity
+                                };
+                                mapped_result = spinwin_call_import_slot(
+                                    SPINWIN_LC_MAP_STRING_W_IAT, 6, map_args);
+                                RECOMP_FLAGS_IN();
+
+                                _flag_a = mapped_result;
+                                _flag_b = mapped_result;
+                                _cf = 0U;
+                                _flag_k = FK_TEST;
+
+                                if (mapped_result != 0U) {
+                                    result = required;
+                                    success = 1;
+                                }
+                            }
+                        }
+                    } else {
+                        /*
+                         * B429: allocate an aligned UTF-16 destination, map
+                         * into it, then call WideCharToMultiByte. The source
+                         * count is the inherited [EBP-1Ch] local.
+                         */
+                        MEM32(frame_ebp - 4U) = 1U;
+                        allocation = (required * 2U + 3U) & ~UINT32_C(3);
+                        temp_top = g_esp;
+                        temp_buffer = spinwin_locale_stack_alloc(
+                            &temp_top, allocation);
+
+                        if (temp_buffer != 0U) {
+                            MEM32(frame_ebp - 0x18U) = temp_top;
+                            g_ebx = temp_buffer;
+                            MEM32(frame_ebp - 0x20U) = g_ebx;
+                            MEM32(frame_ebp - 4U) |= UINT32_MAX;
+
+                            _flag_a = g_ebx;
+                            _flag_b = g_edi;
+                            _cf = (uint32_t)(g_ebx < g_edi);
+                            _flag_k = FK_CMP;
+
+                            if (g_ebx != g_edi) {
+                                const uint32_t map_args[6] = {
+                                    MEM32(frame_ebp + 8U),
+                                    MEM32(frame_ebp + 0x0CU),
+                                    wide_source,
+                                    MEM32(frame_ebp - 0x1CU),
+                                    g_ebx, required
+                                };
+                                mapped_result = spinwin_call_import_slot(
+                                    SPINWIN_LC_MAP_STRING_W_IAT, 6, map_args);
+                                RECOMP_FLAGS_IN();
+
+                                _flag_a = mapped_result;
+                                _flag_b = mapped_result;
+                                _cf = 0U;
+                                _flag_k = FK_TEST;
+
+                                if (mapped_result != 0U) {
+                                    output_capacity =
+                                        MEM32(frame_ebp + 0x1CU);
+                                    const uint32_t output_pointer =
+                                        output_capacity == g_edi
+                                            ? 0U
+                                            : MEM32(frame_ebp + 0x18U);
+                                    const uint32_t output_count =
+                                        output_capacity == g_edi
+                                            ? 0U
+                                            : output_capacity;
+                                    const uint32_t to_multibyte_args[8] = {
+                                        MEM32(frame_ebp + 0x20U),
+                                        UINT32_C(0x220), g_ebx, required,
+                                        output_pointer, output_count,
+                                        g_edi, g_edi
+                                    };
+                                    result = spinwin_call_import_slot(
+                                        SPINWIN_WIDE_TO_MULTI_BYTE_IAT,
+                                        8, to_multibyte_args);
+                                    RECOMP_FLAGS_IN();
+                                    g_esi = result;
+
+                                    _flag_a = result;
+                                    _flag_b = g_edi;
+                                    _cf = (uint32_t)(result < g_edi);
+                                    _flag_k = FK_CMP;
+                                    if (result != g_edi)
+                                        success = 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (!success) {
+        /* Every native failure edge converges on XOR EAX,EAX at B415. */
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    if (frame_ebp >= 0x38U &&
+        stack_range(frame_ebp - 0x38U, 0x60U) &&
+        stack_range(g_fs_base, 4U)) {
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, result);
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B397: second exception filter success leaf (PUSH 1; POP EAX; RET). */
 void sub_0041B397(void)
 {

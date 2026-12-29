@@ -3820,6 +3820,227 @@ static void test_crt_exception_filter_dispatch_entry(void)
     g_flag_k = old_flag_k;
 }
 
+
+static void prepare_crt_exception_conversion_frame(
+    uint32_t frame, uint32_t fs_head, uint32_t wide_source,
+    uint32_t source, uint32_t output, uint32_t map_flags,
+    uint32_t output_capacity)
+{
+    write_u32(frame - 0x38U, UINT32_C(0x11112222));
+    write_u32(frame - 0x34U, UINT32_C(0x33334444));
+    write_u32(frame - 0x30U, UINT32_C(0x55556666));
+    write_u32(frame - 0x28U, UINT32_C(0xAAAAAAAA));
+    write_u32(frame - 0x24U, wide_source);
+    write_u32(frame - 0x1CU, 3U);
+    write_u32(frame - 0x18U, frame - 0x80U);
+    write_u32(frame - 0x10U, UINT32_C(0x00928060));
+    write_u32(frame - 4U, 0U);
+    write_u32(frame, UINT32_C(0x00929A00));
+    write_u32(frame + 4U, UINT32_C(0x00405678));
+    write_u32(frame + 8U, UINT32_C(0x0409));
+    write_u32(frame + 0x0CU, map_flags);
+    write_u32(frame + 0x10U, source);
+    write_u32(frame + 0x14U, 3U);
+    write_u32(frame + 0x18U, output);
+    write_u32(frame + 0x1CU, output_capacity);
+    write_u32(frame + 0x20U, 1252U);
+    write_u32(fs_head, UINT32_C(0x00928080));
+
+    g_fs_base = fs_head;
+    g_ebp = frame;
+    g_esp = frame - 0x80U;
+    g_ebx = 3U;
+    g_esi = UINT32_C(0xCCCCCCCC);
+    g_edi = 0U;
+    g_ecx = UINT32_C(0xBBBBBBBB);
+    g_edx = UINT32_C(0xD00DFEED);
+    g_eax = UINT32_C(0xDEADBEEF);
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+}
+
+static void test_crt_exception_filter_shared_conversion_entry(void)
+{
+    const uint32_t frame = UINT32_C(0x00929400);
+    const uint32_t fs_head = UINT32_C(0x00929600);
+    const uint32_t wide_source = UINT32_C(0x00929700);
+    const uint32_t source = UINT32_C(0x00929800);
+    const uint32_t output = UINT32_C(0x00929900);
+    const uint32_t old_mb_iat = MEM32(LOCALE_MB_TO_WIDE_IAT);
+    const uint32_t old_lcmap_iat = MEM32(LOCALE_LCMAP_W_IAT);
+    const uint32_t old_wide_iat = MEM32(LOCALE_WIDE_TO_MB_IAT);
+    const uint32_t old_mb_result = mock_locale_mb_to_wide_result;
+    const uint32_t old_lcmap_result = mock_locale_lcmap_w_result;
+    const uint32_t old_wide_result = mock_locale_wide_to_mb_result;
+    const uint32_t old_eax = g_eax, old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esp = g_esp, old_ebx = g_ebx, old_esi = g_esi;
+    const uint32_t old_edi = g_edi, old_ebp = g_ebp;
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    uint8_t saved_frame[0x60U], saved_fs[4U];
+    uint8_t saved_wide[0x20U], saved_source[0x20U], saved_output[0x20U];
+
+    memcpy(saved_frame, guest_ptr(frame - 0x38U), sizeof saved_frame);
+    memcpy(saved_fs, guest_ptr(fs_head), sizeof saved_fs);
+    memcpy(saved_wide, guest_ptr(wide_source), sizeof saved_wide);
+    memcpy(saved_source, guest_ptr(source), sizeof saved_source);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+
+    MEM32(LOCALE_MB_TO_WIDE_IAT) = MOCK_LOCALE_MB_TO_WIDE;
+    MEM32(LOCALE_LCMAP_W_IAT) = MOCK_LOCALE_LCMAP_W;
+    MEM32(LOCALE_WIDE_TO_MB_IAT) = MOCK_LOCALE_WIDE_TO_MB;
+    mock_locale_mb_to_wide_result = 3U;
+    mock_locale_lcmap_w_result = 3U;
+    mock_locale_wide_to_mb_result = 5U;
+
+    /* NULL inherited wide buffer: no imports, but the shared frame is unwound. */
+    prepare_crt_exception_conversion_frame(
+        frame, fs_head, 0U, source, output, UINT32_C(0x400), 0U);
+    reset_calls();
+    sub_0041B3AA();
+    check("0x41B3AA rejects a NULL inherited wide buffer without invoking imports",
+          g_eax == 0U && call_count == 0U &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+    check("0x41B3AA NULL-buffer exit unlinks FS and restores the parent frame",
+          MEM32(fs_head) == UINT32_C(0x00928060) &&
+          g_ebp == UINT32_C(0x00929A00) &&
+          g_esp == frame + 8U &&
+          g_edi == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_ebx == UINT32_C(0x55556666) &&
+          g_edx == UINT32_C(0xD00DFEED));
+
+    /* MultiByteToWideChar failure is a zero-result SEH exit. */
+    prepare_crt_exception_conversion_frame(
+        frame, fs_head, wide_source, source, output, UINT32_C(0x400), 0U);
+    mock_locale_mb_to_wide_result = 0U;
+    reset_calls();
+    sub_0041B3AA();
+    check("0x41B3AA forwards the six MultiByteToWideChar arguments",
+          call_count == 1U && calls[0][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          calls[0][1] == 6U && calls[0][2] == 1252U &&
+          calls[0][3] == 1U && calls[0][4] == source &&
+          calls[0][5] == 3U && calls[0][6] == wide_source &&
+          calls[0][7] == 3U);
+    check("0x41B3AA stops on MultiByteToWideChar failure and restores the frame",
+          g_eax == 0U && call_count == 1U &&
+          MEM32(fs_head) == UINT32_C(0x00928060) &&
+          g_ebp == UINT32_C(0x00929A00) && g_esp == frame + 8U);
+
+    /* A zero output capacity is the native LCMapStringW size-query return. */
+    prepare_crt_exception_conversion_frame(
+        frame, fs_head, wide_source, source, output, UINT32_C(0x400), 0U);
+    mock_locale_mb_to_wide_result = 3U;
+    mock_locale_lcmap_w_result = 3U;
+    reset_calls();
+    sub_0041B3AA();
+    check("0x41B3AA queries LCMapStringW after multibyte-to-wide conversion",
+          call_count == 2U &&
+          calls[1][0] == MOCK_LOCALE_LCMAP_W && calls[1][1] == 6U &&
+          calls[1][2] == UINT32_C(0x0409) &&
+          calls[1][3] == UINT32_C(0x400) &&
+          calls[1][4] == wide_source && calls[1][5] == 3U &&
+          calls[1][6] == 0U && calls[1][7] == 0U);
+    check("0x41B3AA returns the mapped size when the direct output capacity is zero",
+          g_eax == 3U && MEM32(frame - 0x28U) == 3U &&
+          MEM32(fs_head) == UINT32_C(0x00928060) &&
+          g_ebp == UINT32_C(0x00929A00) && g_esp == frame + 8U);
+
+    /* A nonzero direct capacity causes a second LCMapStringW write call. */
+    prepare_crt_exception_conversion_frame(
+        frame, fs_head, wide_source, source, output, UINT32_C(0x400), 4U);
+    reset_calls();
+    sub_0041B3AA();
+    check("0x41B3AA forwards caller output and capacity to the second LCMapStringW call",
+          g_eax == 3U && call_count == 3U &&
+          calls[2][0] == MOCK_LOCALE_LCMAP_W && calls[2][1] == 6U &&
+          calls[2][2] == UINT32_C(0x0409) &&
+          calls[2][3] == UINT32_C(0x400) &&
+          calls[2][4] == wide_source && calls[2][5] == 3U &&
+          calls[2][6] == output && calls[2][7] == 4U);
+    check("0x41B3AA direct mapping returns the queried size and restores the SEH frame",
+          g_eax == 3U && MEM16(output) == mock_locale_wide_output &&
+          g_ebp == UINT32_C(0x00929A00) && g_esp == frame + 8U);
+
+    /* A signed required-size overflow relative to the output capacity fails. */
+    prepare_crt_exception_conversion_frame(
+        frame, fs_head, wide_source, source, output, UINT32_C(0x400), 2U);
+    reset_calls();
+    sub_0041B3AA();
+    check("0x41B3AA rejects a direct output capacity smaller than the required size",
+          g_eax == 0U && call_count == 2U &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* With bit 4 clear, B429 allocates a temporary UTF-16 output buffer. */
+    prepare_crt_exception_conversion_frame(
+        frame, fs_head, wide_source, source, output, 0U, 8U);
+    reset_calls();
+    sub_0041B3AA();
+    check("0x41B3AA performs the temporary LCMapStringW and WideCharToMultiByte calls",
+          g_eax == 5U && call_count == 4U &&
+          calls[2][0] == MOCK_LOCALE_LCMAP_W && calls[2][1] == 6U &&
+          calls[2][2] == UINT32_C(0x0409) &&
+          calls[2][3] == 0U && calls[2][4] == wide_source &&
+          calls[2][5] == 3U && calls[2][6] == frame - 0x88U &&
+          calls[2][7] == 3U &&
+          calls[3][0] == MOCK_LOCALE_WIDE_TO_MB && calls[3][1] == 8U &&
+          calls[3][2] == 1252U && calls[3][3] == UINT32_C(0x220) &&
+          calls[3][4] == frame - 0x88U && calls[3][5] == 3U &&
+          calls[3][6] == output && calls[3][7] == 8U &&
+          calls[3][8] == 0U && calls[3][9] == 0U);
+    check("0x41B3AA records the aligned temporary buffer and cleanup marker",
+          MEM32(frame - 0x18U) == frame - 0x88U &&
+          MEM32(frame - 0x20U) == frame - 0x88U &&
+          MEM32(frame - 4U) == UINT32_MAX);
+    check("0x41B3AA returns the WideCharToMultiByte count after restoring the SEH frame",
+          g_eax == 5U && MEM8(output) == mock_locale_narrow_output &&
+          MEM32(fs_head) == UINT32_C(0x00928060) &&
+          g_ebp == UINT32_C(0x00929A00) && g_esp == frame + 8U);
+
+    /* A failed final conversion also takes the common zero-result epilogue. */
+    prepare_crt_exception_conversion_frame(
+        frame, fs_head, wide_source, source, output, 0U, 8U);
+    mock_locale_wide_to_mb_result = 0U;
+    reset_calls();
+    sub_0041B3AA();
+    check("0x41B3AA converts a failed WideCharToMultiByte result to the zero exit",
+          g_eax == 0U && call_count == 4U &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST &&
+          MEM32(fs_head) == UINT32_C(0x00928060) &&
+          g_ebp == UINT32_C(0x00929A00) && g_esp == frame + 8U);
+
+    memcpy(guest_ptr(frame - 0x38U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(fs_head), saved_fs, sizeof saved_fs);
+    memcpy(guest_ptr(wide_source), saved_wide, sizeof saved_wide);
+    memcpy(guest_ptr(source), saved_source, sizeof saved_source);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    MEM32(LOCALE_MB_TO_WIDE_IAT) = old_mb_iat;
+    MEM32(LOCALE_LCMAP_W_IAT) = old_lcmap_iat;
+    MEM32(LOCALE_WIDE_TO_MB_IAT) = old_wide_iat;
+    mock_locale_mb_to_wide_result = old_mb_result;
+    mock_locale_lcmap_w_result = old_lcmap_result;
+    mock_locale_wide_to_mb_result = old_wide_result;
+    g_eax = old_eax;
+    g_ecx = old_ecx;
+    g_edx = old_edx;
+    g_esp = old_esp;
+    g_ebx = old_ebx;
+    g_esi = old_esi;
+    g_edi = old_edi;
+    g_ebp = old_ebp;
+    g_fs_base = old_fs_base;
+    g_flag_a = old_flag_a;
+    g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf;
+    g_flag_k = old_flag_k;
+}
+
 static void test_crt_exception_shared_epilogues(void)
 {
     const uint32_t saved_eax = g_eax;
@@ -4572,6 +4793,7 @@ int main(void)
     test_crt_locale_character_type_conversion_tail();
     test_crt_locale_character_type_common_epilogue();
     test_crt_exception_filter_dispatch_entry();
+    test_crt_exception_filter_shared_conversion_entry();
     test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
