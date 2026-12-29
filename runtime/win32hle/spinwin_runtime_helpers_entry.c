@@ -12348,6 +12348,284 @@ static int spinwin_parser_is_digit(uint8_t character)
  * B5B0 and C33F arithmetic helpers. The caller supplies output, end-pointer,
  * input, and four optional scale/format arguments.
  */
+
+/* sub_00419F3C / sub_00419F52: descriptor-specialized conversion wrappers. */
+void sub_00419F3C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419F3C));
+    mach_enter();
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t arguments[3] = {
+            MEM32(entry_esp + 4U), MEM32(entry_esp + 8U),
+            UINT32_C(0x004251C8)
+        };
+        g_eax = hle_call_guest(UINT32_C(0x00419DD0), 3, arguments);
+        RECOMP_FLAGS_IN();
+        _flag_a = entry_esp - 12U;
+        _flag_b = 12U;
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+void sub_00419F52(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419F52));
+    mach_enter();
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t arguments[3] = {
+            MEM32(entry_esp + 4U), MEM32(entry_esp + 8U),
+            UINT32_C(0x004251E0)
+        };
+        g_eax = hle_call_guest(UINT32_C(0x00419DD0), 3, arguments);
+        RECOMP_FLAGS_IN();
+        _flag_a = entry_esp - 12U;
+        _flag_b = 12U;
+        _cf = (uint32_t)(entry_esp < _flag_a);
+        _flag_k = FK_ADD;
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+static void spinwin_decimal_descriptor_parse_wrapper(
+    uint32_t entry_esp, uint32_t descriptor_entry)
+{
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t local_record = entry_esp - 0x10U;
+    const uint32_t input = MEM32(entry_esp + 8U);
+    const uint32_t destination = MEM32(entry_esp + 4U);
+    const uint32_t parser_args[7] = {
+        local_record, entry_esp + 8U, input, 0U, 0U, 0U, 0U
+    };
+    const uint32_t descriptor_args[2] = {local_record, destination};
+    const uint32_t return_address =
+        descriptor_entry == UINT32_C(0x00419F3C)
+            ? UINT32_C(0x00419F90) : UINT32_C(0x00419FBD);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    if (entry_esp < 0x34U ||
+        !stack_range(entry_esp, 12U) ||
+        !stack_range(local_record, 12U) ||
+        !stack_range(input, 1U) ||
+        !stack_range(destination, 12U)) {
+        g_eax = 0U;
+        g_ebp = saved_ebp;
+        (void)_cf; (void)_flag_a; (void)_flag_b; (void)_flag_k;
+        return;
+    }
+
+    g_ebp = entry_esp - 4U;
+    g_esp = local_record;
+    memset(hle_ptr(local_record), 0, 12U);
+
+    if (spinwin_call_hle_frame(
+            sub_0041B677, UINT32_C(0x00419F80), parser_args, 7U)) {
+        RECOMP_FLAGS_IN();
+        if (!spinwin_call_hle_frame(
+                descriptor_entry == UINT32_C(0x00419F3C)
+                    ? sub_00419F3C : sub_00419F52,
+                return_address, descriptor_args, 2U)) {
+            g_eax = 0U;
+            _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+        } else {
+            _flag_a = entry_esp - 0x34U;
+            _flag_b = UINT32_C(0x24);
+            _cf = (uint32_t)(entry_esp - 0x10U < _flag_a);
+            _flag_k = FK_ADD;
+        }
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    }
+    g_ebp = saved_ebp;
+    (void)_cf; (void)_flag_a; (void)_flag_b; (void)_flag_k;
+}
+
+void sub_00419F68(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00419F68));
+    mach_enter();
+    if (stack_range(entry_esp, 12U)) {
+        spinwin_decimal_descriptor_parse_wrapper(
+            entry_esp, UINT32_C(0x00419F3C));
+        _flag_a = entry_esp - 0x34U;
+        _flag_b = UINT32_C(0x24);
+        _cf = (uint32_t)(entry_esp - 0x10U < _flag_a);
+        _flag_k = FK_ADD;
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+void sub_00419F95(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    RECOMP_ENTER(UINT32_C(0x00419F95));
+    mach_enter();
+    if (stack_range(entry_esp, 12U)) {
+        spinwin_decimal_descriptor_parse_wrapper(
+            entry_esp, UINT32_C(0x00419F52));
+        _flag_a = entry_esp - 0x34U;
+        _flag_b = UINT32_C(0x24);
+        _cf = (uint32_t)(entry_esp - 0x10U < _flag_a);
+        _flag_k = FK_ADD;
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A0C0: decimal digit copy, rounding, and carry-to-scale helper. */
+void sub_0041A0C0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    uint32_t destination = 0U, count = 0U, record = 0U, source = 0U;
+    uint32_t cursor = 0U, copied = 0U, result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0, rounded_overflow = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A0C0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U) && entry_esp >= 16U) {
+        destination = MEM32(entry_esp + 4U);
+        count = MEM32(entry_esp + 8U);
+        record = MEM32(entry_esp + 0x0CU);
+        if (stack_range(record, 16U) &&
+            stack_range(destination, 2U)) {
+            source = MEM32(record + 0x0CU);
+            if (stack_range(source, 1U) &&
+                ((int32_t)count <= 0 || count <= UINT32_C(0x10000)) &&
+                ((int32_t)count <= 0 ||
+                 stack_range(destination, count + 2U)))
+                valid = 1;
+        }
+    }
+
+    if (valid) {
+        copied = (int32_t)count > 0 ? count : 0U;
+        const uint32_t digit_start = destination + 1U;
+        cursor = source;
+
+        g_ebp = entry_esp - 4U;
+        g_esp = entry_esp - 16U;
+        g_ebx = count;
+        g_esi = destination;
+        g_edi = digit_start;
+        g_edx = record;
+        g_ecx = cursor;
+        MEM8(destination) = (uint8_t)'0';
+
+        if (copied != 0U) {
+            g_ebx = 0U;
+            for (uint32_t i = 0U; i < copied; ++i) {
+                if (!stack_range(cursor, 1U)) {
+                    valid = 0;
+                    break;
+                }
+                const uint8_t value = MEM8(cursor);
+                if (value != 0U) {
+                    g_edx = (uint32_t)(int32_t)(int8_t)value;
+                    ++cursor;
+                } else {
+                    g_edx = (uint32_t)'0';
+                }
+                MEM8(digit_start + i) = (uint8_t)g_edx;
+            }
+            g_edx = record;
+        }
+
+        if (valid && stack_range(digit_start + copied, 1U)) {
+            MEM8(digit_start + copied) = 0U;
+            g_ecx = cursor;
+            result = destination;
+
+            if ((int32_t)g_ebx >= 0 &&
+                MEM8(cursor) >= (uint8_t)'5') {
+                uint32_t position = digit_start + copied - 1U;
+                while (MEM8(position) == (uint8_t)'9' &&
+                       position > destination) {
+                    MEM8(position) = (uint8_t)'0';
+                    --position;
+                }
+                MEM8(position) = (uint8_t)(MEM8(position) + 1U);
+                if (MEM8(destination) == (uint8_t)'1') {
+                    const uint32_t old_scale = MEM32(record + 4U);
+                    MEM32(record + 4U) = old_scale + 1U;
+                    rounded_overflow = 1;
+                    _flag_a = old_scale;
+                    _flag_b = 1U;
+                    _cf = 0U;
+                    _flag_k = FK_INC;
+                }
+            }
+
+            if (valid && !rounded_overflow) {
+                uint32_t length = 0U;
+                while (length <= copied &&
+                       stack_range(digit_start + length, 1U) &&
+                       MEM8(digit_start + length) != 0U)
+                    ++length;
+                if (length > copied ||
+                    !stack_range(destination, length + 1U) ||
+                    !stack_range(digit_start, length + 1U)) {
+                    valid = 0;
+                } else {
+                    memmove(hle_ptr(destination), hle_ptr(digit_start),
+                            (size_t)length + 1U);
+                    _flag_a = entry_esp - 32U;
+                    _flag_b = 16U;
+                    _cf = (uint32_t)(entry_esp - 16U < _flag_a);
+                    _flag_k = FK_ADD;
+                }
+            }
+        } else {
+            valid = 0;
+        }
+    }
+
+    if (!valid) {
+        result = 0U;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    g_edx = record;
+    g_ebx = saved_ebx; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_0041B677(void)
 {
     const uint32_t entry_esp = g_esp;
