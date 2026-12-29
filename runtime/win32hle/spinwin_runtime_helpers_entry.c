@@ -10682,6 +10682,7 @@ void sub_0041B677(void)
     int has_number = 0;
     int has_decimal = 0;
     int has_exponent = 0;
+    int exponent_consumed = 0;
     int leading_integer_zeroes_only = 0;
     int overflow = 0;
     int underflow = 0;
@@ -10760,8 +10761,6 @@ void sub_0041B677(void)
                 }
                 ++cursor;
             }
-            const uint32_t first_nonspace = cursor;
-
             if (input_valid && stack_range(cursor, 1U)) {
                 uint8_t ch = MEM8(cursor);
 
@@ -10779,13 +10778,11 @@ void sub_0041B677(void)
 
                 /* Integer digits. Leading zeroes are consumed without
                  * occupying the significant-digit buffer. */
-                int saw_integer_digit = 0;
                 int saw_nonzero_integer_digit = 0;
                 if (input_valid) {
                     while (stack_range(cursor, 1U) &&
                            spinwin_parser_is_digit(MEM8(cursor))) {
                         ch = MEM8(cursor);
-                        saw_integer_digit = 1;
                         has_number = 1;
                         if (count == 0U && !saw_nonzero_integer_digit &&
                             ch == (uint8_t)'0') {
@@ -10869,6 +10866,7 @@ void sub_0041B677(void)
                         }
 
                         if (exponent_has_digit) {
+                            exponent_consumed = 1;
                             cursor = exponent_cursor;
                             exponent_sign = parsed_exponent_sign;
                             has_exponent = exponent_value != 0U;
@@ -10897,6 +10895,13 @@ void sub_0041B677(void)
                         exponent_sign = -1;
                     MEM32(frame_ebp - 0x18U) =
                         (uint32_t)exponent_sign;
+                }
+
+                if (leading_integer_zeroes_only && !has_decimal &&
+                    !exponent_consumed) {
+                    /* The native leading-zero state backs the cursor to the
+                     * original input when it sees no decimal/exponent suffix. */
+                    cursor = input;
                 }
 
                 if (!has_number) {
