@@ -4588,6 +4588,7 @@ void sub_00416416(void);
 void sub_004165F7(void);
 void sub_00416680(void);
 void sub_00416FF8(void);
+void sub_0041704B(void);
 void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
@@ -7729,6 +7730,116 @@ void sub_00416FF8(void)
     g_eax = result;
     mach_leave();
     g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_0041704B: CRT floating-point operation/error wrapper.
+ *
+ * The translator receives the caller's operation inputs and an in-place
+ * result slot. If it cannot classify the operation directly, the wrapper
+ * builds the exception context consumed by sub_004170E3. A mapped exception
+ * is reported through the registered matherr callback only when reporting is
+ * disabled; otherwise the CRT publishes the error category and updates the
+ * x87 control word before returning the translated double in ST(0).
+ */
+void sub_0041704B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041704B));
+    mach_enter();
+
+    if (entry_esp >= 0x5CU &&
+        stack_range(frame_ebp - 0x58U, 0x58U) &&
+        stack_range(frame_ebp, 0x28U)) {
+        const uint32_t operation_flags = MEM32(frame_ebp + 0x08U);
+        const uint32_t operation_code = MEM32(frame_ebp + 0x0CU);
+        const uint32_t error_mask = MEM32(frame_ebp + 0x20U);
+        const uint32_t local_context = frame_ebp - 0x58U;
+        const uint32_t translate_args[3] = {
+            operation_flags, frame_ebp + 0x18U, error_mask
+        };
+
+        MEM32(frame_ebp) = caller_ebp;
+        g_ebp = frame_ebp;
+        g_esp = local_context;
+
+        result = hle_call_guest(UINT32_C(0x00417396), 3, translate_args);
+        RECOMP_FLAGS_IN();
+
+        if (result == 0U) {
+            const uint32_t exception_args[6] = {
+                local_context,
+                frame_ebp + 0x20U,
+                operation_flags,
+                operation_code,
+                frame_ebp + 0x10U,
+                frame_ebp + 0x18U
+            };
+            if (stack_range(frame_ebp - 0x20U, 4U))
+                MEM32(frame_ebp - 0x20U) &= ~UINT32_C(1);
+            result = hle_call_guest(UINT32_C(0x004170E3), 6, exception_args);
+            RECOMP_FLAGS_IN();
+        }
+
+        result = hle_call_guest(UINT32_C(0x00417680), 1, &operation_flags);
+        RECOMP_FLAGS_IN();
+        g_ecx = operation_flags; /* The original pops the mapper argument. */
+
+        if (MEM32(UINT32_C(0x004255F0)) == 0U && result != 0U) {
+            uint32_t argument_b_low = MEM32(frame_ebp + 0x10U);
+            uint32_t argument_b_high = MEM32(frame_ebp + 0x14U);
+            uint32_t argument_c_low = MEM32(frame_ebp + 0x18U);
+            uint32_t argument_c_high = MEM32(frame_ebp + 0x1CU);
+            const uint32_t callback_args[9] = {
+                result,
+                operation_code,
+                argument_b_low,
+                argument_b_high,
+                0U,
+                0U,
+                argument_c_low,
+                argument_c_high,
+                error_mask
+            };
+            result = hle_call_guest(UINT32_C(0x004175AD), 9, callback_args);
+            RECOMP_FLAGS_IN();
+        } else {
+            result = hle_call_guest(UINT32_C(0x00417635), 1, &result);
+            RECOMP_FLAGS_IN();
+
+            /*
+             * Keep the original push order used by the CRT control-word
+             * helper bridge: push 0xFFFF, then the caller's error mask.
+             */
+            const uint32_t control_args[2] = {
+                UINT32_C(0xFFFF), error_mask
+            };
+            result = hle_call_guest(UINT32_C(0x00417820), 2, control_args);
+            RECOMP_FLAGS_IN();
+
+            double value;
+            memcpy(&value, hle_ptr(frame_ebp + 0x18U), sizeof value);
+            push_x87_result(value);
+            g_ecx = UINT32_C(0xFFFF); /* The shared tail pops both helper words. */
+        }
+
+        g_ebp = caller_ebp;
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    _flag_a = result;
+    _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
     RECOMP_FLAGS_OUT();
 }
 
