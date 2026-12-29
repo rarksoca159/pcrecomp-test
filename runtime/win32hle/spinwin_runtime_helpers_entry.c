@@ -4598,6 +4598,10 @@ void sub_00416C7D(void);
 void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
+void sub_00416FE3(void);
+void sub_00416FE6(void);
+void sub_00416FEA(void);
+void sub_00416FF3(void);
 void sub_00416ED2(void);
 void sub_00417635(void);
 void sub_0041765B(void);
@@ -9663,6 +9667,118 @@ void sub_00416FA2(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/*
+ * Shared continuation for the secondary CRT SEH frame.
+ *
+ * The four continuation entries are entered with the original 0x416FA2
+ * EBP frame still active.  They are not ordinary callable functions: their
+ * stack and try-state fields belong to that parent frame.  A returning host
+ * terminal shim is modeled by invoking the common 0x416FF3 tail once and
+ * then unlinking the outer frame, matching the portable 0x416FA2 HLE path.
+ */
+static uint32_t spinwin_crt_seh_secondary_continue(int restore_saved_esp,
+                                                    int clear_try_state)
+{
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t tib = FS_BASE;
+    uint32_t record;
+    uint32_t previous_head;
+    uint32_t result;
+
+    if (frame_ebp < 0x18U ||
+        !stack_range(frame_ebp - 0x18U, 0x18U) ||
+        !stack_range(tib, 4U))
+        return g_eax;
+
+    record = frame_ebp - 0x10U;
+    if (!stack_range(record, 4U))
+        return g_eax;
+    previous_head = MEM32(record);
+
+    if (restore_saved_esp) {
+        const uint32_t saved_esp = MEM32(frame_ebp - 0x18U);
+        if (!stack_range(saved_esp, 4U))
+            return g_eax;
+        g_esp = saved_esp;
+    }
+
+    if (clear_try_state)
+        MEM32(frame_ebp - 0x04U) = 0U;
+
+    MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+    result = spinwin_runtime_call0(UINT32_C(0x00416FF3));
+
+    /* The real CRT terminal routine does not return; this is the host shim. */
+    if (MEM32(tib) == record)
+        MEM32(tib) = previous_head;
+    return result;
+}
+
+/* sub_00416FE3: restore ESP and enter the common secondary cleanup tail. */
+void sub_00416FE3(void)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416FE3));
+    mach_enter();
+    g_eax = spinwin_crt_seh_secondary_continue(1, 1);
+    mach_leave();
+    _flag_a = g_eax;
+    _flag_b = g_eax;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416FE6: clear the callback try-state and enter common cleanup. */
+void sub_00416FE6(void)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416FE6));
+    mach_enter();
+    g_eax = spinwin_crt_seh_secondary_continue(0, 1);
+    mach_leave();
+    _flag_a = g_eax;
+    _flag_b = g_eax;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416FEA: mark the secondary scope complete and call the tail entry. */
+void sub_00416FEA(void)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416FEA));
+    mach_enter();
+    g_eax = spinwin_crt_seh_secondary_continue(0, 0);
+    mach_leave();
+    _flag_a = g_eax;
+    _flag_b = g_eax;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00416FF3: tail-jump alias for the shared 0x00416F4C cleanup handler. */
+void sub_00416FF3(void)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416FF3));
+    mach_enter();
+    sub_00416F4C();
+    mach_leave();
+    _flag_a = g_eax;
+    _flag_b = g_eax;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
 
 /* sub_0041AA2F: MSVC C++ exception filter and optional user-filter dispatch. */
 void sub_0041AA2F(void)
