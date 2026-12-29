@@ -9255,21 +9255,7 @@ void sub_0041B287(void)
         state = stack_range(SPINWIN_LOCALE_CONVERSION_STATE, 4U)
             ? MEM32(SPINWIN_LOCALE_CONVERSION_STATE) : 0U;
 
-        /* The native routine bounds positive input lengths with B4AB. */
-        if ((int32_t)source_length > 0) {
-            const uint32_t length_args[2] = {source, source_length};
-            if (spinwin_call_hle_frame(
-                    sub_0041B4AB, UINT32_C(0x0041B302),
-                    length_args, 2U)) {
-                RECOMP_FLAGS_IN();
-                source_length = g_eax;
-                MEM32(entry_esp + 0x10U) = source_length;
-            } else {
-                failed = 1;
-            }
-        }
-
-        if (!failed && state == 0U) {
+        if (state == 0U) {
             const uint32_t wide_probe[6] = {
                 0U, 0x100U, UINT32_C(0x0041D98C), 1U, 0U, 0U
             };
@@ -9294,6 +9280,20 @@ void sub_0041B287(void)
                 } else {
                     failed = 1;
                 }
+            }
+        }
+
+        /* B2FD bounds positive lengths only after locale initialization. */
+        if (!failed && (int32_t)source_length > 0) {
+            const uint32_t length_args[2] = {source, source_length};
+            if (spinwin_call_hle_frame(
+                    sub_0041B4AB, UINT32_C(0x0041B302),
+                    length_args, 2U)) {
+                RECOMP_FLAGS_IN();
+                source_length = g_eax;
+                MEM32(entry_esp + 0x10U) = source_length;
+            } else {
+                failed = 1;
             }
         }
 
