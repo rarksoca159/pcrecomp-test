@@ -7912,10 +7912,14 @@ void sub_004175AD(void)
             const uint32_t category = MEM32(frame_ebp + 8U);
             const uint32_t lookup_key = MEM32(frame_ebp + 0x0CU);
             const uint32_t control_mask = MEM32(frame_ebp + 0x28U);
-            const uint32_t handler =
-                spinwin_runtime_call1(UINT32_C(0x0041765B), lookup_key);
+            uint32_t handler;
 
             caller_ebp = MEM32(frame_ebp);
+            g_ebp = frame_ebp;
+            /* Match the original SUB ESP,0x20 local frame before nested calls. */
+            g_esp = frame_ebp - 0x20U;
+            handler = spinwin_runtime_call1(UINT32_C(0x0041765B), lookup_key);
+
             (void)spinwin_runtime_call2(UINT32_C(0x00417820),
                                         UINT32_C(0xFFFF), control_mask);
 
