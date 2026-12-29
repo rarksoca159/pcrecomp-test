@@ -1053,10 +1053,12 @@ constant-success callback behavior, and cdecl stack balance.
      several live SEH continuations and preserves their active stack state.
 
 167. **sub_00416FA2 — secondary SEH-protected callback dispatcher.** Installs
-     a second FS:[0] frame, conditionally invokes the callback at 0x00424D64,
-     and then enters the overlapping 0x00416F4C cleanup block embedded in
-     its own generated body. It remains lifted because this inlined cleanup
-     path shares the secondary dispatcher's active frame.
+     its FS:[0] registration frame with scope table 0x0041D590, conditionally
+     invokes the callback at 0x00424D64 with try level 1, marks the outer
+     scope complete, then enters sub_00416F4C as a nested cleanup frame.
+     The readable HLE preserves the outer-to-inner FS:[0] link and both
+     scope-state transitions. Guest exception unwinding remains unsupported
+     by the portable host.
 
 168. **sub_00416FDF — constant-success CRT exception callback.** Returns one
      without inspecting its inputs. This is now readable HLE; tests verify
@@ -2109,10 +2111,10 @@ sub_0041AD69, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
 sub_0041AFB0, sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B,
 sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397.
 The runtime callback teardown routine retains its generated body because
-it depends on runtime-provided callbacks. The 0x00416F4C dispatcher now has
-readable HLE for its normal callback and CRT error-reporting path, preserving
-its guest FS:[0] registration record while those operations run. Full guest
-SEH unwinding remains unsupported by the portable host.
+it depends on runtime-provided callbacks. Both 0x00416F4C and the secondary
+0x00416FA2 dispatcher now have readable HLE for their normal callback and
+CRT error-reporting paths, preserving their linked guest FS:[0] records.
+Full guest SEH unwinding remains unsupported by the portable host.
 
 ## CRT string, locale and state-helper tests
 
