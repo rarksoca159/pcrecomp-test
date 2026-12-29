@@ -2068,13 +2068,12 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
      with return-stack, register and flag-preservation tests.
 
-Across manifest entries 761–790 (documentation entries 297–326), 26
+Across manifest entries 761–790 (documentation entries 297–326), 25
 functions now have readable HLE replacements: sub_0041A9EC,
 sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
 sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
-sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287,
-sub_0041B397, sub_0041B39B, sub_0041B3AA, sub_0041B415 and sub_0041B417. The remaining 4 entries stay instruction-
+sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
 lifted because they depend on the live FS:[0] chain, shared SEH frames,
 exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 955 passed and zero failed tests.
 
