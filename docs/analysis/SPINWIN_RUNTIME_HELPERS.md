@@ -1752,19 +1752,19 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      carry and the below-five path.
 
 279. **sub_0041A137 — runtime numeric-information initializer.** Converts
-     the caller's ten-byte extended record through sub_0041A19B, passes the
-     resulting significand/exponent fields to sub_0041BB48, and publishes
-     the formatted numeric information at 0x009189A0–0x009189AC. Its HLE
-     preserves ESI/EDI/EBP and cdecl stack cleanup; tests cover the returned
-     information pointer, text record, derived fields and register state.
+     the caller's eight-byte binary64 argument through sub_0041A19B, passes
+     the normalized significand/exponent fields to sub_0041BB48, and
+     publishes formatted numeric information at 0x009189A0–0x009189AC.
+     Its HLE preserves ESI/EDI/EBP and cdecl stack cleanup; tests cover the
+     returned information pointer, text record, derived fields and registers.
 
-280. **sub_0041A19B — extended-float record normalizer.** Reads the sign,
-     exponent and 64-bit significand from the ten-byte input record, shifts
-     the significand into the normalized window, handles zero and special
+280. **sub_0041A19B — binary64 to CRT extended-record converter.** Reads the
+     sign/exponent and 52-bit fraction from the eight-byte IEEE-754 input,
+     creates the 64-bit normalized significand, handles zero and special
      exponent values, then writes the two significand DWORDs and exponent
-     WORD to the caller's output record. Tests cover zero, positive and
-     negative one, the smallest subnormal, truncated input, saved registers
-     and cdecl stack behavior.
+     WORD into the ten-byte output record. Tests cover zero, positive and
+     negative one, the smallest subnormal, saved registers and cdecl stack
+     behavior.
 
 281. **sub_0041A251 — CRT initialization selector.** Calls the shared
      initializer sub_0041535A with mode value 2, returns its EAX result,
