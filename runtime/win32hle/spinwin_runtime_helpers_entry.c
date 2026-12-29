@@ -13033,6 +13033,42 @@ void sub_0041B237(void)
  * B273 enters at XOR EAX,EAX; B242 and B23B reach the same tail after
  * their conversion/empty-buffer decisions.
  */
+static int spinwin_locale_character_type_restore_frame(uint32_t frame_ebp,
+                                                         uint32_t result,
+                                                         uint32_t flag_a,
+                                                         uint32_t flag_b,
+                                                         uint32_t flag_cf,
+                                                         uint32_t flag_k)
+{
+    if (frame_ebp < 0x34U ||
+        !stack_range(frame_ebp - 0x34U, 0x3CU) ||
+        !stack_range(g_fs_base, 4U)) {
+        return 0;
+    }
+
+    const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+    const uint32_t restored_edi = MEM32(frame_ebp - 0x34U);
+    const uint32_t restored_esi = MEM32(frame_ebp - 0x30U);
+    const uint32_t restored_ebx = MEM32(frame_ebp - 0x2CU);
+    const uint32_t caller_ebp = MEM32(frame_ebp);
+
+    /* B275: LEA ESP,[EBP-34h], unlink FS:[0], and restore the frame. */
+    g_eax = result;
+    g_esp = frame_ebp - 0x34U;
+    g_ecx = previous_fs;
+    MEM32(g_fs_base) = previous_fs;
+    g_edi = restored_edi;
+    g_esi = restored_esi;
+    g_ebx = restored_ebx;
+    g_ebp = caller_ebp;
+    g_esp = frame_ebp + 8U;
+    g_flag_a = flag_a;
+    g_flag_b = flag_b;
+    g_flag_cf = flag_cf;
+    g_flag_k = flag_k;
+    return 1;
+}
+
 static void spinwin_locale_character_type_epilogue(uint32_t frame_ebp,
                                                     uint32_t result,
                                                     uint32_t flag_a,
@@ -13040,30 +13076,9 @@ static void spinwin_locale_character_type_epilogue(uint32_t frame_ebp,
                                                     uint32_t flag_cf,
                                                     uint32_t flag_k)
 {
-    if (frame_ebp >= 0x34U &&
-        stack_range(frame_ebp - 0x34U, 0x3CU) &&
-        stack_range(g_fs_base, 4U)) {
-        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
-        const uint32_t restored_edi = MEM32(frame_ebp - 0x34U);
-        const uint32_t restored_esi = MEM32(frame_ebp - 0x30U);
-        const uint32_t restored_ebx = MEM32(frame_ebp - 0x2CU);
-        const uint32_t caller_ebp = MEM32(frame_ebp);
-
-        /* B275: LEA ESP,[EBP-34h], unlink FS:[0], and restore the frame. */
-        g_eax = result;
-        g_esp = frame_ebp - 0x34U;
-        g_ecx = previous_fs;
-        MEM32(g_fs_base) = previous_fs;
-        g_edi = restored_edi;
-        g_esi = restored_esi;
-        g_ebx = restored_ebx;
-        g_ebp = caller_ebp;
-        g_esp = frame_ebp + 8U;
-        g_flag_a = flag_a;
-        g_flag_b = flag_b;
-        g_flag_cf = flag_cf;
-        g_flag_k = flag_k;
-    } else {
+    if (!spinwin_locale_character_type_restore_frame(
+            frame_ebp, result, flag_a, flag_b, flag_cf, flag_k)) {
+        /* Keep the existing safe failure result for invalid parent frames. */
         g_eax = 0U;
         g_flag_a = 0U;
         g_flag_b = 0U;
@@ -13214,6 +13229,30 @@ void sub_0041B273(void)
     /* XOR EAX,EAX sets the zero-result TEST flags before B275 restores the frame. */
     spinwin_locale_character_type_epilogue(
         g_ebp, 0U, 0U, 0U, 0U, FK_TEST);
+
+    _flag_a = g_flag_a;
+    _flag_b = g_flag_b;
+    _cf = g_flag_cf;
+    _flag_k = g_flag_k;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B275: standalone entry to the shared SEH frame epilogue. */
+void sub_0041B275(void)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B275));
+    mach_enter();
+
+    /* LEA/MOV/POP/LEAVE/RET do not alter EAX or the incoming flags. */
+    _flag_a = g_flag_a;
+    _flag_b = g_flag_b;
+    _cf = g_flag_cf;
+    _flag_k = g_flag_k;
+    (void)spinwin_locale_character_type_restore_frame(
+        g_ebp, g_eax, _flag_a, _flag_b, _cf, _flag_k);
 
     _flag_a = g_flag_a;
     _flag_b = g_flag_b;

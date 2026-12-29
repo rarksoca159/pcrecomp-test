@@ -104,6 +104,7 @@ void sub_0041B237(void);
 void sub_0041B23B(void);
 void sub_0041B242(void);
 void sub_0041B273(void);
+void sub_0041B275(void);
 void sub_0041B397(void);
 void sub_0041B4AB(void);
 void sub_0041B4D6(void);
@@ -3652,6 +3653,87 @@ static void test_crt_locale_character_type_conversion_tail(void)
     g_flag_k = saved_flag_k;
 }
 
+static void test_crt_locale_character_type_common_epilogue(void)
+{
+    const uint32_t frame = UINT32_C(0x00928800);
+    const uint32_t fs_head = UINT32_C(0x00928A00);
+    const uint32_t previous_fs = UINT32_C(0x00928010);
+    const uint32_t caller_ebp = UINT32_C(0x00928C00);
+    const uint32_t saved_edi = UINT32_C(0x11112222);
+    const uint32_t saved_esi = UINT32_C(0x33334444);
+    const uint32_t saved_ebx = UINT32_C(0x55556666);
+    const uint32_t result = UINT32_C(0xCAFEBABE);
+    const uint32_t flag_a = UINT32_C(0x12345678);
+    const uint32_t flag_b = UINT32_C(0x87654321);
+    const uint32_t cleanup_local = UINT32_C(0xA55A3CC3);
+
+    const uint32_t old_eax = g_eax, old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esp = g_esp, old_ebx = g_ebx, old_esi = g_esi;
+    const uint32_t old_edi = g_edi, old_ebp = g_ebp;
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    uint8_t saved_frame[0x3CU], saved_fs[4];
+
+    memcpy(saved_frame, guest_ptr(frame - 0x34U), sizeof saved_frame);
+    memcpy(saved_fs, guest_ptr(fs_head), sizeof saved_fs);
+
+    write_u32(frame - 0x34U, saved_edi);
+    write_u32(frame - 0x30U, saved_esi);
+    write_u32(frame - 0x2CU, saved_ebx);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(frame - 4U, cleanup_local);
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x00405678));
+    write_u32(fs_head, UINT32_C(0x00928060));
+
+    g_fs_base = fs_head;
+    g_ebp = frame;
+    g_esp = frame - 0x34U;
+    g_eax = result;
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_ecx = UINT32_C(0xBBBBBBBB);
+    g_edx = UINT32_C(0xD00DFEED);
+    g_esi = UINT32_C(0xCCCCCCCC);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    g_flag_a = flag_a;
+    g_flag_b = flag_b;
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+    reset_calls();
+
+    sub_0041B275();
+
+    check("0x41B275 preserves EAX and all incoming lazy-flag state",
+          g_eax == result && g_flag_a == flag_a && g_flag_b == flag_b &&
+          g_flag_cf == 1U && g_flag_k == FK_EFLAGS);
+    check("0x41B275 restores the previous FS:[0] link and loads it into ECX",
+          MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+    check("0x41B275 restores EDI, ESI and EBX from the inherited SEH frame",
+          g_edi == saved_edi && g_esi == saved_esi && g_ebx == saved_ebx);
+    check("0x41B275 performs LEAVE/RET, preserves EDX and balances the stack",
+          g_ebp == caller_ebp && g_esp == frame + 8U &&
+          g_edx == UINT32_C(0xD00DFEED) && call_count == 0U);
+    check("0x41B275 leaves the already-marked cleanup local untouched",
+          MEM32(frame - 4U) == cleanup_local);
+
+    memcpy(guest_ptr(frame - 0x34U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(fs_head), saved_fs, sizeof saved_fs);
+    g_eax = old_eax;
+    g_ecx = old_ecx;
+    g_edx = old_edx;
+    g_esp = old_esp;
+    g_ebx = old_ebx;
+    g_esi = old_esi;
+    g_edi = old_edi;
+    g_ebp = old_ebp;
+    g_fs_base = old_fs_base;
+    g_flag_a = old_flag_a;
+    g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf;
+    g_flag_k = old_flag_k;
+}
+
 static void test_crt_exception_shared_epilogues(void)
 {
     const uint32_t saved_eax = g_eax;
@@ -4402,6 +4484,7 @@ int main(void)
     test_crt_exception_locale_unwind_continuation();
     test_crt_exception_locale_failure_return();
     test_crt_locale_character_type_conversion_tail();
+    test_crt_locale_character_type_common_epilogue();
     test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();

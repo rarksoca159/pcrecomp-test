@@ -3115,27 +3115,6 @@ L_0041B273:
 
 }
 
-void sub_0041B275(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041B275u);
-
-L_0041B275:
-    esp = ebp + (-0x34); /* 0x0041B275: lea esp, [ebp - 0x34] */
-    ecx = MEM32(ebp + (-0x10)); /* 0x0041B278: mov ecx, dword ptr [ebp - 0x10] */
-    MEM32(FS_BASE + (0)) = ecx; /* 0x0041B27B: mov dword ptr fs:[0], ecx */
-    edi = POP32_VAL(esp); /* 0x0041B282: pop edi */
-    esi = POP32_VAL(esp); /* 0x0041B283: pop esi */
-    ebx = POP32_VAL(esp); /* 0x0041B284: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x0041B285: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041B286: ret  */
-
-}
-
 void sub_0041B287(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */

@@ -2044,9 +2044,12 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      and the parent EBP frame, and return. It preserves the cleanup local
      because execution enters after B242 has already marked it.
 
-323. **sub_0041B275 — SEH common epilogue.** Restores FS:[0], EDI, ESI,
-     EBX and EBP and returns through the owning exception frame. It
-     remains lifted.
+323. **sub_0041B275 — shared SEH frame epilogue.** Now has a readable
+     HLE for the exact `LEA ESP,[EBP-34h]; MOV ECX,[EBP-10h];
+     MOV FS:[0],ECX; POP EDI; POP ESI; POP EBX; LEAVE; RET` sequence.
+     It restores the prior FS chain link and nonvolatile registers/frame,
+     preserves EAX, EDX, incoming flags and the cleanup local, and returns
+     with ESP at EBP+8. Direct-entry regression tests cover each effect.
 
 324. **sub_0041B287 — locale case/character mapping backend.** Probes
      LCMapStringW and then LCMapStringA to select and cache wide mode (1) or
@@ -2065,13 +2068,13 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
      with return-stack, register and flag-preservation tests.
 
-Across manifest entries 761–790 (documentation entries 297–326), 24
+Across manifest entries 761–790 (documentation entries 297–326), 25
 functions now have readable HLE replacements: sub_0041A9EC,
 sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
 sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
-sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273,
-sub_0041B287 and sub_0041B397. The remaining 6 entries stay instruction-
+sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275,
+sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
 lifted because they depend on the live FS:[0] chain, shared SEH frames,
 exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; its runtime-helper HLE suite reported 919 passed and zero failed tests.
 
