@@ -1600,11 +1600,19 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      fast-path boundary, both multibyte widths, exact forwarded arguments
      and source bytes, masked results, and conversion failure.
 
-255. **sub_00419B0B — locale multibyte character converter.** Handles
-     single-byte and DBCS input, checks the active locale lead-byte table,
-     and invokes sub_0041B287 for multi-byte conversion. It remains lifted
-     because it uses locale-dependent conversion state and a shared stack
-     frame.
+255. **sub_00419B0B — locale multibyte character converter.** This now
+     has a readable HLE and focused regression tests. With locale conversion
+     disabled it folds only ASCII uppercase letters. With an active locale,
+     it checks the byte-class bit using the narrow table or sub_00419A96,
+     selects a single-byte or DBCS source sequence from the lead-byte marker
+     at 0x00424FBC, and delegates the locale-specific conversion to the
+     existing sub_0041B287 routine. The HLE preserves the original
+     one-/two-byte input layout in the caller's argument slot, returns the
+     original character on classification/conversion failure, and combines
+     the converter's two output bytes for a DBCS result. Tests cover the
+     ASCII fast path, ctype rejection, single-byte conversion, two-byte
+     conversion, failed conversion, wide-ctype lookup, and cdecl/register
+     behavior.
 
 256. **sub_00419BD1 — multibyte conversion epilogue.** Restores EDI, ESI,
      EBX, and EBP and returns the conversion result from the parent
@@ -2802,7 +2810,7 @@ The next consecutive runtime-helper window (manifest entries 716–730) was chec
 
 The focused suite covers the converter mappings, register and stack effects, final flag state, bit-range collision cases, forward overlapping-copy order, three-DWORD zeroing, and zero-record detection.
 
-The readable **sub_00419A96** HLE now handles the configured single-byte ctype table and the one-/two-byte conversion fallback through sub_0041B13E. **sub_00419B0B** remains instruction-lifted because it builds on the locale conversion state and the sub_0041B287 callback. **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
+The readable **sub_00419A96** HLE handles the configured single-byte ctype table and the one-/two-byte conversion fallback through sub_0041B13E. **sub_00419B0B** now has a readable locale-conversion HLE and tests for the ASCII path, ctype gate, single-byte and DBCS output, conversion failure, and wide-ctype lookup; the platform-specific conversion work remains delegated to sub_0041B287. **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
 
 
 ### CRT descriptor-mask continuations and initialization selector — manifest entries 731–745
