@@ -119,6 +119,12 @@ void sub_00419F52(void);
 void sub_00419F68(void);
 void sub_00419F95(void);
 void sub_0041A0C0(void);
+void sub_0041A137(void);
+void sub_0041A19B(void);
+void sub_0041A37D(void);
+void sub_0041A3F0(void);
+void sub_0041A460(void);
+
 
 
 void sub_0041B397(void);
@@ -5167,6 +5173,8 @@ static void test_crt_locale_case_map_initializer(void);
 
 static void test_crt_exception_filter_cleanup_continuations(void);
 
+static void test_crt_extended_numeric_locale_and_division_entries(void);
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -5230,6 +5238,8 @@ int main(void)
     test_crt_numeric_word_helpers();
     test_crt_locale_numeric_parser();
     test_crt_decimal_descriptor_wrappers_and_decimal_rounding();
+    test_crt_extended_numeric_locale_and_division_entries();
+    test_crt_extended_numeric_locale_and_division_entries();
     test_crt_locale_ctype_lookup();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_stack_page_probe();
@@ -9002,6 +9012,266 @@ static void test_crt_locale_ctype_lookup(void)
     reset_calls();
 }
 
+
+
+
+static void test_crt_extended_numeric_locale_and_division_entries(void)
+{
+    const uint32_t input = UINT32_C(0x0092D000);
+    const uint32_t output = UINT32_C(0x0092D100);
+    const uint32_t byte_output = UINT32_C(0x0092D200);
+    const uint32_t locale_state = UINT32_C(0x009189DC);
+    const uint32_t codepage = UINT32_C(0x009189EC);
+    const uint32_t max_char_size = UINT32_C(0x00424FB0);
+    const uint32_t error_global = UINT32_C(0x00918800);
+    const uint32_t wide_iat = UINT32_C(0x0041D0D0);
+    const uint32_t old_locale = MEM32(locale_state);
+    const uint32_t old_codepage = MEM32(codepage);
+    const uint32_t old_max_char_size = MEM32(max_char_size);
+    const uint32_t old_error = MEM32(error_global);
+    const uint32_t old_wide_iat = MEM32(wide_iat);
+    const uint32_t old_wide_result = mock_locale_wide_to_mb_result;
+    const uint8_t old_narrow_output = mock_locale_narrow_output;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_input[8], saved_record[12], saved_byte_output[8];
+    uint8_t saved_numeric_globals[0x30];
+
+    memcpy(saved_input, guest_ptr(input), sizeof saved_input);
+    memcpy(saved_record, guest_ptr(output), sizeof saved_record);
+    memcpy(saved_byte_output, guest_ptr(byte_output), sizeof saved_byte_output);
+    memcpy(saved_numeric_globals, guest_ptr(UINT32_C(0x00918980)),
+           sizeof saved_numeric_globals);
+
+    memset(guest_ptr(input), 0, sizeof saved_input);
+    memset(guest_ptr(output), 0xCC, sizeof saved_record);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, input);
+    g_ebx = UINT32_C(0x11223344);
+    g_esi = UINT32_C(0x55667788);
+    g_edi = UINT32_C(0x99AABBCC);
+    g_ebp = UINT32_C(0xDDEEFF00);
+    sub_0041A19B();
+    check("0x41A19B converts positive zero to a zeroed 80-bit record",
+          g_eax == output && MEM32(output) == 0U &&
+          MEM32(output + 4U) == 0U && MEM16(output + 8U) == 0U);
+    check("0x41A19B preserves saved registers and caller stack",
+          g_ebx == UINT32_C(0x11223344) &&
+          g_esi == UINT32_C(0x55667788) &&
+          g_edi == UINT32_C(0x99AABBCC) &&
+          g_ebp == UINT32_C(0xDDEEFF00) &&
+          g_esp == STACK_VA + 4U && call_count == 0U);
+
+    write_u32(input, 0U);
+    write_u32(input + 4U, UINT32_C(0x3FF00000));
+    memset(guest_ptr(output), 0xCC, sizeof saved_record);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, input);
+    sub_0041A19B();
+    check("0x41A19B maps binary64 one to normalized significand and biased exponent",
+          MEM32(output) == 0U &&
+          MEM32(output + 4U) == UINT32_C(0x80000000) &&
+          MEM16(output + 8U) == UINT16_C(0x3FFF));
+
+    write_u32(input + 4U, UINT32_C(0xBFF00000));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, input);
+    sub_0041A19B();
+    check("0x41A19B carries the negative sign into the converted exponent word",
+          MEM32(output + 4U) == UINT32_C(0x80000000) &&
+          MEM16(output + 8U) == UINT16_C(0xBFFF));
+
+    write_u32(input, 1U);
+    write_u32(input + 4U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, input);
+    sub_0041A19B();
+    check("0x41A19B normalizes the smallest positive subnormal significand",
+          (MEM32(output + 4U) & UINT32_C(0x80000000)) != 0U &&
+          MEM16(output + 8U) < UINT16_C(0x3C01) &&
+          MEM16(output + 8U) != 0U);
+
+    write_u32(input, 0U);
+    write_u32(input + 4U, UINT32_C(0x7FF00000));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, input);
+    sub_0041A19B();
+    check("0x41A19B maps the infinity exponent to the CRT extended exponent",
+          MEM32(output + 4U) == UINT32_C(0x80000000) &&
+          MEM16(output + 8U) == UINT16_C(0x7FFF));
+
+    write_u32(input, 0U);
+    write_u32(input + 4U, UINT32_C(0x3FF00000));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, MEM32(input));
+    write_u32(STACK_VA + 8U, MEM32(input + 4U));
+    g_ebx = UINT32_C(0xAABBCCDD);
+    g_esi = UINT32_C(0x11223344);
+    g_edi = UINT32_C(0x55667788);
+    g_ebp = UINT32_C(0x99AABBCC);
+    sub_0041A137();
+    check("0x41A137 returns the shared numeric-information record and publishes its text pointer",
+          g_eax == UINT32_C(0x009189A0) &&
+          MEM32(UINT32_C(0x009189AC)) == UINT32_C(0x00918984) &&
+          MEM32(UINT32_C(0x009189A8)) != 0U);
+    check("0x41A137 derives numeric fields from the formatted record",
+          MEM32(UINT32_C(0x009189A4)) == (uint32_t)(int32_t)(int16_t)
+              MEM16(UINT32_C(0x00918980)) &&
+          MEM32(UINT32_C(0x009189A0)) == (uint32_t)(int32_t)(int8_t)
+              MEM8(UINT32_C(0x00918982)));
+    check("0x41A137 restores ESI, EDI, EBP and caller stack",
+          g_ebx == UINT32_C(0xAABBCCDD) &&
+          g_esi == UINT32_C(0x11223344) &&
+          g_edi == UINT32_C(0x55667788) &&
+          g_ebp == UINT32_C(0x99AABBCC) &&
+          g_esp == STACK_VA + 4U);
+
+    MEM32(locale_state) = 0U;
+    MEM32(max_char_size) = 1U;
+    MEM32(error_global) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, byte_output);
+    write_u32(STACK_VA + 8U, UINT32_C(0xE9));
+    reset_calls();
+    sub_0041A37D();
+    check("0x41A37D stores a single-byte character when locale conversion is disabled",
+          g_eax == 1U && MEM8(byte_output) == UINT8_C(0xE9) &&
+          call_count == 0U && g_esp == STACK_VA + 4U);
+
+    MEM32(error_global) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, byte_output);
+    write_u32(STACK_VA + 8U, UINT32_C(0x100));
+    reset_calls();
+    sub_0041A37D();
+    check("0x41A37D rejects a character above 0xFF and publishes CRT error 0x2A",
+          g_eax == UINT32_MAX && MEM32(error_global) == UINT32_C(0x2A) &&
+          call_count == 0U);
+
+    MEM32(locale_state) = UINT32_C(0x0409);
+    MEM32(max_char_size) = 1U;
+    MEM32(codepage) = 1252U;
+    MEM32(wide_iat) = MOCK_LOCALE_WIDE_TO_MB;
+    mock_locale_wide_to_mb_result = 1U;
+    mock_locale_narrow_output = UINT8_C(0xE9);
+    MEM32(error_global) = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, byte_output);
+    write_u32(STACK_VA + 8U, UINT32_C(0x00E9));
+    sub_0041A37D();
+    check("0x41A37D dispatches locale conversion with eight native arguments",
+          call_count == 1U && calls[0][0] == MOCK_LOCALE_WIDE_TO_MB &&
+          calls[0][1] == 8U && calls[0][2] == 1252U &&
+          calls[0][3] == UINT32_C(0x220) &&
+          calls[0][4] == STACK_VA + 8U && calls[0][5] == 1U &&
+          calls[0][6] == byte_output && calls[0][7] == 1U &&
+          calls[0][8] == 0U && calls[0][9] == 0U);
+    check("0x41A37D writes the converted byte and returns the API character count",
+          g_eax == 1U && MEM8(byte_output) == UINT8_C(0xE9) &&
+          MEM32(error_global) == 0U);
+
+    mock_locale_wide_to_mb_result = 0U;
+    MEM32(error_global) = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, byte_output);
+    write_u32(STACK_VA + 8U, UINT32_C(0x1234));
+    sub_0041A37D();
+    check("0x41A37D converts API failure into the CRT error result",
+          g_eax == UINT32_MAX && MEM32(error_global) == UINT32_C(0x2A) &&
+          call_count == 1U);
+
+    {
+        const uint64_t dividend = ((uint64_t)21U << 32U) | 5U;
+        const uint64_t divisor = 10U;
+        const uint64_t expected_q = dividend / divisor;
+        const uint64_t expected_r = dividend % divisor;
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, (uint32_t)dividend);
+        write_u32(STACK_VA + 8U, (uint32_t)(dividend >> 32U));
+        write_u32(STACK_VA + 12U, (uint32_t)divisor);
+        write_u32(STACK_VA + 16U, 0U);
+        g_ebx = UINT32_C(0xA1A1A1A1);
+        g_esi = UINT32_C(0xB2B2B2B2);
+        sub_0041A3F0();
+        check("0x41A3F0 returns the full 64-bit quotient for a 32-bit divisor",
+              (((uint64_t)g_edx << 32U) | g_eax) == expected_q &&
+              g_esp == STACK_VA + 20U);
+        check("0x41A3F0 preserves EBX and ESI across ret-16",
+              g_ebx == UINT32_C(0xA1A1A1A1) &&
+              g_esi == UINT32_C(0xB2B2B2B2));
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, (uint32_t)dividend);
+        write_u32(STACK_VA + 8U, (uint32_t)(dividend >> 32U));
+        write_u32(STACK_VA + 12U, (uint32_t)divisor);
+        write_u32(STACK_VA + 16U, 0U);
+        g_ebx = UINT32_C(0xC3C3C3C3);
+        sub_0041A460();
+        check("0x41A460 returns the 64/32 remainder in EAX with EDX cleared",
+              g_eax == (uint32_t)expected_r && g_edx == 0U &&
+              g_esp == STACK_VA + 20U &&
+              g_ebx == UINT32_C(0xC3C3C3C3));
+    }
+    {
+        const uint64_t dividend = ((uint64_t)10U << 32U) | 24U;
+        const uint64_t divisor = ((uint64_t)2U << 32U) | 5U;
+        const uint64_t expected_q = dividend / divisor;
+        const uint64_t expected_r = dividend % divisor;
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, (uint32_t)dividend);
+        write_u32(STACK_VA + 8U, (uint32_t)(dividend >> 32U));
+        write_u32(STACK_VA + 12U, (uint32_t)divisor);
+        write_u32(STACK_VA + 16U, (uint32_t)(divisor >> 32U));
+        sub_0041A3F0();
+        check("0x41A3F0 returns the corrected quotient for a full-width divisor",
+              g_eax == (uint32_t)expected_q && g_edx == 0U &&
+              g_esp == STACK_VA + 20U);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, (uint32_t)dividend);
+        write_u32(STACK_VA + 8U, (uint32_t)(dividend >> 32U));
+        write_u32(STACK_VA + 12U, (uint32_t)divisor);
+        write_u32(STACK_VA + 16U, (uint32_t)(divisor >> 32U));
+        sub_0041A460();
+        check("0x41A460 returns the corrected 64-bit remainder for a full-width divisor",
+              (((uint64_t)g_edx << 32U) | g_eax) == expected_r &&
+              g_esp == STACK_VA + 20U);
+    }
+
+    memcpy(guest_ptr(input), saved_input, sizeof saved_input);
+    memcpy(guest_ptr(output), saved_record, sizeof saved_record);
+    memcpy(guest_ptr(byte_output), saved_byte_output, sizeof saved_byte_output);
+    memcpy(guest_ptr(UINT32_C(0x00918980)), saved_numeric_globals,
+           sizeof saved_numeric_globals);
+    MEM32(locale_state) = old_locale;
+    MEM32(codepage) = old_codepage;
+    MEM32(max_char_size) = old_max_char_size;
+    MEM32(error_global) = old_error;
+    MEM32(wide_iat) = old_wide_iat;
+    mock_locale_wide_to_mb_result = old_wide_result;
+    mock_locale_narrow_output = old_narrow_output;
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
 
 
 static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void)
