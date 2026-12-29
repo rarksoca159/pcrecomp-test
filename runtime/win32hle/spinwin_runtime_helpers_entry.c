@@ -8005,8 +8005,16 @@ void sub_00417742(void)
                 } else {
                     const uint32_t encoded_exponent =
                         (uint32_t)((bits >> 52U) & UINT64_C(0x7FF));
-                    fraction = input;
-                    exponent = (int)encoded_exponent - 0x3FE;
+                    if (encoded_exponent != 0U) {
+                        const uint64_t normalized_bits =
+                            (bits & UINT64_C(0x800FFFFFFFFFFFFF)) |
+                            (UINT64_C(0x3FE) << 52U);
+                        memcpy(&fraction, &normalized_bits,
+                               sizeof fraction);
+                        exponent = (int)encoded_exponent - 0x3FE;
+                    } else {
+                        fraction = frexp(input, &exponent);
+                    }
                 }
 
                 MEM32(frame_ebp - 0x0CU) = g_esi;
