@@ -10828,12 +10828,11 @@ static void test_crt_locale_conversion_backend(void)
     write_u32(STACK_VA + 0x20U, 0U);
     sub_0041B287();
     check("0x41B287 sort-key query returns the mapped byte count without WideCharToMultiByte",
-          g_eax == 1U && call_count == 4U &&
+          g_eax == 1U && call_count == 3U &&
           calls[0][0] == MOCK_LOCALE_MB_TO_WIDE &&
           calls[1][0] == MOCK_LOCALE_MB_TO_WIDE &&
           calls[2][0] == MOCK_LOCALE_LCMAP_W &&
-          calls[3][0] == MOCK_LOCALE_LCMAP_W &&
-          calls[3][6] == 0U);
+          calls[2][6] == 0U);
 
     MEM32(LOCALE_CONVERSION_STATE) = old_state;
     MEM32(LOCALE_CODEPAGE) = old_codepage;
