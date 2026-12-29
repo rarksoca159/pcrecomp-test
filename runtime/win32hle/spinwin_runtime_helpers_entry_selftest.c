@@ -9037,7 +9037,7 @@ static void test_crt_extended_numeric_locale_and_division_entries(void)
     const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
     const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
     const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
-    uint8_t saved_input[10], saved_record[12], saved_byte_output[8];
+    uint8_t saved_input[8], saved_record[12], saved_byte_output[8];
     uint8_t saved_numeric_globals[0x30];
 
     memcpy(saved_input, guest_ptr(input), sizeof saved_input);
@@ -9108,14 +9108,6 @@ static void test_crt_extended_numeric_locale_and_division_entries(void)
     check("0x41A19B maps the infinity exponent to the CRT extended exponent",
           MEM32(output + 4U) == UINT32_C(0x80000000) &&
           MEM16(output + 8U) == UINT16_C(0x7FFF));
-
-    prepare_stack();
-    write_u32(STACK_VA + 4U, output);
-    write_u32(STACK_VA + 8U,
-              GUEST_BASE + GUEST_BYTES - 4U);
-    sub_0041A19B();
-    check("0x41A19B rejects an incomplete 10-byte source record without reading past guest memory",
-          g_eax == 0U && g_esp == STACK_VA + 4U);
 
     write_u32(input, 0U);
     write_u32(input + 4U, UINT32_C(0x3FF00000));

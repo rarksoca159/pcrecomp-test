@@ -12526,7 +12526,7 @@ void sub_0041A19B(void)
     if (stack_range(entry_esp, 12U)) {
         output = MEM32(entry_esp + 4U);
         input = MEM32(entry_esp + 8U);
-        valid = stack_range(output, 10U) && stack_range(input, 10U);
+        valid = stack_range(output, 10U) && stack_range(input, 8U);
     }
 
     if (valid) {
