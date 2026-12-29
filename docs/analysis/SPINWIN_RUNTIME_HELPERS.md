@@ -1241,16 +1241,17 @@ cases.
 
 ## Next CRT stream-reading and memory utility entries: sub_00417899–sub_00417EA5
 
-191. **sub_00417899 — buffered CRT character reader.** Checks the stream
-     flags and remaining buffered byte count, refills through the lower-level
-     reader when necessary, updates the stream cursor and count, and returns
-     the next character or the CRT end/error sentinel. It remains lifted
-     because it shares stream state and dispatches through the reader below.
+191. **sub_00417899 — buffered CRT character reader.** Validates the
+     stream flags, initializes the buffer through sub_0041A25A when needed,
+     refills through the still-lifted sub_00417972, updates the stream's
+     cursor/count/error flags, and returns the next byte. This now has a
+     readable HLE replacement with regression coverage for success, EOF,
+     read failure, invalid modes, descriptor text-mode flags, buffer setup,
+     and the 512-to-4096-byte growth rule.
 
 192. **sub_0041796D — character-reader failure epilogue.** Sets EAX to
-     0xFFFFFFFF and restores the saved ESI before returning to the caller.
-     It remains instruction-lifted because it consumes the active reader
-     frame's saved register.
+     0xFFFFFFFF and restores the saved ESI before returning. Its readable HLE
+     and focused POP-ESI/RET tests are already in place.
 
 193. **sub_00417972 — low-level CRT text-mode reader.** Resolves the
      descriptor's callback record through the table at 0x00919C60, invokes
@@ -1318,10 +1319,10 @@ cases.
      instruction-lifted because it uses a large mutable scratch buffer,
      callback indirection, and shared CRT error state.
 
-For this batch, sub_00417B70 is the one standalone function replaced with
-readable HLE. The other fourteen entries remain instruction-lifted: they
-belong to the buffered input/output routines and the reader's shared
-continuations or epilogues.
+For this batch, sub_00417899 joins the already implemented
+sub_0041796D and sub_00417B70 as a readable HLE entry. The lower-level
+sub_00417972 reader, its shared text-translation continuations, and the
+buffered text-mode writer remain instruction-lifted.
 
 ## CRT stream memory-move tests
 
@@ -1331,6 +1332,14 @@ zero-length behavior with otherwise invalid pointers, safe rejection of an
 overflowing unmapped range, callee-saved register preservation, and
 cdecl stack cleanup.
 
+
+## CRT buffered character-reader tests
+
+The sub_00417899 regression tests cover a successful refill and returned
+byte, cursor/count updates, EOF versus read-error flags, invalid stream
+modes, buffer-initialization dispatch, descriptor text-mode metadata, and
+the 512-byte to 4096-byte buffer-size transition. They also verify the
+callee-saved ESI and cdecl stack behavior.
 
 ## Next CRT allocator, memory, and process-startup helpers: sub_0041804A–sub_004192EA
 
