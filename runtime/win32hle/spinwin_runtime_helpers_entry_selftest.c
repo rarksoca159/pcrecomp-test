@@ -100,6 +100,10 @@ void sub_0041AFB0(void);
 void sub_0041AA2F(void);
 void sub_00416F4C(void);
 void sub_00416FA2(void);
+void sub_00416FE3(void);
+void sub_00416FE6(void);
+void sub_00416FEA(void);
+void sub_00416FF3(void);
 void sub_0041ABD0(void);
 void sub_0041AD69(void);
 void sub_0041ADB3(void);
@@ -697,6 +701,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     }
     if (target == UINT32_C(0x00416F4C) && nargs == 0)
         return test_invoke_guest0(sub_00416F4C);
+    if (target == UINT32_C(0x00416FF3) && nargs == 0)
+        return test_invoke_guest0(sub_00416FF3);
     if (target == UINT32_C(0x00415895) && nargs == 1 &&
         args != NULL && mock_seh_capture_enabled &&
         hle_vm_accessible(g_fs_base, 4U)) {
@@ -5444,6 +5450,133 @@ static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_filter_hle(void);
 static void test_crt_seh_cleanup_dispatcher(void);
 static void test_crt_seh_secondary_dispatcher(void);
+static void test_crt_seh_secondary_continuations(void);
+
+static void prepare_crt_seh_secondary_frame(uint32_t initial_state)
+{
+    const uint32_t frame_ebp = STACK_VA - 4U;
+
+    prepare_stack();
+    g_fs_base = CRT_SEH_TIB_VA;
+    g_ebp = frame_ebp;
+    g_esp = STACK_VA - 0x28U;
+
+    MEM32(frame_ebp) = UINT32_C(0xDDEEFF00);
+    MEM32(frame_ebp - 0x04U) = initial_state;
+    MEM32(frame_ebp - 0x08U) = UINT32_C(0x0041D590);
+    MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
+    MEM32(frame_ebp - 0x10U) = CRT_SEH_PREVIOUS_HEAD;
+    MEM32(frame_ebp - 0x14U) = UINT32_C(0x13572468);
+    MEM32(frame_ebp - 0x18U) = STACK_VA - 0x28U;
+    MEM32(frame_ebp - 0x1CU) = UINT32_C(0x11223344);
+    MEM32(frame_ebp - 0x20U) = UINT32_C(0x55667788);
+    MEM32(frame_ebp - 0x24U) = UINT32_C(0x99AABBCC);
+    MEM32(CRT_SEH_TIB_VA) = frame_ebp - 0x10U;
+}
+
+static void reset_crt_seh_secondary_continuation_capture(void)
+{
+    mock_seh_callback_head = 0U;
+    mock_seh_callback_link = 0U;
+    mock_seh_callback_handler = 0U;
+    mock_seh_callback_scope = 0U;
+    mock_seh_callback_state = 0U;
+    mock_seh_callback_saved_esp = 0U;
+    mock_seh_outer_state_during_nested_callback = 0U;
+    mock_seh_terminal_head = 0U;
+    mock_seh_terminal_state = 0U;
+    reset_calls();
+}
+
+static void test_crt_seh_secondary_continuations(void)
+{
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(CRT_SEH_TIB_VA);
+    const uint32_t old_inner_callback = MEM32(UINT32_C(0x00918858));
+    const uint32_t old_callback_result = mock_seh_callback_result;
+    const int old_capture = mock_seh_capture_enabled;
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
+    const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    const uint32_t frame_ebp = STACK_VA - 4U;
+    const uint32_t outer_head = frame_ebp - 0x10U;
+    const uint32_t outer_saved_esp = STACK_VA - 0x28U;
+    const uint32_t inner_head = STACK_VA - 0x40U;
+    const uint32_t inner_saved_esp = STACK_VA - 0x54U;
+
+    MEM32(UINT32_C(0x00918858)) = MOCK_CRT_SEH_CLEANUP_CALLBACK;
+    mock_seh_capture_enabled = 1;
+    mock_seh_callback_result = UINT32_C(0x2468ACE0);
+
+    prepare_crt_seh_secondary_frame(1U);
+    reset_crt_seh_secondary_continuation_capture();
+    sub_00416FE3();
+    check("CRT FE3 restores the parent saved ESP and completes its try-state",
+          g_ebp == frame_ebp && g_esp == outer_saved_esp &&
+          MEM32(frame_ebp - 0x04U) == UINT32_MAX && g_eax == 0U);
+    check("CRT FE3 enters the shared cleanup under the existing outer frame",
+          call_count == 5U &&
+          calls[0][0] == UINT32_C(0x00416FF3) &&
+          mock_seh_callback_head == inner_head &&
+          mock_seh_callback_link == outer_head &&
+          mock_seh_callback_scope == UINT32_C(0x0041D578) &&
+          mock_seh_callback_saved_esp == inner_saved_esp &&
+          mock_seh_outer_state_during_nested_callback == UINT32_MAX &&
+          mock_seh_terminal_head == inner_head &&
+          mock_seh_terminal_state == UINT32_MAX &&
+          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
+
+    prepare_crt_seh_secondary_frame(1U);
+    reset_crt_seh_secondary_continuation_capture();
+    sub_00416FE6();
+    check("CRT FE6 clears the callback marker before entering common cleanup",
+          g_ebp == frame_ebp && g_esp == outer_saved_esp &&
+          MEM32(frame_ebp - 0x04U) == UINT32_MAX &&
+          calls[0][0] == UINT32_C(0x00416FF3) &&
+          mock_seh_callback_link == outer_head &&
+          mock_seh_outer_state_during_nested_callback == UINT32_MAX &&
+          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
+
+    prepare_crt_seh_secondary_frame(0U);
+    reset_crt_seh_secondary_continuation_capture();
+    sub_00416FEA();
+    check("CRT FEA marks the scope complete and calls the FF3 tail entry",
+          g_ebp == frame_ebp && g_esp == outer_saved_esp &&
+          MEM32(frame_ebp - 0x04U) == UINT32_MAX &&
+          call_count == 5U &&
+          calls[0][0] == UINT32_C(0x00416FF3) &&
+          mock_seh_callback_link == outer_head &&
+          mock_seh_terminal_head == inner_head &&
+          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
+
+    prepare_crt_seh_secondary_frame(UINT32_MAX);
+    reset_crt_seh_secondary_continuation_capture();
+    (void)test_invoke_guest0(sub_00416FF3);
+    check("CRT FF3 tail-jumps into the common handler without another frame",
+          g_ebp == frame_ebp && g_esp == outer_saved_esp &&
+          MEM32(frame_ebp - 0x04U) == UINT32_MAX &&
+          mock_seh_callback_head == inner_head &&
+          mock_seh_callback_link == outer_head &&
+          mock_seh_callback_saved_esp == inner_saved_esp &&
+          mock_seh_terminal_head == inner_head &&
+          MEM32(CRT_SEH_TIB_VA) == outer_head);
+
+    mock_seh_capture_enabled = old_capture;
+    mock_seh_callback_result = old_callback_result;
+    MEM32(UINT32_C(0x00918858)) = old_inner_callback;
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
+    g_fs_base = old_fs_base;
+    g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
+    g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_user32_message_box_loader(void);
 
 int main(void)
@@ -5516,6 +5649,7 @@ int main(void)
     test_crt_cpp_exception_filter_hle();
     test_crt_seh_cleanup_dispatcher();
     test_crt_seh_secondary_dispatcher();
+    test_crt_seh_secondary_continuations();
     test_crt_user32_message_box_loader();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_locale_ctype_lookup();
