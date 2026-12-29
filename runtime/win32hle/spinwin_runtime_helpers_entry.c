@@ -10120,6 +10120,142 @@ void sub_0041ADE6(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_0041AFB0: lazily resolve the user32 message-box/window functions.
+ * The three function pointers are cached at 0x009189C0..0x009189C8.
+ */
+void sub_0041AFB0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t result = 0U;
+    uint32_t owner = 0U;
+    uint32_t message_box = 0U;
+    uint32_t active_window = 0U;
+    uint32_t last_active_popup = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid_args = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041AFB0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t text = MEM32(entry_esp + 4U);
+        const uint32_t caption = MEM32(entry_esp + 8U);
+        const uint32_t type = MEM32(entry_esp + 12U);
+        valid_args = 1;
+
+        message_box = MEM32(UINT32_C(0x009189C0));
+        _flag_a = message_box;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+
+        if (message_box == 0U) {
+            const uint32_t module_name = UINT32_C(0x0041D97C);
+            const uint32_t module = spinwin_call_import_slot(
+                UINT32_C(0x0041D030), 1, &module_name);
+            RECOMP_FLAGS_IN();
+
+            _flag_a = module;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+
+            if (module != 0U) {
+                const uint32_t get_proc_address =
+                    stack_range(UINT32_C(0x0041D0E0), 4U)
+                    ? MEM32(UINT32_C(0x0041D0E0)) : 0U;
+                const uint32_t message_box_args[2] = {
+                    module, UINT32_C(0x0041D970)
+                };
+                message_box = get_proc_address != 0U
+                    ? hle_call_guest(get_proc_address, 2, message_box_args)
+                    : 0U;
+                RECOMP_FLAGS_IN();
+                MEM32(UINT32_C(0x009189C0)) = message_box;
+
+                _flag_a = message_box;
+                _flag_b = message_box;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                if (message_box != 0U) {
+                    const uint32_t active_args[2] = {
+                        module, UINT32_C(0x0041D960)
+                    };
+                    const uint32_t popup_args[2] = {
+                        module, UINT32_C(0x0041D94C)
+                    };
+                    active_window = get_proc_address != 0U
+                        ? hle_call_guest(get_proc_address, 2, active_args)
+                        : 0U;
+                    RECOMP_FLAGS_IN();
+                    MEM32(UINT32_C(0x009189C4)) = active_window;
+
+                    last_active_popup = get_proc_address != 0U
+                        ? hle_call_guest(get_proc_address, 2, popup_args)
+                        : 0U;
+                    RECOMP_FLAGS_IN();
+                    MEM32(UINT32_C(0x009189C8)) = last_active_popup;
+                }
+            } else {
+                message_box = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        }
+
+        if (message_box != 0U) {
+            active_window = MEM32(UINT32_C(0x009189C4));
+            if (active_window != 0U) {
+                owner = hle_call_guest(active_window, 0, NULL);
+                RECOMP_FLAGS_IN();
+                _flag_a = owner;
+                _flag_b = owner;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+
+                if (owner != 0U) {
+                    last_active_popup = MEM32(UINT32_C(0x009189C8));
+                    if (last_active_popup != 0U) {
+                        owner = hle_call_guest(
+                            last_active_popup, 1, &owner);
+                        RECOMP_FLAGS_IN();
+                    }
+                }
+            }
+
+            {
+                const uint32_t message_args[4] = {
+                    owner, text, caption, type
+                };
+                result = hle_call_guest(message_box, 4, message_args);
+                RECOMP_FLAGS_IN();
+            }
+        }
+    }
+
+    g_eax = valid_args ? result : 0U;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    if (result == 0U) {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041B040: bounded strncpy, including NUL padding when source ends early. */
 void sub_0041B040(void)
 {
