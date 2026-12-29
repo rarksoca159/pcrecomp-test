@@ -3411,6 +3411,86 @@ static void test_crt_exception_locale_unwind_continuation(void)
     g_flag_k = saved_flag_k;
 }
 
+static void test_crt_exception_locale_failure_return(void)
+{
+    const uint32_t frame = UINT32_C(0x00928B00);
+    const uint32_t fs_head = UINT32_C(0x00928F00);
+    const uint32_t previous_fs = UINT32_C(0x00928040);
+    const uint32_t saved_edi = UINT32_C(0x10112233);
+    const uint32_t saved_esi = UINT32_C(0x30445566);
+    const uint32_t saved_ebx = UINT32_C(0x50778899);
+    const uint32_t caller_ebp = UINT32_C(0x00928D00);
+    const uint32_t local_marker = UINT32_C(0x13572468);
+    const uint32_t saved_eax = g_eax, saved_ebx_reg = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi_reg = g_esi, saved_edi_reg = g_edi;
+    const uint32_t saved_ebp_reg = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_fs_base = g_fs_base;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_frame[0x3CU], saved_fs[4];
+
+    memcpy(saved_frame, guest_ptr(frame - 0x34U), sizeof saved_frame);
+    memcpy(saved_fs, guest_ptr(fs_head), sizeof saved_fs);
+
+    write_u32(frame - 0x34U, saved_edi);
+    write_u32(frame - 0x30U, saved_esi);
+    write_u32(frame - 0x2CU, saved_ebx);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(frame - 4U, local_marker);
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x00401234));
+    write_u32(fs_head, UINT32_C(0x00928060));
+
+    g_fs_base = fs_head;
+    g_ebp = frame;
+    g_esp = frame - 0x34U;
+    g_eax = UINT32_C(0xDEADBEEF);
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_ecx = UINT32_C(0xBBBBBBBB);
+    g_edx = UINT32_C(0xD00DFEED);
+    g_esi = UINT32_C(0xCCCCCCCC);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+    reset_calls();
+
+    sub_0041B273();
+
+    check("0x41B273 returns zero with XOR flags and makes no helper calls",
+          g_eax == 0U && call_count == 0U &&
+          g_flag_k == FK_TEST && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
+    check("0x41B273 enters the shared epilogue without changing the cleanup local",
+          MEM32(frame - 4U) == local_marker);
+    check("0x41B273 unlinks the previous FS:[0] registration and loads ECX",
+          MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+    check("0x41B273 restores EDI, ESI and EBX from the inherited SEH frame",
+          g_edi == saved_edi && g_esi == saved_esi &&
+          g_ebx == saved_ebx);
+    check("0x41B273 performs the common LEAVE/RET and preserves EDX",
+          g_ebp == caller_ebp && g_esp == frame + 8U &&
+          g_edx == UINT32_C(0xD00DFEED));
+
+    memcpy(guest_ptr(frame - 0x34U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(fs_head), saved_fs, sizeof saved_fs);
+    g_fs_base = saved_fs_base;
+    g_eax = saved_eax;
+    g_ebx = saved_ebx_reg;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi_reg;
+    g_edi = saved_edi_reg;
+    g_ebp = saved_ebp_reg;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
+}
+
 static void test_crt_locale_character_type_conversion_tail(void)
 {
     const uint32_t frame = UINT32_C(0x00928800);
@@ -4319,6 +4399,7 @@ int main(void)
     test_crt_parser_shared_epilogue();
     test_crt_exception_shared_epilogues();
     test_crt_exception_locale_unwind_continuation();
+    test_crt_exception_locale_failure_return();
     test_crt_locale_character_type_conversion_tail();
     test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
