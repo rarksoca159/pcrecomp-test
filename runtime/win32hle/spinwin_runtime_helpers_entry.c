@@ -9594,6 +9594,207 @@ void sub_00419A96(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_00419B0B: convert one character through the active CRT locale.
+ *
+ * The no-locale path folds ASCII uppercase directly. The locale path checks
+ * the active ctype entry, determines whether the code point is represented
+ * by one or two source bytes, and delegates the actual locale conversion to
+ * the existing sub_0041B287 routine.
+ */
+void sub_00419B0B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    uint32_t frame_ebp = 0U;
+    uint32_t character = 0U;
+    uint32_t result = 0U;
+    uint32_t locale = 0U;
+    uint32_t table = 0U;
+    uint32_t high_index = 0U;
+    uint32_t source_length = 0U;
+    uint32_t output = 0U;
+    uint32_t conversion_length = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid_frame = 0;
+    int class_match = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00419B0B));
+    mach_enter();
+
+    if (entry_esp >= 16U &&
+        stack_range(entry_esp, 8U) &&
+        stack_range(entry_esp - 16U, 16U)) {
+        frame_ebp = entry_esp - 4U;
+        if (stack_range(frame_ebp + 8U, 4U) &&
+            stack_range(frame_ebp - 4U, 4U)) {
+            valid_frame = 1;
+        }
+    }
+
+    if (valid_frame) {
+        /* PUSH EBP / MOV EBP,ESP / PUSH ECX / PUSH EBX,ESI,EDI. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 4U) = saved_ecx;
+        MEM32(frame_ebp - 8U) = saved_ebx;
+        MEM32(frame_ebp - 0x0CU) = saved_esi;
+        MEM32(frame_ebp - 0x10U) = saved_edi;
+        g_ebp = frame_ebp;
+        g_esp = frame_ebp - 0x10U;
+
+        character = MEM32(frame_ebp + 8U);
+        result = character;
+        locale = stack_range(UINT32_C(0x009189DC), 4U)
+            ? MEM32(UINT32_C(0x009189DC)) : 0U;
+
+        if (locale == 0U) {
+            /* The native fast path is a signed ASCII range check. */
+            _flag_a = character;
+            _flag_b = (uint32_t)'A';
+            _cf = (uint32_t)((int32_t)character < (int32_t)'A');
+            _flag_k = FK_CMP;
+            if ((int32_t)character >= (int32_t)'A') {
+                _flag_a = character;
+                _flag_b = (uint32_t)'Z';
+                _cf = (uint32_t)((int32_t)character < (int32_t)'Z');
+                _flag_k = FK_CMP;
+                if ((int32_t)character <= (int32_t)'Z') {
+                    result = character + 0x20U;
+                    _flag_a = character;
+                    _flag_b = 0x20U;
+                    _cf = (uint32_t)(result < character);
+                    _flag_k = FK_ADD;
+                }
+            }
+        } else {
+            g_ebx = character;
+            g_esi = 1U;
+            g_edi = 0x100U;
+
+            if ((int32_t)character < 0x100) {
+                uint32_t max_char_size = 0U;
+                if (stack_range(UINT32_C(0x00424FB0), 4U))
+                    max_char_size = MEM32(UINT32_C(0x00424FB0));
+
+                _flag_a = max_char_size;
+                _flag_b = 1U;
+                _cf = (uint32_t)(max_char_size < 1U);
+                _flag_k = FK_CMP;
+
+                if (max_char_size > 1U) {
+                    const uint32_t class_args[2] = {character, 1U};
+                    if (spinwin_call_hle_frame(
+                            sub_00419A96, UINT32_C(0x00419B51),
+                            class_args, 2U)) {
+                        RECOMP_FLAGS_IN();
+                        class_match = g_eax != 0U;
+                    }
+                } else if (stack_range(UINT32_C(0x00424FBC), 4U)) {
+                    table = MEM32(UINT32_C(0x00424FBC));
+                    const uint64_t class_address =
+                        (uint64_t)table + (uint64_t)character * 2U;
+                    if (table != 0U && class_address <= UINT32_MAX &&
+                        stack_range((uint32_t)class_address, 1U)) {
+                        const uint32_t class_byte =
+                            MEM8((uint32_t)class_address);
+                        class_match = (class_byte & 1U) != 0U;
+                        _flag_a = class_byte;
+                        _flag_b = 1U;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    }
+                }
+
+                if (!class_match) {
+                    result = character;
+                    goto sub_00419B0B_finish;
+                }
+            }
+
+            if (stack_range(UINT32_C(0x00424FBC), 4U))
+                table = MEM32(UINT32_C(0x00424FBC));
+            if (table == 0U) {
+                result = character;
+                goto sub_00419B0B_finish;
+            }
+
+            high_index = ((uint32_t)((int32_t)character >> 8U)) & 0xFFU;
+            const uint64_t marker_address =
+                (uint64_t)table + (uint64_t)high_index * 2U + 1U;
+            if (marker_address > UINT32_MAX ||
+                !stack_range((uint32_t)marker_address, 1U) ||
+                !stack_range(frame_ebp + 8U, 3U)) {
+                result = character;
+                goto sub_00419B0B_finish;
+            }
+
+            g_edx = table;
+            g_ecx = high_index;
+            if ((MEM8((uint32_t)marker_address) & 0x80U) != 0U) {
+                /* DBCS input is stored high byte first, then low byte. */
+                MEM8(frame_ebp + 8U) = (uint8_t)(character >> 8U);
+                MEM8(frame_ebp + 9U) = (uint8_t)character;
+                MEM8(frame_ebp + 0x0AU) = 0U;
+                source_length = 2U;
+            } else {
+                MEM8(frame_ebp + 8U) = (uint8_t)character;
+                MEM8(frame_ebp + 9U) = 0U;
+                source_length = 1U;
+            }
+
+            output = frame_ebp - 4U;
+            {
+                const uint32_t convert_args[8] = {
+                    locale,
+                    0x100U,
+                    frame_ebp + 8U,
+                    source_length,
+                    output,
+                    3U,
+                    0U,
+                    1U
+                };
+                conversion_length = hle_call_guest(
+                    UINT32_C(0x0041B287), 8, convert_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            _flag_a = conversion_length;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+            if (conversion_length == 0U) {
+                result = character;
+            } else {
+                _flag_a = conversion_length;
+                _flag_b = 1U;
+                _cf = (uint32_t)(conversion_length < 1U);
+                _flag_k = FK_CMP;
+                if (conversion_length == 1U) {
+                    result = MEM8(output);
+                } else {
+                    result = ((uint32_t)MEM8(output + 1U) << 8U) |
+                             (uint32_t)MEM8(output);
+                }
+            }
+        }
+    }
+
+sub_00419B0B_finish:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B5B0: convert parser digits to a normalized 80-bit decimal value.
  * The caller supplies binary digit bytes (0..9), not ASCII, and guarantees
  * at least one nonzero digit after trimming trailing zeroes. */
