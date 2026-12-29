@@ -101,6 +101,7 @@ void sub_0041BB48(void);
 void sub_0041BDDB(void);
 void sub_0041AF94(void);
 void sub_0041B237(void);
+void sub_0041B23B(void);
 void sub_0041B397(void);
 void sub_0041B4AB(void);
 void sub_0041B4D6(void);
@@ -3327,6 +3328,88 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
     write_u32(fs_head, saved_fs_link);
 }
 
+static void test_crt_exception_locale_unwind_continuation(void)
+{
+    const uint32_t frame = UINT32_C(0x00928800);
+    const uint32_t stack_pointer = UINT32_C(0x00928600);
+    const uint32_t fs_head = UINT32_C(0x00928A00);
+    const uint32_t previous_fs = UINT32_C(0x00928010);
+    const uint32_t saved_edi = UINT32_C(0x11112222);
+    const uint32_t saved_esi = UINT32_C(0x33334444);
+    const uint32_t saved_ebx = UINT32_C(0x55556666);
+    const uint32_t caller_ebp = UINT32_C(0x00928C00);
+    const uint32_t saved_edx_value = UINT32_C(0xCCCCCCCC);
+    const uint32_t saved_eax = g_eax, saved_ebx_reg = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi_reg = g_esi, saved_edi_reg = g_edi;
+    const uint32_t saved_ebp_reg = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_fs_base = g_fs_base;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_frame[0x3CU], saved_fs[4];
+
+    memcpy(saved_frame, guest_ptr(frame - 0x34U), sizeof saved_frame);
+    memcpy(saved_fs, guest_ptr(fs_head), sizeof saved_fs);
+
+    /* Seed the inherited locale/SEH parent frame used by the basic block. */
+    write_u32(frame - 0x34U, saved_edi);
+    write_u32(frame - 0x30U, saved_esi);
+    write_u32(frame - 0x2CU, saved_ebx);
+    write_u32(frame - 0x18U, stack_pointer);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(frame - 4U, UINT32_C(0x13572468));
+    write_u32(frame, caller_ebp);
+    write_u32(fs_head, UINT32_C(0x00928020));
+
+    g_fs_base = fs_head;
+    g_ebp = frame;
+    g_esp = UINT32_C(0x00928500);
+    g_eax = UINT32_C(0xA1B2C3D4);
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_ecx = UINT32_C(0xBBBBBBBB);
+    g_edx = saved_edx_value;
+    g_esi = UINT32_C(0xDDDDDDDD);
+    g_edi = UINT32_C(0xEEEEEEEE);
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+    reset_calls();
+
+    sub_0041B23B();
+
+    check("0x41B23B marks the cleanup local after restoring the saved temporary ESP",
+          MEM32(frame - 4U) == UINT32_MAX);
+    check("0x41B23B takes the guaranteed zero-result branch without helper calls",
+          g_eax == 0U && call_count == 0U &&
+          g_flag_k == FK_TEST && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
+    check("0x41B23B restores the previous FS:[0] chain link",
+          MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+    check("0x41B23B restores EDI, ESI and EBX from the parent frame",
+          g_edi == saved_edi && g_esi == saved_esi &&
+          g_ebx == saved_ebx);
+    check("0x41B23B returns through the owning parent frame and leaves EDX untouched",
+          g_ebp == caller_ebp && g_esp == frame + 8U &&
+          g_edx == saved_edx_value);
+
+    memcpy(guest_ptr(frame - 0x34U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(fs_head), saved_fs, sizeof saved_fs);
+    g_fs_base = saved_fs_base;
+    g_eax = saved_eax;
+    g_ebx = saved_ebx_reg;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi_reg;
+    g_edi = saved_edi_reg;
+    g_ebp = saved_ebp_reg;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
+}
+
 static void test_crt_exception_shared_epilogues(void)
 {
     const uint32_t saved_eax = g_eax;
@@ -4074,6 +4157,7 @@ int main(void)
     test_crt_stream_table_close_wrapper();
     test_crt_parser_shared_epilogue();
     test_crt_exception_shared_epilogues();
+    test_crt_exception_locale_unwind_continuation();
     test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();
