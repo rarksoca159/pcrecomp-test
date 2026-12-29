@@ -60,6 +60,7 @@ void sub_00419A0D(void);
 void sub_00419A96(void);
 void sub_00419B0B(void);
 void sub_0041B287(void);
+void sub_0041B13E(void);
 void sub_0041AE0F(void);
 void sub_00419BD6(void);
 void sub_00419D01(void);
@@ -391,6 +392,12 @@ static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
 #define LOCALE_WIDE_TO_MB_IAT UINT32_C(0x0041D0D0)
 #define LOCALE_CONVERSION_STATE UINT32_C(0x009189D0)
 #define LOCALE_CODEPAGE UINT32_C(0x009189EC)
+#define LOCALE_CHARACTER_TYPE_STATE UINT32_C(0x009189CC)
+#define LOCALE_CHARACTER_TYPE_LCID UINT32_C(0x009189DC)
+#define LOCALE_GET_STRING_TYPE_A_IAT UINT32_C(0x0041D070)
+#define LOCALE_GET_STRING_TYPE_W_IAT UINT32_C(0x0041D0B4)
+#define MOCK_LOCALE_GET_STRING_TYPE_A UINT32_C(0x0060ABDB)
+#define MOCK_LOCALE_GET_STRING_TYPE_W UINT32_C(0x0060ABDC)
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
 static uint32_t mock_callback_alloc_result = UINT32_C(0x00920500);
 static uint32_t mock_callback_fallback_result = UINT32_C(0x00920600);
@@ -409,6 +416,9 @@ static uint16_t mock_locale_wide_input = (uint16_t)'a';
 static uint16_t mock_locale_wide_output = (uint16_t)'a';
 static uint8_t mock_locale_narrow_output = (uint8_t)'a';
 static uint32_t mock_get_cp_info_result = 1U;
+static uint32_t mock_locale_get_string_type_a_result = 1U;
+static uint32_t mock_locale_get_string_type_w_result;
+static uint16_t mock_locale_get_string_type_output = UINT16_C(0x6A5B);
 static uint32_t mock_cp_info_max_char_size = 1U;
 static uint8_t mock_cp_info_lead_ranges[12];
 static uint16_t mock_locale_ctype_table[256];
@@ -496,6 +506,20 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             hle_vm_accessible(args[4], 1U))
             MEM8(args[4]) = mock_locale_narrow_output;
         return mock_locale_wide_to_mb_result;
+    }
+    if (target == MOCK_LOCALE_GET_STRING_TYPE_A &&
+        nargs == 5 && args != NULL) {
+        if (mock_locale_get_string_type_a_result != 0U &&
+            args[4] != 0U && hle_vm_accessible(args[4], 2U))
+            MEM16(args[4]) = mock_locale_get_string_type_output;
+        return mock_locale_get_string_type_a_result;
+    }
+    if (target == MOCK_LOCALE_GET_STRING_TYPE_W &&
+        nargs == 4 && args != NULL) {
+        if (mock_locale_get_string_type_w_result != 0U &&
+            args[3] != 0U && hle_vm_accessible(args[3], 2U))
+            MEM16(args[3]) = mock_locale_get_string_type_output;
+        return mock_locale_get_string_type_w_result;
     }
     if (target == MOCK_LOCALE_GET_CP_INFO && nargs == 2 && args != NULL) {
         if (mock_get_cp_info_result == 1U &&
@@ -3966,6 +3990,7 @@ static void test_crt_cleanup_initializer_and_success_returns(void);
 static void test_crt_locale_table_byte_transform(void);
 static void test_crt_locale_character_conversion(void);
 static void test_crt_locale_conversion_backend(void);
+static void test_crt_locale_character_type_query(void);
 static void test_crt_locale_case_map_initializer(void);
 
 int main(void)
@@ -4018,6 +4043,7 @@ int main(void)
     test_crt_string_locale_and_state_helpers();
     test_crt_locale_aware_string_compare();
     test_crt_locale_character_conversion();
+    test_crt_locale_character_type_query();
     test_crt_locale_conversion_backend();
     test_crt_locale_case_map_initializer();
     test_crt_string_duplication_wrapper();
@@ -10694,6 +10720,226 @@ static void test_crt_locale_character_conversion(void)
     g_flag_k = saved_flag_k;
 }
 
+
+static void test_crt_locale_character_type_query(void)
+{
+    const uint32_t source = UINT32_C(0x00927E00);
+    const uint32_t output = UINT32_C(0x00927F00);
+    const uint32_t old_state = MEM32(LOCALE_CHARACTER_TYPE_STATE);
+    const uint32_t old_lcid = MEM32(LOCALE_CHARACTER_TYPE_LCID);
+    const uint32_t old_codepage = MEM32(LOCALE_CODEPAGE);
+    const uint32_t old_a_iat = MEM32(LOCALE_GET_STRING_TYPE_A_IAT);
+    const uint32_t old_w_iat = MEM32(LOCALE_GET_STRING_TYPE_W_IAT);
+    const uint32_t old_mb_iat = MEM32(LOCALE_MB_TO_WIDE_IAT);
+    const uint32_t old_a_result = mock_locale_get_string_type_a_result;
+    const uint32_t old_w_result = mock_locale_get_string_type_w_result;
+    const uint16_t old_type_output = mock_locale_get_string_type_output;
+    const uint32_t old_mb_result = mock_locale_mb_to_wide_result;
+    const uint16_t old_wide_input = mock_locale_wide_input;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_source[8], saved_output[8], saved_stack[0x140];
+
+    memcpy(saved_source, guest_ptr(source), sizeof saved_source);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x100U), sizeof saved_stack);
+
+    MEM32(LOCALE_GET_STRING_TYPE_A_IAT) = MOCK_LOCALE_GET_STRING_TYPE_A;
+    MEM32(LOCALE_GET_STRING_TYPE_W_IAT) = MOCK_LOCALE_GET_STRING_TYPE_W;
+    MEM32(LOCALE_MB_TO_WIDE_IAT) = MOCK_LOCALE_MB_TO_WIDE;
+    MEM32(LOCALE_CHARACTER_TYPE_LCID) = 0x0409U;
+    MEM32(LOCALE_CODEPAGE) = 1252U;
+    mock_locale_get_string_type_output = UINT16_C(0x6A5B);
+    mock_locale_get_string_type_w_result = 0U;
+    mock_locale_get_string_type_a_result = 7U;
+
+    /* A missing wide export selects the ANSI fallback and caches mode 2. */
+    MEM32(LOCALE_CHARACTER_TYPE_STATE) = 0U;
+    memcpy(guest_ptr(source), "Abc", 3U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, source);
+    write_u32(STACK_VA + 0x0CU, 3U);
+    write_u32(STACK_VA + 0x10U, output);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 0U);
+    write_u32(STACK_VA + 0x1CU, 0U);
+    g_ebx = UINT32_C(0x11223344);
+    g_esi = UINT32_C(0x55667788);
+    g_edi = UINT32_C(0x99AABBCC);
+    g_ebp = UINT32_C(0xDDEEFF00);
+    sub_0041B13E();
+    check("0x41B13E probes GetStringTypeW then GetStringTypeA and caches ANSI mode",
+          MEM32(LOCALE_CHARACTER_TYPE_STATE) == 2U &&
+          call_count == 3U &&
+          calls[0][0] == MOCK_LOCALE_GET_STRING_TYPE_W &&
+          calls[0][1] == 4U &&
+          calls[0][2] == 1U &&
+          calls[0][3] == UINT32_C(0x0041D98C) &&
+          calls[0][4] == 1U &&
+          calls[0][5] == STACK_VA - 0x20U &&
+          calls[1][0] == MOCK_LOCALE_GET_STRING_TYPE_A &&
+          calls[1][2] == 0U &&
+          calls[1][3] == 1U &&
+          calls[1][4] == UINT32_C(0x0041D988) &&
+          calls[1][5] == 1U &&
+          calls[1][6] == STACK_VA - 0x20U);
+    check("0x41B13E ANSI fallback forwards the default LCID, type, bytes, count and output",
+          g_eax == 7U &&
+          calls[2][0] == MOCK_LOCALE_GET_STRING_TYPE_A &&
+          calls[2][1] == 5U &&
+          calls[2][2] == 0x0409U &&
+          calls[2][3] == 1U &&
+          calls[2][4] == source &&
+          calls[2][5] == 3U &&
+          calls[2][6] == output &&
+          MEM16(output) == UINT16_C(0x6A5B));
+    check("0x41B13E ANSI path preserves nonvolatile registers and cdecl stack cleanup",
+          g_ebx == UINT32_C(0x11223344) &&
+          g_esi == UINT32_C(0x55667788) &&
+          g_edi == UINT32_C(0x99AABBCC) &&
+          g_ebp == UINT32_C(0xDDEEFF00) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Cached ANSI mode skips probes and prefers an explicit caller LCID. */
+    prepare_stack();
+    reset_calls();
+    write_u32(STACK_VA + 4U, 2U);
+    write_u32(STACK_VA + 8U, source);
+    write_u32(STACK_VA + 0x0CU, 2U);
+    write_u32(STACK_VA + 0x10U, output);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 0x0411U);
+    write_u32(STACK_VA + 0x1CU, 0U);
+    sub_0041B13E();
+    check("0x41B13E cached ANSI mode forwards an explicit LCID without probing",
+          g_eax == 7U && call_count == 1U &&
+          calls[0][0] == MOCK_LOCALE_GET_STRING_TYPE_A &&
+          calls[0][2] == 0x0411U &&
+          calls[0][3] == 2U &&
+          calls[0][4] == source &&
+          calls[0][5] == 2U &&
+          calls[0][6] == output);
+
+    /* A successful wide probe sizes, clears and fills a stack UTF-16 buffer. */
+    MEM32(LOCALE_CHARACTER_TYPE_STATE) = 0U;
+    mock_locale_get_string_type_w_result = 3U;
+    mock_locale_mb_to_wide_result = 3U;
+    mock_locale_wide_input = UINT16_C(0x1234);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, source);
+    write_u32(STACK_VA + 0x0CU, 2U);
+    write_u32(STACK_VA + 0x10U, output);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 0U);
+    write_u32(STACK_VA + 0x1CU, 1U);
+    sub_0041B13E();
+    check("0x41B13E caches wide mode and performs a sizing MultiByteToWideChar call",
+          MEM32(LOCALE_CHARACTER_TYPE_STATE) == 1U &&
+          call_count == 4U &&
+          calls[0][0] == MOCK_LOCALE_GET_STRING_TYPE_W &&
+          calls[1][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          calls[1][2] == 1252U &&
+          calls[1][3] == 9U &&
+          calls[1][4] == source &&
+          calls[1][5] == 2U &&
+          calls[1][6] == 0U &&
+          calls[1][7] == 0U);
+    check("0x41B13E allocates an aligned zeroed UTF-16 stack buffer and converts with flags 1",
+          calls[2][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          calls[2][2] == 1252U &&
+          calls[2][3] == 1U &&
+          calls[2][4] == source &&
+          calls[2][5] == 2U &&
+          calls[2][6] == STACK_VA - 0x40U &&
+          calls[2][7] == 3U &&
+          MEM16(STACK_VA - 0x40U) == UINT16_C(0x1234) &&
+          MEM8(STACK_VA - 0x3EU) == 0U &&
+          MEM8(STACK_VA - 0x39U) == 0U);
+    check("0x41B13E queries GetStringTypeW over the converted character count",
+          g_eax == 3U &&
+          calls[3][0] == MOCK_LOCALE_GET_STRING_TYPE_W &&
+          calls[3][1] == 4U &&
+          calls[3][2] == 1U &&
+          calls[3][3] == STACK_VA - 0x40U &&
+          calls[3][4] == 3U &&
+          calls[3][5] == output &&
+          MEM16(output) == UINT16_C(0x6A5B) &&
+          g_esp == STACK_VA + 4U);
+
+    /* The native wrapper returns zero if the sizing conversion fails. */
+    MEM32(LOCALE_CHARACTER_TYPE_STATE) = 1U;
+    mock_locale_mb_to_wide_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, source);
+    write_u32(STACK_VA + 0x0CU, 2U);
+    write_u32(STACK_VA + 0x10U, output);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 0U);
+    write_u32(STACK_VA + 0x1CU, 0U);
+    sub_0041B13E();
+    check("0x41B13E returns zero and restores the stack when wide sizing fails",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_LOCALE_MB_TO_WIDE &&
+          g_esp == STACK_VA + 4U);
+
+    /* If neither Win32 API is present, mode remains unset. */
+    MEM32(LOCALE_CHARACTER_TYPE_STATE) = 0U;
+    mock_locale_get_string_type_w_result = 0U;
+    mock_locale_get_string_type_a_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, source);
+    write_u32(STACK_VA + 0x0CU, 2U);
+    write_u32(STACK_VA + 0x10U, output);
+    write_u32(STACK_VA + 0x14U, 0U);
+    write_u32(STACK_VA + 0x18U, 0U);
+    write_u32(STACK_VA + 0x1CU, 0U);
+    sub_0041B13E();
+    check("0x41B13E leaves the cache unset and returns zero when both APIs are unavailable",
+          g_eax == 0U && MEM32(LOCALE_CHARACTER_TYPE_STATE) == 0U &&
+          call_count == 2U &&
+          calls[0][0] == MOCK_LOCALE_GET_STRING_TYPE_W &&
+          calls[1][0] == MOCK_LOCALE_GET_STRING_TYPE_A &&
+          g_esp == STACK_VA + 4U);
+
+    MEM32(LOCALE_CHARACTER_TYPE_STATE) = old_state;
+    MEM32(LOCALE_CHARACTER_TYPE_LCID) = old_lcid;
+    MEM32(LOCALE_CODEPAGE) = old_codepage;
+    MEM32(LOCALE_GET_STRING_TYPE_A_IAT) = old_a_iat;
+    MEM32(LOCALE_GET_STRING_TYPE_W_IAT) = old_w_iat;
+    MEM32(LOCALE_MB_TO_WIDE_IAT) = old_mb_iat;
+    mock_locale_get_string_type_a_result = old_a_result;
+    mock_locale_get_string_type_w_result = old_w_result;
+    mock_locale_get_string_type_output = old_type_output;
+    mock_locale_mb_to_wide_result = old_mb_result;
+    mock_locale_wide_input = old_wide_input;
+    memcpy(guest_ptr(source), saved_source, sizeof saved_source);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    memcpy(guest_ptr(STACK_VA - 0x100U), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax;
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
+}
 
 static void test_crt_locale_conversion_backend(void)
 {
