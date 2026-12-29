@@ -9662,6 +9662,11 @@ static void test_crt_decimal_record_formatter(void)
             g_eax, MEM16(output), MEM8(output+2U), MEM8(output+3U),
             MEM8(output+4U), MEM8(output+5U), MEM8(output+6U), MEM8(output+7U),
             MEM8(output+8U), MEM8(output+9U), MEM8(output+10U), MEM8(output+11U));
+    fprintf(stderr, "DBG1STATE init=%08x,%08x,%08x copy=%08x,%08x,%08x afteradd=%08x,%08x,%08x aftershift=%08x,%08x,%08x\\n",
+            MEM32(output+32U), MEM32(output+36U), MEM32(output+40U),
+            MEM32(output+44U), MEM32(output+48U), MEM32(output+52U),
+            MEM32(output+56U), MEM32(output+60U), MEM32(output+64U),
+            MEM32(output+68U), MEM32(output+72U), MEM32(output+76U));
     check("decimal formatter converts positive 1.0 to exponent one and digit one",
           g_eax == 1U &&
           MEM16(output) == 1U &&
@@ -9687,6 +9692,11 @@ static void test_crt_decimal_record_formatter(void)
             g_eax, MEM16(output), MEM8(output+2U), MEM8(output+3U),
             MEM8(output+4U), MEM8(output+5U), MEM8(output+6U), MEM8(output+7U),
             MEM8(output+8U), MEM8(output+9U), MEM8(output+10U), MEM8(output+11U));
+    fprintf(stderr, "DBG05STATE init=%08x,%08x,%08x copy=%08x,%08x,%08x afteradd=%08x,%08x,%08x aftershift=%08x,%08x,%08x\\n",
+            MEM32(output+32U), MEM32(output+36U), MEM32(output+40U),
+            MEM32(output+44U), MEM32(output+48U), MEM32(output+52U),
+            MEM32(output+56U), MEM32(output+60U), MEM32(output+64U),
+            MEM32(output+68U), MEM32(output+72U), MEM32(output+76U));
     check("decimal formatter converts 0.5 to exponent zero and digit five",
           g_eax == 1U &&
           MEM16(output) == 0U &&
