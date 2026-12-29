@@ -8915,7 +8915,7 @@ void sub_0041A5D1(void)
                 }
                 MEM32(record) = value;
                 result = 0U;
-                _flag_a = value; _flag_b = value; _cf = 0U; _flag_k = FK_TEST;
+                _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
             }
         }
     }

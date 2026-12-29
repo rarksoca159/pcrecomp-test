@@ -13212,7 +13212,8 @@ static void test_crt_allocator_region_and_page_management_entries(void)
               calls[0][1] == 2U &&
               calls[0][2] == (uint32_t)(-10 - (int32_t)page) &&
               calls[0][3] == 0x1000U + page &&
-              g_eax == 0U && g_esp == STACK_VA + 4U);
+              g_eax == 0U && g_esp == STACK_VA + 4U &&
+              g_flag_a == 0U && g_flag_b == 0U);
         reset_calls();
     }
     MEM32(region + 3U * 8U) = 0x1234U;
