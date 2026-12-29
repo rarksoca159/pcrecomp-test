@@ -89,6 +89,11 @@ void sub_00419FD0(void);
 void sub_00419FE0(void);
 void sub_0041A29E(void);
 void sub_0041A6C2(void);
+void sub_0041A2C4(void);
+void sub_0041A53C(void);
+void sub_0041A5D1(void);
+void sub_0041A648(void);
+void sub_0041A6FF(void);
 void sub_0041AAF0(void);
 void sub_0041AB9F(void);
 void sub_0041ADB3(void);
@@ -198,6 +203,9 @@ void sub_004165F7(void);
 #define STRING_BUFFER_VA UINT32_C(0x00901300)
 #define STREAM_DATA_VA UINT32_C(0x00901400)
 #define TEST_STREAM_HANDLE UINT32_C(0x00001234)
+#define MOCK_PAGE_ACTIVATE UINT32_C(0x0060A101)
+#define MOCK_PAGE_FALLBACK UINT32_C(0x0060A102)
+#define MOCK_PAGE_RECORD_CALLBACK UINT32_C(0x0060A103)
 #define COORD_OBJECT_VA UINT32_C(0x00902000)
 #define VIEW_ORIGIN_X UINT32_C(0x008ED5B8)
 #define VIEW_ORIGIN_Y UINT32_C(0x00917F90)
@@ -427,6 +435,17 @@ static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
 static uint32_t mock_callback_alloc_result = UINT32_C(0x00920500);
 static uint32_t mock_callback_fallback_result = UINT32_C(0x00920600);
+    mock_page_table_alloc_results[0] = UINT32_C(0x0092A400);
+    mock_page_table_alloc_results[1] = UINT32_C(0x0092A500);
+    mock_page_table_alloc_index = 0U;
+    mock_page_activate_result = 1U;
+    mock_page_fallback_result = 0U;
+static uint32_t mock_page_table_alloc_results[2] = {
+    UINT32_C(0x0092A400), UINT32_C(0x0092A500)
+};
+static uint32_t mock_page_table_alloc_index;
+static uint32_t mock_page_activate_result = 1U;
+static uint32_t mock_page_fallback_result;
 static uint32_t mock_set_unhandled_filter_result = UINT32_C(0x13579BDF);
 static uint32_t mock_bad_pointer_result;
 static uint32_t mock_character_class_result = 1U;
@@ -627,6 +646,16 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_HEAP_ALLOC_IMPORT && nargs == 3 && args != NULL)
         return mock_heap_alloc_result;
     if (target == UINT32_C(0x004150E3)) return mock_heap_realloc_result;
+    if (target == UINT32_C(0x00415066) && nargs == 2 && args != NULL) {
+        const uint32_t index = mock_page_table_alloc_index++;
+        return index < 2U ? mock_page_table_alloc_results[index] : 0U;
+    }
+    if (target == MOCK_PAGE_ACTIVATE && nargs == 1 && args != NULL)
+        return mock_page_activate_result;
+    if (target == MOCK_PAGE_FALLBACK && nargs == 0)
+        return mock_page_fallback_result;
+    if (target == MOCK_PAGE_RECORD_CALLBACK && nargs == 2 && args != NULL)
+        return 0U;
     if (target == UINT32_C(0x00414FF2)) return mock_callback_alloc_result;
     if (target == UINT32_C(0x0041535A)) return mock_callback_fallback_result;
     if (target == MOCK_SET_UNHANDLED_FILTER && nargs == 1 && args != NULL)
@@ -5173,6 +5202,7 @@ static void test_crt_locale_case_map_initializer(void);
 static void test_crt_exception_filter_cleanup_continuations(void);
 
 static void test_crt_extended_numeric_locale_and_division_entries(void);
+static void test_crt_allocator_region_and_page_management_entries(void);
 
 int main(void)
 {
@@ -5238,6 +5268,7 @@ int main(void)
     test_crt_locale_numeric_parser();
     test_crt_decimal_descriptor_wrappers_and_decimal_rounding();
     test_crt_extended_numeric_locale_and_division_entries();
+    test_crt_allocator_region_and_page_management_entries();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_locale_ctype_lookup();
     test_crt_decimal_extended_conversion_and_success_leaf();
@@ -12985,4 +13016,320 @@ static void test_crt_locale_case_map_initializer(void)
     g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf;
     g_flag_k = saved_flag_k;
+}
+
+
+
+static void test_crt_allocator_region_and_page_management_entries(void)
+{
+    const uint32_t region = UINT32_C(0x0092A000);
+    const uint32_t new_region = UINT32_C(0x0092A200);
+    const uint32_t table_a = UINT32_C(0x0092A400);
+    const uint32_t table_b = UINT32_C(0x0092A500);
+    const uint32_t old_count = MEM32(UINT32_C(0x00919D60));
+    const uint32_t old_capacity = MEM32(UINT32_C(0x00919C40));
+    const uint32_t old_table = MEM32(UINT32_C(0x00918C28));
+    const uint32_t old_error = MEM32(UINT32_C(0x00918800));
+    const uint32_t old_detail = MEM32(UINT32_C(0x00918804));
+    const uint32_t old_gate = MEM32(UINT32_C(0x00424D14));
+    const uint32_t old_iat_update = MEM32(UINT32_C(0x0041D058));
+    const uint32_t old_iat_activate = MEM32(UINT32_C(0x0041D054));
+    const uint32_t old_iat_fallback = MEM32(UINT32_C(0x0041D0A8));
+    const uint32_t old_alloc_result = mock_callback_alloc_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint32_t region_slots[64], headers[3];
+    uint8_t blocks[4][0x100];
+
+    for (uint32_t i = 0U; i < 64U; ++i)
+        region_slots[i] = MEM32(UINT32_C(0x00919C60) + i * 4U);
+    memcpy(blocks[0], guest_ptr(region), 0x100U);
+    memcpy(blocks[1], guest_ptr(new_region), 0x100U);
+    memcpy(blocks[2], guest_ptr(table_a), 0x100U);
+    memcpy(blocks[3], guest_ptr(table_b), 0x100U);
+    headers[0] = MEM32(UINT32_C(0x00425210));
+    headers[1] = MEM32(UINT32_C(0x00425230));
+    headers[2] = MEM32(UINT32_C(0x00425250));
+
+    /* A2C4: default capacity, complete metadata table, and unavailable markers. */
+    reset_calls();
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(UINT32_C(0x00919C60) + i * 4U) = 0U;
+    MEM32(UINT32_C(0x00919C40)) = 0U;
+    MEM32(UINT32_C(0x00918C28)) = 0U;
+    MEM32(UINT32_C(0x00919C60)) = region;
+    MEM32(region) = 0U;
+    MEM32(region + 8U) = UINT32_MAX;
+    MEM32(region + 16U) = UINT32_C(0x12345678);
+    MEM32(UINT32_C(0x00425210)) = 0x10U;
+    MEM32(UINT32_C(0x00425230)) = 0x20U;
+    MEM32(UINT32_C(0x00425250)) = 0x30U;
+    mock_page_table_alloc_results[0] = table_a;
+    prepare_stack();
+    g_esi = UINT32_C(0xAABBCCDD);
+    sub_0041A2C4();
+    check("CRT A2C4 requests the 0x200 default table with four-byte entries",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00415066) &&
+          calls[0][1] == 2U && calls[0][2] == 0x200U && calls[0][3] == 4U);
+    check("CRT A2C4 stores the allocated table and normalized capacity",
+          MEM32(UINT32_C(0x00918C28)) == table_a &&
+          MEM32(UINT32_C(0x00919C40)) == 0x200U);
+    check("CRT A2C4 fills all twenty metadata pointers",
+          MEM32(table_a) == UINT32_C(0x00425200) &&
+          MEM32(table_a + 4U) == UINT32_C(0x00425220) &&
+          MEM32(table_a + 76U) == UINT32_C(0x00425460));
+    check("CRT A2C4 flags only records with zero or -1 backing values",
+          MEM32(UINT32_C(0x00425210)) == UINT32_MAX &&
+          MEM32(UINT32_C(0x00425230)) == UINT32_MAX &&
+          MEM32(UINT32_C(0x00425250)) == 0x30U);
+    check("CRT A2C4 preserves ESI and returns with cdecl stack balance",
+          g_esi == UINT32_C(0xAABBCCDD) && g_esp == STACK_VA + 4U &&
+          g_edx == 3U);
+
+    /* Retry at the minimum size, then report failure if both allocations fail. */
+    reset_calls();
+    MEM32(UINT32_C(0x00919C40)) = 100U;
+    MEM32(UINT32_C(0x00918C28)) = 0U;
+    mock_page_table_alloc_results[0] = 0U;
+    mock_page_table_alloc_results[1] = table_b;
+    prepare_stack();
+    sub_0041A2C4();
+    check("CRT A2C4 retries the table allocation using the 0x14 minimum",
+          call_count == 2U && calls[0][0] == UINT32_C(0x00415066) &&
+          calls[0][2] == 100U && calls[1][0] == UINT32_C(0x00415066) &&
+          calls[1][2] == 0x14U);
+    check("CRT A2C4 commits the fallback pointer and minimum capacity",
+          MEM32(UINT32_C(0x00918C28)) == table_b &&
+          MEM32(UINT32_C(0x00919C40)) == 0x14U);
+    reset_calls();
+    MEM32(UINT32_C(0x00919C40)) = 0U;
+    MEM32(UINT32_C(0x00918C28)) = UINT32_C(0xDEADBEEF);
+    mock_page_table_alloc_results[0] = 0U;
+    mock_page_table_alloc_results[1] = 0U;
+    prepare_stack();
+    sub_0041A2C4();
+    check("CRT A2C4 reports total allocation failure with error code 0x1A",
+          call_count == 3U && calls[2][0] == UINT32_C(0x0041535A) &&
+          calls[2][1] == 1U && calls[2][2] == 0x1AU &&
+          MEM32(UINT32_C(0x00918C28)) == 0U);
+
+    /* A53C: reuse a free entry or add a new 32-record region. */
+    reset_calls();
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(UINT32_C(0x00919C60) + i * 4U) = 0U;
+    MEM32(UINT32_C(0x00919D60)) = 32U;
+    MEM32(UINT32_C(0x00919C60)) = region;
+    for (uint32_t i = 0U; i < 32U; ++i) {
+        MEM8(region + i * 8U + 4U) = 1U;
+        MEM32(region + i * 8U) = i + 1U;
+    }
+    MEM8(region + 12U) = 0U;
+    MEM32(region + 8U) = 0U;
+    prepare_stack();
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    sub_0041A53C();
+    check("CRT A53C marks the first free record and returns its page index",
+          g_eax == 1U && MEM32(region + 8U) == UINT32_MAX &&
+          call_count == 0U);
+    check("CRT A53C preserves EBX, ESI, EDI and the cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) && g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(UINT32_C(0x00919C60) + i * 4U) = 0U;
+    MEM32(UINT32_C(0x00919D60)) = 32U;
+    MEM32(UINT32_C(0x00919C60)) = region;
+    for (uint32_t i = 0U; i < 32U; ++i) {
+        MEM8(region + i * 8U + 4U) = 1U;
+        MEM32(region + i * 8U) = i + 1U;
+    }
+    mock_callback_alloc_result = new_region;
+    prepare_stack();
+    sub_0041A53C();
+    check("CRT A53C allocates a 0x100-byte region after exhausting region zero",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00414FF2) &&
+          calls[0][1] == 1U && calls[0][2] == 0x100U && g_eax == 32U);
+    check("CRT A53C registers the new region and increases page count by 32",
+          MEM32(UINT32_C(0x00919C64)) == new_region &&
+          MEM32(UINT32_C(0x00919D60)) == 64U);
+    check("CRT A53C initializes both first and last new page records",
+          MEM32(new_region) == UINT32_MAX && MEM8(new_region + 4U) == 0U &&
+          MEM8(new_region + 5U) == 0x0AU &&
+          MEM32(new_region + 31U * 8U) == UINT32_MAX &&
+          MEM8(new_region + 31U * 8U + 5U) == 0x0AU);
+    reset_calls();
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(UINT32_C(0x00919C60) + i * 4U) = 0U;
+    MEM32(UINT32_C(0x00919D60)) = 32U;
+    MEM32(UINT32_C(0x00919C60)) = region;
+    for (uint32_t i = 0U; i < 32U; ++i)
+        MEM8(region + i * 8U + 4U) = 1U;
+    mock_callback_alloc_result = 0U;
+    prepare_stack();
+    sub_0041A53C();
+    check("CRT A53C returns -1 without changing count when region allocation fails",
+          g_eax == UINT32_MAX && MEM32(UINT32_C(0x00919D60)) == 32U &&
+          MEM32(UINT32_C(0x00919C64)) == 0U);
+
+    /* A5D1: install a value and pass the three original special IDs. */
+    reset_calls();
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(UINT32_C(0x00919C60) + i * 4U) = 0U;
+    MEM32(UINT32_C(0x00919C60)) = region;
+    MEM32(UINT32_C(0x00919D60)) = 32U;
+    MEM32(UINT32_C(0x00424D14)) = 1U;
+    MEM32(UINT32_C(0x0041D058)) = MOCK_PAGE_RECORD_CALLBACK;
+    for (uint32_t page = 0U; page < 3U; ++page) {
+        MEM32(region + page * 8U) = UINT32_MAX;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, page);
+        write_u32(STACK_VA + 8U, 0x1000U + page);
+        sub_0041A5D1();
+        check("CRT A5D1 stores values and uses the indexed special callback",
+              MEM32(region + page * 8U) == 0x1000U + page &&
+              call_count == 1U &&
+              calls[0][0] == MOCK_PAGE_RECORD_CALLBACK &&
+              calls[0][1] == 2U &&
+              calls[0][2] == (uint32_t)(-10 - (int32_t)page) &&
+              calls[0][3] == 0x1000U + page &&
+              g_eax == 0U && g_esp == STACK_VA + 4U);
+        reset_calls();
+    }
+    MEM32(region + 3U * 8U) = 0x1234U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 3U);
+    write_u32(STACK_VA + 8U, 0x5678U);
+    sub_0041A5D1();
+    check("CRT A5D1 refuses to overwrite an occupied record",
+          g_eax == UINT32_MAX && MEM32(UINT32_C(0x00918800)) == 9U &&
+          MEM32(UINT32_C(0x00918804)) == 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 32U);
+    write_u32(STACK_VA + 8U, 0x5678U);
+    sub_0041A5D1();
+    check("CRT A5D1 rejects the page-count boundary",
+          g_eax == UINT32_MAX && MEM32(UINT32_C(0x00918800)) == 9U &&
+          MEM32(UINT32_C(0x00918804)) == 0U);
+
+    /* A648: release requires a live flag and does not clear that flag. */
+    reset_calls();
+    MEM32(UINT32_C(0x00424D14)) = 1U;
+    MEM32(UINT32_C(0x0041D058)) = MOCK_PAGE_RECORD_CALLBACK;
+    MEM32(region) = UINT32_C(0xABCDEF01);
+    MEM8(region + 4U) = 0x41U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041A648();
+    check("CRT A648 releases page zero and sends its special release callback",
+          g_eax == 0U && MEM32(region) == UINT32_MAX &&
+          MEM8(region + 4U) == 0x41U && call_count == 1U &&
+          calls[0][0] == MOCK_PAGE_RECORD_CALLBACK &&
+          calls[0][1] == 2U && calls[0][2] == UINT32_C(0xFFFFFFF6) &&
+          calls[0][3] == 0U);
+    reset_calls();
+    MEM32(region + 3U * 8U) = 0x1234U;
+    MEM8(region + 3U * 8U + 4U) = 1U;
+    MEM32(UINT32_C(0x00424D14)) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 3U);
+    sub_0041A648();
+    check("CRT A648 releases ordinary pages without dispatching a callback",
+          g_eax == 0U && MEM32(region + 3U * 8U) == UINT32_MAX &&
+          call_count == 0U);
+    MEM32(region + 4U * 8U) = 0x1234U;
+    MEM8(region + 4U * 8U + 4U) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 4U);
+    sub_0041A648();
+    check("CRT A648 rejects a record with its live bit clear",
+          g_eax == UINT32_MAX && MEM32(UINT32_C(0x00918800)) == 9U &&
+          MEM32(UINT32_C(0x00918804)) == 0U);
+
+    /* A6FF: primary callback, fallback callback, and fallback failure paths. */
+    reset_calls();
+    MEM32(region) = UINT32_C(0x0092A800);
+    MEM8(region + 4U) = 1U;
+    MEM32(UINT32_C(0x0041D054)) = MOCK_PAGE_ACTIVATE;
+    MEM32(UINT32_C(0x0041D0A8)) = MOCK_PAGE_FALLBACK;
+    MEM32(UINT32_C(0x00918800)) = 0x77U;
+    MEM32(UINT32_C(0x00918804)) = 0x88U;
+    mock_page_activate_result = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041A6FF();
+    check("CRT A6FF succeeds when the primary callback accepts the backing value",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_PAGE_ACTIVATE && calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x0092A800) &&
+          MEM32(UINT32_C(0x00918800)) == 0x77U);
+    reset_calls();
+    mock_page_activate_result = 0U;
+    mock_page_fallback_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041A6FF();
+    check("CRT A6FF accepts a zero result from the fallback callback",
+          g_eax == 0U && call_count == 2U &&
+          calls[0][0] == MOCK_PAGE_ACTIVATE &&
+          calls[1][0] == MOCK_PAGE_FALLBACK && calls[1][1] == 0U);
+    reset_calls();
+    mock_page_activate_result = 0U;
+    mock_page_fallback_result = UINT32_C(0x13579BDF);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041A6FF();
+    check("CRT A6FF stores a nonzero fallback result as error detail",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918804)) == UINT32_C(0x13579BDF) &&
+          MEM32(UINT32_C(0x00918800)) == 9U);
+    reset_calls();
+    mock_page_fallback_result = 0U;
+    MEM8(region + 4U) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041A6FF();
+    check("CRT A6FF rejects an unallocated record without calling either callback",
+          g_eax == UINT32_MAX && call_count == 0U &&
+          MEM32(UINT32_C(0x00918800)) == 9U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 32U);
+    sub_0041A6FF();
+    check("CRT A6FF rejects a page index at the page-count boundary",
+          g_eax == UINT32_MAX && call_count == 0U &&
+          MEM32(UINT32_C(0x00918800)) == 9U);
+
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(UINT32_C(0x00919C60) + i * 4U) = region_slots[i];
+    memcpy(guest_ptr(region), blocks[0], 0x100U);
+    memcpy(guest_ptr(new_region), blocks[1], 0x100U);
+    memcpy(guest_ptr(table_a), blocks[2], 0x100U);
+    memcpy(guest_ptr(table_b), blocks[3], 0x100U);
+    MEM32(UINT32_C(0x00425210)) = headers[0];
+    MEM32(UINT32_C(0x00425230)) = headers[1];
+    MEM32(UINT32_C(0x00425250)) = headers[2];
+    MEM32(UINT32_C(0x00919D60)) = old_count;
+    MEM32(UINT32_C(0x00919C40)) = old_capacity;
+    MEM32(UINT32_C(0x00918C28)) = old_table;
+    MEM32(UINT32_C(0x00918800)) = old_error;
+    MEM32(UINT32_C(0x00918804)) = old_detail;
+    MEM32(UINT32_C(0x00424D14)) = old_gate;
+    MEM32(UINT32_C(0x0041D058)) = old_iat_update;
+    MEM32(UINT32_C(0x0041D054)) = old_iat_activate;
+    MEM32(UINT32_C(0x0041D0A8)) = old_iat_fallback;
+    mock_callback_alloc_result = old_alloc_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
 }

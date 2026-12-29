@@ -8731,6 +8731,301 @@ void sub_0041A6C2(void)
 }
 
 
+
+/* sub_0041A2C4: initialize the allocator's region-pointer table and sentinels. */
+void sub_0041A2C4(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t capacity = 0U, table = 0U, last_value = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041A2C4));
+    mach_enter();
+    if (stack_range(UINT32_C(0x00919C40), 4U))
+        capacity = MEM32(UINT32_C(0x00919C40));
+    _flag_a = capacity; _flag_b = capacity; _cf = 0U; _flag_k = FK_TEST;
+    if (capacity == 0U) capacity = UINT32_C(0x200);
+    else if (capacity < UINT32_C(0x14)) capacity = UINT32_C(0x14);
+    if (stack_range(UINT32_C(0x00919C40), 4U))
+        MEM32(UINT32_C(0x00919C40)) = capacity;
+
+    {
+        uint32_t args[2] = {capacity, 4U};
+        table = hle_call_guest(UINT32_C(0x00415066), 2, args);
+        RECOMP_FLAGS_IN();
+        _flag_a = table; _flag_b = table; _cf = 0U; _flag_k = FK_TEST;
+    }
+    if (table == 0U) {
+        capacity = UINT32_C(0x14);
+        if (stack_range(UINT32_C(0x00919C40), 4U))
+            MEM32(UINT32_C(0x00919C40)) = capacity;
+        {
+            uint32_t args[2] = {capacity, 4U};
+            table = hle_call_guest(UINT32_C(0x00415066), 2, args);
+            RECOMP_FLAGS_IN();
+            _flag_a = table; _flag_b = table; _cf = 0U; _flag_k = FK_TEST;
+        }
+        if (table == 0U) {
+            const uint32_t code = UINT32_C(0x1A);
+            (void)hle_call_guest(UINT32_C(0x0041535A), 1, &code);
+            RECOMP_FLAGS_IN();
+        }
+    }
+
+    if (stack_range(UINT32_C(0x00918C28), 4U))
+        MEM32(UINT32_C(0x00918C28)) = table;
+    if (table != 0U && stack_range(table, 80U)) {
+        for (uint32_t i = 0U; i < 20U; ++i)
+            MEM32(table + i * 4U) =
+                UINT32_C(0x00425200) + i * UINT32_C(0x20);
+    }
+    for (uint32_t i = 0U; i < 3U; ++i) {
+        const uint32_t record = spinwin_allocator_page_record(i);
+        if (record != 0U) {
+            last_value = MEM32(record);
+            _flag_a = last_value; _flag_b = UINT32_MAX;
+            _cf = (uint32_t)(last_value < UINT32_MAX); _flag_k = FK_CMP;
+            if (last_value == 0U || last_value == UINT32_MAX) {
+                const uint32_t header = UINT32_C(0x00425210) +
+                                        i * UINT32_C(0x20);
+                if (stack_range(header, 4U)) MEM32(header) |= UINT32_MAX;
+            }
+        } else last_value = 0U;
+    }
+    g_eax = last_value;
+    g_ecx = UINT32_C(0x00425270);
+    g_edx = 3U;
+    g_esi = saved_esi;
+    _flag_a = UINT32_C(0x00425270);
+    _flag_b = UINT32_C(0x00425270);
+    _cf = 0U; _flag_k = FK_CMP;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* Dispatch an allocator callback through a relocated IAT slot. */
+static uint32_t spinwin_allocator_iat_call(uint32_t slot,
+                                           int argument_count,
+                                           const uint32_t *arguments)
+{
+    if (!stack_range(slot, 4U)) return 0U;
+    const uint32_t target = MEM32(slot);
+    if (target == 0U) return 0U;
+    return hle_call_guest(target, argument_count, arguments);
+}
+
+/* sub_0041A53C: find a free page record, allocating one region when needed. */
+void sub_0041A53C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi, saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX, last_region = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041A53C));
+    mach_enter();
+    for (uint32_t region_index = 0U; region_index < 64U; ++region_index) {
+        const uint32_t slot = UINT32_C(0x00919C60) + region_index * 4U;
+        if (!stack_range(slot, 4U)) break;
+        const uint32_t region = MEM32(slot);
+        last_region = region;
+        _flag_a = region; _flag_b = region; _cf = 0U; _flag_k = FK_TEST;
+        if (region == 0U) {
+            const uint32_t bytes = UINT32_C(0x100);
+            const uint32_t allocated =
+                hle_call_guest(UINT32_C(0x00414FF2), 1, &bytes);
+            RECOMP_FLAGS_IN();
+            _flag_a = allocated; _flag_b = allocated; _cf = 0U; _flag_k = FK_TEST;
+            if (allocated != 0U && stack_range(allocated, 0x100U)) {
+                if (stack_range(UINT32_C(0x00919D60), 4U))
+                    MEM32(UINT32_C(0x00919D60)) += UINT32_C(0x20);
+                MEM32(slot) = allocated;
+                for (uint32_t i = 0U; i < 32U; ++i) {
+                    const uint32_t record = allocated + i * 8U;
+                    MEM8(record + 4U) &= 0U;
+                    MEM32(record) |= UINT32_MAX;
+                    MEM8(record + 5U) = 0x0AU;
+                }
+                result = region_index * UINT32_C(0x20);
+                last_region = allocated;
+            }
+            break;
+        }
+        const uint64_t end = (uint64_t)region + UINT32_C(0x100);
+        if (end > UINT32_MAX || end <= region ||
+            !stack_range(region, UINT32_C(0x100))) continue;
+        for (uint32_t i = 0U; i < 32U; ++i) {
+            const uint32_t record = region + i * 8U;
+            const uint32_t flags = MEM8(record + 4U);
+            _flag_a = flags << 24U; _flag_b = 1U << 24U;
+            _cf = 0U; _flag_k = FK_NARROW(FK_TEST, 24);
+            if ((flags & 1U) == 0U) {
+                MEM32(record) |= UINT32_MAX;
+                result = region_index * UINT32_C(0x20) + i;
+                _flag_a = result; _flag_b = UINT32_MAX;
+                _cf = (uint32_t)(result < UINT32_MAX); _flag_k = FK_CMP;
+                goto allocator_region_done;
+            }
+        }
+    }
+allocator_region_done:
+    g_eax = result;
+    g_ecx = last_region;
+    g_ebx = saved_ebx; g_esi = saved_esi; g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A5D1: write a value to a free page record and notify special pages. */
+void sub_0041A5D1(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi, saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX;
+
+    RECOMP_ENTER(UINT32_C(0x0041A5D1));
+    mach_enter();
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t page_index = MEM32(entry_esp + 4U);
+        const uint32_t value = MEM32(entry_esp + 8U);
+        const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        _flag_a = page_index; _flag_b = page_count;
+        _cf = (uint32_t)(page_index < page_count); _flag_k = FK_CMP;
+        if (page_index < page_count) {
+            const uint32_t record = spinwin_allocator_page_record(page_index);
+            if (record != 0U && MEM32(record) == UINT32_MAX) {
+                if (MEM32(UINT32_C(0x00424D14)) == 1U && page_index < 3U) {
+                    const uint32_t args[2] = {
+                        (uint32_t)(-10 - (int32_t)page_index), value
+                    };
+                    (void)spinwin_allocator_iat_call(UINT32_C(0x0041D058), 2, args);
+                    RECOMP_FLAGS_IN();
+                }
+                MEM32(record) = value;
+                result = 0U;
+                _flag_a = value; _flag_b = value; _cf = 0U; _flag_k = FK_TEST;
+            }
+        }
+    }
+    if (result == UINT32_MAX) {
+        if (stack_range(UINT32_C(0x00918804), 4U))
+            MEM32(UINT32_C(0x00918804)) = 0U;
+        if (stack_range(UINT32_C(0x00918800), 4U))
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        _flag_a = UINT32_MAX; _flag_b = UINT32_MAX; _cf = 0U; _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    g_ebx = saved_ebx; g_esi = saved_esi; g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A648: release a live page record and notify the special-page callback. */
+void sub_0041A648(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX;
+
+    RECOMP_ENTER(UINT32_C(0x0041A648));
+    mach_enter();
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t page_index = MEM32(entry_esp + 4U);
+        const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        _flag_a = page_index; _flag_b = page_count;
+        _cf = (uint32_t)(page_index < page_count); _flag_k = FK_CMP;
+        if (page_index < page_count) {
+            const uint32_t record = spinwin_allocator_page_record(page_index);
+            if (record != 0U) {
+                const uint32_t flags = MEM8(record + 4U);
+                const uint32_t value = MEM32(record);
+                _flag_a = flags << 24U; _flag_b = 1U << 24U;
+                _cf = 0U; _flag_k = FK_NARROW(FK_TEST, 24);
+                if ((flags & 1U) != 0U && value != UINT32_MAX) {
+                    if (MEM32(UINT32_C(0x00424D14)) == 1U && page_index < 3U) {
+                        const uint32_t args[2] = {
+                            (uint32_t)(-10 - (int32_t)page_index), 0U
+                        };
+                        (void)spinwin_allocator_iat_call(UINT32_C(0x0041D058), 2, args);
+                        RECOMP_FLAGS_IN();
+                    }
+                    MEM32(record) = UINT32_MAX;
+                    result = 0U;
+                    _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+                }
+            }
+        }
+    }
+    if (result == UINT32_MAX) {
+        if (stack_range(UINT32_C(0x00918804), 4U))
+            MEM32(UINT32_C(0x00918804)) = 0U;
+        if (stack_range(UINT32_C(0x00918800), 4U))
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        _flag_a = UINT32_MAX; _flag_b = UINT32_MAX; _cf = 0U; _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    g_esi = saved_esi; g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041A6FF: register a live page, then try the fallback callback. */
+void sub_0041A6FF(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX;
+
+    RECOMP_ENTER(UINT32_C(0x0041A6FF));
+    mach_enter();
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t page_index = MEM32(entry_esp + 4U);
+        const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        _flag_a = page_index; _flag_b = page_count;
+        _cf = (uint32_t)(page_index < page_count); _flag_k = FK_CMP;
+        if (page_index < page_count) {
+            const uint32_t record = spinwin_allocator_page_record(page_index);
+            if (record != 0U && (MEM8(record + 4U) & 1U) != 0U) {
+                const uint32_t backing = MEM32(record);
+                g_ecx = record;
+                const uint32_t activated = spinwin_allocator_iat_call(
+                    UINT32_C(0x0041D054), 1, &backing);
+                RECOMP_FLAGS_IN();
+                _flag_a = activated; _flag_b = activated; _cf = 0U; _flag_k = FK_TEST;
+                if (activated != 0U) result = 0U;
+                else {
+                    const uint32_t fallback = spinwin_allocator_iat_call(
+                        UINT32_C(0x0041D0A8), 0, NULL);
+                    RECOMP_FLAGS_IN();
+                    _flag_a = fallback; _flag_b = fallback; _cf = 0U; _flag_k = FK_TEST;
+                    if (fallback == 0U) result = 0U;
+                    else if (stack_range(UINT32_C(0x00918804), 4U))
+                        MEM32(UINT32_C(0x00918804)) = fallback;
+                }
+            }
+        }
+    }
+    if (result == UINT32_MAX) {
+        if (stack_range(UINT32_C(0x00918800), 4U))
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        _flag_a = UINT32_MAX; _flag_b = UINT32_MAX; _cf = 0U; _flag_k = FK_TEST;
+    } else {
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041A9EC: return conversion failure through the extended-float epilogue. */
 void sub_0041A9EC(void)
 {

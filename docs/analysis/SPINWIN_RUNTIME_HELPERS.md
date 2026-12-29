@@ -1782,11 +1782,11 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      when the index/table entry is unavailable. This now has readable HLE
      with region-boundary, out-of-range, invalid-table, and cdecl tests.
 
-284. **sub_0041A2C4 — allocator region-table initializer.** Chooses a
-     minimum table capacity, allocates the page-pointer table, fills its
-     entries from the region metadata, and marks unavailable entries. It
-     remains lifted because its allocation/retry callbacks and global table
-     replacement are coupled.
+284. **sub_0041A2C4 — allocator region-table initializer.** Chooses
+     the 0x200 default or 0x14 minimum capacity, calls the CRT table allocator,
+     retries with the minimum on failure, and initializes all twenty region
+     metadata pointers. It now has readable HLE and tests for default sizing,
+     retry, total allocation failure, table contents, and page sentinels.
 
 285. **sub_0041A369 — allocator cleanup dispatcher.** Calls the common
      cleanup entry and, when byte 0x00918840 is nonzero, tail-dispatches
@@ -1820,22 +1820,23 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      at 0x00918804. It now has readable HLE and table-hit, final-entry,
      duplicate-key and fallback-range tests.
 
-290. **sub_0041A53C — allocator region-record lookup/grower.** Scans the
-     region records in eight-byte increments, marks a reusable slot, and
-     grows/initializes a 0x100-byte record block when no free slot exists.
-     It remains lifted because it allocates and mutates region bookkeeping.
+290. **sub_0041A53C — allocator region-record lookup/grower.** Scans
+     all 32 records in each region, marks the first free record with -1, or
+     allocates and initializes a 0x100-byte region when a region-table slot
+     is empty. Its HLE tests reuse, region growth, all 32 record initializers,
+     page-count changes, allocation failure, register preservation and stack.
 
 291. **sub_0041A5D1 — allocator page-record update helper.** Validates the
-     page index, resolves its 8-byte record through the region table, and
-     stores the supplied value when the slot is in the expected free state.
-     Selected special indices trigger an indirect runtime callback. It
-     remains lifted because of the callback and shared allocator globals.
+     page index and requires the record's value to be -1 before storing the
+     supplied value. When the allocator special-page gate is set, indices
+     0–2 dispatch callbacks with IDs -10, -11 and -12. Its HLE tests free
+     versus occupied records, boundary rejection and callback arguments.
 
-292. **sub_0041A648 — allocator page-record release helper.** Validates
-     the page and record flags, invokes the optional release callback for
-     selected indices, marks the record's value as 0xFFFFFFFF, and returns
-     zero. It remains lifted because it modifies the allocator's active
-     page state and can invoke runtime callbacks.
+292. **sub_0041A648 — allocator page-record release helper.** Requires an
+     in-range record with its live flag set and a value other than -1,
+     optionally dispatches the special-page callback for indices 0–2, and
+     sets the record value to -1 without clearing its flags. Its HLE tests
+     special and ordinary release paths plus invalid flag handling.
 
 293. **sub_0041A6C2 — allocator page-backing lookup.** Resolves the page
      record and returns its backing address only when the record's
@@ -1843,25 +1844,27 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      returns -1. This now has readable HLE with first/next-region lookups,
      missing-flag, out-of-range, invalid-table, error-state, and cdecl tests.
 
-294. **sub_0041A6FF — allocator page allocation dispatcher.** Checks the
-     page record, obtains its backing address through sub_0041A6C2, and
-     calls the allocation/registration callback with rollback handling.
-     It remains lifted because the callback and global error state are
-     interdependent.
+294. **sub_0041A6FF — allocator page allocation dispatcher.** Requires
+     an in-range page with its allocated flag set, calls the primary
+     registration callback with its backing value, and uses the secondary
+     callback when the primary declines it. A nonzero secondary result is
+     retained as error detail 0x00918804; its HLE tests both success routes,
+     fallback errors and invalid page records.
 
 295. **sub_0041A756 — extended-precision numeric conversion routine.**
      Decomposes sign/exponent and significand fields, handles special
      exponent/mantissa cases, and builds a formatted numeric result through
      its working buffer. It remains lifted pending numeric edge-case tests.
 
-Across manifest entries 731–760, nineteen entries now have readable HLE
-replacements: sub_00419F37, sub_00419F3C, sub_00419F52, sub_00419F68,
+Across manifest entries 731–760, twenty-four entries now have readable
+HLE replacements: sub_00419F37, sub_00419F3C, sub_00419F52, sub_00419F68,
 sub_00419F95, sub_00419FD0, sub_00419FE0, sub_0041A0C0, sub_0041A137,
-sub_0041A19B, sub_0041A251, sub_0041A25A, sub_0041A29E, sub_0041A369,
-sub_0041A37D, sub_0041A3F0, sub_0041A460, sub_0041A4D5 and
-sub_0041A6C2. The remaining eleven entries stay in generated instruction
-form because they are shared continuations or retain stateful allocator,
-string-loop and callback behavior.
+sub_0041A19B, sub_0041A251, sub_0041A25A, sub_0041A29E, sub_0041A2C4,
+sub_0041A369, sub_0041A37D, sub_0041A3F0, sub_0041A460, sub_0041A4D5,
+sub_0041A53C, sub_0041A5D1, sub_0041A648, sub_0041A6C2 and
+sub_0041A6FF. The remaining six entries stay in generated instruction
+form because they are shared continuations or retain stateful string-loop
+and callback behavior.
 
 ## CRT string and allocator page-helper tests
 
@@ -1872,6 +1875,11 @@ stack cleanup. Allocator tests cover page indices on both sides of a
 32-record region boundary, the 0x40 metadata flag, backing-address lookup,
 missing allocation flags, invalid region pointers, out-of-range indices,
 error-category updates, and cdecl stack behavior.
+
+The extended allocator-entry tests also cover A2C4's default/minimum sizing,
+retry and failure callback; A53C's reusable-slot search and 32-record region
+growth; A5D1's special-page update callbacks; A648's live-page release; and
+A6FF's two registration callbacks and error-detail propagation.
 
 
 ## CRT string, locale, error-map, and exception helpers: sub_0041A7B2–sub_0041B397
