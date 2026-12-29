@@ -60,6 +60,7 @@ void sub_00419A0D(void);
 void sub_00419A96(void);
 void sub_00419B0B(void);
 void sub_0041B287(void);
+void sub_0041AE0F(void);
 void sub_00419BD6(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
@@ -377,6 +378,12 @@ static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
 #define MOCK_LOCALE_LCMAP_W UINT32_C(0x0060ABD7)
 #define MOCK_LOCALE_MB_TO_WIDE UINT32_C(0x0060ABD8)
 #define MOCK_LOCALE_WIDE_TO_MB UINT32_C(0x0060ABD9)
+#define MOCK_LOCALE_GET_CP_INFO UINT32_C(0x0060ABDA)
+#define LOCALE_GET_CP_INFO_IAT UINT32_C(0x0041D03C)
+#define LOCALE_CASE_MAP_TABLE UINT32_C(0x00918A20)
+#define LOCALE_CLASS_FLAGS_TABLE UINT32_C(0x00918B21)
+#define LOCALE_CODEPAGE_GLOBAL UINT32_C(0x00918A0C)
+#define LOCALE_LCID_GLOBAL UINT32_C(0x00918C24)
 #define LOCALE_LCMAP_A_IAT UINT32_C(0x0041D0B8)
 #define LOCALE_LCMAP_W_IAT UINT32_C(0x0041D0BC)
 #define LOCALE_MB_TO_WIDE_IAT UINT32_C(0x0041D04C)
@@ -400,6 +407,14 @@ static uint32_t mock_locale_wide_to_mb_result = 1U;
 static uint16_t mock_locale_wide_input = (uint16_t)'a';
 static uint16_t mock_locale_wide_output = (uint16_t)'a';
 static uint8_t mock_locale_narrow_output = (uint8_t)'a';
+static uint32_t mock_get_cp_info_result = 1U;
+static uint32_t mock_cp_info_max_char_size = 1U;
+static uint8_t mock_cp_info_lead_ranges[12];
+static uint16_t mock_locale_ctype_table[256];
+static uint8_t mock_locale_lower_table[256];
+static uint8_t mock_locale_upper_table[256];
+static uint32_t mock_locale_ctype_result = 1U;
+static uint32_t mock_locale_case_map_result = 0x100U;
 static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
@@ -480,6 +495,34 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             hle_vm_accessible(args[4], 1U))
             MEM8(args[4]) = mock_locale_narrow_output;
         return mock_locale_wide_to_mb_result;
+    }
+    if (target == MOCK_LOCALE_GET_CP_INFO && nargs == 2 && args != NULL) {
+        if (mock_get_cp_info_result == 1U &&
+            hle_vm_accessible(args[1], 20U)) {
+            memset(hle_ptr(args[1]), 0, 20U);
+            MEM32(args[1]) = mock_cp_info_max_char_size;
+            MEM8(args[1] + 4U) = (uint8_t)'?';
+            memcpy(hle_ptr(args[1] + 6U),
+                   mock_cp_info_lead_ranges,
+                   sizeof mock_cp_info_lead_ranges);
+        }
+        return mock_get_cp_info_result;
+    }
+    if (target == UINT32_C(0x0041B13E) && nargs == 7 && args != NULL) {
+        if (args[2] == 0x100U &&
+            hle_vm_accessible(args[3], 0x200U)) {
+            for (uint32_t i = 0U; i < 256U; ++i)
+                MEM16(args[3] + i * 2U) = mock_locale_ctype_table[i];
+        }
+        return mock_locale_ctype_result;
+    }
+    if (target == UINT32_C(0x0041B287) && nargs == 8 && args != NULL &&
+        args[3] == 0x100U && args[5] == 0x100U) {
+        const uint8_t *mapped = args[1] == 0x100U
+            ? mock_locale_lower_table : mock_locale_upper_table;
+        if (hle_vm_accessible(args[4], 0x100U))
+            memcpy(hle_ptr(args[4]), mapped, 0x100U);
+        return mock_locale_case_map_result;
     }
     if (target == UINT32_C(0x00414755) && nargs == 1 && args != NULL)
         return mock_resource_cleanup_result;
@@ -3923,6 +3966,7 @@ static void test_crt_cleanup_initializer_and_success_returns(void);
 static void test_crt_locale_table_byte_transform(void);
 static void test_crt_locale_character_conversion(void);
 static void test_crt_locale_conversion_backend(void);
+static void test_crt_locale_case_map_initializer(void);
 
 int main(void)
 {
@@ -3975,6 +4019,7 @@ int main(void)
     test_crt_locale_aware_string_compare();
     test_crt_locale_character_conversion();
     test_crt_locale_conversion_backend();
+    test_crt_locale_case_map_initializer();
     test_crt_string_duplication_wrapper();
     test_crt_static_initializer_thunks();
     test_crt_seh_vtable_continuations();
@@ -10871,6 +10916,212 @@ static void test_crt_locale_conversion_backend(void)
     memcpy(guest_ptr(source), saved_source, sizeof saved_source);
     memcpy(guest_ptr(destination), saved_destination, sizeof saved_destination);
     memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax;
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
+}
+
+
+static void test_crt_locale_case_map_initializer(void)
+{
+    const uint32_t old_cp_iat = MEM32(LOCALE_GET_CP_INFO_IAT);
+    const uint32_t old_codepage = MEM32(LOCALE_CODEPAGE_GLOBAL);
+    const uint32_t old_lcid = MEM32(LOCALE_LCID_GLOBAL);
+    const uint32_t old_cp_result = mock_get_cp_info_result;
+    const uint32_t old_max_char_size = mock_cp_info_max_char_size;
+    const uint32_t old_ctype_result = mock_locale_ctype_result;
+    const uint32_t old_map_result = mock_locale_case_map_result;
+    const uint8_t old_lead_ranges[12] = {
+        mock_cp_info_lead_ranges[0], mock_cp_info_lead_ranges[1],
+        mock_cp_info_lead_ranges[2], mock_cp_info_lead_ranges[3],
+        mock_cp_info_lead_ranges[4], mock_cp_info_lead_ranges[5],
+        mock_cp_info_lead_ranges[6], mock_cp_info_lead_ranges[7],
+        mock_cp_info_lead_ranges[8], mock_cp_info_lead_ranges[9],
+        mock_cp_info_lead_ranges[10], mock_cp_info_lead_ranges[11]
+    };
+    uint16_t old_ctype[256];
+    uint8_t old_lower[256], old_upper[256];
+    uint8_t old_case_map[256], old_class_flags[256];
+    uint8_t saved_frame[0x51CU];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t frame_base = STACK_VA - 0x51CU;
+
+    memcpy(old_ctype, mock_locale_ctype_table, sizeof old_ctype);
+    memcpy(old_lower, mock_locale_lower_table, sizeof old_lower);
+    memcpy(old_upper, mock_locale_upper_table, sizeof old_upper);
+    memcpy(old_case_map, guest_ptr(LOCALE_CASE_MAP_TABLE), sizeof old_case_map);
+    memcpy(old_class_flags, guest_ptr(LOCALE_CLASS_FLAGS_TABLE), sizeof old_class_flags);
+    memcpy(saved_frame, guest_ptr(frame_base), sizeof saved_frame);
+
+    MEM32(LOCALE_GET_CP_INFO_IAT) = MOCK_LOCALE_GET_CP_INFO;
+    MEM32(LOCALE_CODEPAGE_GLOBAL) = 1252U;
+    MEM32(LOCALE_LCID_GLOBAL) = 0x0409U;
+    mock_cp_info_max_char_size = 2U;
+    memset(mock_cp_info_lead_ranges, 0, sizeof mock_cp_info_lead_ranges);
+    /* The first pair is invalid and skipped; the following two ranges are
+     * inclusive, as CPINFO's LeadByte array specifies. */
+    mock_cp_info_lead_ranges[0] = 0x90U;
+    mock_cp_info_lead_ranges[1] = 0x80U;
+    mock_cp_info_lead_ranges[2] = 0x81U;
+    mock_cp_info_lead_ranges[3] = 0x82U;
+    mock_cp_info_lead_ranges[4] = 0xE0U;
+    mock_cp_info_lead_ranges[5] = 0xE0U;
+    memset(mock_locale_ctype_table, 0, sizeof mock_locale_ctype_table);
+    memset(mock_locale_lower_table, 0, sizeof mock_locale_lower_table);
+    memset(mock_locale_upper_table, 0, sizeof mock_locale_upper_table);
+    for (uint32_t i = 0U; i < 256U; ++i) {
+        mock_locale_lower_table[i] = (uint8_t)i;
+        mock_locale_upper_table[i] = (uint8_t)i;
+    }
+    mock_locale_ctype_table[(uint32_t)'A'] = 1U;
+    mock_locale_ctype_table[(uint32_t)'a'] = 2U;
+    mock_locale_ctype_table[0x81U] = 1U;
+    mock_locale_lower_table[(uint32_t)'A'] = (uint8_t)'a';
+    mock_locale_upper_table[(uint32_t)'a'] = (uint8_t)'A';
+    mock_locale_lower_table[0x81U] = (uint8_t)' ';
+    mock_locale_ctype_result = 1U;
+    mock_locale_case_map_result = 0x100U;
+    mock_get_cp_info_result = 1U;
+
+    memset(guest_ptr(LOCALE_CASE_MAP_TABLE), 0xCC, 256U);
+    memset(guest_ptr(LOCALE_CLASS_FLAGS_TABLE), 0, 256U);
+    MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'A') = 0x04U;
+    MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'a') = 0x01U;
+    MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'B') = 0x80U;
+    MEM8(LOCALE_CLASS_FLAGS_TABLE + 0x81U) = 0x08U;
+
+    reset_calls();
+    prepare_stack();
+    g_ebx = UINT32_C(0x11223344);
+    g_esi = UINT32_C(0x55667788);
+    g_edi = UINT32_C(0x99AABBCC);
+    g_ebp = UINT32_C(0xDDEEFF00);
+    g_edx = UINT32_C(0xABCD5678);
+    sub_0041AE0F();
+
+    check("0x41AE0F queries GetCPInfo with the configured codepage and local CPINFO",
+          call_count == 4U &&
+          calls[0][0] == MOCK_LOCALE_GET_CP_INFO &&
+          calls[0][1] == 2U &&
+          calls[0][2] == 1252U &&
+          calls[0][3] == STACK_VA - 0x18U);
+    check("0x41AE0F passes the 256-byte source table and classification buffer to B13E",
+          calls[1][0] == UINT32_C(0x0041B13E) &&
+          calls[1][1] == 7U &&
+          calls[1][2] == 1U &&
+          calls[1][3] == STACK_VA - 0x118U &&
+          calls[1][4] == 0x100U &&
+          calls[1][5] == STACK_VA - 0x518U &&
+          calls[1][6] == 1252U &&
+          calls[1][7] == 0x0409U &&
+          calls[1][8] == 0U);
+    check("0x41AE0F generates the lower and upper maps with their distinct LCMapString flags",
+          calls[2][0] == UINT32_C(0x0041B287) &&
+          calls[2][1] == 8U &&
+          calls[2][2] == 0x0409U &&
+          calls[2][3] == 0x100U &&
+          calls[2][4] == STACK_VA - 0x118U &&
+          calls[2][5] == 0x100U &&
+          calls[2][6] == STACK_VA - 0x218U &&
+          calls[2][7] == 0x100U &&
+          calls[2][8] == 1252U &&
+          calls[2][9] == 0U &&
+          calls[3][0] == UINT32_C(0x0041B287) &&
+          calls[3][3] == 0x200U &&
+          calls[3][6] == STACK_VA - 0x318U);
+    check("0x41AE0F maps CPINFO lead-byte ranges to spaces without changing ordinary bytes",
+          MEM8(STACK_VA - 0x118U) == (uint8_t)' ' &&
+          MEM8(STACK_VA - 0x118U + 0x80U) == 0x80U &&
+          MEM8(STACK_VA - 0x118U + 0x81U) == (uint8_t)' ' &&
+          MEM8(STACK_VA - 0x118U + 0x82U) == (uint8_t)' ' &&
+          MEM8(STACK_VA - 0x118U + 0x83U) == 0x83U &&
+          MEM8(STACK_VA - 0x118U + 0xE0U) == (uint8_t)' ' &&
+          MEM8(STACK_VA - 0x118U + 0xE1U) == 0xE1U);
+    check("0x41AE0F installs locale lower/upper mappings and ORs the ctype bits",
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'A') == (uint8_t)'a' &&
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'a') == (uint8_t)'A' &&
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'B') == 0U &&
+          MEM8(LOCALE_CASE_MAP_TABLE + 0x81U) == (uint8_t)' ' &&
+          MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'A') == 0x14U &&
+          MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'a') == 0x21U &&
+          MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'B') == 0x80U &&
+          MEM8(LOCALE_CLASS_FLAGS_TABLE + 0x81U) == 0x18U);
+    check("0x41AE0F returns 256, restores callee-saved registers, and balances its cdecl stack",
+          g_eax == 0x100U &&
+          g_ebx == UINT32_C(0x11223344) &&
+          g_esi == UINT32_C(0x55667788) &&
+          g_edi == UINT32_C(0x99AABBCC) &&
+          g_ebp == UINT32_C(0xDDEEFF00) &&
+          g_esp == STACK_VA + 4U &&
+          g_ecx == STACK_VA - 0x318U &&
+          (g_edx & 0xFFFF0000U) == 0xABCD0000U);
+    check("0x41AE0F exits after the final 256-entry comparison",
+          g_flag_k == FK_CMP && g_flag_a == 0x100U &&
+          g_flag_b == 0x100U && g_flag_cf == 0U);
+
+    /* GetCPInfo failure bypasses all locale helpers and installs ASCII-only
+     * mappings, preserving unrelated global classification bits. */
+    mock_get_cp_info_result = 0U;
+    memset(guest_ptr(LOCALE_CASE_MAP_TABLE), 0xCC, 256U);
+    memset(guest_ptr(LOCALE_CLASS_FLAGS_TABLE), 0, 256U);
+    MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'A') = 0x04U;
+    MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'a') = 0x08U;
+    MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'0') = 0x40U;
+    reset_calls();
+    prepare_stack();
+    sub_0041AE0F();
+    check("0x41AE0F uses the ASCII-only path when GetCPInfo does not return TRUE",
+          g_eax == 0x100U &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_LOCALE_GET_CP_INFO &&
+          calls[0][2] == 1252U);
+    check("0x41AE0F ASCII fallback maps both letter cases and clears other map entries",
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'A') == (uint8_t)'a' &&
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'Z') == (uint8_t)'z' &&
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'a') == (uint8_t)'A' &&
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'z') == (uint8_t)'Z' &&
+          MEM8(LOCALE_CASE_MAP_TABLE + (uint32_t)'0') == 0U &&
+          MEM8(LOCALE_CASE_MAP_TABLE + 0xFFU) == 0U &&
+          MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'A') == 0x14U &&
+          MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'a') == 0x28U &&
+          MEM8(LOCALE_CLASS_FLAGS_TABLE + (uint32_t)'0') == 0x40U);
+    check("0x41AE0F ASCII fallback retains register and stack conventions",
+          g_eax == 0x100U &&
+          g_ebx == UINT32_C(0x11223344) &&
+          g_esi == UINT32_C(0x55667788) &&
+          g_edi == UINT32_C(0x99AABBCC) &&
+          g_ebp == UINT32_C(0xDDEEFF00) &&
+          g_esp == STACK_VA + 4U);
+
+    MEM32(LOCALE_GET_CP_INFO_IAT) = old_cp_iat;
+    MEM32(LOCALE_CODEPAGE_GLOBAL) = old_codepage;
+    MEM32(LOCALE_LCID_GLOBAL) = old_lcid;
+    mock_get_cp_info_result = old_cp_result;
+    mock_cp_info_max_char_size = old_max_char_size;
+    memcpy(mock_cp_info_lead_ranges, old_lead_ranges, sizeof old_lead_ranges);
+    memcpy(mock_locale_ctype_table, old_ctype, sizeof old_ctype);
+    memcpy(mock_locale_lower_table, old_lower, sizeof old_lower);
+    memcpy(mock_locale_upper_table, old_upper, sizeof old_upper);
+    mock_locale_ctype_result = old_ctype_result;
+    mock_locale_case_map_result = old_map_result;
+    memcpy(guest_ptr(LOCALE_CASE_MAP_TABLE), old_case_map, sizeof old_case_map);
+    memcpy(guest_ptr(LOCALE_CLASS_FLAGS_TABLE), old_class_flags,
+           sizeof old_class_flags);
+    memcpy(guest_ptr(frame_base), saved_frame, sizeof saved_frame);
     g_eax = saved_eax;
     g_ebx = saved_ebx;
     g_ecx = saved_ecx;
