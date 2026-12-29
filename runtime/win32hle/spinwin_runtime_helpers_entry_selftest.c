@@ -9658,6 +9658,10 @@ static void test_crt_decimal_record_formatter(void)
     write_u32(STACK_VA + 24U, output);
     reset_calls();
     sub_0041BB48();
+    fprintf(stderr, "DBG1 eax=%08x exp=%u sign=%02x len=%u data=%02x %02x %02x %02x %02x %02x %02x %02x\\n",
+            g_eax, MEM16(output), MEM8(output+2U), MEM8(output+3U),
+            MEM8(output+4U), MEM8(output+5U), MEM8(output+6U), MEM8(output+7U),
+            MEM8(output+8U), MEM8(output+9U), MEM8(output+10U), MEM8(output+11U));
     check("decimal formatter converts positive 1.0 to exponent one and digit one",
           g_eax == 1U &&
           MEM16(output) == 1U &&
@@ -9679,6 +9683,10 @@ static void test_crt_decimal_record_formatter(void)
     write_u32(STACK_VA + 24U, output);
     reset_calls();
     sub_0041BB48();
+    fprintf(stderr, "DBG05 eax=%08x exp=%u sign=%02x len=%u data=%02x %02x %02x %02x %02x %02x %02x %02x\\n",
+            g_eax, MEM16(output), MEM8(output+2U), MEM8(output+3U),
+            MEM8(output+4U), MEM8(output+5U), MEM8(output+6U), MEM8(output+7U),
+            MEM8(output+8U), MEM8(output+9U), MEM8(output+10U), MEM8(output+11U));
     check("decimal formatter converts 0.5 to exponent zero and digit five",
           g_eax == 1U &&
           MEM16(output) == 0U &&
@@ -9698,6 +9706,10 @@ static void test_crt_decimal_record_formatter(void)
     write_u32(STACK_VA + 24U, output);
     reset_calls();
     sub_0041BB48();
+    fprintf(stderr, "DBGInf eax=%08x exp=%u sign=%02x len=%u str=%02x %02x %02x %02x %02x %02x\\n",
+            g_eax, MEM16(output), MEM8(output+2U), MEM8(output+3U),
+            MEM8(output+4U), MEM8(output+5U), MEM8(output+6U),
+            MEM8(output+7U), MEM8(output+8U), MEM8(output+9U));
     check("decimal formatter identifies positive infinity",
           g_eax == 0U &&
           MEM16(output) == 1U &&
@@ -9714,6 +9726,10 @@ static void test_crt_decimal_record_formatter(void)
     write_u32(STACK_VA + 24U, output);
     reset_calls();
     sub_0041BB48();
+    fprintf(stderr, "DBGNaN eax=%08x exp=%u sign=%02x len=%u str=%02x %02x %02x %02x %02x %02x %02x\\n",
+            g_eax, MEM16(output), MEM8(output+2U), MEM8(output+3U),
+            MEM8(output+4U), MEM8(output+5U), MEM8(output+6U),
+            MEM8(output+7U), MEM8(output+8U), MEM8(output+9U), MEM8(output+10U));
     check("decimal formatter identifies a quiet NaN using the PE's QNAN text",
           g_eax == 0U &&
           MEM8(output + 3U) == 6U &&
