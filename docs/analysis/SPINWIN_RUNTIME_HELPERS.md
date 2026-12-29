@@ -1698,22 +1698,25 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      lifted as a shared epilogue.
 
 269. **sub_00419F3C — fixed bitmap-descriptor wrapper.** Calls
-     sub_00419DD0 with the descriptor constant at 0x004251C8 and forwards
-     its two input values. It remains lifted as a wrapper around the shared
-     descriptor converter.
+     sub_00419DD0 with descriptor 0x004251C8 and forwards its two input
+     pointers. The HLE retains the internal guest-call bridge, EAX result,
+     cdecl stack cleanup and ADD flags; tests verify its exact arguments.
 
-270. **sub_00419F52 — alternate bitmap-descriptor wrapper.** Calls
-     sub_00419DD0 with the descriptor constant at 0x004251E0. It remains
-     lifted for the same shared converter dependency.
+270. **sub_00419F52 — alternate bitmap-descriptor wrapper.** Uses
+     descriptor 0x004251E0 with the same shared converter. Its HLE and
+     tests cover the alternate constant, forwarded pointers, return value,
+     flags and stack balance.
 
 271. **sub_00419F68 — descriptor conversion/initialization wrapper.**
-     Builds a temporary three-DWORD result through sub_0041B677, then
-     forwards it through sub_00419F3C. It remains lifted because its
-     conversion helper and temporary output frame are coupled.
+     Parses the source through sub_0041B677 into a temporary 12-byte
+     extended record, then passes that record and the caller destination
+     through sub_00419F3C. The HLE preserves the end-pointer write-back,
+     temporary stack record and final cdecl return.
 
 272. **sub_00419F95 — alternate descriptor conversion wrapper.** Uses
-     sub_0041B677 and then sub_00419F52 to initialize the alternate bitmap
-     descriptor. It remains lifted as a stateful wrapper.
+     the same parser and temporary record as B68, then calls sub_00419F52
+     with descriptor 0x004251E0. Direct tests cover negative input,
+     descriptor selection, output record and end-pointer publication.
 
 273. **sub_00419FD0 — CRT strcpy helper.** Copies the source C string,
      including its terminating NUL, into the destination and returns the
@@ -2075,7 +2078,7 @@ sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
 sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
 lifted because they depend on the live FS:[0] chain, shared SEH frames,
-exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 972 passed and zero failed tests.
+exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 983 passed and zero failed tests.
 
 ## CRT string, locale and state-helper tests
 
@@ -2878,16 +2881,16 @@ The next 15 entries were checked against the Library `SpinWin.exe` disassembly:
 
 - **731 — `sub_00419EFE`:** completes the shifted edge mask and writes one or two DWORDs according to the active bit width. It remains a continuation of the parent descriptor frame.
 - **732 — `sub_00419F37`:** shared descriptor-mask epilogue. It now has readable HLE reproducing the exact `POP EDI`, `POP ESI`, `POP EBX`, `LEAVE`, `RET` sequence. The HLE restores the saved registers and caller frame while preserving EAX, ECX, EDX, and flags.
-- **733–734 — `sub_00419F3C` / `sub_00419F52`:** descriptor wrappers for constants `0x004251C8` and `0x004251E0`. They remain instruction-lifted around the shared `sub_00419DD0` converter.
-- **735–736 — `sub_00419F68` / `sub_00419F95`:** temporary-record conversion/initialization wrappers that depend on `sub_0041B677` and the descriptor wrappers. They remain instruction-lifted.
+- **733–734 — `sub_00419F3C` / `sub_00419F52`:** descriptor wrappers for constants `0x004251C8` and `0x004251E0`. Both now have readable HLEs and exact guest-call, result, flag and stack tests; the shared `sub_00419DD0` converter remains instruction-lifted.
+- **735–736 — `sub_00419F68` / `sub_00419F95`:** parser-backed temporary-record wrappers. Both now have readable HLEs that call `sub_0041B677`, preserve the parser end-pointer write-back, and pass the generated 12-byte record through their descriptor-specific wrapper.
 - **737–738 — `sub_00419FD0` / `sub_00419FE0`:** the existing readable `strcpy` and `strcat` HLEs. Their bounded guest-memory, terminator, register, and cdecl-stack tests remain in place; no duplicate definitions were added.
 - **739–741 — `sub_0041A041`, `sub_0041A061`, and `sub_0041A066`:** shared string-copy alignment, word-copy, and DWORD NUL-byte-detection continuations. They remain instruction-lifted.
-- **742 — `sub_0041A0C0`:** locale-sensitive decimal text conversion; remains instruction-lifted because its formatting and conversion state are caller-owned.
+- **742 — `sub_0041A0C0`:** decimal digit copy and rounding helper. It now has readable HLE reproducing guard-zero removal, rounding at five, carry propagation through nines, decimal-scale increment, and cdecl register/stack effects. Tests cover ordinary rounding, scale carry, and the below-five path.
 - **743 — `sub_0041A137`:** numeric-information initializer that coordinates the extended-float converter and numeric-information builder; remains instruction-lifted.
 - **744 — `sub_0041A19B`:** 80-bit extended-float record conversion and significand normalization; remains instruction-lifted.
 - **745 — `sub_0041A251`:** CRT initialization selector. It now has readable HLE that calls `sub_0041535A(2)`, returns the initializer's EAX value, reproduces the argument pop into ECX, and performs the wrapper's RET.
 
-The focused self-test covers the `0x419F37` saved-register/frame restoration and flag preservation, plus the `0x41A251` callback target, mode argument, return value, ECX result, stack cleanup, and callback flags. The eleven continuation/wrapper/stateful entries above remain in generated instruction form rather than being approximated as standalone HLEs.
+The focused self-test covers the `0x419F37` saved-register/frame restoration and flag preservation, plus the `0x41A251` callback target, mode argument, return value, ECX result, stack cleanup, and callback flags. Six continuation/wrapper/stateful entries above remain in generated instruction form rather than being approximated as standalone HLEs.
 
 ### CRT exception filters and pointer-validation wrappers — manifest entries 761–775
 
