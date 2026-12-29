@@ -9800,6 +9800,250 @@ void sub_0041C0F0(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_0041BE33: manage the backing size and contents of one allocator page.
+ *
+ * The native routine reserves a 4 KiB local transfer buffer with the compiler
+ * stack probe. It checks the allocator page's live bit, obtains the prior
+ * size and backing extent through 0x00418052, then grows by transferring
+ * bounded 4 KiB chunks or shrinks the backing file through SetEndOfFile.
+ */
+void sub_0041BE33(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    uint32_t frame_ebp = 0U;
+    uint32_t page_index = 0U;
+    uint32_t requested_size = 0U;
+    uint32_t original_size = 0U;
+    uint32_t backing_size = 0U;
+    uint32_t remaining = 0U;
+    uint32_t previous_mode = 0U;
+    uint32_t transfer_buffer = 0U;
+    uint32_t status = 0U;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid_frame = 0;
+    int valid_page = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041BE33));
+    mach_enter();
+
+    if (entry_esp >= UINT32_C(0x100CU) &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(entry_esp - UINT32_C(0x100CU),
+                    UINT32_C(0x1010))) {
+        frame_ebp = entry_esp - 4U;
+        transfer_buffer = frame_ebp - UINT32_C(0x1000);
+        valid_frame = 1;
+    }
+
+    if (!valid_frame) {
+        if (stack_range(UINT32_C(0x00918800), 4U))
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        goto sub_0041BE33_finish;
+    }
+
+    /*
+     * PUSH EBP / MOV EBP,ESP / CALL __chkstk(0x1000). The probe's own PUSH
+     * ECX slot and synthetic return are materialized for the real HLE helper.
+     */
+    MEM32(frame_ebp) = saved_ebp;
+    g_ebp = frame_ebp;
+    MEM32(frame_ebp - 8U) = saved_ecx;
+    MEM32(frame_ebp - 4U) = UINT32_C(0x0041BE40);
+    g_eax = UINT32_C(0x1000);
+    g_esp = frame_ebp - 4U;
+    sub_0041C0F0();
+
+    if (g_eax != UINT32_C(0x0041BE40) ||
+        g_esp != transfer_buffer) {
+        if (stack_range(UINT32_C(0x00918800), 4U))
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        goto sub_0041BE33_finish;
+    }
+
+    /* PUSH EBX; PUSH ESI after the stack probe. */
+    MEM32(frame_ebp - UINT32_C(0x1004)) = saved_ebx;
+    MEM32(frame_ebp - UINT32_C(0x1008)) = saved_esi;
+    g_esp = frame_ebp - UINT32_C(0x1008);
+
+    page_index = MEM32(frame_ebp + 8U);
+    requested_size = MEM32(frame_ebp + 0x0CU);
+    g_ebx = page_index;
+    g_esi = 0U;
+
+    _flag_a = page_index;
+    _flag_b = MEM32(UINT32_C(0x00919D60));
+    _cf = (uint32_t)(page_index < _flag_b);
+    _flag_k = FK_CMP;
+
+    if (page_index < _flag_b) {
+        const uint32_t record = spinwin_allocator_page_record(page_index);
+        if (record != 0U) {
+            const uint32_t flags = MEM8(record + 4U);
+            g_ecx = record;
+            _flag_a = flags << 24U;
+            _flag_b = UINT32_C(1) << 24U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+            valid_page = (flags & 1U) != 0U;
+        }
+    }
+
+    if (!valid_page) {
+        if (stack_range(UINT32_C(0x00918800), 4U))
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        result = UINT32_MAX;
+        goto sub_0041BE33_finish;
+    }
+
+    {
+        const uint32_t args[3] = {page_index, 0U, 1U};
+        original_size = hle_call_guest(UINT32_C(0x00418052), 3, args);
+        RECOMP_FLAGS_IN();
+        MEM32(frame_ebp + 8U) = original_size;
+    }
+    if (original_size == UINT32_MAX) {
+        result = UINT32_MAX;
+        goto sub_0041BE33_finish;
+    }
+
+    {
+        const uint32_t args[3] = {page_index, 0U, 2U};
+        backing_size = hle_call_guest(UINT32_C(0x00418052), 3, args);
+        RECOMP_FLAGS_IN();
+    }
+    if (backing_size == UINT32_MAX) {
+        result = UINT32_MAX;
+        goto sub_0041BE33_finish;
+    }
+
+    remaining = requested_size - backing_size;
+    g_edi = remaining;
+    _flag_a = requested_size;
+    _flag_b = backing_size;
+    _cf = (uint32_t)(requested_size < backing_size);
+    _flag_k = FK_SUB;
+
+    if ((int32_t)remaining > 0) {
+        /* Zero the transfer page, then temporarily clear its busy flag. */
+        {
+            const uint32_t fill_args[3] = {transfer_buffer, 0U, 0x1000U};
+            (void)spinwin_call_hle_frame(
+                sub_00418DE0, UINT32_C(0x0041BEB8), fill_args, 3U);
+            RECOMP_FLAGS_IN();
+        }
+        {
+            const uint32_t mode_args[2] = {page_index, UINT32_C(0x8000)};
+            previous_mode = 0U;
+            (void)spinwin_call_hle_frame(
+                sub_0041C3BB, UINT32_C(0x0041BEC3), mode_args, 2U);
+            RECOMP_FLAGS_IN();
+            previous_mode = g_eax;
+            MEM32(frame_ebp + 0x0CU) = previous_mode;
+        }
+
+        while ((int32_t)remaining > 0) {
+            uint32_t chunk = remaining;
+            if (chunk > UINT32_C(0x1000))
+                chunk = UINT32_C(0x1000);
+
+            {
+                const uint32_t args[3] = {
+                    page_index, transfer_buffer, chunk
+                };
+                g_eax = hle_call_guest(UINT32_C(0x00417EA5), 3, args);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (g_eax == UINT32_MAX) {
+                if (stack_range(UINT32_C(0x00918804), 4U) &&
+                    MEM32(UINT32_C(0x00918804)) == 5U &&
+                    stack_range(UINT32_C(0x00918800), 4U)) {
+                    MEM32(UINT32_C(0x00918800)) = 0x0DU;
+                }
+                status = UINT32_MAX;
+                break;
+            }
+
+            remaining -= g_eax;
+            g_edi = remaining;
+            _flag_a = remaining;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_SUB;
+        }
+
+        {
+            const uint32_t restore_args[2] = {
+                page_index, MEM32(frame_ebp + 0x0CU)
+            };
+            (void)spinwin_call_hle_frame(
+                sub_0041C3BB, UINT32_C(0x0041BF13), restore_args, 2U);
+            RECOMP_FLAGS_IN();
+        }
+    } else if ((int32_t)remaining < 0) {
+        /* Shrink the logical page, then resize its backing file. */
+        {
+            const uint32_t args[3] = {
+                page_index, requested_size, 0U
+            };
+            (void)hle_call_guest(UINT32_C(0x00418052), 3, args);
+            RECOMP_FLAGS_IN();
+        }
+
+        {
+            const uint32_t page_args[1] = {page_index};
+            (void)spinwin_call_hle_frame(
+                sub_0041A6C2, UINT32_C(0x0041BF28), page_args, 1U);
+            RECOMP_FLAGS_IN();
+        }
+
+        {
+            const uint32_t args[1] = {g_eax};
+            const uint32_t set_end = spinwin_call_import_slot(
+                UINT32_C(0x0041D0C0), 1, args);
+            RECOMP_FLAGS_IN();
+            status = (set_end != 0U) ? 0U : UINT32_MAX;
+        }
+
+        if (status == UINT32_MAX) {
+            if (stack_range(UINT32_C(0x00918800), 4U))
+                MEM32(UINT32_C(0x00918800)) = 0x0DU;
+            {
+                const uint32_t last_error = spinwin_call_import_slot(
+                    UINT32_C(0x0041D0A8), 0, NULL);
+                RECOMP_FLAGS_IN();
+                if (stack_range(UINT32_C(0x00918804), 4U))
+                    MEM32(UINT32_C(0x00918804)) = last_error;
+            }
+        }
+    }
+
+    /* Restore the saved page value and return ESI's success/failure status. */
+    {
+        const uint32_t args[3] = {page_index, original_size, 0U};
+        (void)hle_call_guest(UINT32_C(0x00418052), 3, args);
+        RECOMP_FLAGS_IN();
+    }
+    result = status;
+
+sub_0041BE33_finish:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041C0A6: find a 12-byte runtime record by its DWORD key. */
 void sub_0041C0A6(void)
 {
