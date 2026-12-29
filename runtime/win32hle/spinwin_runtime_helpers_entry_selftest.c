@@ -5102,7 +5102,7 @@ static void test_crt_float_operation_error_wrapper(void)
     memset(g_st, 0, sizeof g_st);
     memset(g_st_i64, 0, sizeof g_st_i64);
     g_esp = STACK_VA;
-    g_ebp = frame;
+    g_ebp = caller_ebp;
     sub_0041704B();
 
     uint64_t operand_bits, translated_bits;
@@ -5151,7 +5151,7 @@ static void test_crt_float_operation_error_wrapper(void)
     memset(g_st, 0, sizeof g_st);
     memset(g_st_i64, 0, sizeof g_st_i64);
     g_esp = STACK_VA;
-    g_ebp = frame;
+    g_ebp = caller_ebp;
     sub_0041704B();
 
     check("CRT 1704B enters the exception translator with all six original context pointers",
