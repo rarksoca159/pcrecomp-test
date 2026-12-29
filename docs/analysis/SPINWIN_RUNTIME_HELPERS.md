@@ -2134,15 +2134,20 @@ the two success leaves' EAX, register, flag and stack effects.
      normalization boundary, and the maximum 24-digit input, including
      register, flag and cdecl stack effects.
 
-342. **sub_0041B677 — locale-aware numeric-text parser.** Owns the
-     0x5C-byte EBP frame used by parser continuation entries through
-     0x0041BAFD. It skips ASCII whitespace, dispatches states through the
-     jump table at 0x0041BB18, recognizes sign/decimal/exponent syntax,
-     accumulates classified digits in its local buffer, tracks excess
-     digits and scale state, then calls sub_0041B5B0 and writes the
-     12-byte extended result record plus the caller's end pointer. It
-     remains instruction-lifted because syntax, locale, rounding and
-     overflow/underflow paths depend on the complete frame.
+342. **sub_0041B677 — locale-aware numeric-text parser.** It now has a
+     readable HLE which owns the native 0x5C-byte EBP frame, skips ASCII
+     whitespace, handles an optional leading sign and the configured locale
+     decimal separator, and accepts D/d and E/e exponent markers. Digit
+     recognition follows the active narrow/table locale path; the parser
+     collects up to 25 digits, trims trailing zeroes, adjusts decimal scale,
+     and delegates significand conversion to sub_0041B5B0 and decimal-power
+     scaling to sub_0041C33F. It writes the 12-byte extended result record,
+     updates the caller's end pointer, and selects the native success,
+     overflow, underflow and no-conversion records/statuses. Tests cover
+     positive and negative integers, trailing fractional zeroes, a leading
+     decimal point, both exponent-marker families, locale separators,
+     no-conversion, and positive overflow/negative underflow. sub_0041C11F
+     remains instruction-lifted as the wide multiplication dependency.
 
 343. **sub_0041B6CE — parser character-fetch continuation.** Loads
      the next byte through EDI, advances the active source cursor and
@@ -2226,19 +2231,17 @@ success leaf is also checked for exact RET and flag preservation.
 
 ## Locale-aware numeric parser continuations: sub_0041B818–sub_0041BA28
 
-The 45 manifest entries 806–850 (documentation entries 342–386) are
-labels inside the parser whose owning routine begins at
-**sub_0041B677**. That routine creates one 0x5C-byte EBP-local frame,
-keeps the input cursor in EDI, the classification mask in ESI, the
-current byte in BL, and the digit buffer/count/scale in its locals. The
-labels branch into that same live frame: they do not establish
+The 45 manifest entries 806–850 (documentation entries 342–386) comprise
+the owning parser **sub_0041B677** and its 44 shared control-flow
+continuations. The parser now has a direct HLE with the same 0x5C-byte
+EBP-local frame, cursor and end-pointer contract, locale-aware digit
+classification, decimal/exponent handling, and conversion handoffs. The
+remaining labels branch into that live frame: they do not establish
 independent argument layouts or common return epilogues. In particular,
-the leading-zero scan at 0x0041B818 and the decimal-buffer cleanup at
+the leading-zero scan at 0x0041B818 and decimal-buffer cleanup at
 0x0041BA28 read and update the parent's locals and advance its EDI
-cursor. These labels are documented as control-flow continuations, not
-standalone HLE functions. Replacing them individually would create an
-invalid ABI and skip the full parser's locale, sign, exponent, precision,
-rounding, end-pointer and range behavior.
+cursor. They remain documented as continuations, not standalone HLE
+functions; replacing them individually would create an invalid ABI.
 
 356. **sub_0041B818 — leading-zero scan.** While the digit count
      is zero, consumes ASCII '0' bytes, decrements the parser's scale
@@ -2455,16 +2458,16 @@ loop rather than returned to an independent caller.
      overflow/underflow records when the adjusted exponent is outside
      the supported range. This label is not a separate callable helper.
 
-No standalone HLE entries or isolated self-tests were added for manifest
-entries 806–850 (documentation entries 342–386). All 45 labels belong to
-the same parser state machine. The existing instruction-lifted flow
-remains the behavior-preserving implementation until an end-to-end
-replacement can cover the complete syntax and conversion contract.
-Required parser-level tests include whitespace and cursor handling,
-leading zeroes, signs, locale decimal separators, decimal/exponent
-syntax, narrow versus locale-table digit classification, 25-digit buffer
-limits, discarded excess digits, trailing-zero normalization,
-end-pointer selection, and overflow/underflow status and result records.
+A direct HLE and focused regression tests now cover the owning parser
+entry. The suite verifies integer conversion, negative sign propagation,
+trailing fractional-zero normalization, a leading-decimal fractional path,
+positive E and negative D exponents, locale decimal separators, invalid
+input/end-pointer behavior, and the positive-overflow/negative-underflow
+result records. The 44 continuation labels remain in their generated
+instruction form because they depend on the parent's live parser frame.
+Further useful boundary vectors include leading-zero-only inputs, malformed
+exponents, multi-byte locale classification, and the 25-digit truncation
+and rounding boundary.
 
 
 ### Parser exit and subsequent runtime formatter, table-management, and conversion entries: sub_0041BA76–sub_0041C538
