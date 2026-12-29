@@ -2124,30 +2124,34 @@ the two success leaves' EAX, register, flag and stack effects.
      cross-word carry and preserved ESI/EDI.
 
 341. **sub_0041B5B0 — multiword decimal-to-extended conversion core.**
-     Consumes 1–24 unpacked digit bytes (values 0–9), accumulates
+     Consumes up to 24 unpacked decimal bytes and accumulates
      value = value × 10 + digit in a 96-bit little-endian integer, then
-     shifts the significand until its leading one reaches bit 79. The
-     resulting 80-bit extended-format value is written as three DWORDs
-     with the exponent in the upper WORD at output+0x0A. The parser trims
-     trailing zeroes and does not call this helper with an all-zero value.
-     It now has readable HLE and tests for 123, an exact 16-bit
-     normalization boundary, and the maximum 24-digit input, including
-     register, flag and cdecl stack effects.
+     shifts the significand until its leading one reaches bit 79. When
+     B677 reduces a 25-digit input, rounding can increment the final
+     retained unpacked digit from 9 to 10; this helper accepts that carry
+     digit as part of the multiply-add. The resulting 80-bit extended-format
+     value is written as three DWORDs with the exponent in the upper WORD
+     at output+0x0A. The HLE tests cover 123, an exact 16-bit normalization
+     boundary, the maximum 24-digit input, and this rounded carry digit,
+     including register, flag and cdecl stack effects.
 
 342. **sub_0041B677 — locale-aware numeric-text parser.** It now has a
      readable HLE which owns the native 0x5C-byte EBP frame, skips ASCII
      whitespace, handles an optional leading sign and the configured locale
      decimal separator, and accepts D/d and E/e exponent markers. Digit
      recognition follows the active narrow/table locale path; the parser
-     collects up to 25 digits, trims trailing zeroes, adjusts decimal scale,
-     and delegates significand conversion to sub_0041B5B0 and decimal-power
-     scaling to sub_0041C33F. It writes the 12-byte extended result record,
-     updates the caller's end pointer, and selects the native success,
-     overflow, underflow and no-conversion records/statuses. Tests cover
-     positive and negative integers, trailing fractional zeroes, a leading
-     decimal point, both exponent-marker families, locale separators,
-     no-conversion, and positive overflow/negative underflow. sub_0041C11F
-     remains instruction-lifted as the wide multiplication dependency.
+     collects up to 25 digits, rounds the retained 24-digit buffer, trims
+     trailing zeroes, adjusts decimal scale, and delegates significand
+     conversion to sub_0041B5B0 and decimal-power scaling to sub_0041C33F.
+     It writes the 12-byte extended result record, updates the caller's end
+     pointer, and selects success, overflow, underflow and no-conversion
+     records/statuses. Tests cover positive/negative integers, fractional
+     inputs and trailing-zero trimming, E/e and D/d exponents, locale
+     separators and locale-table digit mode, whitespace/end-pointer
+     behavior, zero-only input, malformed exponents, 25-to-24-digit
+     rounding, and range/no-conversion records. Fractional and exponent
+     cases verify the native power-table handoff; sub_0041C11F remains
+     instruction-lifted as the wide-multiplication dependency.
 
 343. **sub_0041B6CE — parser character-fetch continuation.** Loads
      the next byte through EDI, advances the active source cursor and
@@ -2458,16 +2462,17 @@ loop rather than returned to an independent caller.
      overflow/underflow records when the adjusted exponent is outside
      the supported range. This label is not a separate callable helper.
 
-A direct HLE and focused regression tests now cover the owning parser
+A direct HLE and focused regression tests cover the owning parser
 entry. The suite verifies integer conversion, negative sign propagation,
-trailing fractional-zero normalization, a leading-decimal fractional path,
-positive E and negative D exponents, locale decimal separators, invalid
-input/end-pointer behavior, and the positive-overflow/negative-underflow
-result records. The 44 continuation labels remain in their generated
-instruction form because they depend on the parent's live parser frame.
-Further useful boundary vectors include leading-zero-only inputs, malformed
-exponents, multi-byte locale classification, and the 25-digit truncation
-and rounding boundary.
+fractional and trailing-zero normalization, positive E and negative D
+exponents, locale decimal separators and table-mode digit recognition,
+leading/trailing whitespace and end-pointer behavior, zero-only input,
+malformed exponent rollback, 25-to-24-digit rounding (including the carry
+digit of ten), no-conversion, and positive-overflow/negative-underflow
+result records. Exponent and fractional tests verify the decimal power-table
+handoff; the 80-bit multiply target remains instruction-lifted. The 44
+continuation labels remain generated because they depend on the parser's
+live parent frame.
 
 
 ### Parser exit and subsequent runtime formatter, table-management, and conversion entries: sub_0041BA76–sub_0041C538
