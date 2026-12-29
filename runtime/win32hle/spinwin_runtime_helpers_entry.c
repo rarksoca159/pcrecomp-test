@@ -7940,7 +7940,7 @@ void sub_004175AD(void)
 
                 {
                     double value;
-                    memcpy(&value, hle_ptr(record + 0x14U), sizeof value);
+                    memcpy(&value, hle_ptr(record + 0x18U), sizeof value);
                     push_x87_result(value);
                 }
                 g_esi = saved_esi;
