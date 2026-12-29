@@ -9565,6 +9565,105 @@ void sub_00416F4C(void)
 }
 
 
+
+/*
+ * sub_00416FA2: secondary CRT SEH callback dispatcher.
+ *
+ * This entry owns a distinct scope table and callback at 0x00424D64. After
+ * its callback completes, the original 0x00416FF3 tail-jump enters the
+ * 0x00416F4C cleanup handler as a nested SEH frame. The common handler is
+ * called explicitly here so both linked FS:[0] records remain visible to
+ * guest callbacks. The portable host does not dispatch guest exceptions.
+ */
+void sub_00416FA2(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t tib = FS_BASE;
+    uint32_t old_fs_head = 0U;
+    uint32_t frame_ebp = 0U;
+    uint32_t frame_esp = 0U;
+    uint32_t seh_record = 0U;
+    uint32_t callback = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416FA2));
+    mach_enter();
+
+    if (entry_esp >= 0x28U &&
+        stack_range(entry_esp - 0x28U, 0x28U) &&
+        stack_range(tib, 4U)) {
+        frame_ebp = entry_esp - 4U;
+        frame_esp = entry_esp - 0x28U;
+        seh_record = frame_ebp - 0x10U;
+        old_fs_head = MEM32(tib);
+
+        /* Outer SEH frame: handler 0x4196CC, scope table 0x41D590. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+        MEM32(frame_ebp - 0x08U) = UINT32_C(0x0041D590);
+        MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
+        MEM32(seh_record) = old_fs_head;
+        MEM32(frame_ebp - 0x14U) = saved_ecx;
+        MEM32(frame_ebp - 0x18U) = saved_ecx;
+        MEM32(frame_ebp - 0x1CU) = saved_ebx;
+        MEM32(frame_ebp - 0x20U) = saved_esi;
+        MEM32(frame_ebp - 0x24U) = saved_edi;
+        MEM32(frame_ebp - 0x18U) = frame_esp;
+        MEM32(tib) = seh_record;
+        g_ebp = frame_ebp;
+        g_esp = frame_esp;
+        MEM32(frame_ebp - 0x04U) = 0U;
+
+        callback = MEM32(UINT32_C(0x00424D64));
+        _flag_a = callback;
+        _flag_b = callback;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        if (callback != 0U) {
+            MEM32(frame_ebp - 0x04U) = 1U;
+            (void)hle_call_guest(callback, 0, NULL);
+            RECOMP_FLAGS_IN();
+            MEM32(frame_ebp - 0x04U) = 0U;
+        }
+
+        /* 0x416FEA marks the outer scope complete before the tail-jump. */
+        MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+
+        /*
+         * 0x00416FF3 is a JMP into 0x00416F4C, not an independent frame.
+         * The preceding CALL supplies a return address, so call the readable
+         * nested handler with zero arguments to reproduce that stack link.
+         */
+        result = hle_call_guest(UINT32_C(0x00416F4C), 0, NULL);
+        RECOMP_FLAGS_IN();
+
+        /* The nested handler restores the outer link; now close the outer. */
+        MEM32(tib) = old_fs_head;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_ecx = saved_ecx;
+    g_esp = entry_esp + 4U;
+
+    mach_leave();
+    _flag_a = result;
+    _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041AA2F: MSVC C++ exception filter and optional user-filter dispatch. */
 void sub_0041AA2F(void)
 {
