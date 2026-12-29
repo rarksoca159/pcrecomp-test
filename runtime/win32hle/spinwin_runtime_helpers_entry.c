@@ -9800,6 +9800,8 @@ void sub_0041C0F0(void)
     RECOMP_FLAGS_OUT();
 }
 
+void sub_0041C3BB(void);
+
 /*
  * sub_0041BE33: manage the backing size and contents of one allocator page.
  *
@@ -9833,9 +9835,9 @@ void sub_0041BE33(void)
     RECOMP_ENTER(UINT32_C(0x0041BE33));
     mach_enter();
 
-    if (entry_esp >= UINT32_C(0x100CU) &&
+    if (entry_esp >= UINT32_C(0x100C) &&
         stack_range(entry_esp, 12U) &&
-        stack_range(entry_esp - UINT32_C(0x100CU),
+        stack_range(entry_esp - UINT32_C(0x100C),
                     UINT32_C(0x1010))) {
         frame_ebp = entry_esp - 4U;
         transfer_buffer = frame_ebp - UINT32_C(0x1000);
@@ -9928,7 +9930,7 @@ void sub_0041BE33(void)
     _flag_a = requested_size;
     _flag_b = backing_size;
     _cf = (uint32_t)(requested_size < backing_size);
-    _flag_k = FK_SUB;
+    _flag_k = FK_CMP;
 
     if ((int32_t)remaining > 0) {
         /* Zero the transfer page, then temporarily clear its busy flag. */
@@ -9976,7 +9978,7 @@ void sub_0041BE33(void)
             _flag_a = remaining;
             _flag_b = 0U;
             _cf = 0U;
-            _flag_k = FK_SUB;
+            _flag_k = FK_CMP;
         }
 
         {
