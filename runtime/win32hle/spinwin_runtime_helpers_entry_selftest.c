@@ -9115,7 +9115,7 @@ static void test_crt_extended_numeric_locale_and_division_entries(void)
               GUEST_BASE + GUEST_BYTES - 4U);
     sub_0041A19B();
     check("0x41A19B rejects an incomplete 10-byte source record without reading past guest memory",
-          g_eax == output && g_esp == STACK_VA + 4U);
+          g_eax == 0U && g_esp == STACK_VA + 4U);
 
     write_u32(input, 0U);
     write_u32(input + 4U, UINT32_C(0x3FF00000));
