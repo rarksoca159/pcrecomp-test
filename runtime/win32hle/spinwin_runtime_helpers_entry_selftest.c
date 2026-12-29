@@ -114,6 +114,12 @@ void sub_0041B44F(void);
 void sub_0041B45D(void);
 void sub_0041B48A(void);
 void sub_0041B4A4(void);
+void sub_00419F3C(void);
+void sub_00419F52(void);
+void sub_00419F68(void);
+void sub_00419F95(void);
+void sub_0041A0C0(void);
+
 
 void sub_0041B397(void);
 void sub_0041B4AB(void);
@@ -426,6 +432,7 @@ static uint32_t mock_locale_lcmap_a_result = 1U;
 static uint32_t mock_locale_lcmap_w_result;
 static uint32_t mock_locale_mb_to_wide_result = 1U;
 static uint32_t mock_locale_wide_to_mb_result = 1U;
+static uint32_t mock_decimal_descriptor_result = UINT32_C(0x76543210);
 static uint16_t mock_locale_wide_input = (uint16_t)'a';
 static uint16_t mock_locale_wide_output = (uint16_t)'a';
 static uint8_t mock_locale_narrow_output = (uint8_t)'a';
@@ -496,6 +503,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+
+    if (target == UINT32_C(0x00419DD0) &&
+        nargs == 3 && args != NULL)
+        return mock_decimal_descriptor_result;
 
     if (target == MOCK_LOCALE_LCMAP_A && nargs == 6 && args != NULL) {
         if (args[4] != 0U && args[5] != 0U &&
@@ -837,6 +848,7 @@ static void reset_calls(void)
     mock_stream_buffer_write_result = UINT32_C(0x41);
     mock_stream_write_result = 5U;
     mock_exception_type_compare_result = 0U;
+    mock_decimal_descriptor_result = UINT32_C(0x76543210);
     mock_stream_emit_failure = 0;
     mock_invalid_parameter_count = 0U;
     mock_map_result = MAP_ENTRY_VA;
@@ -5216,6 +5228,7 @@ int main(void)
     test_crt_decimal_record_formatter();
     test_crt_numeric_word_helpers();
     test_crt_locale_numeric_parser();
+    test_crt_decimal_descriptor_wrappers_and_decimal_rounding();
     test_crt_locale_ctype_lookup();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_stack_page_probe();
@@ -8986,6 +8999,158 @@ static void test_crt_locale_ctype_lookup(void)
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
+}
+
+
+
+static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void)
+{
+    const uint32_t input = UINT32_C(0x0092C200);
+    const uint32_t destination = UINT32_C(0x0092C300);
+    const uint32_t record = UINT32_C(0x0092C400);
+    const uint32_t digits = UINT32_C(0x0092C500);
+    const uint32_t ctype_mode = UINT32_C(0x00424FB0);
+    const uint32_t separator = UINT32_C(0x00424FB4);
+    const uint32_t ctype_pointer = UINT32_C(0x00424FBC);
+    const uint32_t ctype_table = UINT32_C(0x0092C600);
+    const uint32_t old_mode = MEM32(ctype_mode);
+    const uint32_t old_separator = MEM32(separator);
+    const uint32_t old_table_pointer = MEM32(ctype_pointer);
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
+    const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    uint8_t saved_ctype[0x200U], saved_input[0x100U];
+    uint8_t saved_destination[0x40U], saved_record[0x20U], saved_digits[0x40U];
+
+    memcpy(saved_ctype, guest_ptr(ctype_table), sizeof saved_ctype);
+    memcpy(saved_input, guest_ptr(input), sizeof saved_input);
+    memcpy(saved_destination, guest_ptr(destination), sizeof saved_destination);
+    memcpy(saved_record, guest_ptr(record), sizeof saved_record);
+    memcpy(saved_digits, guest_ptr(digits), sizeof saved_digits);
+
+    mock_decimal_descriptor_result = UINT32_C(0x13579BDF);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, record);
+    write_u32(STACK_VA + 8U, destination);
+    sub_00419F3C();
+    check("0x419F3C forwards its pointers and descriptor 0x4251C8 to the shared converter",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00419DD0) &&
+          calls[0][1] == 3U && calls[0][2] == record &&
+          calls[0][3] == destination &&
+          calls[0][4] == UINT32_C(0x004251C8));
+    check("0x419F3C returns the converter result with ADD flags and cdecl stack cleanup",
+          g_eax == UINT32_C(0x13579BDF) && g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_ADD);
+
+    mock_decimal_descriptor_result = UINT32_C(0x2468ACE0);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, record);
+    write_u32(STACK_VA + 8U, destination);
+    sub_00419F52();
+    check("0x419F52 uses descriptor 0x4251E0 and returns the shared converter result",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00419DD0) &&
+          calls[0][2] == record && calls[0][3] == destination &&
+          calls[0][4] == UINT32_C(0x004251E0) &&
+          g_eax == UINT32_C(0x2468ACE0) && g_esp == STACK_VA + 4U);
+
+    memset(guest_ptr(ctype_table), 0, sizeof saved_ctype);
+    for (uint32_t digit = (uint32_t)'0'; digit <= (uint32_t)'9'; ++digit)
+        guest_ptr(ctype_table)[digit * 2U] = UINT8_C(0x04);
+    write_u32(ctype_mode, 1U);
+    write_u32(separator, (uint32_t)'.');
+    write_u32(ctype_pointer, ctype_table);
+
+    memcpy(guest_ptr(input), "123", 4U);
+    memset(guest_ptr(destination), 0xCC, sizeof saved_destination);
+    mock_decimal_descriptor_result = UINT32_C(0x89ABCDEF);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, input);
+    sub_00419F68();
+    check("0x419F68 parses its source before selecting descriptor 0x4251C8",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00419DD0) &&
+          calls[0][3] == destination &&
+          calls[0][4] == UINT32_C(0x004251C8) &&
+          g_eax == UINT32_C(0x89ABCDEF));
+    check("0x419F68 forwards the parsed 123 record and updates the source end pointer",
+          MEM16(calls[0][2] + 8U) == UINT16_C(0xF600) &&
+          MEM16(calls[0][2] + 10U) == UINT16_C(0x4005) &&
+          MEM32(STACK_VA + 8U) == input + 3U);
+    check("0x419F68 restores the caller's EBP and cdecl stack",
+          g_esp == STACK_VA + 4U && g_ebp == old_ebp);
+
+    memcpy(guest_ptr(input), "-42", 4U);
+    mock_decimal_descriptor_result = UINT32_C(0x0BADF00D);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, input);
+    sub_00419F95();
+    check("0x419F95 forwards a negative parsed value through the alternate descriptor",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00419DD0) &&
+          calls[0][3] == destination &&
+          calls[0][4] == UINT32_C(0x004251E0) &&
+          MEM16(calls[0][2] + 10U) == UINT16_C(0xC005) &&
+          g_eax == UINT32_C(0x0BADF00D) &&
+          g_esp == STACK_VA + 4U);
+
+    memset(guest_ptr(destination), 0xCC, sizeof saved_destination);
+    memset(guest_ptr(record), 0, sizeof saved_record);
+    memcpy(guest_ptr(digits), "1237", 5U);
+    write_u32(record + 0x0CU, digits);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, 3U);
+    write_u32(STACK_VA + 0x0CU, record);
+    sub_0041A0C0();
+    check("0x41A0C0 rounds 1237 to three retained digits and removes its guard zero",
+          memcmp(guest_ptr(destination), "124", 4U) == 0 &&
+          g_eax == destination && g_esp == STACK_VA + 4U);
+    check("0x41A0C0 restores its callee-saved registers and publishes ADD flags",
+          g_ebx == old_ebx && g_esi == old_esi && g_edi == old_edi &&
+          g_ebp == old_ebp && g_flag_k == FK_ADD);
+
+    memset(guest_ptr(destination), 0xCC, sizeof saved_destination);
+    write_u32(record + 4U, 10U);
+    memcpy(guest_ptr(digits), "9995", 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, 3U);
+    write_u32(STACK_VA + 0x0CU, record);
+    sub_0041A0C0();
+    check("0x41A0C0 propagates an all-nine carry and increments the decimal scale",
+          memcmp(guest_ptr(destination), "1000", 5U) == 0 &&
+          MEM32(record + 4U) == 11U && g_eax == destination);
+
+    memset(guest_ptr(destination), 0xCC, sizeof saved_destination);
+    memcpy(guest_ptr(digits), "1234", 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, 3U);
+    write_u32(STACK_VA + 0x0CU, record);
+    sub_0041A0C0();
+    check("0x41A0C0 leaves the retained digits unchanged when the next digit is below five",
+          memcmp(guest_ptr(destination), "123", 4U) == 0 &&
+          g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(ctype_table), saved_ctype, sizeof saved_ctype);
+    memcpy(guest_ptr(input), saved_input, sizeof saved_input);
+    memcpy(guest_ptr(destination), saved_destination, sizeof saved_destination);
+    memcpy(guest_ptr(record), saved_record, sizeof saved_record);
+    memcpy(guest_ptr(digits), saved_digits, sizeof saved_digits);
+    write_u32(ctype_mode, old_mode);
+    write_u32(separator, old_separator);
+    write_u32(ctype_pointer, old_table_pointer);
+    g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
+    g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
 }
 
 
