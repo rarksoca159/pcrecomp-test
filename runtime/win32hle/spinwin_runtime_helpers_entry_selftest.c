@@ -93,6 +93,7 @@ void sub_0041B040(void);
 void sub_0041B44B(void);
 void sub_0041B5B0(void);
 void sub_0041B677(void);
+void sub_0041BB48(void);
 void sub_0041AF94(void);
 void sub_0041B237(void);
 void sub_0041B397(void);
@@ -3865,6 +3866,7 @@ int main(void)
     test_crt_exponent_scale_helper();
     test_crt_wide_converter_epilogues();
     test_crt_wide_numeric_record_multiply();
+    test_crt_decimal_record_formatter();
     test_crt_numeric_word_helpers();
     test_crt_locale_numeric_parser();
     test_crt_locale_ctype_lookup();
@@ -9583,6 +9585,136 @@ static void test_crt_wide_numeric_record_multiply(void)
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
 }
+
+
+/* sub_0041BB48: 80-bit extended value to the CRT decimal record. */
+static void test_crt_decimal_record_formatter(void)
+{
+    const uint32_t output = UINT32_C(0x00926400);
+    const uint32_t saved_eax = g_eax, saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx, saved_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_output[32];
+    uint8_t saved_stack[0x140];
+
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x100U), sizeof saved_stack);
+
+    g_ebx = UINT32_C(0xEB112233);
+    g_esi = UINT32_C(0xE5445566);
+    g_edi = UINT32_C(0xED778899);
+    g_ebp = UINT32_C(0x00926700);
+
+    /* Zero, including negative zero, uses the one-character zero record. */
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);              /* significand low */
+    write_u32(STACK_VA + 8U, 0U);              /* significand high */
+    write_u32(STACK_VA + 12U, UINT32_C(0x8000)); /* negative zero */
+    write_u32(STACK_VA + 16U, 17U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, output);
+    reset_calls();
+    sub_0041BB48();
+    check("decimal formatter canonicalizes negative zero to a one-character zero record",
+          g_eax == 1U &&
+          MEM16(output) == 0U &&
+          MEM8(output + 2U) == (uint8_t)' ' &&
+          MEM8(output + 3U) == 1U &&
+          MEM8(output + 4U) == (uint8_t)'0' &&
+          MEM8(output + 5U) == 0U);
+    check("decimal formatter returns with the caller frame and nonvolatile registers restored",
+          g_esp == STACK_VA + 4U &&
+          g_ebx == UINT32_C(0xEB112233) &&
+          g_esi == UINT32_C(0xE5445566) &&
+          g_edi == UINT32_C(0xED778899) &&
+          g_ebp == UINT32_C(0x00926700));
+
+    /* 1.0 exercises the 0.1 normalization multiply and decimal digit loop. */
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x80000000));
+    write_u32(STACK_VA + 12U, UINT32_C(0x3FFF));
+    write_u32(STACK_VA + 16U, 17U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, output);
+    reset_calls();
+    sub_0041BB48();
+    check("decimal formatter converts positive 1.0 to exponent one and digit one",
+          g_eax == 1U &&
+          MEM16(output) == 1U &&
+          MEM8(output + 2U) == (uint8_t)' ' &&
+          MEM8(output + 3U) == 1U &&
+          MEM8(output + 4U) == (uint8_t)'1' &&
+          MEM8(output + 5U) == 0U);
+    check("decimal formatter's zero-scale path needs no external guest helper dispatch",
+          call_count == 0U && g_esp == STACK_VA + 4U);
+
+    /* 0.5 is already below one and therefore keeps decimal exponent zero. */
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x80000000));
+    write_u32(STACK_VA + 12U, UINT32_C(0x3FFE));
+    write_u32(STACK_VA + 16U, 17U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, output);
+    reset_calls();
+    sub_0041BB48();
+    check("decimal formatter converts 0.5 to exponent zero and digit five",
+          g_eax == 1U &&
+          MEM16(output) == 0U &&
+          MEM8(output + 2U) == (uint8_t)' ' &&
+          MEM8(output + 3U) == 1U &&
+          MEM8(output + 4U) == (uint8_t)'5' &&
+          MEM8(output + 5U) == 0U);
+
+    /* Canonical infinity and the CRT quiet-NaN spelling use their own records. */
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x80000000));
+    write_u32(STACK_VA + 12U, UINT32_C(0x7FFF));
+    write_u32(STACK_VA + 16U, 17U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, output);
+    reset_calls();
+    sub_0041BB48();
+    check("decimal formatter identifies positive infinity",
+          g_eax == 0U &&
+          MEM16(output) == 1U &&
+          MEM8(output + 3U) == 5U &&
+          memcmp(guest_ptr(output + 4U), "1#INF", 6U) == 0);
+
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, UINT32_C(0xC0000000));
+    write_u32(STACK_VA + 12U, UINT32_C(0x7FFF));
+    write_u32(STACK_VA + 16U, 17U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, output);
+    reset_calls();
+    sub_0041BB48();
+    check("decimal formatter identifies a quiet NaN using the PE's QNAN text",
+          g_eax == 0U &&
+          MEM8(output + 3U) == 6U &&
+          memcmp(guest_ptr(output + 4U), "1#QNAN", 7U) == 0);
+
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    memcpy(guest_ptr(STACK_VA - 0x100U), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esp = saved_esp; g_ebx = saved_ebx; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 
 /* sub_0041C0F0: compiler stack probe, including the post-RET stack value. */
 static void test_crt_stack_page_probe(void)
