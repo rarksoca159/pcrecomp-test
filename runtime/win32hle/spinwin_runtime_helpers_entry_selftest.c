@@ -10830,7 +10830,7 @@ static void test_crt_locale_conversion_backend(void)
     check("0x41B287 sort-key query returns the mapped byte count without WideCharToMultiByte",
           g_eax == 1U && call_count == 3U &&
           calls[0][0] == MOCK_LOCALE_MB_TO_WIDE &&
-          calls[0][3] == 9U &&
+          calls[0][3] == 1U &&
           calls[1][0] == MOCK_LOCALE_MB_TO_WIDE &&
           calls[1][3] == 1U &&
           calls[2][0] == MOCK_LOCALE_LCMAP_W &&
