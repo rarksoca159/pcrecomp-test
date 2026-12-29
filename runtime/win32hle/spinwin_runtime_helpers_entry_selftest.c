@@ -104,6 +104,7 @@ void sub_0041B4F7(void);
 void sub_0041B555(void);
 void sub_0041B583(void);
 void sub_0041C0F0(void);
+void sub_0041BE33(void);
 void sub_0041C0A6(void);
 void sub_0041C3BB(void);
 void sub_0041C450(void);
@@ -198,6 +199,17 @@ void sub_004165F7(void);
 #define RESOURCE_SWEEP_RECORD_4 UINT32_C(0x00922440)
 #define RESOURCE_SWEEP_RECORD_20 UINT32_C(0x00922500)
 #define RESOURCE_SWEEP_RECORD_21 UINT32_C(0x00922540)
+#define PAGE_TABLE_GLOBAL UINT32_C(0x00919C60)
+#define PAGE_COUNT_GLOBAL UINT32_C(0x00919D60)
+#define PAGE_REGION_VA UINT32_C(0x00924400)
+#define PAGE_RECORD_VA (PAGE_REGION_VA + 7U * 8U)
+#define PAGE_BACKING_VA UINT32_C(0x00924600)
+#define PAGE_MANAGER_ERROR UINT32_C(0x00918800)
+#define PAGE_MANAGER_REQUEST UINT32_C(0x00918804)
+#define PAGE_SET_END_OF_FILE_SLOT UINT32_C(0x0041D0C0)
+#define PAGE_GET_LAST_ERROR_SLOT UINT32_C(0x0041D0A8)
+#define MOCK_SET_END_OF_FILE UINT32_C(0x0060ABD4)
+#define MOCK_GET_LAST_ERROR UINT32_C(0x0060ABD5)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_fs_base;
@@ -370,6 +382,17 @@ static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static int32_t mock_stream_status_result = 0;
 static uint32_t mock_resource_cleanup_result;
+static uint32_t mock_page_mode1_result;
+static uint32_t mock_page_mode2_result;
+static uint32_t mock_page_mode0_result;
+static uint32_t mock_page_mode0_call_count;
+static uint32_t mock_page_mode0_arguments[4];
+static uint32_t mock_page_transfer_results[8];
+static uint32_t mock_page_transfer_count;
+static uint32_t mock_page_transfer_index;
+static int mock_page_transfer_enabled;
+static uint32_t mock_set_end_of_file_result;
+static uint32_t mock_get_last_error_result;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
 static uint32_t mock_buffer_descriptor;
@@ -414,6 +437,22 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 
     if (target == UINT32_C(0x00414755) && nargs == 1 && args != NULL)
         return mock_resource_cleanup_result;
+    if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
+        if (args[2] == 1U) return mock_page_mode1_result;
+        if (args[2] == 2U) return mock_page_mode2_result;
+        if (args[2] == 0U) {
+            const uint32_t slot = mock_page_mode0_call_count;
+            if (slot < 4U) {
+                mock_page_mode0_arguments[slot] = args[1];
+                ++mock_page_mode0_call_count;
+            }
+            return mock_page_mode0_result;
+        }
+    }
+    if (target == MOCK_SET_END_OF_FILE && nargs == 1 && args != NULL)
+        return mock_set_end_of_file_result;
+    if (target == MOCK_GET_LAST_ERROR && nargs == 0)
+        return mock_get_last_error_result;
     if (target == UINT32_C(0x00417820) && nargs == 2 && args != NULL) {
         const uint16_t old_control = g_fpu_cw;
         const uint32_t updated =
@@ -497,8 +536,14 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x0041AAF0) &&
         nargs == 2 && args != NULL)
         return mock_exception_type_compare_result;
-    if (target == UINT32_C(0x00417EA5) &&
-        nargs == 3 && args != NULL) return mock_stream_write_result;
+    if (target == UINT32_C(0x00417EA5) && nargs == 3 && args != NULL) {
+        if (mock_page_transfer_enabled) {
+            const uint32_t i = mock_page_transfer_index++;
+            return i < mock_page_transfer_count
+                ? mock_page_transfer_results[i] : 0U;
+        }
+        return mock_stream_write_result;
+    }
     if (target == UINT32_C(0x00415203)) return 0U;
     if (target == UINT32_C(0x0040CF80) ||
         target == UINT32_C(0x00412010) ||
@@ -3421,6 +3466,7 @@ static void test_crt_callback_table_finalizer(void);
 static void test_crt_decimal_record_formatter(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 static void test_crt_runtime_resource_table_sweep(void);
+static void test_crt_paged_resource_backing_manager(void);
 
 static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_formatter_epilogues(void);
@@ -3889,6 +3935,7 @@ int main(void)
     test_crt_callback_vector_initialization();
     test_crt_bounded_string_and_stream_helpers();
     test_crt_runtime_resource_table_sweep();
+    test_crt_paged_resource_backing_manager();
     test_crt_exception_runtime_helpers();
     test_crt_exception_context_helpers();
     test_crt_runtime_arithmetic_helpers();
@@ -9956,4 +10003,227 @@ static void test_crt_runtime_resource_table_sweep(void)
     g_ecx = saved_ecx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+}
+
+
+/* sub_0041BE33: backing-size query, 4 KiB growth, and file truncation. */
+static void test_crt_paged_resource_backing_manager(void)
+{
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t old_page_count = MEM32(PAGE_COUNT_GLOBAL);
+    const uint32_t old_page_region = MEM32(PAGE_TABLE_GLOBAL);
+    const uint32_t old_record_data = MEM32(PAGE_RECORD_VA);
+    const uint32_t old_record_flags = MEM32(PAGE_RECORD_VA + 4U);
+    const uint32_t old_manager_error = MEM32(PAGE_MANAGER_ERROR);
+    const uint32_t old_manager_request = MEM32(PAGE_MANAGER_REQUEST);
+    const uint32_t old_set_end_slot = MEM32(PAGE_SET_END_OF_FILE_SLOT);
+    const uint32_t old_get_error_slot = MEM32(PAGE_GET_LAST_ERROR_SLOT);
+    const uint32_t transfer_buffer = STACK_VA - 0x1004U;
+
+    write_u32(PAGE_COUNT_GLOBAL, 8U);
+    write_u32(PAGE_TABLE_GLOBAL, PAGE_REGION_VA);
+    write_u32(PAGE_RECORD_VA, PAGE_BACKING_VA);
+    write_u32(PAGE_RECORD_VA + 4U, 1U);
+    write_u32(PAGE_SET_END_OF_FILE_SLOT, MOCK_SET_END_OF_FILE);
+    write_u32(PAGE_GET_LAST_ERROR_SLOT, MOCK_GET_LAST_ERROR);
+
+    /* Out-of-range and unallocated pages are rejected before helper calls. */
+    reset_calls();
+    write_u32(PAGE_COUNT_GLOBAL, 7U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x1000U);
+    sub_0041BE33();
+    check("paged resource manager rejects a page index at the count boundary",
+          g_eax == UINT32_MAX &&
+          MEM32(PAGE_MANAGER_ERROR) == 9U &&
+          call_count == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    write_u32(PAGE_COUNT_GLOBAL, 8U);
+    write_u32(PAGE_RECORD_VA + 4U, 0U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x1000U);
+    sub_0041BE33();
+    check("paged resource manager rejects an allocator record without its live bit",
+          g_eax == UINT32_MAX &&
+          MEM32(PAGE_MANAGER_ERROR) == 9U &&
+          call_count == 0U);
+    write_u32(PAGE_RECORD_VA + 4U, 1U);
+
+    /* The first size helper's failure sentinel exits immediately. */
+    mock_page_mode1_result = UINT32_MAX;
+    mock_page_mode2_result = 0x1000U;
+    mock_page_mode0_result = 0U;
+    mock_page_mode0_call_count = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x1800U);
+    sub_0041BE33();
+    check("paged resource manager propagates an initial size-query failure",
+          g_eax == UINT32_MAX &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00418052) &&
+          calls[0][2] == 7U && calls[0][4] == 1U &&
+          mock_page_mode0_call_count == 0U);
+
+    /* Growth transfers the remaining bytes in bounded 4 KiB chunks. */
+    mock_page_mode1_result = 0x55U;
+    mock_page_mode2_result = 0x1000U;
+    mock_page_mode0_result = 0U;
+    mock_page_mode0_call_count = 0U;
+    mock_page_transfer_results[0] = 0x1000U;
+    mock_page_transfer_results[1] = 0x800U;
+    mock_page_transfer_count = 2U;
+    mock_page_transfer_index = 0U;
+    mock_page_transfer_enabled = 1;
+    write_u32(PAGE_RECORD_VA + 4U, 0x81U);
+    write_u32(PAGE_MANAGER_ERROR, 0U);
+    write_u32(PAGE_MANAGER_REQUEST, 0U);
+    reset_calls();
+    prepare_stack();
+    g_ebx = UINT32_C(0x11223344);
+    g_esi = UINT32_C(0x55667788);
+    g_edi = UINT32_C(0x99AABBCC);
+    g_ebp = UINT32_C(0xDDEEFF00);
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x2800U);
+    sub_0041BE33();
+    check("paged resource manager grows the page using 4 KiB and tail chunks",
+          g_eax == 0U &&
+          call_count == 5U &&
+          calls[0][0] == UINT32_C(0x00418052) &&
+          calls[0][2] == 7U && calls[0][3] == 0U && calls[0][4] == 1U &&
+          calls[1][0] == UINT32_C(0x00418052) &&
+          calls[1][2] == 7U && calls[1][3] == 0U && calls[1][4] == 2U &&
+          calls[2][0] == UINT32_C(0x00417EA5) &&
+          calls[2][2] == 7U && calls[2][3] == transfer_buffer &&
+          calls[2][4] == 0x1000U &&
+          calls[3][0] == UINT32_C(0x00417EA5) &&
+          calls[3][2] == 7U && calls[3][3] == transfer_buffer &&
+          calls[3][4] == 0x800U);
+    check("paged resource manager restores the original page mode after growth",
+          MEM8(PAGE_RECORD_VA + 4U) == 0x81U &&
+          MEM32(PAGE_MANAGER_ERROR) == 0U);
+    check("paged resource manager zeroes its 4 KiB transfer buffer",
+          MEM32(transfer_buffer) == 0U &&
+          MEM32(transfer_buffer + 0xFFCU) == 0U);
+    check("paged resource manager calls the final size helper with the saved value",
+          calls[4][0] == UINT32_C(0x00418052) &&
+          calls[4][2] == 7U && calls[4][3] == 0x55U &&
+          calls[4][4] == 0U &&
+          mock_page_mode0_call_count == 1U &&
+          mock_page_mode0_arguments[0] == 0x55U);
+    check("paged resource manager restores callee-saved registers and stack",
+          g_ebx == UINT32_C(0x11223344) &&
+          g_esi == UINT32_C(0x55667788) &&
+          g_edi == UINT32_C(0x99AABBCC) &&
+          g_ebp == UINT32_C(0xDDEEFF00) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A failed transfer sets the resource status only for request code 5. */
+    mock_page_mode0_call_count = 0U;
+    mock_page_transfer_results[0] = UINT32_MAX;
+    mock_page_transfer_count = 1U;
+    mock_page_transfer_index = 0U;
+    write_u32(PAGE_RECORD_VA + 4U, 1U);
+    write_u32(PAGE_MANAGER_ERROR, 0U);
+    write_u32(PAGE_MANAGER_REQUEST, 5U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x1800U);
+    sub_0041BE33();
+    check("paged resource manager reports transfer failure and error 13",
+          g_eax == UINT32_MAX &&
+          MEM32(PAGE_MANAGER_ERROR) == 0x0DU &&
+          mock_page_mode0_call_count == 1U &&
+          calls[2][0] == UINT32_C(0x00417EA5));
+    check("paged resource manager restores page mode and saved size after transfer failure",
+          MEM8(PAGE_RECORD_VA + 4U) == 1U &&
+          calls[3][0] == UINT32_C(0x00418052) &&
+          calls[3][3] == 0x55U);
+    write_u32(PAGE_MANAGER_REQUEST, 0U);
+
+    /* Equal sizes skip both transfer directions but still restore metadata. */
+    mock_page_mode0_call_count = 0U;
+    mock_page_transfer_enabled = 0;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x1000U);
+    sub_0041BE33();
+    check("paged resource manager leaves equal-sized pages untouched",
+          g_eax == 0U &&
+          call_count == 3U &&
+          calls[2][0] == UINT32_C(0x00418052) &&
+          calls[2][3] == 0x55U);
+
+    /* Shrinking resizes the file through the IAT and checks GetLastError. */
+    mock_page_mode1_result = 0x55U;
+    mock_page_mode2_result = 0x1800U;
+    mock_page_mode0_result = 0U;
+    mock_page_mode0_call_count = 0U;
+    mock_set_end_of_file_result = 1U;
+    mock_get_last_error_result = 0x1234U;
+    write_u32(PAGE_RECORD_VA + 4U, 1U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x800U);
+    sub_0041BE33();
+    check("paged resource manager truncates the backing file on shrink",
+          g_eax == 0U &&
+          call_count == 5U &&
+          calls[0][0] == UINT32_C(0x00418052) &&
+          calls[1][0] == UINT32_C(0x00418052) &&
+          calls[2][0] == UINT32_C(0x00418052) &&
+          calls[2][3] == 0x800U &&
+          calls[3][0] == MOCK_SET_END_OF_FILE &&
+          calls[3][1] == 1U &&
+          calls[3][2] == PAGE_BACKING_VA &&
+          calls[4][0] == UINT32_C(0x00418052) &&
+          calls[4][3] == 0x55U);
+
+    mock_page_mode0_call_count = 0U;
+    mock_set_end_of_file_result = 0U;
+    mock_get_last_error_result = 0xDEAD1234U;
+    write_u32(PAGE_MANAGER_ERROR, 0U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 0x800U);
+    sub_0041BE33();
+    check("paged resource manager records the file-resize error and last-error code",
+          g_eax == UINT32_MAX &&
+          MEM32(PAGE_MANAGER_ERROR) == 0x0DU &&
+          MEM32(PAGE_MANAGER_REQUEST) == 0xDEAD1234U &&
+          calls[3][0] == MOCK_SET_END_OF_FILE &&
+          calls[4][0] == MOCK_GET_LAST_ERROR &&
+          calls[5][0] == UINT32_C(0x00418052));
+
+    mock_page_transfer_enabled = 0;
+    mock_page_transfer_count = 0U;
+    mock_page_transfer_index = 0U;
+    mock_page_mode0_call_count = 0U;
+    write_u32(PAGE_COUNT_GLOBAL, old_page_count);
+    write_u32(PAGE_TABLE_GLOBAL, old_page_region);
+    write_u32(PAGE_RECORD_VA, old_record_data);
+    write_u32(PAGE_RECORD_VA + 4U, old_record_flags);
+    write_u32(PAGE_MANAGER_ERROR, old_manager_error);
+    write_u32(PAGE_MANAGER_REQUEST, old_manager_request);
+    write_u32(PAGE_SET_END_OF_FILE_SLOT, old_set_end_slot);
+    write_u32(PAGE_GET_LAST_ERROR_SLOT, old_get_error_slot);
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_ecx = saved_ecx;
 }
