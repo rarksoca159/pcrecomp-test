@@ -224,6 +224,7 @@ double g_st[8];
 int g_fp_top;
 uint16_t g_fpu_cw;
 static uint8_t guest_memory[GUEST_BYTES];
+static uint8_t *guest_ptr(uint32_t address);
 
 void sub_00414B6E(void);
 void sub_00414B91(void);
