@@ -48,6 +48,10 @@
 #define SPINWIN_LOCALE_CLASS_FLAGS UINT32_C(0x00918B21)
 #define SPINWIN_LOCALE_CODEPAGE_GLOBAL UINT32_C(0x00918A0C)
 #define SPINWIN_LOCALE_LCID_GLOBAL UINT32_C(0x00918C24)
+#define SPINWIN_GET_STRING_TYPE_A_IAT UINT32_C(0x0041D070)
+#define SPINWIN_GET_STRING_TYPE_W_IAT UINT32_C(0x0041D0B4)
+#define SPINWIN_LOCALE_CHARACTER_TYPE_STATE UINT32_C(0x009189CC)
+#define SPINWIN_LOCALE_CHARACTER_TYPE_LCID UINT32_C(0x009189DC)
 
 static int stack_range(uint32_t address, uint32_t size)
 {
@@ -9214,6 +9218,178 @@ static uint32_t spinwin_locale_stack_alloc(uint32_t *stack_top,
     *stack_top = address;
     g_esp = address;
     return address;
+}
+
+/*
+ * sub_0041B13E: locale character-type query wrapper.
+ *
+ * Cache GetStringTypeW availability separately from the ANSI fallback.
+ * ANSI calls retain the supplied LCID (or the CRT's cached default); wide
+ * calls first size and then fill a stack-backed UTF-16 buffer with
+ * MultiByteToWideChar before dispatching GetStringTypeW.
+ */
+void sub_0041B13E(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t frame_ebp = 0U, temp_stack_top = 0U;
+    uint32_t type = 0U, source = 0U, source_count = 0U, output = 0U;
+    uint32_t codepage = 0U, locale = 0U, wide_mode = 0U;
+    uint32_t state = 0U, result = 0U, wide_source_count = 0U;
+    uint32_t wide_source = 0U, mb_flags = 1U;
+    uint32_t probe_storage = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0, failed = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B13E));
+    mach_enter();
+
+    /*
+     * Native frame: EBP-34h is the saved-register/SEH floor, and EBP-1Ch
+     * is the scratch WORD used while probing the two Win32 entry points.
+     */
+    if (entry_esp >= 0x38U &&
+        stack_range(entry_esp, 0x20U) &&
+        stack_range(entry_esp - 0x38U, 0x38U)) {
+        frame_ebp = entry_esp - 4U;
+        temp_stack_top = frame_ebp - 0x34U;
+        probe_storage = frame_ebp - 0x1CU;
+        type = MEM32(entry_esp + 4U);
+        source = MEM32(entry_esp + 8U);
+        source_count = MEM32(entry_esp + 0x0CU);
+        output = MEM32(entry_esp + 0x10U);
+        codepage = MEM32(entry_esp + 0x14U);
+        locale = MEM32(entry_esp + 0x18U);
+        wide_mode = MEM32(entry_esp + 0x1CU);
+        MEM16(probe_storage) = 0U;
+        g_ebp = frame_ebp;
+        g_ebx = 0U;
+        g_esi = 1U;
+        g_edi = 0U;
+        g_esp = temp_stack_top;
+        valid = 1;
+    }
+
+    if (valid) {
+        state = stack_range(SPINWIN_LOCALE_CHARACTER_TYPE_STATE, 4U)
+            ? MEM32(SPINWIN_LOCALE_CHARACTER_TYPE_STATE) : 0U;
+
+        if (state == 0U) {
+            const uint32_t wide_probe[4] = {
+                1U, UINT32_C(0x0041D98C), 1U, probe_storage
+            };
+            result = spinwin_call_import_slot(
+                SPINWIN_GET_STRING_TYPE_W_IAT, 4, wide_probe);
+            RECOMP_FLAGS_IN();
+            if (result != 0U) {
+                state = 1U;
+            } else {
+                const uint32_t ansi_probe[5] = {
+                    0U, 1U, UINT32_C(0x0041D988), 1U, probe_storage
+                };
+                result = spinwin_call_import_slot(
+                    SPINWIN_GET_STRING_TYPE_A_IAT, 5, ansi_probe);
+                RECOMP_FLAGS_IN();
+                if (result != 0U)
+                    state = 2U;
+                else
+                    failed = 1;
+            }
+            if (state != 0U &&
+                stack_range(SPINWIN_LOCALE_CHARACTER_TYPE_STATE, 4U))
+                MEM32(SPINWIN_LOCALE_CHARACTER_TYPE_STATE) = state;
+        }
+
+        if (!failed && state == 2U) {
+            if (locale == 0U &&
+                stack_range(SPINWIN_LOCALE_CHARACTER_TYPE_LCID, 4U))
+                locale = MEM32(SPINWIN_LOCALE_CHARACTER_TYPE_LCID);
+            const uint32_t ansi_args[5] = {
+                locale, type, source, source_count, output
+            };
+            result = spinwin_call_import_slot(
+                SPINWIN_GET_STRING_TYPE_A_IAT, 5, ansi_args);
+            RECOMP_FLAGS_IN();
+        } else if (!failed && state == 1U) {
+            if (codepage == 0U &&
+                stack_range(SPINWIN_LOCALE_CODEPAGE, 4U))
+                codepage = MEM32(SPINWIN_LOCALE_CODEPAGE);
+            mb_flags = wide_mode != 0U ? 9U : 1U;
+
+            {
+                const uint32_t query_args[6] = {
+                    codepage, mb_flags, source, source_count, 0U, 0U
+                };
+                wide_source_count = spinwin_call_import_slot(
+                    SPINWIN_MULTI_BYTE_TO_WIDE_IAT, 6, query_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (wide_source_count == 0U) {
+                failed = 1;
+            } else {
+                const uint64_t bytes =
+                    ((uint64_t)wide_source_count * 2U + 3U) & ~UINT64_C(3);
+                if (bytes == 0U || bytes > UINT32_MAX) {
+                    failed = 1;
+                } else {
+                    wide_source = spinwin_locale_stack_alloc(
+                        &temp_stack_top, (uint32_t)bytes);
+                    if (wide_source == 0U)
+                        failed = 1;
+                    else
+                        memset(hle_ptr(wide_source), 0, (size_t)bytes);
+                }
+            }
+
+            if (!failed) {
+                const uint32_t convert_args[6] = {
+                    codepage, 1U, source, source_count,
+                    wide_source, wide_source_count
+                };
+                result = spinwin_call_import_slot(
+                    SPINWIN_MULTI_BYTE_TO_WIDE_IAT, 6, convert_args);
+                RECOMP_FLAGS_IN();
+                if (result == 0U)
+                    failed = 1;
+            }
+
+            if (!failed) {
+                const uint32_t wide_args[4] = {
+                    type, wide_source, result, output
+                };
+                result = spinwin_call_import_slot(
+                    SPINWIN_GET_STRING_TYPE_W_IAT, 4, wide_args);
+                RECOMP_FLAGS_IN();
+            }
+        } else if (!failed) {
+            failed = 1;
+        }
+    } else {
+        failed = 1;
+    }
+
+    if (failed) {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    if (stack_range(g_fs_base, 4U))
+        g_ecx = MEM32(g_fs_base);
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
 }
 
 /*
