@@ -92,6 +92,7 @@ void sub_0041ADE6(void);
 void sub_0041B040(void);
 void sub_0041B44B(void);
 void sub_0041B5B0(void);
+void sub_0041B677(void);
 void sub_0041AF94(void);
 void sub_0041B237(void);
 void sub_0041B397(void);
@@ -2899,6 +2900,7 @@ static void test_crt_exponent_scale_helper(void);
 static void test_crt_wide_converter_epilogues(void);
 static void test_crt_wide_numeric_record_multiply(void);
 static void test_crt_numeric_word_helpers(void);
+static void test_crt_locale_numeric_parser(void);
 static void test_crt_locale_ctype_lookup(void);
 static void test_crt_callback_vector(void);
 static void test_crt_callback_vector_initialization(void);
@@ -3864,6 +3866,7 @@ int main(void)
     test_crt_wide_converter_epilogues();
     test_crt_wide_numeric_record_multiply();
     test_crt_numeric_word_helpers();
+    test_crt_locale_numeric_parser();
     test_crt_locale_ctype_lookup();
     test_crt_decimal_extended_conversion_and_success_leaf();
     test_crt_stack_page_probe();
@@ -7615,6 +7618,263 @@ static void test_crt_locale_ctype_lookup(void)
     write_u32(table_pointer_address, saved_table_pointer);
     mock_locale_convert_result = saved_mock_result;
     mock_locale_convert_output = saved_mock_output;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_locale_numeric_parser(void)
+{
+    const uint32_t ctype_mode_address = UINT32_C(0x00424FB0);
+    const uint32_t decimal_separator_address = UINT32_C(0x00424FB4);
+    const uint32_t ctype_pointer_address = UINT32_C(0x00424FBC);
+    const uint32_t ctype_table = UINT32_C(0x00928000);
+    const uint32_t input = UINT32_C(0x00928200);
+    const uint32_t output = UINT32_C(0x00928300);
+    const uint32_t end_slot = UINT32_C(0x00928320);
+    const uint32_t saved_mode = MEM32(ctype_mode_address);
+    const uint32_t saved_separator = MEM32(decimal_separator_address);
+    const uint32_t saved_table_pointer = MEM32(ctype_pointer_address);
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    const uint32_t saved_eax = g_eax, saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_ctype[0x200];
+    uint8_t saved_input[0x100];
+    uint8_t saved_output[12];
+
+    memcpy(saved_ctype, guest_ptr(ctype_table), sizeof saved_ctype);
+    memcpy(saved_input, guest_ptr(input), sizeof saved_input);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+
+    memset(guest_ptr(ctype_table), 0, sizeof saved_ctype);
+    for (uint32_t digit = (uint32_t)'0'; digit <= (uint32_t)'9'; ++digit)
+        guest_ptr(ctype_table)[digit * 2U] = UINT8_C(0x04);
+    write_u32(ctype_mode_address, 1U);
+    write_u32(decimal_separator_address, (uint32_t)'.');
+    write_u32(ctype_pointer_address, ctype_table);
+
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+
+    /* Integer parse: B5B0 converts the collected digits and C33F takes its
+     * exact zero-scale no-op path. */
+    memcpy(guest_ptr(input), "123", 4U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    write_u32(end_slot, UINT32_C(0xDEADBEEF));
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser converts decimal 123 through the 96-bit significand helper",
+          g_eax == 1U &&
+          MEM16(output + 8U) == UINT16_C(0xF600) &&
+          MEM16(output + 10U) == UINT16_C(0x4005) &&
+          MEM32(end_slot) == input + 3U);
+    check("CRT parser preserves cdecl frame and callee-saved registers",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U &&
+          g_ecx == output && call_count == 0U);
+
+    /* Sign is carried in the high WORD of the extended result record. */
+    memcpy(guest_ptr(input), "-123", 5U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser preserves a negative significand sign in the exponent word",
+          g_eax == 1U &&
+          MEM16(output + 8U) == UINT16_C(0xF600) &&
+          MEM16(output + 10U) == UINT16_C(0xC005) &&
+          MEM32(end_slot) == input + 4U);
+
+    /* Trailing fractional zeroes are removed and folded back into the scale. */
+    memcpy(guest_ptr(input), "123.0", 6U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser trims trailing fractional zeroes without changing 123",
+          g_eax == 1U &&
+          MEM16(output + 8U) == UINT16_C(0xF600) &&
+          MEM16(output + 10U) == UINT16_C(0x4005) &&
+          MEM32(end_slot) == input + 5U &&
+          call_count == 0U);
+
+    /* A fractional scale of -1 selects the reciprocal power-of-ten table. */
+    memcpy(guest_ptr(input), ".5", 3U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser routes fractional scale through the reciprocal table",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041C11F) &&
+          calls[0][1] == 2U &&
+          calls[0][3] == UINT32_C(0x00425850) &&
+          MEM32(end_slot) == input + 2U);
+
+    /* E/e and D/d exponent notation share the decimal power converter. */
+    memcpy(guest_ptr(input), "1e3", 4U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser applies a positive E exponent through the power table",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041C11F) &&
+          calls[0][3] == UINT32_C(0x00425708) &&
+          MEM32(end_slot) == input + 3U);
+
+    memcpy(guest_ptr(input), "1D-3", 5U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser accepts D notation and a negative exponent",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041C11F) &&
+          calls[0][3] == UINT32_C(0x00425874) &&
+          MEM32(end_slot) == input + 4U);
+
+    /* Exponents outside the native 0x1450 bound map to infinity or zero. */
+    memcpy(guest_ptr(input), "1e9999", 7U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser emits the positive infinity record for excessive positive exponent",
+          g_eax == 2U &&
+          MEM16(output + 8U) == UINT16_C(0x8000) &&
+          MEM16(output + 10U) == UINT16_C(0x7FFF) &&
+          MEM32(end_slot) == input + 6U &&
+          call_count == 0U);
+
+    memcpy(guest_ptr(input), "1e-9999", 8U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser emits the zero record for excessive negative exponent",
+          g_eax == 1U &&
+          MEM32(output) == 0U &&
+          MEM32(output + 4U) == 0U &&
+          MEM32(output + 8U) == 0U &&
+          MEM32(end_slot) == input + 7U &&
+          call_count == 0U);
+
+    memcpy(guest_ptr(input), "abc", 4U);
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser reports status four and restores the original end pointer on no conversion",
+          g_eax == 4U &&
+          MEM32(end_slot) == input &&
+          MEM32(output) == 0U &&
+          MEM32(output + 4U) == 0U &&
+          MEM32(output + 8U) == 0U);
+
+    /* The decimal separator is read from the active locale state. */
+    write_u32(decimal_separator_address, (uint32_t)',');
+    memcpy(guest_ptr(input), "12,3", 5U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, end_slot);
+    write_u32(STACK_VA + 12U, input);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, 0U);
+    sub_0041B677();
+    check("CRT parser honors the configured locale decimal separator",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041C11F) &&
+          MEM32(end_slot) == input + 4U);
+
+    memcpy(guest_ptr(ctype_table), saved_ctype, sizeof saved_ctype);
+    memcpy(guest_ptr(input), saved_input, sizeof saved_input);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    write_u32(ctype_mode_address, saved_mode);
+    write_u32(decimal_separator_address, saved_separator);
+    write_u32(ctype_pointer_address, saved_table_pointer);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
