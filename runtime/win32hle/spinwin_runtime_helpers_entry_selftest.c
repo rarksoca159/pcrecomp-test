@@ -96,6 +96,12 @@ void sub_0041A648(void);
 void sub_0041A6FF(void);
 void sub_0041A756(void);
 void sub_0041A7B2(void);
+void sub_0041AA2F(void);
+void sub_0041ABD0(void);
+void sub_0041AD69(void);
+void sub_0041ADB3(void);
+void sub_0041ADE6(void);
+void sub_0041AE0F(void);
 void sub_0041AAF0(void);
 void sub_0041AB9F(void);
 void sub_0041ADB3(void);
@@ -251,6 +257,14 @@ void sub_004165F7(void);
 #define PAGE_GET_LAST_ERROR_SLOT UINT32_C(0x0041D0A8)
 #define MOCK_SET_END_OF_FILE UINT32_C(0x0060ABD4)
 #define MOCK_GET_LAST_ERROR UINT32_C(0x0060ABD5)
+
+#define GET_OEMCP_IAT UINT32_C(0x0041D034)
+#define GET_ACP_IAT UINT32_C(0x0041D038)
+#define MOCK_GET_OEMCP UINT32_C(0x0060ACD1)
+#define MOCK_GET_ACP UINT32_C(0x0060ACD2)
+#define MOCK_CPP_FILTER UINT32_C(0x0060ACD3)
+#define EXCEPTION_POINTERS_VA UINT32_C(0x00925000)
+#define EXCEPTION_RECORD_VA UINT32_C(0x00925100)
 
 #define SOPEN_CREATE_FILE_SLOT UINT32_C(0x0041D050)
 #define SOPEN_GET_FILE_TYPE_SLOT UINT32_C(0x0041D05C)
@@ -453,6 +467,11 @@ static uint32_t mock_page_activate_result = 1U;
 static uint32_t mock_page_fallback_result;
 static uint32_t mock_set_unhandled_filter_result = UINT32_C(0x13579BDF);
 static uint32_t mock_bad_pointer_result;
+
+static uint32_t mock_get_oemcp_result = 437U;
+static uint32_t mock_get_acp_result = 1252U;
+static uint32_t mock_cpp_filter_result = UINT32_C(0x12345678);
+static uint32_t mock_cpp_unwind_result = UINT32_C(0x13572468);
 static uint32_t mock_character_class_result = 1U;
 static uint32_t mock_locale_convert_result = UINT32_C(0xA5A5A5A5);
 static uint16_t mock_locale_convert_output = UINT16_C(0xA5A5);
@@ -526,6 +545,34 @@ int hle_vm_accessible(uint32_t address, uint32_t size)
                (uint64_t)GUEST_BASE + GUEST_BYTES;
 }
 
+
+static uint32_t test_invoke_guest0(void (*entry)(void))
+{
+    const uint32_t saved_esp = g_esp;
+    if (saved_esp < 4U || !hle_vm_accessible(saved_esp - 4U, 4U))
+        return 0U;
+    g_esp = saved_esp - 4U;
+    MEM32(g_esp) = UINT32_C(0xDEADBEEF);
+    entry();
+    const uint32_t result = g_eax;
+    g_esp = saved_esp;
+    return result;
+}
+
+static uint32_t test_invoke_guest1(void (*entry)(void), uint32_t argument)
+{
+    const uint32_t saved_esp = g_esp;
+    if (saved_esp < 8U || !hle_vm_accessible(saved_esp - 8U, 8U))
+        return 0U;
+    g_esp = saved_esp - 8U;
+    MEM32(g_esp) = UINT32_C(0xDEADBEEF);
+    MEM32(g_esp + 4U) = argument;
+    entry();
+    const uint32_t result = g_eax;
+    g_esp = saved_esp;
+    return result;
+}
+
 uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 {
     if (call_count < 256U) {
@@ -542,6 +589,25 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+
+
+    if (target == MOCK_GET_OEMCP && nargs == 0)
+        return mock_get_oemcp_result;
+    if (target == MOCK_GET_ACP && nargs == 0)
+        return mock_get_acp_result;
+    if (target == MOCK_CPP_FILTER && nargs == 1 && args != NULL)
+        return mock_cpp_filter_result;
+    if (target == UINT32_C(0x00416F4C) && nargs == 0)
+        return mock_cpp_unwind_result;
+
+    if (target == UINT32_C(0x0041AD69) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041AD69, args[0]);
+    if (target == UINT32_C(0x0041ADB3) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041ADB3, args[0]);
+    if (target == UINT32_C(0x0041ADE6) && nargs == 0)
+        return test_invoke_guest0(sub_0041ADE6);
+    if (target == UINT32_C(0x0041AE0F) && nargs == 0)
+        return test_invoke_guest0(sub_0041AE0F);
 
     if (target == UINT32_C(0x00419DD0) &&
         nargs == 3 && args != NULL)
@@ -5268,6 +5334,8 @@ static void test_crt_exception_filter_cleanup_continuations(void);
 static void test_crt_extended_numeric_locale_and_division_entries(void);
 static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_sopen_entries(void);
+static void test_crt_locale_codepage_selection_entries(void);
+static void test_crt_cpp_exception_filter_hle(void);
 
 int main(void)
 {
@@ -5335,6 +5403,8 @@ int main(void)
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_allocator_region_and_page_management_entries();
     test_crt_sopen_entries();
+    test_crt_locale_codepage_selection_entries();
+    test_crt_cpp_exception_filter_hle();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_locale_ctype_lookup();
     test_crt_decimal_extended_conversion_and_success_leaf();
@@ -13086,6 +13156,254 @@ static void test_crt_locale_case_map_initializer(void)
 
 
 
+
+
+static void test_crt_locale_codepage_selection_entries(void)
+{
+    const uint32_t old_oem_iat = MEM32(GET_OEMCP_IAT);
+    const uint32_t old_acp_iat = MEM32(GET_ACP_IAT);
+    const uint32_t old_cp_iat = MEM32(LOCALE_GET_CP_INFO_IAT);
+    const uint32_t old_special = MEM32(UINT32_C(0x009189BC));
+    const uint32_t old_default_cp = MEM32(UINT32_C(0x009189EC));
+    const uint32_t old_cp = MEM32(LOCALE_CODEPAGE_GLOBAL);
+    const uint32_t old_lcid = MEM32(LOCALE_LCID_GLOBAL);
+    const uint32_t old_state = MEM32(UINT32_C(0x00918A1C));
+    uint8_t old_class_flags[0x101], old_case_map[256], old_meta[12];
+    const uint32_t old_oem_result = mock_get_oemcp_result;
+    const uint32_t old_acp_result = mock_get_acp_result;
+    const uint32_t old_cp_result = mock_get_cp_info_result;
+    const uint32_t old_max_char_size = mock_cp_info_max_char_size;
+    uint8_t old_lead_ranges[12];
+    uint16_t old_ctype[256];
+    uint8_t old_lower[256], old_upper[256];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+
+    memcpy(old_class_flags, guest_ptr(UINT32_C(0x00918B20)), sizeof old_class_flags);
+    memcpy(old_case_map, guest_ptr(LOCALE_CASE_MAP_TABLE), sizeof old_case_map);
+    memcpy(old_meta, guest_ptr(UINT32_C(0x00918A10)), sizeof old_meta);
+    memcpy(old_lead_ranges, mock_cp_info_lead_ranges, sizeof old_lead_ranges);
+    memcpy(old_ctype, mock_locale_ctype_table, sizeof old_ctype);
+    memcpy(old_lower, mock_locale_lower_table, sizeof old_lower);
+    memcpy(old_upper, mock_locale_upper_table, sizeof old_upper);
+
+    MEM32(GET_OEMCP_IAT) = MOCK_GET_OEMCP;
+    MEM32(GET_ACP_IAT) = MOCK_GET_ACP;
+    MEM32(LOCALE_GET_CP_INFO_IAT) = MOCK_LOCALE_GET_CP_INFO;
+    mock_get_oemcp_result = 437U;
+    mock_get_acp_result = 1252U;
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_MAX - 1U);
+    sub_0041AD69();
+    check("CRT AD69 resolves the OEM selector through GetOEMCP",
+          g_eax == 437U && MEM32(UINT32_C(0x009189BC)) == 1U &&
+          calls[0][0] == MOCK_GET_OEMCP && calls[0][1] == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_MAX - 2U);
+    sub_0041AD69();
+    check("CRT AD69 resolves the ANSI selector through GetACP",
+          g_eax == 1252U && MEM32(UINT32_C(0x009189BC)) == 1U &&
+          calls[0][0] == MOCK_GET_ACP && calls[0][1] == 0U);
+
+    reset_calls();
+    prepare_stack();
+    MEM32(UINT32_C(0x009189EC)) = 850U;
+    write_u32(STACK_VA + 4U, UINT32_MAX - 3U);
+    sub_0041AD69();
+    check("CRT AD69 resolves the default selector from the CRT codepage global",
+          g_eax == 850U && MEM32(UINT32_C(0x009189BC)) == 1U &&
+          call_count == 0U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 932U);
+    sub_0041AD69();
+    check("CRT AD69 passes explicit codepages through and clears selector state",
+          g_eax == 932U && MEM32(UINT32_C(0x009189BC)) == 0U &&
+          call_count == 0U);
+
+    /* An unchanged ACP skips codepage initialization and preserves registers. */
+    reset_calls();
+    prepare_stack();
+    MEM32(LOCALE_CODEPAGE_GLOBAL) = 1252U;
+    write_u32(STACK_VA + 4U, UINT32_MAX - 2U);
+    g_ebx = UINT32_C(0x11223344);
+    g_esi = UINT32_C(0x55667788);
+    g_edi = UINT32_C(0x99AABBCC);
+    g_ebp = UINT32_C(0xDDEEFF00);
+    sub_0041ABD0();
+    check("CRT ABD0 skips rebuilding when the selected ACP is unchanged",
+          g_eax == 0U && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041AD69) &&
+          calls[1][0] == MOCK_GET_ACP &&
+          g_ebx == UINT32_C(0x11223344) &&
+          g_esi == UINT32_C(0x55667788) &&
+          g_edi == UINT32_C(0x99AABBCC) &&
+          g_ebp == UINT32_C(0xDDEEFF00) &&
+          g_esp == STACK_VA + 4U);
+
+    /* An ACP-derived codepage which GetCPInfo cannot describe returns -1. */
+    reset_calls();
+    prepare_stack();
+    MEM32(LOCALE_CODEPAGE_GLOBAL) = 0U;
+    mock_get_acp_result = 999U;
+    mock_get_cp_info_result = 0U;
+    write_u32(STACK_VA + 4U, UINT32_MAX - 2U);
+    sub_0041ABD0();
+    check("CRT ABD0 preserves the native failure result for unavailable ACP",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x009189BC)) == 1U &&
+          calls[0][0] == UINT32_C(0x0041AD69) &&
+          calls[1][0] == MOCK_GET_ACP &&
+          calls[2][0] == MOCK_LOCALE_GET_CP_INFO &&
+          MEM32(LOCALE_CODEPAGE_GLOBAL) == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    /* An explicit unlisted codepage builds lead-byte classification from CPINFO. */
+    reset_calls();
+    prepare_stack();
+    MEM32(LOCALE_CODEPAGE_GLOBAL) = 0U;
+    mock_get_cp_info_result = 1U;
+    mock_cp_info_max_char_size = 2U;
+    memset(mock_cp_info_lead_ranges, 0, sizeof mock_cp_info_lead_ranges);
+    mock_cp_info_lead_ranges[0] = 0x81U;
+    mock_cp_info_lead_ranges[1] = 0x9FU;
+    mock_cp_info_lead_ranges[2] = 0xE0U;
+    mock_cp_info_lead_ranges[3] = 0xFCU;
+    memset(mock_locale_ctype_table, 0, sizeof mock_locale_ctype_table);
+    for (uint32_t i = 0U; i < 256U; ++i) {
+        mock_locale_lower_table[i] = (uint8_t)i;
+        mock_locale_upper_table[i] = (uint8_t)i;
+    }
+    write_u32(STACK_VA + 4U, 1252U);
+    sub_0041ABD0();
+    check("CRT ABD0 applies CPINFO lead-byte ranges to the locale flag table",
+          g_eax == 0U &&
+          MEM32(LOCALE_CODEPAGE_GLOBAL) == 1252U &&
+          (MEM8(LOCALE_CLASS_FLAGS_TABLE + 0x81U) & 0x0CU) == 0x0CU &&
+          (MEM8(LOCALE_CLASS_FLAGS_TABLE + 0x9FU) & 0x0CU) == 0x0CU &&
+          (MEM8(LOCALE_CLASS_FLAGS_TABLE + 0xE0U) & 0x0CU) == 0x0CU &&
+          (MEM8(LOCALE_CLASS_FLAGS_TABLE + 0xFCU) & 0x0CU) == 0x0CU &&
+          (MEM8(LOCALE_CLASS_FLAGS_TABLE + 0x80U) & 0x04U) == 0U);
+    check("CRT ABD0 maps the codepage and invokes the existing case-map builder",
+          calls[0][0] == UINT32_C(0x0041AD69) &&
+          calls[1][0] == MOCK_LOCALE_GET_CP_INFO &&
+          calls[2][0] == UINT32_C(0x0041ADB3) &&
+          calls[3][0] == UINT32_C(0x0041AE0F) &&
+          MEM32(LOCALE_LCID_GLOBAL) == 0U &&
+          MEM32(UINT32_C(0x00918A1C)) == 1U);
+
+    /* Unlisted explicit codepages are allowed to fall back through the reset path. */
+    reset_calls();
+    prepare_stack();
+    MEM32(LOCALE_CODEPAGE_GLOBAL) = 0U;
+    mock_get_cp_info_result = 0U;
+    write_u32(STACK_VA + 4U, 777U);
+    sub_0041ABD0();
+    check("CRT ABD0 resets locale state after GetCPInfo failure for an explicit codepage",
+          g_eax == 0U &&
+          calls[0][0] == UINT32_C(0x0041AD69) &&
+          calls[1][0] == MOCK_LOCALE_GET_CP_INFO &&
+          calls[2][0] == UINT32_C(0x0041ADE6) &&
+          calls[3][0] == UINT32_C(0x0041AE0F) &&
+          g_esp == STACK_VA + 4U);
+
+    MEM32(GET_OEMCP_IAT) = old_oem_iat;
+    MEM32(GET_ACP_IAT) = old_acp_iat;
+    MEM32(LOCALE_GET_CP_INFO_IAT) = old_cp_iat;
+    MEM32(UINT32_C(0x009189BC)) = old_special;
+    MEM32(UINT32_C(0x009189EC)) = old_default_cp;
+    MEM32(LOCALE_CODEPAGE_GLOBAL) = old_cp;
+    MEM32(LOCALE_LCID_GLOBAL) = old_lcid;
+    MEM32(UINT32_C(0x00918A1C)) = old_state;
+    memcpy(guest_ptr(UINT32_C(0x00918B20)), old_class_flags, sizeof old_class_flags);
+    memcpy(guest_ptr(LOCALE_CASE_MAP_TABLE), old_case_map, sizeof old_case_map);
+    memcpy(guest_ptr(UINT32_C(0x00918A10)), old_meta, sizeof old_meta);
+    memcpy(mock_cp_info_lead_ranges, old_lead_ranges, sizeof old_lead_ranges);
+    memcpy(mock_locale_ctype_table, old_ctype, sizeof old_ctype);
+    memcpy(mock_locale_lower_table, old_lower, sizeof old_lower);
+    memcpy(mock_locale_upper_table, old_upper, sizeof old_upper);
+    mock_get_oemcp_result = old_oem_result;
+    mock_get_acp_result = old_acp_result;
+    mock_get_cp_info_result = old_cp_result;
+    mock_cp_info_max_char_size = old_max_char_size;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    reset_calls();
+}
+
+static void test_crt_cpp_exception_filter_hle(void)
+{
+    const uint32_t old_iat = MEM32(UINT32_C(0x0041D040));
+    const uint32_t old_filter = MEM32(UINT32_C(0x009189B8));
+    const uint32_t old_unwind = mock_cpp_unwind_result;
+    const uint32_t old_callback = mock_cpp_filter_result;
+    const uint32_t old_bad_pointer = mock_bad_pointer_result;
+    const uint32_t saved_esi = g_esi, saved_esp = g_esp, saved_eax = g_eax;
+
+    MEM32(UINT32_C(0x0041D040)) = MOCK_IS_BAD_CODE_PTR;
+    MEM32(UINT32_C(0x009189B8)) = MOCK_CPP_FILTER;
+    write_u32(EXCEPTION_POINTERS_VA, EXCEPTION_RECORD_VA);
+    write_u32(EXCEPTION_RECORD_VA, UINT32_C(0xE06D7363));
+    write_u32(EXCEPTION_RECORD_VA + 0x10U, 3U);
+    write_u32(EXCEPTION_RECORD_VA + 0x14U, UINT32_C(0x19930520));
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, EXCEPTION_POINTERS_VA);
+    g_esi = UINT32_C(0xAABBCCDD);
+    sub_0041AA2F();
+    check("CRT AA2F recognizes the MSVC C++ exception signature",
+          g_eax == old_unwind &&
+          call_count == 1U && calls[0][0] == UINT32_C(0x00416F4C) &&
+          g_esi == UINT32_C(0xAABBCCDD) && g_esp == STACK_VA + 8U);
+
+    write_u32(EXCEPTION_RECORD_VA, UINT32_C(0xC0000005));
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, EXCEPTION_POINTERS_VA);
+    mock_bad_pointer_result = 0U;
+    sub_0041AA2F();
+    check("CRT AA2F validates and invokes a registered user exception filter",
+          g_eax == old_callback && call_count == 2U &&
+          calls[0][0] == MOCK_IS_BAD_CODE_PTR &&
+          calls[1][0] == MOCK_CPP_FILTER &&
+          calls[1][1] == 1U && calls[1][2] == EXCEPTION_POINTERS_VA);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, EXCEPTION_POINTERS_VA);
+    mock_bad_pointer_result = 1U;
+    sub_0041AA2F();
+    check("CRT AA2F skips an invalid user-filter pointer",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_IS_BAD_CODE_PTR);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, EXCEPTION_POINTERS_VA);
+    MEM32(UINT32_C(0x009189B8)) = 0U;
+    sub_0041AA2F();
+    check("CRT AA2F returns zero when no user filter is registered",
+          g_eax == 0U && call_count == 0U);
+
+    MEM32(UINT32_C(0x0041D040)) = old_iat;
+    MEM32(UINT32_C(0x009189B8)) = old_filter;
+    mock_cpp_unwind_result = old_unwind;
+    mock_cpp_filter_result = old_callback;
+    mock_bad_pointer_result = old_bad_pointer;
+    g_esi = saved_esi; g_esp = saved_esp; g_eax = saved_eax;
+    reset_calls();
+}
 
 static void test_crt_sopen_entries(void)
 {
