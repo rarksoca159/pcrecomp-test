@@ -10844,7 +10844,17 @@ void sub_0041BB48(void)
             memcpy(hle_ptr(frame_ebp + 8U), hle_ptr(local), 12U);
 
             while (MEM32(frame_ebp + 0x14U) != 0U) {
+                const int debug_first_digit =
+                    MEM32(frame_ebp + 0x14U) == digit_count;
                 const uint32_t shift_args[1] = {local};
+                if (debug_first_digit && stack_range(output + 32U, 48U)) {
+                    MEM32(output + 32U) = MEM32(local);
+                    MEM32(output + 36U) = MEM32(local + 4U);
+                    MEM32(output + 40U) = MEM32(local + 8U);
+                    MEM32(output + 44U) = MEM32(frame_ebp + 8U);
+                    MEM32(output + 48U) = MEM32(frame_ebp + 12U);
+                    MEM32(output + 52U) = MEM32(frame_ebp + 16U);
+                }
                 if (spinwin_call_hle_frame(sub_0041B555,
                                            UINT32_C(0x0041BD3B),
                                            shift_args, 1U)) {
@@ -10858,6 +10868,11 @@ void sub_0041BB48(void)
                     g_ecx = local;
                 }
 
+                if (debug_first_digit && stack_range(output + 56U, 24U)) {
+                    MEM32(output + 56U) = MEM32(local);
+                    MEM32(output + 60U) = MEM32(local + 4U);
+                    MEM32(output + 64U) = MEM32(local + 8U);
+                }
                 {
                     const uint32_t add_args[2] = {
                         local, frame_ebp + 8U
@@ -10874,6 +10889,11 @@ void sub_0041BB48(void)
                                            shift_args, 1U)) {
                     RECOMP_FLAGS_IN();
                     g_ecx = local;
+                }
+                if (debug_first_digit && stack_range(output + 68U, 12U)) {
+                    MEM32(output + 68U) = MEM32(local);
+                    MEM32(output + 72U) = MEM32(local + 4U);
+                    MEM32(output + 76U) = MEM32(local + 8U);
                 }
 
                 {
