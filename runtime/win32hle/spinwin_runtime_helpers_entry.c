@@ -4589,6 +4589,9 @@ void sub_004165F7(void);
 void sub_00416680(void);
 void sub_00416FF8(void);
 void sub_0041704B(void);
+void sub_0041758B(void);
+void sub_004175AD(void);
+void sub_00417742(void);
 void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
@@ -7838,6 +7841,190 @@ void sub_0041704B(void)
     g_esp = entry_esp + 4U;
     _flag_a = result;
     _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_0041758B: shared-frame epilogue for the CRT x87 translator. */
+void sub_0041758B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041758B));
+    mach_enter();
+
+    if (frame_ebp >= 0x14U &&
+        entry_esp == frame_ebp - 0x14U &&
+        stack_range(frame_ebp - 0x14U, 0x14U) &&
+        stack_range(frame_ebp, 0x18U)) {
+        const uint32_t caller_ebp = MEM32(frame_ebp);
+        const uint32_t saved_edi = MEM32(frame_ebp - 0x14U);
+        const uint32_t saved_ebx = MEM32(frame_ebp - 0x10U);
+        const uint8_t operation_flags = MEM8(frame_ebp + 8U);
+        const uint8_t exception_mask = MEM8(frame_ebp + 0x10U);
+
+        if ((operation_flags & 0x10U) != 0U &&
+            (exception_mask & 0x20U) != 0U) {
+            (void)spinwin_runtime_call1(UINT32_C(0x00417843), 0x20U);
+            g_edi &= ~UINT32_C(0x10);
+        }
+
+        g_eax = g_edi == 0U ? 1U : 0U;
+        _flag_a = g_edi;
+        _flag_b = g_edi;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+
+        g_edi = saved_edi;
+        g_ebx = saved_ebx;
+        g_ebp = caller_ebp;
+        g_esp = frame_ebp + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_004175AD: CRT matherr bridge.  The callback table selects whether the
+ * CRT builds a local matherr record; the internal dispatcher at 0x0041AB8B
+ * currently returns zero, after which the category-to-errno helper runs.
+ */
+void sub_004175AD(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t frame_ebp = 0U;
+    uint32_t caller_ebp = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004175AD));
+    mach_enter();
+
+    if (entry_esp >= 0x24U) {
+        frame_ebp = entry_esp - 4U;
+        if (stack_range(frame_ebp - 0x20U, 0x20U) &&
+            stack_range(frame_ebp, 0x2CU)) {
+            const uint32_t category = MEM32(frame_ebp + 8U);
+            const uint32_t lookup_key = MEM32(frame_ebp + 0x0CU);
+            const uint32_t control_mask = MEM32(frame_ebp + 0x28U);
+            const uint32_t handler =
+                spinwin_runtime_call1(UINT32_C(0x0041765B), lookup_key);
+
+            caller_ebp = MEM32(frame_ebp);
+            (void)spinwin_runtime_call2(UINT32_C(0x00417820),
+                                        UINT32_C(0xFFFF), control_mask);
+
+            if (handler != 0U) {
+                const uint32_t record = frame_ebp - 0x20U;
+                const uint32_t saved_esi = g_esi;
+
+                MEM32(record) = category;
+                MEM32(record + 4U) = MEM32(frame_ebp + 0x10U);
+                MEM32(record + 8U) = MEM32(frame_ebp + 0x14U);
+                MEM32(record + 0x0CU) = MEM32(frame_ebp + 0x18U);
+                MEM32(record + 0x10U) = MEM32(frame_ebp + 0x1CU);
+                MEM32(record + 0x14U) = MEM32(frame_ebp + 0x20U);
+                MEM32(record + 0x18U) = MEM32(frame_ebp + 0x24U);
+
+                result = spinwin_runtime_call1(UINT32_C(0x0041AB8B),
+                                               record);
+                if (result == 0U)
+                    result = spinwin_runtime_call1(
+                        UINT32_C(0x00417635), category);
+
+                {
+                    double value;
+                    memcpy(&value, hle_ptr(record + 0x14U), sizeof value);
+                    push_x87_result(value);
+                }
+                g_esi = saved_esi;
+            } else {
+                result = spinwin_runtime_call1(UINT32_C(0x00417635),
+                                               category);
+                {
+                    double value;
+                    memcpy(&value, hle_ptr(frame_ebp + 0x20U),
+                           sizeof value);
+                    push_x87_result(value);
+                }
+            }
+
+            g_ebp = caller_ebp;
+            g_esp = entry_esp + 4U;
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    _flag_a = result;
+    _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_00417742: normalize a double into a frexp-style significand and
+ * exponent.  For finite values frexp performs the same exact power-of-two
+ * scaling as the original x87 normalization loop.  The original all-ones
+ * exponent path preserves infinity/NaN payloads and reports 0x7FF-0x3FE.
+ */
+void sub_00417742(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t frame_ebp = 0U;
+    uint32_t caller_ebp = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00417742));
+    mach_enter();
+
+    if (entry_esp >= 4U) {
+        frame_ebp = entry_esp - 4U;
+        if (stack_range(frame_ebp - 0x0CU, 0x20U)) {
+            const uint32_t exponent_output = MEM32(frame_ebp + 0x10U);
+            caller_ebp = MEM32(frame_ebp);
+            if (stack_range(exponent_output, 4U)) {
+                double input;
+                double fraction;
+                uint64_t bits;
+                int exponent = 0;
+
+                memcpy(&input, hle_ptr(frame_ebp + 8U), sizeof input);
+                memcpy(&bits, &input, sizeof bits);
+
+                if (input == 0.0) {
+                    fraction = 0.0;
+                } else if (isfinite(input)) {
+                    fraction = frexp(input, &exponent);
+                } else {
+                    const uint32_t encoded_exponent =
+                        (uint32_t)((bits >> 52U) & UINT64_C(0x7FF));
+                    fraction = input;
+                    exponent = (int)encoded_exponent - 0x3FE;
+                }
+
+                MEM32(frame_ebp - 0x0CU) = g_esi;
+                memcpy(hle_ptr(frame_ebp - 8U), &fraction,
+                       sizeof fraction);
+                g_esi = (uint32_t)exponent;
+                g_ebp = frame_ebp;
+                g_esp = frame_ebp - 0x0CU;
+                sub_004177F8();
+            } else {
+                g_ebp = caller_ebp;
+            }
+        }
+    }
+
+    mach_leave();
+    _flag_a = g_eax;
+    _flag_b = g_eax;
     _cf = 0U;
     _flag_k = FK_TEST;
     RECOMP_FLAGS_OUT();
