@@ -38,6 +38,7 @@ void sub_004176AD(void);
 void sub_004176E8(void);
 void sub_004176BF(void);
 void sub_004177F8(void);
+void sub_00417899(void);
 void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
@@ -5227,6 +5228,7 @@ static void test_crt_matherr_callback_bridge(void);
 static void test_crt_float_exception_epilogue(void);
 static void test_crt_frexp_converter(void);
 static void test_crt_float_formatter_epilogues(void);
+static void test_crt_buffered_stream_character_reader(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -5886,6 +5888,7 @@ int main(void)
     test_crt_float_exception_epilogue();
     test_crt_frexp_converter();
     test_crt_float_formatter_epilogues();
+    test_crt_buffered_stream_character_reader();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -11118,6 +11121,171 @@ static void test_crt_float_formatter_epilogues(void)
     memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
 }
 
+
+
+static void test_crt_buffered_stream_character_reader(void)
+{
+    const uint32_t stream = UINT32_C(0x0092D000);
+    const uint32_t buffer = UINT32_C(0x0092D100);
+    const uint32_t descriptor_page = UINT32_C(0x0092D200);
+    const uint32_t descriptor_table_slot = UINT32_C(0x00919C60);
+    const uint32_t old_descriptor_table =
+        MEM32(descriptor_table_slot);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t old_read_result = mock_sopen_read_result;
+    const uint8_t old_read_byte = mock_sopen_read_byte;
+    uint8_t saved_stream[0x1CU], saved_buffer[0x100U];
+    uint8_t saved_descriptor_records[0x100U];
+
+    memcpy(saved_stream, guest_ptr(stream), sizeof saved_stream);
+    memcpy(saved_buffer, guest_ptr(buffer), sizeof saved_buffer);
+    memcpy(saved_descriptor_records, guest_ptr(descriptor_page),
+           sizeof saved_descriptor_records);
+
+    /* A valid initialized stream refills once and returns its first byte. */
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(buffer), 0, sizeof saved_buffer);
+    MEM32(stream + 0x00U) = buffer;
+    MEM32(stream + 0x08U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x181);
+    MEM32(stream + 0x10U) = 7U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    mock_sopen_read_result = 3U;
+    mock_sopen_read_byte = (uint8_t)'Q';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    g_esi = UINT32_C(0x13579BDF);
+    sub_00417899();
+    check("CRT buffered reader returns the first byte after a successful refill",
+          g_eax == (uint32_t)'Q' && MEM8(buffer) == (uint8_t)'Q');
+    check("CRT buffered reader advances the cursor and stores the remaining count",
+          MEM32(stream) == buffer + 1U &&
+          MEM32(stream + 4U) == 2U);
+    check("CRT buffered reader calls the low-level reader with descriptor, base, and size",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00417972) &&
+          calls[0][1] == 3U && calls[0][2] == 7U &&
+          calls[0][3] == buffer && calls[0][4] == 0x200U);
+    check("CRT buffered reader restores ESI and balances the cdecl stack",
+          g_esi == UINT32_C(0x13579BDF) &&
+          g_esp == STACK_VA + 4U);
+
+    /* EOF and read errors set different stream flags and clear the count. */
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    MEM32(stream) = buffer;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x181);
+    MEM32(stream + 0x10U) = 7U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    MEM32(stream + 4U) = 99U;
+    mock_sopen_read_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00417899();
+    check("CRT buffered reader marks end-of-file when the refill returns zero",
+          g_eax == UINT32_MAX &&
+          MEM32(stream + 0x0CU) == UINT32_C(0x191) &&
+          MEM32(stream + 4U) == 0U);
+
+    MEM32(stream + 0x0CU) = UINT32_C(0x181);
+    MEM32(stream + 4U) = 99U;
+    mock_sopen_read_result = UINT32_MAX;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00417899();
+    check("CRT buffered reader marks a read error when the refill returns -1",
+          g_eax == UINT32_MAX &&
+          MEM32(stream + 0x0CU) == UINT32_C(0x1A1) &&
+          MEM32(stream + 4U) == 0U);
+
+    /* A stream already marked as unreadable sets the CRT error bit only. */
+    MEM32(stream + 0x0CU) = UINT32_C(0x83);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00417899();
+    check("CRT buffered reader converts the stream's invalid-mode bit to its error flag",
+          g_eax == UINT32_MAX &&
+          MEM32(stream + 0x0CU) == UINT32_C(0xA3) &&
+          call_count == 0U);
+
+    /* The uninitialized-buffer path delegates setup before calling the reader. */
+    MEM32(stream) = buffer;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x81);
+    MEM32(stream + 0x10U) = 9U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    mock_sopen_read_result = 1U;
+    mock_sopen_read_byte = (uint8_t)'I';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00417899();
+    check("CRT buffered reader initializes an uninitialized stream buffer before refill",
+          g_eax == (uint32_t)'I' && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041A25A) &&
+          calls[0][2] == stream &&
+          calls[1][0] == UINT32_C(0x00417972));
+
+    /* Descriptor metadata with the 0x82 mode bits enables text EOF handling. */
+    memset(guest_ptr(descriptor_page), 0, sizeof saved_descriptor_records);
+    MEM32(descriptor_table_slot) = descriptor_page;
+    MEM8(descriptor_page + 3U * 8U + 4U) = UINT8_C(0x82);
+    MEM32(stream) = buffer;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x101);
+    MEM32(stream + 0x10U) = 3U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    mock_sopen_read_result = 1U;
+    mock_sopen_read_byte = (uint8_t)'D';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00417899();
+    check("CRT buffered reader imports the descriptor's text-mode flag into the stream flags",
+          g_eax == (uint32_t)'D' &&
+          MEM32(stream + 0x0CU) == UINT32_C(0x121));
+
+    /* The 512-byte text buffer grows to 4096 bytes under the CRT flag rule. */
+    MEM32(stream) = buffer;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x189);
+    MEM32(stream + 0x10U) = 7U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    mock_sopen_read_result = 1U;
+    mock_sopen_read_byte = (uint8_t)'G';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_00417899();
+    check("CRT buffered reader expands the 512-byte text buffer to 4096 bytes",
+          g_eax == (uint32_t)'G' &&
+          MEM32(stream + 0x18U) == UINT32_C(0x1000) &&
+          calls[0][4] == UINT32_C(0x200));
+
+    memcpy(guest_ptr(stream), saved_stream, sizeof saved_stream);
+    memcpy(guest_ptr(buffer), saved_buffer, sizeof saved_buffer);
+    memcpy(guest_ptr(descriptor_page), saved_descriptor_records,
+           sizeof saved_descriptor_records);
+    MEM32(descriptor_table_slot) = old_descriptor_table;
+    mock_sopen_read_result = old_read_result;
+    mock_sopen_read_byte = old_read_byte;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
 
 static void test_crt_stream_epilogues(void)
 {
