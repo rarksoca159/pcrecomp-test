@@ -9030,8 +9030,8 @@ static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void)
     memcpy(saved_record, guest_ptr(record), sizeof saved_record);
     memcpy(saved_digits, guest_ptr(digits), sizeof saved_digits);
 
-    mock_decimal_descriptor_result = UINT32_C(0x13579BDF);
     reset_calls();
+    mock_decimal_descriptor_result = UINT32_C(0x13579BDF);
     prepare_stack();
     write_u32(STACK_VA + 4U, record);
     write_u32(STACK_VA + 8U, destination);
@@ -9045,8 +9045,8 @@ static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void)
           g_eax == UINT32_C(0x13579BDF) && g_esp == STACK_VA + 4U &&
           g_flag_k == FK_ADD);
 
-    mock_decimal_descriptor_result = UINT32_C(0x2468ACE0);
     reset_calls();
+    mock_decimal_descriptor_result = UINT32_C(0x2468ACE0);
     prepare_stack();
     write_u32(STACK_VA + 4U, record);
     write_u32(STACK_VA + 8U, destination);
@@ -9066,8 +9066,8 @@ static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void)
 
     memcpy(guest_ptr(input), "123", 4U);
     memset(guest_ptr(destination), 0xCC, sizeof saved_destination);
-    mock_decimal_descriptor_result = UINT32_C(0x89ABCDEF);
     reset_calls();
+    mock_decimal_descriptor_result = UINT32_C(0x89ABCDEF);
     prepare_stack();
     write_u32(STACK_VA + 4U, destination);
     write_u32(STACK_VA + 8U, input);
@@ -9085,8 +9085,8 @@ static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void)
           g_esp == STACK_VA + 4U && g_ebp == old_ebp);
 
     memcpy(guest_ptr(input), "-42", 4U);
-    mock_decimal_descriptor_result = UINT32_C(0x0BADF00D);
     reset_calls();
+    mock_decimal_descriptor_result = UINT32_C(0x0BADF00D);
     prepare_stack();
     write_u32(STACK_VA + 4U, destination);
     write_u32(STACK_VA + 8U, input);
