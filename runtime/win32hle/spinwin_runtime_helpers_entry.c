@@ -37,6 +37,12 @@
 #define SPINWIN_RESOURCE_SWEEP_COUNT UINT32_C(0x00919C40)
 #define SPINWIN_RESOURCE_SWEEP_CLEANUP UINT32_C(0x00414755)
 #define SPINWIN_RESOURCE_SWEEP_RELEASE UINT32_C(0x00415203)
+#define SPINWIN_LC_MAP_STRING_A_IAT UINT32_C(0x0041D0B8)
+#define SPINWIN_LC_MAP_STRING_W_IAT UINT32_C(0x0041D0BC)
+#define SPINWIN_MULTI_BYTE_TO_WIDE_IAT UINT32_C(0x0041D04C)
+#define SPINWIN_WIDE_TO_MULTI_BYTE_IAT UINT32_C(0x0041D0D0)
+#define SPINWIN_LOCALE_CONVERSION_STATE UINT32_C(0x009189D0)
+#define SPINWIN_LOCALE_CODEPAGE UINT32_C(0x009189EC)
 
 static int stack_range(uint32_t address, uint32_t size)
 {
@@ -9182,6 +9188,254 @@ void sub_0041B040(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/* Guest-heap buffers are used only on the CRT's wide-locale path. */
+static uint32_t spinwin_locale_buffer_alloc(uint32_t bytes)
+{
+    void *buffer = hle_alloc(bytes);
+    return buffer != NULL ? hle_va(buffer) : 0U;
+}
+
+static void spinwin_locale_buffer_free(uint32_t address)
+{
+    if (address != 0U)
+        hle_free(hle_ptr(address));
+}
+
+/*
+ * sub_0041B287: locale case/character mapping backend.
+ *
+ * The CRT probes LCMapStringW once. If the wide API is unavailable it records
+ * state 2 and forwards all later conversions through LCMapStringA. When the
+ * wide API is available, input bytes are converted to UTF-16, mapped, then
+ * converted back to the active codepage (or emitted as an LCMAP_SORTKEY).
+ *
+ * The original uses stack probes and an SEH frame for its two temporary
+ * buffers. This HLE uses guest-heap buffers with the same sizes and lifetimes;
+ * all API-visible pointers, lengths, flags, and return values are preserved.
+ */
+void sub_0041B287(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t locale = 0U, map_flags = 0U, source = 0U;
+    uint32_t source_length = 0U, destination = 0U, destination_length = 0U;
+    uint32_t codepage = 0U, wide_mode = 0U, state = 0U, result = 0U;
+    uint32_t wide_source = 0U, wide_destination = 0U;
+    uint32_t wide_source_count = 0U, mapped_count = 0U, mapped_result = 0U;
+    uint32_t mb_flags = 1U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0, failed = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041B287));
+    mach_enter();
+
+    if (stack_range(entry_esp, 0x24U)) {
+        locale = MEM32(entry_esp + 4U);
+        map_flags = MEM32(entry_esp + 8U);
+        source = MEM32(entry_esp + 0x0CU);
+        source_length = MEM32(entry_esp + 0x10U);
+        destination = MEM32(entry_esp + 0x14U);
+        destination_length = MEM32(entry_esp + 0x18U);
+        codepage = MEM32(entry_esp + 0x1CU);
+        wide_mode = MEM32(entry_esp + 0x20U);
+        valid = 1;
+    }
+
+    if (valid) {
+        state = stack_range(SPINWIN_LOCALE_CONVERSION_STATE, 4U)
+            ? MEM32(SPINWIN_LOCALE_CONVERSION_STATE) : 0U;
+
+        /* The native routine bounds positive input lengths with B4AB. */
+        if ((int32_t)source_length > 0) {
+            const uint32_t length_args[2] = {source, source_length};
+            if (spinwin_call_hle_frame(
+                    sub_0041B4AB, UINT32_C(0x0041B302),
+                    length_args, 2U)) {
+                RECOMP_FLAGS_IN();
+                source_length = g_eax;
+                MEM32(entry_esp + 0x10U) = source_length;
+            } else {
+                failed = 1;
+            }
+        }
+
+        if (!failed && state == 0U) {
+            const uint32_t wide_probe[6] = {
+                0U, 0x100U, UINT32_C(0x0041D98C), 1U, 0U, 0U
+            };
+            result = spinwin_call_import_slot(
+                SPINWIN_LC_MAP_STRING_W_IAT, 6, wide_probe);
+            RECOMP_FLAGS_IN();
+            if (result != 0U) {
+                state = 1U;
+                if (stack_range(SPINWIN_LOCALE_CONVERSION_STATE, 4U))
+                    MEM32(SPINWIN_LOCALE_CONVERSION_STATE) = state;
+            } else {
+                const uint32_t ansi_probe[6] = {
+                    0U, 0x100U, UINT32_C(0x0041D988), 1U, 0U, 0U
+                };
+                result = spinwin_call_import_slot(
+                    SPINWIN_LC_MAP_STRING_A_IAT, 6, ansi_probe);
+                RECOMP_FLAGS_IN();
+                if (result != 0U) {
+                    state = 2U;
+                    if (stack_range(SPINWIN_LOCALE_CONVERSION_STATE, 4U))
+                        MEM32(SPINWIN_LOCALE_CONVERSION_STATE) = state;
+                } else {
+                    failed = 1;
+                }
+            }
+        }
+
+        if (!failed && state == 2U) {
+            const uint32_t map_args[6] = {
+                locale, map_flags, source, source_length,
+                destination, destination_length
+            };
+            result = spinwin_call_import_slot(
+                SPINWIN_LC_MAP_STRING_A_IAT, 6, map_args);
+            RECOMP_FLAGS_IN();
+        } else if (!failed && state == 1U) {
+            uint64_t buffer_bytes;
+
+            if (codepage == 0U &&
+                stack_range(SPINWIN_LOCALE_CODEPAGE, 4U))
+                codepage = MEM32(SPINWIN_LOCALE_CODEPAGE);
+            mb_flags = wide_mode != 0U ? 9U : 1U;
+
+            {
+                const uint32_t query_args[6] = {
+                    codepage, mb_flags, source, source_length, 0U, 0U
+                };
+                wide_source_count = spinwin_call_import_slot(
+                    SPINWIN_MULTI_BYTE_TO_WIDE_IAT, 6, query_args);
+                RECOMP_FLAGS_IN();
+            }
+            if (wide_source_count == 0U) {
+                failed = 1;
+            } else {
+                buffer_bytes = (uint64_t)wide_source_count * 2U + 3U;
+                buffer_bytes &= ~UINT64_C(3);
+                if (buffer_bytes > UINT32_MAX) {
+                    failed = 1;
+                } else {
+                    wide_source = spinwin_locale_buffer_alloc(
+                        (uint32_t)buffer_bytes);
+                    if (wide_source == 0U)
+                        failed = 1;
+                }
+            }
+
+            if (!failed) {
+                const uint32_t convert_args[6] = {
+                    codepage, 1U, source, source_length,
+                    wide_source, wide_source_count
+                };
+                result = spinwin_call_import_slot(
+                    SPINWIN_MULTI_BYTE_TO_WIDE_IAT, 6, convert_args);
+                RECOMP_FLAGS_IN();
+                if (result == 0U)
+                    failed = 1;
+            }
+
+            if (!failed) {
+                const uint32_t map_query_args[6] = {
+                    locale, map_flags, wide_source, wide_source_count,
+                    0U, 0U
+                };
+                mapped_count = spinwin_call_import_slot(
+                    SPINWIN_LC_MAP_STRING_W_IAT, 6, map_query_args);
+                RECOMP_FLAGS_IN();
+                if (mapped_count == 0U)
+                    failed = 1;
+            }
+
+            if (!failed && (map_flags & 0x400U) != 0U) {
+                if (destination_length == 0U) {
+                    result = mapped_count;
+                } else if (mapped_count > destination_length) {
+                    failed = 1;
+                } else {
+                    const uint32_t sort_key_args[6] = {
+                        locale, map_flags, wide_source, wide_source_count,
+                        destination, destination_length
+                    };
+                    result = spinwin_call_import_slot(
+                        SPINWIN_LC_MAP_STRING_W_IAT, 6, sort_key_args);
+                    RECOMP_FLAGS_IN();
+                    if (result == 0U)
+                        failed = 1;
+                }
+            } else if (!failed) {
+                buffer_bytes = (uint64_t)mapped_count * 2U + 3U;
+                buffer_bytes &= ~UINT64_C(3);
+                if (buffer_bytes > UINT32_MAX) {
+                    failed = 1;
+                } else {
+                    wide_destination = spinwin_locale_buffer_alloc(
+                        (uint32_t)buffer_bytes);
+                    if (wide_destination == 0U)
+                        failed = 1;
+                }
+
+                if (!failed) {
+                    const uint32_t map_args[6] = {
+                        locale, map_flags, wide_source, wide_source_count,
+                        wide_destination, mapped_count
+                    };
+                    mapped_result = spinwin_call_import_slot(
+                        SPINWIN_LC_MAP_STRING_W_IAT, 6, map_args);
+                    RECOMP_FLAGS_IN();
+                    if (mapped_result == 0U)
+                        failed = 1;
+                }
+
+                if (!failed) {
+                    const uint32_t narrow_args[8] = {
+                        codepage, 0x220U, wide_destination, mapped_result,
+                        destination_length != 0U ? destination : 0U,
+                        destination_length, 0U, 0U
+                    };
+                    result = spinwin_call_import_slot(
+                        SPINWIN_WIDE_TO_MULTI_BYTE_IAT, 8, narrow_args);
+                    RECOMP_FLAGS_IN();
+                    if (result == 0U)
+                        failed = 1;
+                }
+            }
+        } else if (!failed) {
+            failed = 1;
+        }
+    } else {
+        failed = 1;
+    }
+
+    spinwin_locale_buffer_free(wide_destination);
+    spinwin_locale_buffer_free(wide_source);
+
+    if (failed) {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
