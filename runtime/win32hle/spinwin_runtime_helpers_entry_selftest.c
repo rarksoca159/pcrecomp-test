@@ -94,6 +94,8 @@ void sub_0041A53C(void);
 void sub_0041A5D1(void);
 void sub_0041A648(void);
 void sub_0041A6FF(void);
+void sub_0041A756(void);
+void sub_0041A7B2(void);
 void sub_0041AAF0(void);
 void sub_0041AB9F(void);
 void sub_0041ADB3(void);
@@ -249,6 +251,14 @@ void sub_004165F7(void);
 #define PAGE_GET_LAST_ERROR_SLOT UINT32_C(0x0041D0A8)
 #define MOCK_SET_END_OF_FILE UINT32_C(0x0060ABD4)
 #define MOCK_GET_LAST_ERROR UINT32_C(0x0060ABD5)
+
+#define SOPEN_CREATE_FILE_SLOT UINT32_C(0x0041D050)
+#define SOPEN_GET_FILE_TYPE_SLOT UINT32_C(0x0041D05C)
+#define SOPEN_CLOSE_HANDLE_SLOT UINT32_C(0x0041D0A4)
+#define MOCK_SOPEN_CREATE_FILE UINT32_C(0x0060ABD6)
+#define MOCK_SOPEN_GET_FILE_TYPE UINT32_C(0x0060ABD7)
+#define MOCK_SOPEN_CLOSE_HANDLE UINT32_C(0x0060ABD8)
+#define SOPEN_FILENAME_VA UINT32_C(0x00924700)
 
 uint32_t g_eax, g_ecx, g_edx, g_esp;
 uint32_t g_fs_base;
@@ -482,6 +492,15 @@ static uint32_t mock_page_transfer_index;
 static int mock_page_transfer_enabled;
 static uint32_t mock_set_end_of_file_result;
 static uint32_t mock_get_last_error_result;
+
+static uint32_t mock_sopen_page_index = 7U;
+static uint32_t mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
+static uint32_t mock_sopen_file_type_result = 1U;
+static uint32_t mock_sopen_close_handle_result = 1U;
+static uint32_t mock_sopen_errno_result = 13U;
+static uint32_t mock_sopen_read_result = 1U;
+static uint8_t mock_sopen_read_byte = (uint8_t)'X';
+static uint32_t mock_sopen_chsize_result = 0U;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
 static uint32_t mock_buffer_descriptor;
@@ -605,6 +624,41 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             MEM16(args[4]) = mock_locale_character_output;
         return mock_locale_character_result;
     }
+
+    if (target == MOCK_SOPEN_CREATE_FILE && nargs == 7 && args != NULL)
+        return mock_sopen_create_file_result;
+    if (target == MOCK_SOPEN_GET_FILE_TYPE && nargs == 1 && args != NULL)
+        return mock_sopen_file_type_result;
+    if (target == MOCK_SOPEN_CLOSE_HANDLE && nargs == 1 && args != NULL)
+        return mock_sopen_close_handle_result;
+    if (target == UINT32_C(0x0041A53C) && nargs == 0)
+        return mock_sopen_page_index;
+    if (target == UINT32_C(0x0041A5D1) && nargs == 2 && args != NULL) {
+        const uint32_t page = args[0];
+        const uint32_t slot = PAGE_TABLE_GLOBAL + (page >> 5U) * 4U;
+        if (page < MEM32(PAGE_COUNT_GLOBAL) &&
+            hle_vm_accessible(slot, 4U)) {
+            const uint32_t region = MEM32(slot);
+            const uint32_t record =
+                region + (page & 31U) * 8U;
+            if (region != 0U && hle_vm_accessible(record, 8U))
+                MEM32(record) = args[1];
+        }
+        return 0U;
+    }
+    if (target == UINT32_C(0x0041A4D5) && nargs == 1 && args != NULL) {
+        MEM32(PAGE_MANAGER_REQUEST) = args[0];
+        MEM32(PAGE_MANAGER_ERROR) = mock_sopen_errno_result;
+        return UINT32_C(0x004255E8);
+    }
+    if (target == UINT32_C(0x00417972) && nargs == 3 && args != NULL) {
+        if (hle_vm_accessible(args[1], 1U))
+            MEM8(args[1]) = mock_sopen_read_byte;
+        return mock_sopen_read_result;
+    }
+    if (target == UINT32_C(0x0041BE33) && nargs == 2 && args != NULL)
+        return mock_sopen_chsize_result;
+
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         if (args[2] == 1U) return mock_page_mode1_result;
         if (args[2] == 2U) return mock_page_mode2_result;
@@ -863,6 +917,16 @@ static void reset_calls(void)
     mock_page_table_alloc_results[0] = UINT32_C(0x0092A400);
     mock_page_table_alloc_results[1] = UINT32_C(0x0092A500);
     mock_page_table_alloc_index = 0U;
+
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
+    mock_sopen_file_type_result = 1U;
+    mock_sopen_close_handle_result = 1U;
+    mock_sopen_errno_result = 13U;
+    mock_sopen_read_result = 1U;
+    mock_sopen_read_byte = (uint8_t)'X';
+    mock_sopen_chsize_result = 0U;
+
     mock_page_activate_result = 1U;
     mock_page_fallback_result = 0U;
     mock_string_convert_result = UINT32_C(0x00920700);
@@ -5203,6 +5267,7 @@ static void test_crt_exception_filter_cleanup_continuations(void);
 
 static void test_crt_extended_numeric_locale_and_division_entries(void);
 static void test_crt_allocator_region_and_page_management_entries(void);
+static void test_crt_sopen_entries(void);
 
 int main(void)
 {
@@ -5269,6 +5334,7 @@ int main(void)
     test_crt_decimal_descriptor_wrappers_and_decimal_rounding();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_allocator_region_and_page_management_entries();
+    test_crt_sopen_entries();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_locale_ctype_lookup();
     test_crt_decimal_extended_conversion_and_success_leaf();
@@ -13018,6 +13084,327 @@ static void test_crt_locale_case_map_initializer(void)
     g_flag_k = saved_flag_k;
 }
 
+
+
+
+static void test_crt_sopen_entries(void)
+{
+    uint32_t old_iat[4];
+    uint32_t old_slots[64];
+    uint8_t old_region[0x100];
+    const uint32_t old_page_count = MEM32(PAGE_COUNT_GLOBAL);
+    const uint32_t old_errno = MEM32(PAGE_MANAGER_ERROR);
+    const uint32_t old_os_error = MEM32(PAGE_MANAGER_REQUEST);
+    const uint32_t old_umask = MEM32(UINT32_C(0x00918808));
+    const uint32_t old_fmode = MEM32(UINT32_C(0x009189F4));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t region = PAGE_REGION_VA;
+    const uint32_t handle = UINT32_C(0x1234ABCD);
+    const uint32_t record = region + 7U * 8U;
+
+    old_iat[0] = MEM32(SOPEN_CREATE_FILE_SLOT);
+    old_iat[1] = MEM32(SOPEN_GET_FILE_TYPE_SLOT);
+    old_iat[2] = MEM32(SOPEN_CLOSE_HANDLE_SLOT);
+    old_iat[3] = MEM32(PAGE_GET_LAST_ERROR_SLOT);
+    for (uint32_t i = 0U; i < 64U; ++i)
+        old_slots[i] = MEM32(PAGE_TABLE_GLOBAL + i * 4U);
+    memcpy(old_region, guest_ptr(region), sizeof old_region);
+
+    MEM32(SOPEN_CREATE_FILE_SLOT) = MOCK_SOPEN_CREATE_FILE;
+    MEM32(SOPEN_GET_FILE_TYPE_SLOT) = MOCK_SOPEN_GET_FILE_TYPE;
+    MEM32(SOPEN_CLOSE_HANDLE_SLOT) = MOCK_SOPEN_CLOSE_HANDLE;
+    MEM32(PAGE_GET_LAST_ERROR_SLOT) = MOCK_GET_LAST_ERROR;
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(PAGE_TABLE_GLOBAL + i * 4U) = 0U;
+    MEM32(PAGE_TABLE_GLOBAL) = region;
+    MEM32(PAGE_COUNT_GLOBAL) = 32U;
+    memset(guest_ptr(region), 0, sizeof old_region);
+    MEM32(region + 7U * 8U) = UINT32_MAX;
+    MEM32(UINT32_C(0x00918808)) = 0U;
+    MEM32(UINT32_C(0x009189F4)) = 0x8000U;
+    memcpy(guest_ptr(SOPEN_FILENAME_VA), "sopen-test.dat", 15U);
+
+    /* Basic _O_RDWR / _SH_DENYNO translation and successful handle registration. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 0x02U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 1U;
+    sub_0041A756();
+    check("CRT A756 allocates a descriptor before calling CreateFileA",
+          call_count == 4U && calls[0][0] == UINT32_C(0x0041A53C) &&
+          calls[1][0] == MOCK_SOPEN_CREATE_FILE &&
+          calls[1][1] == 7U);
+    check("CRT A756 maps read/write access and share-deny-none correctly",
+          calls[1][2] == SOPEN_FILENAME_VA &&
+          calls[1][3] == UINT32_C(0xC0000000) &&
+          calls[1][4] == 0U &&
+          calls[1][6] == 3U &&
+          calls[1][7] == 0x80U &&
+          calls[1][8] == 0U);
+    check("CRT A756 passes a valid inheritable SECURITY_ATTRIBUTES structure",
+          calls[1][5] != 0U &&
+          MEM32(calls[1][5]) == 12U &&
+          MEM32(calls[1][5] + 4U) == 0U &&
+          MEM32(calls[1][5] + 8U) == 1U);
+    check("CRT A756 records the handle and disk metadata in the allocated page",
+          g_eax == 7U && MEM32(record) == handle &&
+          MEM8(record + 4U) == 0U);
+    check("CRT A756 restores all callee-saved registers and the cdecl frame",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* O_CREAT selects OPEN_ALWAYS and the share/permission translations. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 0x102U);
+    write_u32(STACK_VA + 12U, 0x30U);
+    write_u32(STACK_VA + 16U, 0x100U);
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 1U;
+    sub_0041A756();
+    check("CRT A756 maps O_CREAT to OPEN_ALWAYS and deny-write sharing",
+          calls[1][6] == 4U && calls[1][4] == 2U &&
+          calls[1][3] == UINT32_C(0xC0000000));
+    check("CRT A756 applies the permission mask to CreateFile attributes",
+          calls[1][7] == 1U);
+
+    /* Invalid access and sharing values take the A7B2 errno continuation. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 3U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    MEM32(PAGE_MANAGER_ERROR) = 0U;
+    MEM32(PAGE_MANAGER_REQUEST) = 0U;
+    sub_0041A756();
+    check("CRT A756 rejects access mode 3 with EINVAL before allocating",
+          g_eax == UINT32_MAX && call_count == 0U &&
+          MEM32(PAGE_MANAGER_ERROR) == 0x16U &&
+          MEM32(PAGE_MANAGER_REQUEST) == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 0x50U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    sub_0041A756();
+    check("CRT A756 rejects an unsupported share mode through A7B2",
+          g_eax == UINT32_MAX && call_count == 0U &&
+          MEM32(PAGE_MANAGER_ERROR) == 0x16U);
+
+    /* Exhaustion is reported as EMFILE without attempting CreateFileA. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    mock_sopen_page_index = UINT32_MAX;
+    sub_0041A756();
+    check("CRT A756 reports EMFILE and clears the OS error when descriptor allocation fails",
+          g_eax == UINT32_MAX && call_count == 1U &&
+          MEM32(PAGE_MANAGER_ERROR) == 0x18U &&
+          MEM32(PAGE_MANAGER_REQUEST) == 0U);
+
+    /* CreateFileA failures are translated through the executable's errno map. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = UINT32_MAX;
+    mock_get_last_error_result = 5U;
+    mock_sopen_errno_result = 13U;
+    sub_0041A756();
+    check("CRT A756 obtains GetLastError and maps it after CreateFileA fails",
+          g_eax == UINT32_MAX && calls[2][0] == MOCK_GET_LAST_ERROR &&
+          calls[3][0] == UINT32_C(0x0041A4D5) &&
+          calls[3][2] == 5U &&
+          MEM32(PAGE_MANAGER_REQUEST) == 5U &&
+          MEM32(PAGE_MANAGER_ERROR) == 13U);
+
+    /* A zero GetFileType result closes the handle before translating the error. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 0U;
+    mock_get_last_error_result = 6U;
+    mock_sopen_errno_result = 9U;
+    sub_0041A756();
+    check("CRT A756 closes an invalid file handle and translates GetFileType failure",
+          g_eax == UINT32_MAX && calls[3][0] == MOCK_SOPEN_CLOSE_HANDLE &&
+          calls[3][2] == handle &&
+          calls[4][0] == MOCK_GET_LAST_ERROR &&
+          calls[5][0] == UINT32_C(0x0041A4D5) &&
+          calls[5][2] == 6U);
+
+    /* Character devices and pipes are marked in the descriptor metadata. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 2U;
+    sub_0041A756();
+    check("CRT A756 marks character-device descriptors and skips text probing",
+          g_eax == 7U && MEM8(record + 4U) == 0x40U &&
+          call_count == 4U);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 3U;
+    sub_0041A756();
+    check("CRT A756 marks pipe descriptors in the page-record metadata",
+          g_eax == 7U && MEM8(record + 4U) == 0x08U);
+
+    /* _O_APPEND updates the descriptor flag only for ordinary disk files. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 0x0AU);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 1U;
+    sub_0041A756();
+    check("CRT A756 sets the append metadata bit for a disk descriptor",
+          g_eax == 7U && MEM8(record + 4U) == 0x20U);
+
+    /* Text-mode read/write opens probe and trim the Ctrl-Z EOF marker. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 0x02U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    MEM32(UINT32_C(0x009189F4)) = 0U;
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 1U;
+    mock_page_mode2_result = 0x1234U;
+    mock_sopen_read_result = 0U;
+    mock_sopen_read_byte = 0x1AU;
+    mock_sopen_chsize_result = 0U;
+    sub_0041A756();
+    check("CRT A756 seeks to EOF and reads one byte in text mode",
+          calls[4][0] == UINT32_C(0x00418052) &&
+          calls[4][2] == 7U && calls[4][3] == UINT32_MAX &&
+          calls[4][4] == 2U &&
+          calls[5][0] == UINT32_C(0x00417972) &&
+          calls[5][2] == 7U && calls[5][4] == 1U);
+    check("CRT A756 truncates a trailing Ctrl-Z without rewinding",
+          g_eax == 7U && calls[6][0] == UINT32_C(0x0041BE33) &&
+          calls[6][2] == 7U && calls[6][3] == 0x1234U);
+
+    /* Non-Ctrl-Z text files are rewound to the beginning. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, SOPEN_FILENAME_VA);
+    write_u32(STACK_VA + 8U, 0x02U);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0x180U);
+    MEM32(UINT32_C(0x009189F4)) = 0U;
+    mock_sopen_page_index = 7U;
+    mock_sopen_create_file_result = handle;
+    mock_sopen_file_type_result = 1U;
+    mock_page_mode2_result = 0x1234U;
+    mock_sopen_read_result = 1U;
+    mock_sopen_read_byte = (uint8_t)'A';
+    mock_page_mode0_result = 0U;
+    mock_page_mode0_call_count = 0U;
+    sub_0041A756();
+    check("CRT A756 rewinds a text-mode file when no Ctrl-Z marker is present",
+          g_eax == 7U && calls[6][0] == UINT32_C(0x00418052) &&
+          calls[6][2] == 7U && calls[6][3] == 0U &&
+          calls[6][4] == 0U);
+
+    /* The A7B2 continuation operates on the inherited saved-register frame. */
+    {
+        const uint32_t frame_ebp = STACK_VA + 0x80U;
+        const uint32_t frame_esp = frame_ebp - 0x28U;
+        write_u32(frame_esp, UINT32_C(0xAABBCCDD));
+        write_u32(frame_esp + 4U, UINT32_C(0x11223344));
+        write_u32(frame_esp + 8U, UINT32_C(0x55667788));
+        write_u32(frame_ebp, UINT32_C(0x99AABBCC));
+        write_u32(frame_ebp + 4U, UINT32_C(0xDEADBEEF));
+        MEM32(PAGE_MANAGER_ERROR) = 0U;
+        MEM32(PAGE_MANAGER_REQUEST) = 0U;
+        g_esp = frame_esp;
+        g_ebp = frame_ebp;
+        g_ebx = UINT32_C(0xCAFEBABE);
+        sub_0041A7B2();
+        check("CRT A7B2 stores EINVAL and the incoming OS-error context",
+              g_eax == UINT32_MAX &&
+              MEM32(PAGE_MANAGER_ERROR) == 0x16U &&
+              MEM32(PAGE_MANAGER_REQUEST) == UINT32_C(0xCAFEBABE));
+        check("CRT A7B2 restores EDI/ESI/EBX/EBP and leaves the inherited frame",
+              g_edi == UINT32_C(0xAABBCCDD) &&
+              g_esi == UINT32_C(0x11223344) &&
+              g_ebx == UINT32_C(0x55667788) &&
+              g_ebp == UINT32_C(0x99AABBCC) &&
+              g_esp == frame_ebp + 8U &&
+              g_flag_k == FK_TEST && g_flag_cf == 0U);
+    }
+
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM32(PAGE_TABLE_GLOBAL + i * 4U) = old_slots[i];
+    memcpy(guest_ptr(region), old_region, sizeof old_region);
+    MEM32(PAGE_COUNT_GLOBAL) = old_page_count;
+    MEM32(PAGE_MANAGER_ERROR) = old_errno;
+    MEM32(PAGE_MANAGER_REQUEST) = old_os_error;
+    MEM32(UINT32_C(0x00918808)) = old_umask;
+    MEM32(UINT32_C(0x009189F4)) = old_fmode;
+    MEM32(SOPEN_CREATE_FILE_SLOT) = old_iat[0];
+    MEM32(SOPEN_GET_FILE_TYPE_SLOT) = old_iat[1];
+    MEM32(SOPEN_CLOSE_HANDLE_SLOT) = old_iat[2];
+    MEM32(PAGE_GET_LAST_ERROR_SLOT) = old_iat[3];
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
 
 
 static void test_crt_allocator_region_and_page_management_entries(void)
