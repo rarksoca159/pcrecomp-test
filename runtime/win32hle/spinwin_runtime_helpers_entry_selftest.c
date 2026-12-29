@@ -108,6 +108,7 @@ void sub_0041B275(void);
 void sub_0041B39B(void);
 void sub_0041B3AA(void);
 void sub_0041B415(void);
+void sub_0041B417(void);
 void sub_0041B397(void);
 void sub_0041B4AB(void);
 void sub_0041B4D6(void);
@@ -4123,6 +4124,88 @@ static void test_crt_exception_filter_failure_return_entry(void)
     g_flag_k = old_flag_k;
 }
 
+
+static void test_crt_exception_filter_shared_epilogue_entry(void)
+{
+    const uint32_t frame = UINT32_C(0x0092A400);
+    const uint32_t fs_head = UINT32_C(0x0092A600);
+    const uint32_t previous_fs = UINT32_C(0x009280A0);
+    const uint32_t active_fs = UINT32_C(0x009280C0);
+    const uint32_t caller_ebp = UINT32_C(0x0092A800);
+    const uint32_t saved_edi = UINT32_C(0x11112222);
+    const uint32_t saved_esi = UINT32_C(0x33334444);
+    const uint32_t saved_ebx = UINT32_C(0x55556666);
+    const uint32_t return_value = UINT32_C(0xA1B2C3D4);
+
+    const uint32_t old_eax = g_eax, old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esp = g_esp, old_ebx = g_ebx, old_esi = g_esi;
+    const uint32_t old_edi = g_edi, old_ebp = g_ebp;
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    uint8_t saved_frame[0x40U], saved_fs[4U];
+
+    memcpy(saved_frame, guest_ptr(frame - 0x38U), sizeof saved_frame);
+    memcpy(saved_fs, guest_ptr(fs_head), sizeof saved_fs);
+
+    write_u32(frame - 0x38U, saved_edi);
+    write_u32(frame - 0x34U, saved_esi);
+    write_u32(frame - 0x30U, saved_ebx);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, UINT32_C(0x00405678));
+    write_u32(fs_head, active_fs);
+
+    g_fs_base = fs_head;
+    g_ebp = frame;
+    g_esp = frame - 0x80U;
+    g_eax = return_value;
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_ecx = UINT32_C(0xBBBBBBBB);
+    g_edx = UINT32_C(0xD00DFEED);
+    g_esi = UINT32_C(0xCCCCCCCC);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+    reset_calls();
+
+    sub_0041B417();
+
+    check("0x41B417 preserves the incoming EAX return value",
+          g_eax == return_value);
+    check("0x41B417 preserves all lazy arithmetic-flag state",
+          g_flag_a == UINT32_C(0x12345678) &&
+          g_flag_b == UINT32_C(0x87654321) &&
+          g_flag_cf == 1U && g_flag_k == FK_EFLAGS);
+    check("0x41B417 unlinks FS:[0] and loads the previous registration into ECX",
+          MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+    check("0x41B417 restores saved EDI, ESI and EBX",
+          g_edi == saved_edi && g_esi == saved_esi && g_ebx == saved_ebx);
+    check("0x41B417 completes LEAVE/RET with the caller frame and ESP",
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+    check("0x41B417 preserves EDX and does not invoke callbacks",
+          g_edx == UINT32_C(0xD00DFEED) && call_count == 0U);
+
+    memcpy(guest_ptr(frame - 0x38U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(fs_head), saved_fs, sizeof saved_fs);
+    g_eax = old_eax;
+    g_ecx = old_ecx;
+    g_edx = old_edx;
+    g_esp = old_esp;
+    g_ebx = old_ebx;
+    g_esi = old_esi;
+    g_edi = old_edi;
+    g_ebp = old_ebp;
+    g_fs_base = old_fs_base;
+    g_flag_a = old_flag_a;
+    g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf;
+    g_flag_k = old_flag_k;
+}
+
+
 static void test_crt_exception_shared_epilogues(void)
 {
     const uint32_t saved_eax = g_eax;
@@ -4877,6 +4960,7 @@ int main(void)
     test_crt_exception_filter_dispatch_entry();
     test_crt_exception_filter_shared_conversion_entry();
     test_crt_exception_filter_failure_return_entry();
+    test_crt_exception_filter_shared_epilogue_entry();
     test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();

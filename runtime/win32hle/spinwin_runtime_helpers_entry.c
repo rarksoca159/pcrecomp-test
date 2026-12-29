@@ -13573,6 +13573,32 @@ void sub_0041B415(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* sub_0041B417: shared SEH frame epilogue; preserves EAX and flags. */
+void sub_0041B417(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t result = g_eax;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B417));
+    mach_enter();
+
+    /*
+     * LEA/MOV/POP/LEAVE/RET do not modify arithmetic flags. The shared
+     * validator ensures the complete saved-register/return frame and FS head
+     * are readable before unlinking the active exception registration.
+     */
+    if (frame_ebp >= 0x38U &&
+        stack_range(frame_ebp - 0x38U, 0x40U) &&
+        stack_range(g_fs_base, 4U)) {
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, result);
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B397: second exception filter success leaf (PUSH 1; POP EAX; RET). */
 void sub_0041B397(void)
 {
