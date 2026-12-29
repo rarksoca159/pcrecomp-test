@@ -96,6 +96,7 @@ void sub_0041A648(void);
 void sub_0041A6FF(void);
 void sub_0041A756(void);
 void sub_0041A7B2(void);
+void sub_0041AFB0(void);
 void sub_0041AA2F(void);
 void sub_0041ABD0(void);
 void sub_0041AD69(void);
@@ -263,6 +264,18 @@ void sub_004165F7(void);
 #define MOCK_GET_OEMCP UINT32_C(0x0060ACD1)
 #define MOCK_GET_ACP UINT32_C(0x0060ACD2)
 #define MOCK_CPP_FILTER UINT32_C(0x0060ACD3)
+
+#define LOAD_LIBRARY_A_IAT UINT32_C(0x0041D030)
+#define GET_PROC_ADDRESS_IAT UINT32_C(0x0041D0E0)
+#define USER32_DLL_NAME UINT32_C(0x0041D97C)
+#define USER32_MESSAGE_BOX_NAME UINT32_C(0x0041D970)
+#define USER32_GET_ACTIVE_WINDOW_NAME UINT32_C(0x0041D960)
+#define USER32_GET_LAST_ACTIVE_POPUP_NAME UINT32_C(0x0041D94C)
+#define MOCK_LOAD_LIBRARY_A UINT32_C(0x0060ACE0)
+#define MOCK_GET_PROC_ADDRESS UINT32_C(0x0060ACE1)
+#define MOCK_MESSAGE_BOX_A UINT32_C(0x0060ACE2)
+#define MOCK_GET_ACTIVE_WINDOW UINT32_C(0x0060ACE3)
+#define MOCK_GET_LAST_ACTIVE_POPUP UINT32_C(0x0060ACE4)
 #define EXCEPTION_POINTERS_VA UINT32_C(0x00925000)
 #define EXCEPTION_RECORD_VA UINT32_C(0x00925100)
 
@@ -472,6 +485,14 @@ static uint32_t mock_get_oemcp_result = 437U;
 static uint32_t mock_get_acp_result = 1252U;
 static uint32_t mock_cpp_filter_result = UINT32_C(0x12345678);
 static uint32_t mock_cpp_unwind_result = UINT32_C(0x13572468);
+
+static uint32_t mock_load_library_result = UINT32_C(0x76540000);
+static uint32_t mock_message_box_proc_result = MOCK_MESSAGE_BOX_A;
+static uint32_t mock_active_window_proc_result = MOCK_GET_ACTIVE_WINDOW;
+static uint32_t mock_last_active_popup_proc_result = MOCK_GET_LAST_ACTIVE_POPUP;
+static uint32_t mock_active_window_result = UINT32_C(0x11112222);
+static uint32_t mock_last_active_popup_result = UINT32_C(0x33334444);
+static uint32_t mock_message_box_result = 1U;
 static uint32_t mock_character_class_result = 1U;
 static uint32_t mock_locale_convert_result = UINT32_C(0xA5A5A5A5);
 static uint16_t mock_locale_convert_output = UINT16_C(0xA5A5);
@@ -590,6 +611,25 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_cf = 0U;
 
 
+
+
+    if (target == MOCK_LOAD_LIBRARY_A && nargs == 1 && args != NULL)
+        return mock_load_library_result;
+    if (target == MOCK_GET_PROC_ADDRESS && nargs == 2 && args != NULL) {
+        if (args[1] == USER32_MESSAGE_BOX_NAME)
+            return mock_message_box_proc_result;
+        if (args[1] == USER32_GET_ACTIVE_WINDOW_NAME)
+            return mock_active_window_proc_result;
+        if (args[1] == USER32_GET_LAST_ACTIVE_POPUP_NAME)
+            return mock_last_active_popup_proc_result;
+        return 0U;
+    }
+    if (target == MOCK_GET_ACTIVE_WINDOW && nargs == 0)
+        return mock_active_window_result;
+    if (target == MOCK_GET_LAST_ACTIVE_POPUP && nargs == 1 && args != NULL)
+        return mock_last_active_popup_result;
+    if (target == MOCK_MESSAGE_BOX_A && nargs == 4 && args != NULL)
+        return mock_message_box_result;
 
     if (target == MOCK_GET_OEMCP && nargs == 0)
         return mock_get_oemcp_result;
@@ -5336,6 +5376,7 @@ static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_filter_hle(void);
+static void test_crt_user32_message_box_loader(void);
 
 int main(void)
 {
@@ -5405,6 +5446,7 @@ int main(void)
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_filter_hle();
+    test_crt_user32_message_box_loader();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_locale_ctype_lookup();
     test_crt_decimal_extended_conversion_and_success_leaf();
@@ -13404,6 +13446,189 @@ static void test_crt_cpp_exception_filter_hle(void)
     g_esi = saved_esi; g_esp = saved_esp; g_eax = saved_eax;
     reset_calls();
 }
+
+
+static void test_crt_user32_message_box_loader(void)
+{
+    const uint32_t old_load_iat = MEM32(LOAD_LIBRARY_A_IAT);
+    const uint32_t old_get_proc_iat = MEM32(GET_PROC_ADDRESS_IAT);
+    const uint32_t old_message_box = MEM32(UINT32_C(0x009189C0));
+    const uint32_t old_active_window = MEM32(UINT32_C(0x009189C4));
+    const uint32_t old_last_active_popup = MEM32(UINT32_C(0x009189C8));
+    const uint32_t old_load_result = mock_load_library_result;
+    const uint32_t old_message_proc = mock_message_box_proc_result;
+    const uint32_t old_active_proc = mock_active_window_proc_result;
+    const uint32_t old_popup_proc = mock_last_active_popup_proc_result;
+    const uint32_t old_active_result = mock_active_window_result;
+    const uint32_t old_popup_result = mock_last_active_popup_result;
+    const uint32_t old_message_result = mock_message_box_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t module = UINT32_C(0x76540000);
+    const uint32_t text = UINT32_C(0x00925200);
+    const uint32_t caption = UINT32_C(0x00925300);
+    const uint32_t type = 0x40U;
+
+    MEM32(LOAD_LIBRARY_A_IAT) = MOCK_LOAD_LIBRARY_A;
+    MEM32(GET_PROC_ADDRESS_IAT) = MOCK_GET_PROC_ADDRESS;
+    mock_load_library_result = module;
+    mock_message_box_proc_result = MOCK_MESSAGE_BOX_A;
+    mock_active_window_proc_result = MOCK_GET_ACTIVE_WINDOW;
+    mock_last_active_popup_proc_result = MOCK_GET_LAST_ACTIVE_POPUP;
+    mock_active_window_result = UINT32_C(0x11112222);
+    mock_last_active_popup_result = UINT32_C(0x33334444);
+    mock_message_box_result = 7U;
+
+    /* First call loads user32.dll and resolves all three exports. */
+    MEM32(UINT32_C(0x009189C0)) = 0U;
+    MEM32(UINT32_C(0x009189C4)) = 0U;
+    MEM32(UINT32_C(0x009189C8)) = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, text);
+    write_u32(STACK_VA + 8U, caption);
+    write_u32(STACK_VA + 12U, type);
+    g_ebx = UINT32_C(0xAABBCCDD);
+    g_esi = UINT32_C(0x11223344);
+    g_edi = UINT32_C(0x55667788);
+    sub_0041AFB0();
+    check("CRT AFB0 loads user32.dll through the LoadLibraryA IAT slot",
+          call_count == 7U &&
+          calls[0][0] == MOCK_LOAD_LIBRARY_A &&
+          calls[0][1] == 1U &&
+          calls[0][2] == USER32_DLL_NAME);
+    check("CRT AFB0 resolves MessageBoxA, GetActiveWindow and GetLastActivePopup",
+          calls[1][0] == MOCK_GET_PROC_ADDRESS &&
+          calls[1][1] == 2U && calls[1][2] == module &&
+          calls[1][3] == USER32_MESSAGE_BOX_NAME &&
+          calls[2][0] == MOCK_GET_PROC_ADDRESS &&
+          calls[2][3] == USER32_GET_ACTIVE_WINDOW_NAME &&
+          calls[3][0] == MOCK_GET_PROC_ADDRESS &&
+          calls[3][3] == USER32_GET_LAST_ACTIVE_POPUP_NAME &&
+          MEM32(UINT32_C(0x009189C0)) == MOCK_MESSAGE_BOX_A &&
+          MEM32(UINT32_C(0x009189C4)) == MOCK_GET_ACTIVE_WINDOW &&
+          MEM32(UINT32_C(0x009189C8)) == MOCK_GET_LAST_ACTIVE_POPUP);
+    check("CRT AFB0 selects the last active popup as the MessageBox owner",
+          calls[4][0] == MOCK_GET_ACTIVE_WINDOW &&
+          calls[4][1] == 0U &&
+          calls[5][0] == MOCK_GET_LAST_ACTIVE_POPUP &&
+          calls[5][1] == 1U &&
+          calls[5][2] == UINT32_C(0x11112222) &&
+          calls[6][0] == MOCK_MESSAGE_BOX_A &&
+          calls[6][1] == 4U &&
+          calls[6][2] == UINT32_C(0x33334444) &&
+          calls[6][3] == text &&
+          calls[6][4] == caption &&
+          calls[6][5] == type &&
+          g_eax == 7U);
+    check("CRT AFB0 restores EBX/ESI/EDI and preserves cdecl caller stack",
+          g_ebx == UINT32_C(0xAABBCCDD) &&
+          g_esi == UINT32_C(0x11223344) &&
+          g_edi == UINT32_C(0x55667788) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Cached function pointers skip LoadLibraryA/GetProcAddress entirely. */
+    reset_calls();
+    MEM32(UINT32_C(0x009189C0)) = MOCK_MESSAGE_BOX_A;
+    MEM32(UINT32_C(0x009189C4)) = MOCK_GET_ACTIVE_WINDOW;
+    MEM32(UINT32_C(0x009189C8)) = MOCK_GET_LAST_ACTIVE_POPUP;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, text);
+    write_u32(STACK_VA + 8U, caption);
+    write_u32(STACK_VA + 12U, type);
+    sub_0041AFB0();
+    check("CRT AFB0 cached path calls only the window helpers and MessageBoxA",
+          call_count == 3U &&
+          calls[0][0] == MOCK_GET_ACTIVE_WINDOW &&
+          calls[1][0] == MOCK_GET_LAST_ACTIVE_POPUP &&
+          calls[2][0] == MOCK_MESSAGE_BOX_A &&
+          g_eax == 7U);
+
+    /* Without an active window, do not call GetLastActivePopup. */
+    reset_calls();
+    mock_active_window_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, text);
+    write_u32(STACK_VA + 8U, caption);
+    write_u32(STACK_VA + 12U, type);
+    sub_0041AFB0();
+    check("CRT AFB0 sends a null owner when GetActiveWindow returns null",
+          call_count == 2U &&
+          calls[0][0] == MOCK_GET_ACTIVE_WINDOW &&
+          calls[1][0] == MOCK_MESSAGE_BOX_A &&
+          calls[1][2] == 0U);
+
+    /* A missing popup helper retains the GetActiveWindow result. */
+    reset_calls();
+    mock_active_window_result = UINT32_C(0x11112222);
+    MEM32(UINT32_C(0x009189C8)) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, text);
+    write_u32(STACK_VA + 8U, caption);
+    write_u32(STACK_VA + 12U, type);
+    sub_0041AFB0();
+    check("CRT AFB0 retains the active window when GetLastActivePopup is unavailable",
+          call_count == 2U &&
+          calls[0][0] == MOCK_GET_ACTIVE_WINDOW &&
+          calls[1][0] == MOCK_MESSAGE_BOX_A &&
+          calls[1][2] == UINT32_C(0x11112222));
+
+    /* A load failure returns zero without resolving exports or calling UI. */
+    reset_calls();
+    MEM32(UINT32_C(0x009189C0)) = 0U;
+    MEM32(UINT32_C(0x009189C4)) = 0U;
+    MEM32(UINT32_C(0x009189C8)) = 0U;
+    mock_load_library_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, text);
+    write_u32(STACK_VA + 8U, caption);
+    write_u32(STACK_VA + 12U, type);
+    sub_0041AFB0();
+    check("CRT AFB0 returns zero when LoadLibraryA cannot load user32.dll",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_LOAD_LIBRARY_A &&
+          MEM32(UINT32_C(0x009189C0)) == 0U);
+
+    /* A missing MessageBoxA export is cached as zero and aborts the call. */
+    reset_calls();
+    mock_load_library_result = module;
+    mock_message_box_proc_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, text);
+    write_u32(STACK_VA + 8U, caption);
+    write_u32(STACK_VA + 12U, type);
+    sub_0041AFB0();
+    check("CRT AFB0 returns zero when MessageBoxA cannot be resolved",
+          g_eax == 0U && call_count == 2U &&
+          calls[0][0] == MOCK_LOAD_LIBRARY_A &&
+          calls[1][0] == MOCK_GET_PROC_ADDRESS &&
+          MEM32(UINT32_C(0x009189C0)) == 0U);
+
+    MEM32(LOAD_LIBRARY_A_IAT) = old_load_iat;
+    MEM32(GET_PROC_ADDRESS_IAT) = old_get_proc_iat;
+    MEM32(UINT32_C(0x009189C0)) = old_message_box;
+    MEM32(UINT32_C(0x009189C4)) = old_active_window;
+    MEM32(UINT32_C(0x009189C8)) = old_last_active_popup;
+    mock_load_library_result = old_load_result;
+    mock_message_box_proc_result = old_message_proc;
+    mock_active_window_proc_result = old_active_proc;
+    mock_last_active_popup_proc_result = old_popup_proc;
+    mock_active_window_result = old_active_result;
+    mock_last_active_popup_result = old_popup_result;
+    mock_message_box_result = old_message_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 
 static void test_crt_sopen_entries(void)
 {
