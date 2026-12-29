@@ -105,6 +105,7 @@ void sub_0041B23B(void);
 void sub_0041B242(void);
 void sub_0041B273(void);
 void sub_0041B275(void);
+void sub_0041B39B(void);
 void sub_0041B397(void);
 void sub_0041B4AB(void);
 void sub_0041B4D6(void);
@@ -3734,6 +3735,91 @@ static void test_crt_locale_character_type_common_epilogue(void)
     g_flag_k = old_flag_k;
 }
 
+static void test_crt_exception_filter_dispatch_entry(void)
+{
+    const uint32_t frame = UINT32_C(0x00929400);
+    const uint32_t fs_head = UINT32_C(0x00929600);
+    const uint32_t previous_fs = UINT32_C(0x00928040);
+    const uint32_t caller_ebp = UINT32_C(0x00929800);
+    const uint32_t saved_edi = UINT32_C(0x11112222);
+    const uint32_t saved_esi = UINT32_C(0x33334444);
+    const uint32_t saved_ebx = UINT32_C(0x55556666);
+    const uint32_t return_address = UINT32_C(0x00405678);
+    const uint32_t temporary_esp = frame - 0x80U;
+
+    const uint32_t old_eax = g_eax, old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esp = g_esp, old_ebx = g_ebx, old_esi = g_esi;
+    const uint32_t old_edi = g_edi, old_ebp = g_ebp;
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    uint8_t saved_frame[0x40U], saved_fs[4U];
+
+    memcpy(saved_frame, guest_ptr(frame - 0x38U), sizeof saved_frame);
+    memcpy(saved_fs, guest_ptr(fs_head), sizeof saved_fs);
+
+    write_u32(frame - 0x38U, saved_edi);
+    write_u32(frame - 0x34U, saved_esi);
+    write_u32(frame - 0x30U, saved_ebx);
+    write_u32(frame - 0x24U, UINT32_C(0xDEADBEEF));
+    write_u32(frame - 0x1CU, UINT32_C(0xABCD1234));
+    write_u32(frame - 0x18U, temporary_esp);
+    write_u32(frame - 0x10U, previous_fs);
+    write_u32(frame - 4U, 1U);
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, return_address);
+    write_u32(fs_head, UINT32_C(0x00928060));
+
+    g_fs_base = fs_head;
+    g_ebp = frame;
+    g_esp = frame - 0x38U;
+    g_eax = UINT32_C(0xDEADBEEF);
+    g_ebx = UINT32_C(0xAAAAAAAA);
+    g_ecx = UINT32_C(0xBBBBBBBB);
+    g_edx = UINT32_C(0xD00DFEED);
+    g_esi = UINT32_C(0xCCCCCCCC);
+    g_edi = UINT32_C(0xDDDDDDDD);
+    g_flag_a = UINT32_C(0x12345678);
+    g_flag_b = UINT32_C(0x87654321);
+    g_flag_cf = 1U;
+    g_flag_k = FK_EFLAGS;
+    reset_calls();
+
+    sub_0041B39B();
+
+    check("0x41B39B initializes its cleanup marker and zeroes the search local",
+          MEM32(frame - 4U) == UINT32_MAX &&
+          MEM32(frame - 0x24U) == 0U);
+    check("0x41B39B follows the initialized zero branch without calling callbacks",
+          g_eax == 0U && call_count == 0U);
+    check("0x41B39B publishes XOR-zero flags after the failure-return branch",
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+    check("0x41B39B unlinks FS:[0] and loads the previous registration into ECX",
+          MEM32(fs_head) == previous_fs && g_ecx == previous_fs);
+    check("0x41B39B restores the saved EDI, ESI and EBX values",
+          g_edi == saved_edi && g_esi == saved_esi && g_ebx == saved_ebx);
+    check("0x41B39B restores the caller frame and return stack while preserving EDX",
+          g_ebp == caller_ebp && g_esp == frame + 8U &&
+          g_edx == UINT32_C(0xD00DFEED));
+
+    memcpy(guest_ptr(frame - 0x38U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(fs_head), saved_fs, sizeof saved_fs);
+    g_eax = old_eax;
+    g_ecx = old_ecx;
+    g_edx = old_edx;
+    g_esp = old_esp;
+    g_ebx = old_ebx;
+    g_esi = old_esi;
+    g_edi = old_edi;
+    g_ebp = old_ebp;
+    g_fs_base = old_fs_base;
+    g_flag_a = old_flag_a;
+    g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf;
+    g_flag_k = old_flag_k;
+}
+
 static void test_crt_exception_shared_epilogues(void)
 {
     const uint32_t saved_eax = g_eax;
@@ -4485,6 +4571,7 @@ int main(void)
     test_crt_exception_locale_failure_return();
     test_crt_locale_character_type_conversion_tail();
     test_crt_locale_character_type_common_epilogue();
+    test_crt_exception_filter_dispatch_entry();
     test_crt_exception_validator_wrapper_and_leaf_helpers();
     test_crt_stream_flush_character();
     test_crt_buffered_character_and_repeat_writers();

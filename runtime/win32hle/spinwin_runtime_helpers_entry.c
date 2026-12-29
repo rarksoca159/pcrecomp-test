@@ -13262,6 +13262,75 @@ void sub_0041B275(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* Restore the 0x38-byte frame used by the B39B/B417 exception path. */
+static int spinwin_exception_filter_restore_frame(uint32_t frame_ebp,
+                                                   uint32_t result)
+{
+    if (frame_ebp < 0x38U ||
+        !stack_range(frame_ebp - 0x38U, 0x40U) ||
+        !stack_range(g_fs_base, 4U)) {
+        return 0;
+    }
+
+    const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+    const uint32_t restored_edi = MEM32(frame_ebp - 0x38U);
+    const uint32_t restored_esi = MEM32(frame_ebp - 0x34U);
+    const uint32_t restored_ebx = MEM32(frame_ebp - 0x30U);
+    const uint32_t caller_ebp = MEM32(frame_ebp);
+
+    g_eax = result;
+    g_esp = frame_ebp - 0x38U;
+    g_ecx = previous_fs;
+    MEM32(g_fs_base) = previous_fs;
+    g_edi = restored_edi;
+    g_esi = restored_esi;
+    g_ebx = restored_ebx;
+    g_ebp = caller_ebp;
+    g_esp = frame_ebp + 8U;
+    return 1;
+}
+
+/* sub_0041B39B: initialized exception-filter cleanup entry. */
+void sub_0041B39B(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B39B));
+    mach_enter();
+
+    if (frame_ebp >= 0x38U &&
+        stack_range(frame_ebp - 0x38U, 0x40U) &&
+        stack_range(g_fs_base, 4U)) {
+        /* MOV ESP,[EBP-18h]; XOR EDI,EDI; MOV [EBP-24h],EDI. */
+        g_esp = MEM32(frame_ebp - 0x18U);
+        g_edi = 0U;
+        MEM32(frame_ebp - 0x24U) = g_edi;
+
+        /* OR [EBP-4],-1; MOV EBX,[EBP-1Ch]. */
+        MEM32(frame_ebp - 4U) |= UINT32_MAX;
+        g_ebx = MEM32(frame_ebp - 0x1CU);
+
+        /* CMP [EBP-24h],EDI is equal; B415 then XORs EAX to zero. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        (void)spinwin_exception_filter_restore_frame(frame_ebp, g_eax);
+    } else {
+        /* Invalid guest frames are rejected without dereferencing them. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B397: second exception filter success leaf (PUSH 1; POP EAX; RET). */
 void sub_0041B397(void)
 {

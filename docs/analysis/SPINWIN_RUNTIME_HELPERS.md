@@ -2076,7 +2076,7 @@ sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
 sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275,
 sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
 lifted because they depend on the live FS:[0] chain, shared SEH frames,
-exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; its runtime-helper HLE suite reported 919 passed and zero failed tests.
+exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 930 passed and zero failed tests.
 
 ## CRT string, locale and state-helper tests
 
@@ -2092,11 +2092,17 @@ the two success leaves' EAX, register, flag and stack effects.
 
 ## CRT SEH continuations, bounded strings, and 96-bit arithmetic helpers: sub_0041B39B–sub_0041B80C
 
-326. **sub_0041B39B — exception-frame filter/cleanup dispatcher.** Uses
-     the active EBP frame and FS:[0] registration, asks the runtime filter
-     callback at 0x0041D04C, and coordinates cleanup/handler callbacks at
-     0x0041D0BC and 0x0041D0D0. It remains lifted because the callbacks
-     and saved frame state jointly determine the unwind path.
+326. **sub_0041B39B — initialized exception-filter cleanup entry.** It
+     restores the temporary ESP from EBP-0x18, clears the search local at
+     EBP-0x24, marks the cleanup local at EBP-4, and loads the saved cleanup
+     state. Because the search local is initialized to zero, the following
+     comparison always takes the zero-result branch at 0x0041B415. The
+     readable HLE therefore returns EAX=0 without invoking the filter or
+     cleanup callbacks, then unlinks FS:[0], restores EDI/ESI/EBX and the
+     parent EBP frame, and returns with ESP=EBP+8. Six focused checks cover
+     the local writes, zero branch, absence of callbacks, SEH-chain unlink,
+     saved registers, flags and final stack state. The overlapping entry
+     sub_0041B3AA still starts after this initialization and remains lifted.
 
 327. **sub_0041B3AA — shared exception-filter continuation.** Re-enters
      the filter path after its initial frame setup and reuses the parent's
