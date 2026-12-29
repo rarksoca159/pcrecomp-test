@@ -2567,12 +2567,22 @@ live parent frame.
      sizes, truncation success/failure, page-mode restoration, and
      callee-saved register/stack behavior.
 
-400. **sub_0041BF79 — CRT locale/runtime-state dispatcher.** Decodes a
-     small set of selector values, updates shared runtime fields at
-     0x0091886C and 0x00424F08–0x00424F14, and may call a function
-     through the runtime callback table. Invalid selectors return
-     0xFFFFFFFF; the recognized paths restore the caller's saved
-     registers through the shared epilogue at 0x0041C0A2.
+400. **sub_0041BF79 — CRT locale/runtime-state dispatcher.** This now has
+     a readable HLE and focused regression tests. Selectors 2, 15, 21,
+     and 22 resolve fixed callback slots at 0x009189F8, 0x00918A04,
+     0x009189FC, and 0x00918A00. Selectors 4, 8, and 11 look up their
+     callback slot in the 12-byte record table through sub_0041C0A6.
+     A callback value of 1 is an early success; a null callback invokes
+     the original stream-error wrapper before the HLE safely returns
+     failure rather than jumping through address zero. Normal dispatch
+     clears the callback slot before invoking it. Selectors 4, 8, and
+     11 temporarily clear and restore 0x0091886C. Selector 8 also clears
+     the seven callback fields starting at record index 3, passes
+     arguments (8, 0x8C), and temporarily sets 0x00424F14 to 0x8C
+     before restoring its previous value. Invalid selectors return
+     0xFFFFFFFF. Tests cover all seven selectors, callback arguments,
+     slot clearing, the selector-8 drain, sentinel and null callbacks,
+     shared-global restoration, and unsupported selectors.
 
 401. **sub_0041C0A2 — dispatcher epilogue.** Restores EDI, ESI, and
      EBP for sub_0041BF79 and returns. It is a tail fragment of that
@@ -2604,13 +2614,13 @@ The owning formatter entry 854 (0x0041BB48) now has a readable HLE
 replacement and focused regression tests. Entries 855–861 remain generated
 continuations because they share the formatter's live EBP frame and do not
 have independent call contracts. Entries 851–853 also remain parser-frame
-continuations. The resource sweep (entry 862, 0x0041BDDB) and paged-resource
-manager (entry 863, 0x0041BE33) now have readable HLE replacements and
-focused regression tests. The locale/runtime-state selector dispatcher
-(entry 864, 0x0041BF79) and its shared selector epilogue (entry 865,
-0x0041C0A2) remain instruction-lifted. The separately implemented
-runtime record-key lookup at 0x0041C0A6 is manifest entry 866, outside
-this batch.
+continuations. The resource sweep (entry 862, 0x0041BDDB), paged-resource
+manager (entry 863, 0x0041BE33), and locale/runtime-state selector
+dispatcher (entry 864, 0x0041BF79) now have readable HLE replacements
+and focused regression tests. The shared selector epilogue (entry 865,
+0x0041C0A2) remains a tail fragment owned by the dispatcher, rather
+than an independently callable routine. The runtime record-key lookup
+at 0x0041C0A6 is manifest entry 866 and is also implemented separately.
 
 402. **sub_0041C0A6 — runtime record-key lookup.** Reads the record count
      at 0x00424F10 and scans 12-byte records beginning at 0x00424E90.
