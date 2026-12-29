@@ -13029,12 +13029,107 @@ void sub_0041B237(void)
 }
 
 /*
- * sub_0041B23B: alternate entry to the locale helper's SEH cleanup tail.
- *
- * Restore the temporary ESP saved after the stack probe, set EBX and ESI to
- * zero, and mark the local cleanup state. Since the two registers are equal,
- * the CMP always selects the zero-result branch. The shared epilogue then
- * restores FS:[0], EDI/ESI/EBX and the owning EBP frame.
+ * Shared continuation for the locale character-type helper (0x0041B242).
+ * This block consumes the active B13E frame: ESI is the converted UTF-16
+ * source, EBX is the expected zero value, and the local at EBP-20 is the
+ * allocated character capacity.
+ */
+static void spinwin_locale_character_type_finish(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+
+    if (frame_ebp >= 0x34U &&
+        stack_range(frame_ebp - 0x34U, 0x3CU) &&
+        stack_range(frame_ebp + 8U, 0x14U) &&
+        stack_range(g_fs_base, 4U)) {
+        const uint32_t type = MEM32(frame_ebp + 8U);
+        const uint32_t source = MEM32(frame_ebp + 0x0CU);
+        const uint32_t source_count = MEM32(frame_ebp + 0x10U);
+        const uint32_t output = MEM32(frame_ebp + 0x14U);
+        const uint32_t codepage = MEM32(frame_ebp + 0x18U);
+        const uint32_t wide_capacity = MEM32(frame_ebp - 0x20U);
+        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+        const uint32_t restored_edi = MEM32(frame_ebp - 0x34U);
+        const uint32_t restored_esi = MEM32(frame_ebp - 0x30U);
+        const uint32_t restored_ebx = MEM32(frame_ebp - 0x2CU);
+        const uint32_t caller_ebp = MEM32(frame_ebp);
+
+        /* OR [EBP-4],-1; CMP ESI,EBX. */
+        MEM32(frame_ebp - 4U) = UINT32_MAX;
+        _flag_a = g_esi;
+        _flag_b = g_ebx;
+        _cf = (uint32_t)(g_esi < g_ebx);
+        _flag_k = FK_CMP;
+
+        if (g_esi == g_ebx) {
+            /* B273: XOR EAX,EAX. */
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            const uint32_t convert_args[6] = {
+                codepage, 1U, source, source_count, g_esi, wide_capacity
+            };
+            result = spinwin_call_import_slot(
+                SPINWIN_MULTI_BYTE_TO_WIDE_IAT, 6, convert_args);
+            RECOMP_FLAGS_IN();
+
+            /* CMP EAX,EBX; a failed conversion joins B273. */
+            _flag_a = result;
+            _flag_b = g_ebx;
+            _cf = (uint32_t)(result < g_ebx);
+            _flag_k = FK_CMP;
+            if (result == g_ebx) {
+                result = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                const uint32_t classify_args[4] = {
+                    type, g_esi, result, output
+                };
+                result = spinwin_call_import_slot(
+                    SPINWIN_GET_STRING_TYPE_W_IAT, 4, classify_args);
+                RECOMP_FLAGS_IN();
+            }
+        }
+
+        /* B275: LEA ESP,[EBP-34h], unlink FS:[0], and restore the frame. */
+        g_eax = result;
+        g_esp = frame_ebp - 0x34U;
+        g_ecx = previous_fs;
+        MEM32(g_fs_base) = previous_fs;
+        g_edi = restored_edi;
+        g_esi = restored_esi;
+        g_ebx = restored_ebx;
+        g_ebp = caller_ebp;
+        g_esp = frame_ebp + 8U;
+        valid = 1;
+    }
+
+    if (!valid) {
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_flag_a = _flag_a;
+    g_flag_b = _flag_b;
+    g_flag_cf = _cf;
+    g_flag_k = _flag_k;
+}
+
+/*
+ * sub_0041B23B: restore the probed temporary ESP and enter B242.
+ * MOV ESP,[EBP-18h]; XOR EBX,EBX; XOR ESI,ESI.
  */
 void sub_0041B23B(void)
 {
@@ -13046,55 +13141,42 @@ void sub_0041B23B(void)
     mach_enter();
 
     if (frame_ebp >= 0x34U &&
-        stack_range(frame_ebp - 0x34U, 0x3CU) &&
-        stack_range(g_fs_base, 4U)) {
-        const uint32_t restored_esp = MEM32(frame_ebp - 0x18U);
-        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
-        const uint32_t restored_edi = MEM32(frame_ebp - 0x34U);
-        const uint32_t restored_esi = MEM32(frame_ebp - 0x30U);
-        const uint32_t restored_ebx = MEM32(frame_ebp - 0x2CU);
-        const uint32_t caller_ebp = MEM32(frame_ebp);
-
-        /* MOV ESP,[EBP-18h]; XOR EBX,EBX; XOR ESI,ESI. */
-        g_esp = restored_esp;
+        stack_range(frame_ebp - 0x34U, 0x3CU)) {
+        g_esp = MEM32(frame_ebp - 0x18U);
         g_ebx = 0U;
         g_esi = 0U;
-
-        /* OR DWORD PTR [EBP-4],-1; CMP ESI,EBX; JE zero-return. */
-        MEM32(frame_ebp - 4U) |= UINT32_MAX;
-        _flag_a = 0U;
-        _flag_b = 0U;
-        _cf = 0U;
-        _flag_k = FK_CMP;
-
-        /* The equality is guaranteed by the two preceding XORs. */
-        g_eax = 0U;
-        _flag_a = 0U;
-        _flag_b = 0U;
-        _cf = 0U;
-        _flag_k = FK_TEST;
-
-        /* LEA ESP,[EBP-34h]; restore the previous exception-chain link. */
-        g_esp = frame_ebp - 0x34U;
-        g_ecx = previous_fs;
-        MEM32(g_fs_base) = previous_fs;
-
-        /* POP EDI / POP ESI / POP EBX / LEAVE / RET. */
-        g_edi = restored_edi;
-        g_esi = restored_esi;
-        g_ebx = restored_ebx;
-        g_ebp = caller_ebp;
-        g_esp = frame_ebp + 8U;
+        spinwin_locale_character_type_finish();
     } else {
-        /* A missing parent frame cannot safely execute this SEH continuation. */
         g_eax = 0U;
         g_esp = entry_esp + 4U;
-        _flag_a = 0U;
-        _flag_b = 0U;
-        _cf = 0U;
-        _flag_k = FK_TEST;
+        g_flag_a = 0U;
+        g_flag_b = 0U;
+        g_flag_cf = 0U;
+        g_flag_k = FK_TEST;
     }
 
+    _flag_a = g_flag_a;
+    _flag_b = g_flag_b;
+    _cf = g_flag_cf;
+    _flag_k = g_flag_k;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041B242: finish UTF-16 conversion and classify the wide string. */
+void sub_0041B242(void)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B242));
+    mach_enter();
+
+    spinwin_locale_character_type_finish();
+
+    _flag_a = g_flag_a;
+    _flag_b = g_flag_b;
+    _cf = g_flag_cf;
+    _flag_k = g_flag_k;
     mach_leave();
     RECOMP_FLAGS_OUT();
 }
