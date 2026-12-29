@@ -2090,7 +2090,7 @@ sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
 sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B23B, sub_0041B242, sub_0041B273, sub_0041B275, sub_0041B287 and sub_0041B397. The remaining 5 entries stay instruction-
 lifted because they depend on the live FS:[0] chain, shared SEH frames,
-exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 1023 passed and zero failed tests.
+exception-state transitions or runtime-supplied callbacks. The latest strict-C11 workflow passed all 36 steps; the runtime-helper HLE suite reports 1021 passed and zero failed tests.
 
 ## CRT string, locale and state-helper tests
 
