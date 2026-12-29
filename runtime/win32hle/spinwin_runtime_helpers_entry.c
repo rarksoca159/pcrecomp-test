@@ -7924,12 +7924,13 @@ void sub_004175AD(void)
                 const uint32_t saved_esi = g_esi;
 
                 MEM32(record) = category;
-                MEM32(record + 4U) = MEM32(frame_ebp + 0x10U);
-                MEM32(record + 8U) = MEM32(frame_ebp + 0x14U);
-                MEM32(record + 0x0CU) = MEM32(frame_ebp + 0x18U);
-                MEM32(record + 0x10U) = MEM32(frame_ebp + 0x1CU);
-                MEM32(record + 0x14U) = MEM32(frame_ebp + 0x20U);
-                MEM32(record + 0x18U) = MEM32(frame_ebp + 0x24U);
+                /* CRT matherr record has a four-byte pad after its category. */
+                MEM32(record + 8U) = MEM32(frame_ebp + 0x10U);
+                MEM32(record + 0x0CU) = MEM32(frame_ebp + 0x14U);
+                MEM32(record + 0x10U) = MEM32(frame_ebp + 0x18U);
+                MEM32(record + 0x14U) = MEM32(frame_ebp + 0x1CU);
+                MEM32(record + 0x18U) = MEM32(frame_ebp + 0x20U);
+                MEM32(record + 0x1CU) = MEM32(frame_ebp + 0x24U);
 
                 result = spinwin_runtime_call1(UINT32_C(0x0041AB8B),
                                                record);
