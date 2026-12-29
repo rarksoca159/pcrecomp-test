@@ -103,6 +103,7 @@ void sub_0041AF94(void);
 void sub_0041B237(void);
 void sub_0041B23B(void);
 void sub_0041B242(void);
+void sub_0041B273(void);
 void sub_0041B397(void);
 void sub_0041B4AB(void);
 void sub_0041B4D6(void);
