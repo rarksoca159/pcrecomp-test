@@ -170,7 +170,7 @@ void sub_00411420(void)
         }
     }
 
-    g_eax = valid_frame ? MEM32(frame_ebp - 4U) : result;
+    g_eax = result;
     g_ebx = saved_ebx;
     g_ebp = saved_ebp;
     g_esi = saved_esi;
@@ -10947,7 +10947,7 @@ sub_0041BB48_finish:
     _flag_b = 0U;
     _cf = 0U;
     _flag_k = FK_TEST;
-    g_eax = result;
+    g_eax = valid_frame ? MEM32(frame_ebp - 4U) : result;
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
