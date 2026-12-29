@@ -7784,11 +7784,15 @@ static void test_crt_locale_numeric_parser(void)
     write_u32(STACK_VA + 24U, 0U);
     write_u32(STACK_VA + 28U, 0U);
     sub_0041B677();
-    check("CRT parser accepts D notation and a negative exponent",
-          g_eax == 1U &&
+    check("CRT parser accepts D notation and returns success",
+          g_eax == 1U);
+    check("CRT parser dispatches a negative power-of-ten multiply",
           call_count == 1U &&
           calls[0][0] == UINT32_C(0x0041C11F) &&
-          calls[0][3] == UINT32_C(0x00425874) &&
+          calls[0][1] == 2U);
+    check("CRT parser selects the reciprocal table's third digit record",
+          calls[0][3] == UINT32_C(0x00425868));
+    check("CRT parser consumes the complete D-3 exponent",
           MEM32(end_slot) == input + 4U);
 
     /* Exponents outside the native 0x1450 bound map to infinity or zero. */
