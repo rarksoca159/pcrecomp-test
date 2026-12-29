@@ -33,6 +33,10 @@
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
 #define SPINWIN_DUPLICATE_STRING UINT32_C(0x004101F0)
+#define SPINWIN_RESOURCE_SWEEP_ARRAY UINT32_C(0x00918C28)
+#define SPINWIN_RESOURCE_SWEEP_COUNT UINT32_C(0x00919C40)
+#define SPINWIN_RESOURCE_SWEEP_CLEANUP UINT32_C(0x00414755)
+#define SPINWIN_RESOURCE_SWEEP_RELEASE UINT32_C(0x00415203)
 
 static int stack_range(uint32_t address, uint32_t size)
 {
@@ -10948,6 +10952,110 @@ sub_0041BB48_finish:
     g_esi = saved_esi;
     g_edi = saved_edi;
     g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_0041BDDB: sweep the runtime resource-pointer table.
+ *
+ * Slots 0..2 are reserved by the owner. Entries with the stream flag mask
+ * 0x83 are offered to the stream cleanup helper; only a result other than
+ * -1 contributes to EDI. Starting at slot 20, every entry is also passed
+ * through the descriptor/heap release helper and its table slot is cleared.
+ */
+void sub_0041BDDB(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t count = 0U;
+    uint32_t table = 0U;
+    uint32_t successes = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041BDDB));
+    mach_enter();
+    g_esi = 3U;
+    g_edi = 0U;
+
+    if (stack_range(SPINWIN_RESOURCE_SWEEP_COUNT, 4U) &&
+        stack_range(SPINWIN_RESOURCE_SWEEP_ARRAY, 4U)) {
+        count = MEM32(SPINWIN_RESOURCE_SWEEP_COUNT);
+
+        /* The entry compares the signed global count against reserved slot 3. */
+        _flag_a = count;
+        _flag_b = 3U;
+        _cf = (uint32_t)(count < 3U);
+        _flag_k = FK_CMP;
+
+        if ((int32_t)count > 3) {
+            table = MEM32(SPINWIN_RESOURCE_SWEEP_ARRAY);
+            const uint64_t table_bytes = (uint64_t)count * 4U;
+
+            /* Reject malformed global state without walking invalid guest RAM. */
+            if (table != 0U && table_bytes <= UINT32_MAX &&
+                stack_range(table, (uint32_t)table_bytes)) {
+                while ((int32_t)g_esi < (int32_t)count) {
+                    const uint32_t slot =
+                        table + g_esi * UINT32_C(4);
+                    const uint32_t resource = MEM32(slot);
+
+                    if (resource != 0U &&
+                        stack_range(resource, 0x10U) &&
+                        (MEM8(resource + 0x0CU) & UINT8_C(0x83)) != 0U) {
+                        const uint32_t args[1] = {resource};
+                        g_eax = hle_call_guest(
+                            SPINWIN_RESOURCE_SWEEP_CLEANUP, 1, args);
+                        RECOMP_FLAGS_IN();
+                        /* The native POP ECX consumes the pushed object. */
+                        g_ecx = resource;
+
+                        _flag_a = g_eax;
+                        _flag_b = UINT32_MAX;
+                        _cf = (uint32_t)(g_eax < UINT32_MAX);
+                        _flag_k = FK_CMP;
+                        if (g_eax != UINT32_MAX) {
+                            ++g_edi;
+                        }
+                    }
+
+                    _flag_a = g_esi;
+                    _flag_b = 0x14U;
+                    _cf = (uint32_t)(g_esi < 0x14U);
+                    _flag_k = FK_CMP;
+
+                    if (g_esi >= 0x14U) {
+                        /*
+                         * The executable calls the secondary helper for a
+                         * null slot too. An inaccessible non-null pointer is
+                         * skipped safely, but its slot is still cleared.
+                         */
+                        if (resource == 0U || stack_range(resource, 1U)) {
+                            const uint32_t args[1] = {resource};
+                            g_eax = hle_call_guest(
+                                SPINWIN_RESOURCE_SWEEP_RELEASE, 1, args);
+                            RECOMP_FLAGS_IN();
+                        }
+                        g_ecx = resource;
+                        MEM32(slot) = 0U;
+                    }
+
+                    ++g_esi;
+                    _flag_a = g_esi;
+                    _flag_b = count;
+                    _cf = (uint32_t)(g_esi < count);
+                    _flag_k = FK_CMP;
+                }
+            }
+        }
+    }
+
+    successes = g_edi;
+    g_eax = successes;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
