@@ -98,6 +98,7 @@ void sub_0041A756(void);
 void sub_0041A7B2(void);
 void sub_0041AFB0(void);
 void sub_0041AA2F(void);
+void sub_00416F4C(void);
 void sub_0041ABD0(void);
 void sub_0041AD69(void);
 void sub_0041ADB3(void);
@@ -264,6 +265,9 @@ void sub_004165F7(void);
 #define MOCK_GET_OEMCP UINT32_C(0x0060ACD1)
 #define MOCK_GET_ACP UINT32_C(0x0060ACD2)
 #define MOCK_CPP_FILTER UINT32_C(0x0060ACD3)
+#define MOCK_CRT_SEH_CLEANUP_CALLBACK UINT32_C(0x0060ACE5)
+#define CRT_SEH_TIB_VA UINT32_C(0x0092B600)
+#define CRT_SEH_PREVIOUS_HEAD UINT32_C(0x0092B700)
 
 #define LOAD_LIBRARY_A_IAT UINT32_C(0x0041D030)
 #define GET_PROC_ADDRESS_IAT UINT32_C(0x0041D0E0)
@@ -484,7 +488,16 @@ static uint32_t mock_bad_pointer_result;
 static uint32_t mock_get_oemcp_result = 437U;
 static uint32_t mock_get_acp_result = 1252U;
 static uint32_t mock_cpp_filter_result = UINT32_C(0x12345678);
-static uint32_t mock_cpp_unwind_result = UINT32_C(0x13572468);
+static uint32_t mock_seh_callback_result = UINT32_C(0x2468ACE0);
+static uint32_t mock_seh_callback_head;
+static uint32_t mock_seh_callback_link;
+static uint32_t mock_seh_callback_handler;
+static uint32_t mock_seh_callback_scope;
+static uint32_t mock_seh_callback_state;
+static uint32_t mock_seh_callback_saved_esp;
+static uint32_t mock_seh_terminal_head;
+static uint32_t mock_seh_terminal_state;
+static int mock_seh_capture_enabled;
 
 static uint32_t mock_load_library_result = UINT32_C(0x76540000);
 static uint32_t mock_message_box_proc_result = MOCK_MESSAGE_BOX_A;
@@ -637,8 +650,31 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_get_acp_result;
     if (target == MOCK_CPP_FILTER && nargs == 1 && args != NULL)
         return mock_cpp_filter_result;
+    if (target == MOCK_CRT_SEH_CLEANUP_CALLBACK && nargs == 0) {
+        if (mock_seh_capture_enabled && hle_vm_accessible(g_fs_base, 4U)) {
+            const uint32_t head = MEM32(g_fs_base);
+            mock_seh_callback_head = head;
+            if (hle_vm_accessible(head, 16U)) {
+                mock_seh_callback_link = MEM32(head);
+                mock_seh_callback_handler = MEM32(head + 4U);
+                mock_seh_callback_scope = MEM32(head + 8U);
+                mock_seh_callback_state = MEM32(head + 12U);
+            }
+            if (head >= 8U && hle_vm_accessible(head - 8U, 4U))
+                mock_seh_callback_saved_esp = MEM32(head - 8U);
+        }
+        return mock_seh_callback_result;
+    }
     if (target == UINT32_C(0x00416F4C) && nargs == 0)
-        return mock_cpp_unwind_result;
+        return test_invoke_guest0(sub_00416F4C);
+    if (target == UINT32_C(0x00415895) && nargs == 1 &&
+        args != NULL && mock_seh_capture_enabled &&
+        hle_vm_accessible(g_fs_base, 4U)) {
+        mock_seh_terminal_head = MEM32(g_fs_base);
+        if (hle_vm_accessible(mock_seh_terminal_head, 16U))
+            mock_seh_terminal_state = MEM32(mock_seh_terminal_head + 12U);
+        return 0U;
+    }
 
     if (target == UINT32_C(0x0041AD69) && nargs == 1 && args != NULL)
         return test_invoke_guest1(sub_0041AD69, args[0]);
@@ -5376,6 +5412,7 @@ static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_filter_hle(void);
+static void test_crt_seh_cleanup_dispatcher(void);
 static void test_crt_user32_message_box_loader(void);
 
 int main(void)
@@ -5446,6 +5483,7 @@ int main(void)
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_filter_hle();
+    test_crt_seh_cleanup_dispatcher();
     test_crt_user32_message_box_loader();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_locale_ctype_lookup();
@@ -13387,10 +13425,15 @@ static void test_crt_cpp_exception_filter_hle(void)
 {
     const uint32_t old_iat = MEM32(UINT32_C(0x0041D040));
     const uint32_t old_filter = MEM32(UINT32_C(0x009189B8));
-    const uint32_t old_unwind = mock_cpp_unwind_result;
     const uint32_t old_callback = mock_cpp_filter_result;
     const uint32_t old_bad_pointer = mock_bad_pointer_result;
+    const uint32_t old_callback_ptr = MEM32(UINT32_C(0x00918858));
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(CRT_SEH_TIB_VA);
     const uint32_t saved_esi = g_esi, saved_esp = g_esp, saved_eax = g_eax;
+    g_fs_base = CRT_SEH_TIB_VA;
+    MEM32(CRT_SEH_TIB_VA) = 0U;
+    MEM32(UINT32_C(0x00918858)) = 0U;
 
     MEM32(UINT32_C(0x0041D040)) = MOCK_IS_BAD_CODE_PTR;
     MEM32(UINT32_C(0x009189B8)) = MOCK_CPP_FILTER;
@@ -13404,10 +13447,14 @@ static void test_crt_cpp_exception_filter_hle(void)
     write_u32(STACK_VA + 4U, EXCEPTION_POINTERS_VA);
     g_esi = UINT32_C(0xAABBCCDD);
     sub_0041AA2F();
-    check("CRT AA2F recognizes the MSVC C++ exception signature",
-          g_eax == old_unwind &&
-          call_count == 1U && calls[0][0] == UINT32_C(0x00416F4C) &&
-          g_esi == UINT32_C(0xAABBCCDD) && g_esp == STACK_VA + 8U);
+    check("CRT AA2F recognizes the MSVC C++ exception signature and enters the cleanup dispatcher",
+          g_eax == 0U && call_count == 4U &&
+          calls[0][0] == UINT32_C(0x00416F4C) &&
+          calls[1][0] == UINT32_C(0x004197DD) && calls[1][2] == 0x0AU &&
+          calls[2][0] == UINT32_C(0x0041BF79) && calls[2][2] == 0x16U &&
+          calls[3][0] == UINT32_C(0x00415895) && calls[3][2] == 3U &&
+          g_esi == UINT32_C(0xAABBCCDD) && g_esp == STACK_VA + 8U &&
+          MEM32(CRT_SEH_TIB_VA) == 0U);
 
     write_u32(EXCEPTION_RECORD_VA, UINT32_C(0xC0000005));
     reset_calls();
@@ -13440,10 +13487,109 @@ static void test_crt_cpp_exception_filter_hle(void)
 
     MEM32(UINT32_C(0x0041D040)) = old_iat;
     MEM32(UINT32_C(0x009189B8)) = old_filter;
-    mock_cpp_unwind_result = old_unwind;
     mock_cpp_filter_result = old_callback;
     mock_bad_pointer_result = old_bad_pointer;
+    MEM32(UINT32_C(0x00918858)) = old_callback_ptr;
+    g_fs_base = old_fs_base;
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
     g_esi = saved_esi; g_esp = saved_esp; g_eax = saved_eax;
+    reset_calls();
+}
+
+
+
+static void test_crt_seh_cleanup_dispatcher(void)
+{
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(CRT_SEH_TIB_VA);
+    const uint32_t old_callback = MEM32(UINT32_C(0x00918858));
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
+    const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    const uint32_t old_callback_result = mock_seh_callback_result;
+    const uint32_t expected_head = STACK_VA - 0x14U;
+    const uint32_t expected_saved_esp = STACK_VA - 0x28U;
+
+    g_fs_base = CRT_SEH_TIB_VA;
+    MEM32(CRT_SEH_TIB_VA) = CRT_SEH_PREVIOUS_HEAD;
+    MEM32(UINT32_C(0x00918858)) = MOCK_CRT_SEH_CLEANUP_CALLBACK;
+    mock_seh_callback_result = UINT32_C(0x2468ACE0);
+    mock_seh_capture_enabled = 1;
+    mock_seh_callback_head = 0U;
+    mock_seh_callback_link = 0U;
+    mock_seh_callback_handler = 0U;
+    mock_seh_callback_scope = 0U;
+    mock_seh_callback_state = 0U;
+    mock_seh_callback_saved_esp = 0U;
+    mock_seh_terminal_head = 0U;
+    mock_seh_terminal_state = 0U;
+
+    reset_calls();
+    prepare_stack();
+    g_ebx = UINT32_C(0x11223344);
+    g_esi = UINT32_C(0x55667788);
+    g_edi = UINT32_C(0x99AABBCC);
+    g_ebp = UINT32_C(0xDDEEFF00);
+    sub_00416F4C();
+
+    check("CRT 416F4C links the native SEH record before invoking the callback",
+          mock_seh_callback_head == expected_head &&
+          mock_seh_callback_link == CRT_SEH_PREVIOUS_HEAD &&
+          mock_seh_callback_handler == UINT32_C(0x004196CC) &&
+          mock_seh_callback_scope == UINT32_C(0x0041D578) &&
+          mock_seh_callback_state == 1U &&
+          mock_seh_callback_saved_esp == expected_saved_esp);
+    check("CRT 416F4C invokes the optional callback with no arguments",
+          call_count == 4U &&
+          calls[0][0] == MOCK_CRT_SEH_CLEANUP_CALLBACK &&
+          calls[0][1] == 0U);
+    check("CRT 416F4C sets the completed scope state before the CRT tail",
+          mock_seh_terminal_head == expected_head &&
+          mock_seh_terminal_state == UINT32_MAX &&
+          calls[1][0] == UINT32_C(0x004197DD) &&
+          calls[1][1] == 1U && calls[1][2] == 0x0AU &&
+          calls[2][0] == UINT32_C(0x0041BF79) &&
+          calls[2][1] == 1U && calls[2][2] == 0x16U &&
+          calls[3][0] == UINT32_C(0x00415895) &&
+          calls[3][1] == 1U && calls[3][2] == 3U);
+    check("CRT 416F4C restores FS:[0] if its terminal shim returns",
+          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
+    check("CRT 416F4C preserves callee-saved registers and caller stack",
+          g_eax == 0U &&
+          g_ebx == UINT32_C(0x11223344) &&
+          g_esi == UINT32_C(0x55667788) &&
+          g_edi == UINT32_C(0x99AABBCC) &&
+          g_ebp == UINT32_C(0xDDEEFF00) &&
+          g_esp == STACK_VA + 4U);
+
+    MEM32(UINT32_C(0x00918858)) = 0U;
+    mock_seh_callback_head = 0U;
+    mock_seh_terminal_head = 0U;
+    mock_seh_terminal_state = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_00416F4C();
+    check("CRT 416F4C skips null callback and still enters the CRT error tail",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004197DD) &&
+          calls[1][0] == UINT32_C(0x0041BF79) &&
+          calls[2][0] == UINT32_C(0x00415895) &&
+          mock_seh_terminal_head == (STACK_VA - 0x14U) &&
+          mock_seh_terminal_state == UINT32_MAX &&
+          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
+
+    mock_seh_capture_enabled = 0;
+    mock_seh_callback_result = old_callback_result;
+    MEM32(UINT32_C(0x00918858)) = old_callback;
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
+    g_fs_base = old_fs_base;
+    g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
+    g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
     reset_calls();
 }
 
