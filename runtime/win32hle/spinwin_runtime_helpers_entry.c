@@ -9958,6 +9958,12 @@ void sub_0041BF79(void)
     }
 
 sub_0041BF79_finish:
+    if (result == UINT32_MAX) {
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
     g_eax = result;
     g_ebx = saved_ebx;
     g_esi = saved_esi;
