@@ -13028,6 +13028,77 @@ void sub_0041B237(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_0041B23B: alternate entry to the locale helper's SEH cleanup tail.
+ *
+ * Restore the temporary ESP saved after the stack probe, set EBX and ESI to
+ * zero, and mark the local cleanup state. Since the two registers are equal,
+ * the CMP always selects the zero-result branch. The shared epilogue then
+ * restores FS:[0], EDI/ESI/EBX and the owning EBP frame.
+ */
+void sub_0041B23B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041B23B));
+    mach_enter();
+
+    if (frame_ebp >= 0x34U &&
+        stack_range(frame_ebp - 0x34U, 0x3CU) &&
+        stack_range(g_fs_base, 4U)) {
+        const uint32_t restored_esp = MEM32(frame_ebp - 0x18U);
+        const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+        const uint32_t restored_edi = MEM32(frame_ebp - 0x34U);
+        const uint32_t restored_esi = MEM32(frame_ebp - 0x30U);
+        const uint32_t restored_ebx = MEM32(frame_ebp - 0x2CU);
+        const uint32_t caller_ebp = MEM32(frame_ebp);
+
+        /* MOV ESP,[EBP-18h]; XOR EBX,EBX; XOR ESI,ESI. */
+        g_esp = restored_esp;
+        g_ebx = 0U;
+        g_esi = 0U;
+
+        /* OR DWORD PTR [EBP-4],-1; CMP ESI,EBX; JE zero-return. */
+        MEM32(frame_ebp - 4U) |= UINT32_MAX;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+
+        /* The equality is guaranteed by the two preceding XORs. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+
+        /* LEA ESP,[EBP-34h]; restore the previous exception-chain link. */
+        g_esp = frame_ebp - 0x34U;
+        g_ecx = previous_fs;
+        MEM32(g_fs_base) = previous_fs;
+
+        /* POP EDI / POP ESI / POP EBX / LEAVE / RET. */
+        g_edi = restored_edi;
+        g_esi = restored_esi;
+        g_ebx = restored_ebx;
+        g_ebp = caller_ebp;
+        g_esp = frame_ebp + 8U;
+    } else {
+        /* A missing parent frame cannot safely execute this SEH continuation. */
+        g_eax = 0U;
+        g_esp = entry_esp + 4U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041B397: second exception filter success leaf (PUSH 1; POP EAX; RET). */
 void sub_0041B397(void)
 {
