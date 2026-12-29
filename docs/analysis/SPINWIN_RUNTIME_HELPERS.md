@@ -2538,13 +2538,18 @@ live parent frame.
      remaining format-status byte, produces the success value, and
      jumps to the common register restoration path.
 
-398. **sub_0041BDDB — runtime resource-table sweep.** Iterates the
-     pointer array at 0x00918C28 using the count at 0x00919C40. For
-     populated entries it tests the record flags at offset 0x0C and
-     calls the associated cleanup/query routine. At the upper index
-     boundary it invokes the secondary cleanup routine and clears that
-     slot. It returns the number of successful per-entry operations.
-     The behavior depends on global tables and callback implementations.
+398. **sub_0041BDDB — runtime resource-table sweep.** This now has
+     a readable HLE and focused regression tests. It scans the pointer
+     array at 0x00918C28 from index 3 up to the signed count at
+     0x00919C40. A populated record is passed to sub_00414755 only when
+     its byte flag at +0x0C intersects mask 0x83; the success counter
+     increments unless that helper returns 0xFFFFFFFF. Starting at
+     index 20, each slot is also passed to sub_00415203 (including null
+     entries), then cleared. The HLE preserves ESI/EDI and the final
+     compare flags, and validates the global table span before walking
+     guest memory. Tests cover the reserved prefix, flag filtering,
+     failure-sentinel handling, the index-20 transition, null releases,
+     slot clearing, and cdecl register/stack behavior.
 
 399. **sub_0041BE33 — paged resource backing manager.** Owns an EBP
      frame, probes stack space, checks the requested slot against the
@@ -2591,8 +2596,9 @@ The owning formatter entry 854 (0x0041BB48) now has a readable HLE
 replacement and focused regression tests. Entries 855–861 remain generated
 continuations because they share the formatter's live EBP frame and do not
 have independent call contracts. Entries 851–853 also remain parser-frame
-continuations. The resource sweep, paged-resource manager, and selector
-dispatcher (entries 862–864), together with the shared selector epilogue
+continuations. The resource sweep (entry 862, 0x0041BDDB) now has a readable
+HLE and focused regression tests. The paged-resource manager and selector
+dispatcher (entries 863–864), together with the shared selector epilogue
 (entry 865), remain instruction-lifted because their complete behavior
 depends on global tables, callbacks, allocations, and shared error state.
 The separately implemented runtime record-key lookup at 0x0041C0A6 is
