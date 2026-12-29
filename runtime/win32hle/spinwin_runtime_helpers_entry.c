@@ -43,6 +43,11 @@
 #define SPINWIN_WIDE_TO_MULTI_BYTE_IAT UINT32_C(0x0041D0D0)
 #define SPINWIN_LOCALE_CONVERSION_STATE UINT32_C(0x009189D0)
 #define SPINWIN_LOCALE_CODEPAGE UINT32_C(0x009189EC)
+#define SPINWIN_GET_CP_INFO_IAT UINT32_C(0x0041D03C)
+#define SPINWIN_LOCALE_CASE_MAP UINT32_C(0x00918A20)
+#define SPINWIN_LOCALE_CLASS_FLAGS UINT32_C(0x00918B21)
+#define SPINWIN_LOCALE_CODEPAGE_GLOBAL UINT32_C(0x00918A0C)
+#define SPINWIN_LOCALE_LCID_GLOBAL UINT32_C(0x00918C24)
 
 static int stack_range(uint32_t address, uint32_t size)
 {
@@ -9449,6 +9454,184 @@ void sub_0041B287(void)
     g_ebp = saved_ebp;
     if (stack_range(g_fs_base, 4U))
         g_ecx = MEM32(g_fs_base);
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/*
+ * sub_0041AE0F: build the 256-entry locale case map and character flags.
+ *
+ * GetCPInfo supplies the codepage lead-byte ranges. The helper then creates
+ * an identity byte table (with NUL and lead bytes replaced by spaces),
+ * obtains CT_CTYPE1 flags through sub_0041B13E, and uses sub_0041B287 twice
+ * to build the lower- and uppercase maps. If GetCPInfo fails, the native
+ * routine falls back to ASCII A-Z/a-z only.
+ */
+void sub_0041AE0F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t frame_ebp = 0U;
+    uint32_t cpinfo = 0U, class_table = 0U;
+    uint32_t upper_table = 0U, lower_table = 0U, source_table = 0U;
+    uint32_t codepage = 0U, locale = 0U, cpinfo_result = 0U;
+    uint32_t result = 0x100U;
+    uint32_t _cf = 0U, _flag_a = 0x100U, _flag_b = 0x100U;
+    uint32_t _flag_k = FK_CMP;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041AE0F));
+    mach_enter();
+
+    if (entry_esp >= 0x51CU &&
+        stack_range(entry_esp, 4U) &&
+        stack_range(entry_esp - 0x51CU, 0x51CU)) {
+        frame_ebp = entry_esp - 4U;
+        cpinfo = frame_ebp - 0x14U;
+        class_table = frame_ebp - 0x514U;
+        upper_table = frame_ebp - 0x314U;
+        lower_table = frame_ebp - 0x214U;
+        source_table = frame_ebp - 0x114U;
+        codepage = stack_range(SPINWIN_LOCALE_CODEPAGE_GLOBAL, 4U)
+            ? MEM32(SPINWIN_LOCALE_CODEPAGE_GLOBAL) : 0U;
+        locale = stack_range(SPINWIN_LOCALE_LCID_GLOBAL, 4U)
+            ? MEM32(SPINWIN_LOCALE_LCID_GLOBAL) : 0U;
+
+        /* PUSH EBP / MOV EBP,ESP / SUB ESP,514h / PUSH ESI. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 0x518U) = saved_esi;
+        g_ebp = frame_ebp;
+        g_esi = 0x100U;
+        g_esp = frame_ebp - 0x518U;
+        memset(hle_ptr(class_table), 0, 0x400U);
+        memset(hle_ptr(cpinfo), 0, 20U);
+
+        {
+            const uint32_t cpinfo_args[2] = {codepage, cpinfo};
+            cpinfo_result = spinwin_call_import_slot(
+                SPINWIN_GET_CP_INFO_IAT, 2, cpinfo_args);
+            RECOMP_FLAGS_IN();
+        }
+
+        if (cpinfo_result == 1U) {
+            /* Build the complete byte identity table, then substitute space
+             * for byte zero and every codepage lead byte. */
+            for (uint32_t i = 0U; i < 256U; ++i)
+                MEM8(source_table + i) = (uint8_t)i;
+            MEM8(source_table) = (uint8_t)' ';
+
+            for (uint32_t pair = 0U; pair < 6U; ++pair) {
+                const uint32_t first = MEM8(cpinfo + 6U + pair * 2U);
+                const uint32_t last = MEM8(cpinfo + 7U + pair * 2U);
+                if (first == 0U)
+                    break;
+                if (first <= last) {
+                    for (uint32_t byte = first; byte <= last; ++byte)
+                        MEM8(source_table + byte) = (uint8_t)' ';
+                }
+            }
+
+            {
+                const uint32_t ctype_args[7] = {
+                    1U, source_table, 0x100U, class_table,
+                    codepage, locale, 0U
+                };
+                (void)hle_call_guest(
+                    UINT32_C(0x0041B13E), 7, ctype_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            {
+                const uint32_t lower_args[8] = {
+                    locale, 0x100U, source_table, 0x100U,
+                    lower_table, 0x100U, codepage, 0U
+                };
+                (void)hle_call_guest(
+                    UINT32_C(0x0041B287), 8, lower_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            {
+                const uint32_t upper_args[8] = {
+                    locale, 0x200U, source_table, 0x100U,
+                    upper_table, 0x100U, codepage, 0U
+                };
+                (void)hle_call_guest(
+                    UINT32_C(0x0041B287), 8, upper_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            /* The native loop reads one WORD of ctype data per byte. Upper
+             * entries use the lower map; lower entries use the upper map. */
+            for (uint32_t i = 0U; i < 256U; ++i) {
+                const uint32_t ctype = MEM16(class_table + i * 2U);
+                g_edx = (g_edx & 0xFFFF0000U) | ctype;
+                if ((ctype & 1U) != 0U) {
+                    const uint32_t flag_address =
+                        SPINWIN_LOCALE_CLASS_FLAGS + i;
+                    if (stack_range(flag_address, 1U))
+                        MEM8(flag_address) |= 0x10U;
+                    MEM8(SPINWIN_LOCALE_CASE_MAP + i) =
+                        MEM8(lower_table + i);
+                } else if ((ctype & 2U) != 0U) {
+                    const uint32_t flag_address =
+                        SPINWIN_LOCALE_CLASS_FLAGS + i;
+                    if (stack_range(flag_address, 1U))
+                        MEM8(flag_address) |= 0x20U;
+                    MEM8(SPINWIN_LOCALE_CASE_MAP + i) =
+                        MEM8(upper_table + i);
+                } else {
+                    MEM8(SPINWIN_LOCALE_CASE_MAP + i) = 0U;
+                }
+            }
+
+            /* INC ECX twice for each of the 256 WORD entries. */
+            g_ecx = class_table + 0x200U;
+        } else {
+            /* GetCPInfo failure: the original takes its ASCII-only path. */
+            for (uint32_t i = 0U; i < 256U; ++i) {
+                if (i >= (uint32_t)'A' && i <= (uint32_t)'Z') {
+                    const uint32_t flag_address =
+                        SPINWIN_LOCALE_CLASS_FLAGS + i;
+                    if (stack_range(flag_address, 1U))
+                        MEM8(flag_address) |= 0x10U;
+                    MEM8(SPINWIN_LOCALE_CASE_MAP + i) =
+                        (uint8_t)(i + 0x20U);
+                } else if (i >= (uint32_t)'a' &&
+                           i <= (uint32_t)'z') {
+                    const uint32_t flag_address =
+                        SPINWIN_LOCALE_CLASS_FLAGS + i;
+                    if (stack_range(flag_address, 1U))
+                        MEM8(flag_address) |= 0x20U;
+                    MEM8(SPINWIN_LOCALE_CASE_MAP + i) =
+                        (uint8_t)(i - 0x20U);
+                } else {
+                    MEM8(SPINWIN_LOCALE_CASE_MAP + i) = 0U;
+                }
+            }
+        }
+        valid = 1;
+    }
+
+    if (!valid) {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
