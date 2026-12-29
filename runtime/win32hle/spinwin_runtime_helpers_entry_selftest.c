@@ -3418,6 +3418,7 @@ static void test_crt_exception_success_callback(void);
 static void test_crt_float_exception_helpers(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_callback_table_finalizer(void);
+static void test_crt_decimal_record_formatter(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
 static void test_crt_runtime_resource_table_sweep(void);
 
