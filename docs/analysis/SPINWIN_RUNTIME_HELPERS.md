@@ -1851,20 +1851,22 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      retained as error detail 0x00918804; its HLE tests both success routes,
      fallback errors and invalid page records.
 
-295. **sub_0041A756 — extended-precision numeric conversion routine.**
-     Decomposes sign/exponent and significand fields, handles special
-     exponent/mantissa cases, and builds a formatted numeric result through
-     its working buffer. It remains lifted pending numeric edge-case tests.
+295. **sub_0041A756 — CRT `_sopen` descriptor-opening worker.**
+     Converts access, sharing and creation flags to `CreateFileA` arguments,
+     reserves and registers a CRT descriptor, records device/pipe metadata,
+     maps Win32 errors, and in text mode trims a trailing Ctrl-Z or rewinds
+     the file. It now has readable HLE with flag, failure, metadata, text-mode,
+     saved-register, and stack tests.
 
-Across manifest entries 731–760, twenty-four entries now have readable
+Across manifest entries 731–760, twenty-six entries now have readable
 HLE replacements: sub_00419F37, sub_00419F3C, sub_00419F52, sub_00419F68,
 sub_00419F95, sub_00419FD0, sub_00419FE0, sub_0041A0C0, sub_0041A137,
 sub_0041A19B, sub_0041A251, sub_0041A25A, sub_0041A29E, sub_0041A2C4,
 sub_0041A369, sub_0041A37D, sub_0041A3F0, sub_0041A460, sub_0041A4D5,
-sub_0041A53C, sub_0041A5D1, sub_0041A648, sub_0041A6C2 and
-sub_0041A6FF. The remaining six entries stay in generated instruction
-form because they are shared continuations or retain stateful string-loop
-and callback behavior.
+sub_0041A53C, sub_0041A5D1, sub_0041A648, sub_0041A6C2, sub_0041A6FF,
+sub_0041A756 and sub_0041A7B2. The remaining four entries stay in generated
+instruction form because they are shared continuations or retain stateful
+string-loop and callback behavior.
 
 ## CRT string and allocator page-helper tests
 
@@ -1895,19 +1897,20 @@ The next 15 manifest entries were checked against the Library `SpinWin.exe`:
 - **750 — `sub_0041A37D`:** locale-aware UTF-16 character to ANSI conversion; now has readable HLE for direct-byte and WideCharToMultiByte paths, with tests for the exact API arguments, used-default-character pointer, success and failure.
 - **751–752 — `sub_0041A3F0` / `sub_0041A460`:** unsigned 64-bit quotient and remainder HLEs. Both cover 64/32 and full-width 64/64 operands, EDX:EAX results, saved-register preservation and ret 16 cleanup. The HLEs return zero on divide-by-zero; they do not synthesize the native x86 #DE exception.
 - **753 — `sub_0041A4D5`:** now has readable HLE for the exact 45-record error translation table, including the original range fallbacks and result/register behavior.
-- **754–756 — `sub_0041A53C`, `sub_0041A5D1`, and `sub_0041A648`:** allocator region growth, page-record update and release; remain instruction-lifted because they allocate or mutate shared page state and may invoke indirect callbacks.
+- **754–756 — `sub_0041A53C`, `sub_0041A5D1`, and `sub_0041A648`:** now have readable HLE for free-record lookup, 32-page region growth, page-record registration, special-page callbacks, and live-page release. Tests cover every record in a new region, callback arguments, register preservation, and stack behavior.
 - **757 — `sub_0041A6C2`:** existing readable page-backing lookup, with valid/invalid record and error-state tests.
 - **758 — `sub_0041A6FF`:** now has readable HLE for primary page activation, fallback callback handling, and error-detail propagation.
 - **759–760 — `sub_0041A756` / `sub_0041A7B2`:** now have readable HLE for the CRT `_sopen` descriptor opener and its invalid-argument continuation. A756 maps access/share/disposition flags to `CreateFileA`, allocates and registers a descriptor, classifies character devices and pipes, and handles text-mode Ctrl-Z EOF markers. A7B2 sets `errno=0x16` and preserves the incoming error context before unwinding the inherited frame. Tests cover argument translation, invalid flags, descriptor exhaustion, Win32 failures, device metadata, Ctrl-Z trimming, saved registers and stack restoration.
 
-Three additional HLEs are now covered in this window: `sub_0041A37D`, `sub_0041A3F0`, and `sub_0041A460`. Together with the five already reconstructed helpers in this 15-entry range, eight entries have readable HLE replacements and seven remain instruction-lifted.
+All 15 manifest entries in the 746–760 range now have readable HLE replacements, including the region allocator, page-record operations, CRT file opener, locale conversion, arithmetic helpers, and error translation.
 
-The focused tests cover buffer allocation success and fallback, descriptor fields and counter changes, cleanup dispatch with and without the global flag, and error-map hits plus both fallback ranges and the default category. The mapping tests seed the exact 45 key/category pairs from the Library executable, including the duplicate key whose first occurrence wins.
+The focused tests cover buffer allocation success and fallback, descriptor fields and counter changes, cleanup dispatch with and without the global flag, and error-map hits plus both fallback ranges and the default category. The `_sopen` tests also cover access/share/disposition translation, descriptor exhaustion, Win32 error mapping and handle cleanup, character-device/pipe metadata, append handling, text-mode Ctrl-Z trimming and rewind, and inherited-frame restoration. The mapping tests seed the exact 45 key/category pairs from the Library executable, including the duplicate key whose first occurrence wins.
 
 296. **sub_0041A7B2 — `_sopen` invalid-argument continuation.**
-     Stores internal error category 0x16 and saved error context, then
-     joins the shared failure epilogue. It remains lifted because it uses
-     the preceding routine's saved EBX/EBP frame.
+     Stores error category 0x16 and the incoming OS-error context, then
+     joins the shared failure epilogue. It now has readable HLE and a focused
+     test for the error globals, saved registers, inherited EBP frame, and
+     final stack position.
 
 297. **sub_0041A9EC — shared CRT failure continuation.** Sets EAX to
      -1, reproduces the original OR/test flag state, restores the saved
@@ -2914,8 +2917,8 @@ The focused self-test covers the `0x419F37` saved-register/frame restoration and
 
 The next 15 manifest entries were checked against the Library `SpinWin.exe` disassembly:
 
-- **761 — `sub_0041A9EC`:** extended-float failure continuation. It now has readable HLE that sets EAX to `0xFFFFFFFF`, publishes the original OR flags, restores EDI/ESI/EBX and the parent EBP frame, then returns.
-- **762 — `sub_0041AA0A`:** shared extended-float epilogue. It now has readable HLE for the exact saved-register and `LEAVE; RET` behavior while preserving EAX and incoming flags.
+- **761 — `sub_0041A9EC`:** shared CRT failure continuation. It now has readable HLE that sets EAX to `0xFFFFFFFF`, publishes the original OR flags, restores EDI/ESI/EBX and the parent EBP frame, then returns.
+- **762 — `sub_0041AA0A`:** shared CRT register/frame epilogue. It now has readable HLE for the exact saved-register and `LEAVE; RET` behavior while preserving EAX and incoming flags.
 - **763 — `sub_0041AA2F`:** C++ exception filter. It remains instruction-lifted because it recognizes MSVC exception records and dispatches to the registered user filter/exception-cleanup path.
 - **764–765 — `sub_0041AA75` / `sub_0041AA86`:** now have readable HLE for installing and removing the unhandled-exception filter through the relocated `SetUnhandledExceptionFilter` IAT slot at `0x0041D048`. The install path stores the returned previous filter at `0x009189B8`.
 - **766–768 — `sub_0041AA93`, `sub_0041AAAF`, and `sub_0041AACB`:** now have readable HLE wrappers for `IsBadReadPtr`, `IsBadWritePtr`, and `IsBadCodePtr`, respectively. Each preserves the original arguments and converts the API's bad-pointer result into the executable's valid-pointer boolean.
