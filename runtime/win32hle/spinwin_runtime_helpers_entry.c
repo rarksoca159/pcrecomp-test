@@ -10860,7 +10860,7 @@ void sub_0041BB48(void)
 
                 {
                     const uint32_t add_args[2] = {
-                        frame_ebp + 8U, local
+                        local, frame_ebp + 8U
                     };
                     if (spinwin_call_hle_frame(sub_0041B4F7,
                                                UINT32_C(0x0041BD51),
