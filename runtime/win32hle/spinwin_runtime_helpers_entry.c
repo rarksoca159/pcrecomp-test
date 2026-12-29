@@ -10841,11 +10841,11 @@ void sub_0041BB48(void)
         MEM32(frame_ebp + 0x1CU) = cursor;
         if ((int32_t)digit_count > 0) {
             MEM32(frame_ebp + 0x14U) = digit_count;
-            memcpy(hle_ptr(frame_ebp + 8U), hle_ptr(local), 12U);
-
             while (MEM32(frame_ebp + 0x14U) != 0U) {
                 const int debug_first_digit =
                     MEM32(frame_ebp + 0x14U) == digit_count;
+                /* The native MOVSD trio refreshes the addend for every digit. */
+                memcpy(hle_ptr(frame_ebp + 8U), hle_ptr(local), 12U);
                 const uint32_t shift_args[1] = {local};
                 if (debug_first_digit && stack_range(output + 32U, 48U)) {
                     MEM32(output + 32U) = MEM32(local);
