@@ -9085,7 +9085,7 @@ static void test_crt_decimal_descriptor_wrappers_and_decimal_rounding(void)
     check("0x419F68 restores the caller's EBP and cdecl stack",
           g_esp == STACK_VA + 4U && g_ebp == old_ebp);
 
-    memcpy(guest_ptr(input), "-42", 4U);
+    memcpy(guest_ptr(input), "-123", 5U);
     reset_calls();
     mock_decimal_descriptor_result = UINT32_C(0x0BADF00D);
     prepare_stack();
