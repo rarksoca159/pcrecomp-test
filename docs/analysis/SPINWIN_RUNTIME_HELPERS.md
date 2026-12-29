@@ -2005,13 +2005,17 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      bounds, callee-saved registers and cdecl stack cleanup.
 
 318. **sub_0041B13E — CRT locale character-type query helper.**
-     Caches whether GetStringTypeW or GetStringTypeA is available in the
-     state word at 0x009189CC. ANSI mode forwards the requested LCID, type,
-     byte source, count and WORD output table to GetStringTypeA; wide mode
-     converts the source with MultiByteToWideChar before calling
-     GetStringTypeW. It remains lifted because its SEH frame, codepage
-     selection, stack-probed UTF-16 buffer and conversion cleanup are
-     interdependent.
+     This now has a readable HLE. It probes and caches GetStringTypeW
+     availability (state 1), falling back to GetStringTypeA (state 2) at
+     0x009189CC. ANSI mode forwards the requested or cached-default LCID,
+     type, byte source, count and WORD output table. Wide mode selects the
+     explicit or cached codepage, performs a sizing MultiByteToWideChar
+     query with flags 1 or 9, reserves the same four-byte-aligned temporary
+     UTF-16 buffer below the guest frame, zero-fills it, converts with
+     flags 1, and calls GetStringTypeW. Tests cover both API probes, ANSI
+     fallback and explicit LCIDs, wide-mode caching, exact conversion
+     arguments and buffer contents, sizing failure, register preservation
+     and cdecl stack cleanup.
 
 319. **sub_0041B237 — exception-handler success return block.** Implements
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
@@ -2051,17 +2055,15 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
      with return-stack, register and flag-preservation tests.
 
-Across manifest entries 761–790 (documentation entries 297–326), 20
+Across manifest entries 761–790 (documentation entries 297–326), 21
 functions now have readable HLE replacements: sub_0041A9EC,
 sub_0041AA0A, sub_0041AA75, sub_0041AA86, sub_0041AA93, sub_0041AAAF,
 sub_0041AACB, sub_0041AAF0, sub_0041AB74, sub_0041AB8B, sub_0041AB8E,
 sub_0041AB9F, sub_0041ADB3, sub_0041ADE6, sub_0041AE0F, sub_0041AF94,
-sub_0041B040, sub_0041B237, sub_0041B287 and sub_0041B397. The
-remaining 10 entries stay instruction-lifted because they depend on the
+sub_0041B040, sub_0041B13E, sub_0041B237, sub_0041B287 and sub_0041B397.
+The remaining 9 entries stay instruction-lifted because they depend on the
 live FS:[0] chain, shared SEH frames, exception-state transitions or
-runtime-supplied callbacks. The latest strict-C11 workflow run passed all
-36 steps; its runtime-helper HLE suite reported 895 passed and zero
-failed tests.
+runtime-supplied callbacks.
 
 ## CRT string, locale and state-helper tests
 
