@@ -5404,6 +5404,7 @@ static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_allocator_page_map_update(void);
 static void test_crt_allocator_free_and_coalescing(void);
 static void test_crt_allocator_in_place_resize(void);
+static void test_crt_stream_object_buffer_initializer(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -12638,6 +12639,7 @@ static void test_crt_stream_object_buffer_initializer(void)
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
+}    mock_callback_alloc_result = old_alloc_result;
 }
 
 static void test_crt_stream_epilogues(void)
