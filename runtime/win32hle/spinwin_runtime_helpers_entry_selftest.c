@@ -57,6 +57,7 @@ void sub_00418933(void);
 void sub_00418938(void);
 void sub_004189E9(void);
 void sub_0041862F(void);
+void sub_00418304(void);
 void sub_00418AE4(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
@@ -475,9 +476,11 @@ static uint32_t mock_memory_resource_released_handle;
 #define MOCK_REGION_HEAP_REALLOC_IMPORT UINT32_C(0x0060ACE6)
 #define MOCK_REGION_VIRTUAL_ALLOC_IMPORT UINT32_C(0x0060ACE7)
 #define MOCK_REGION_HEAP_FREE_IMPORT UINT32_C(0x0060ACE8)
+#define MOCK_REGION_VIRTUAL_FREE_IMPORT UINT32_C(0x0060ACE9)
 #define REGION_HEAP_REALLOC_IAT UINT32_C(0x0041D104)
 #define REGION_VIRTUAL_ALLOC_IAT UINT32_C(0x0041D084)
 #define REGION_HEAP_FREE_IAT UINT32_C(0x0041D100)
+#define REGION_VIRTUAL_FREE_IAT UINT32_C(0x0041D088)
 #define MOCK_MEMORY_RESOURCE_CREATE_IMPORT UINT32_C(0x0060ACE4)
 #define MOCK_MEMORY_RESOURCE_RELEASE_IMPORT UINT32_C(0x0060ACE5)
 #define HEAP_ALLOC_IAT UINT32_C(0x0041D108)
@@ -1035,6 +1038,9 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_REGION_VIRTUAL_ALLOC_IMPORT &&
         nargs == 4 && args != NULL)
         return mock_region_virtual_alloc_result;
+    if (target == MOCK_REGION_VIRTUAL_FREE_IMPORT &&
+        nargs == 3 && args != NULL)
+        return 1U;
     if (target == MOCK_REGION_HEAP_FREE_IMPORT &&
         nargs == 3 && args != NULL)
         return mock_region_heap_free_result;
@@ -5389,6 +5395,7 @@ static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_allocator_page_map_update(void);
+static void test_crt_allocator_free_and_coalescing(void);
 static void test_crt_allocator_in_place_resize(void);
 static void test_crt_stream_epilogues(void);
 
@@ -6808,6 +6815,7 @@ int main(void)
     test_crt_allocator_region_bitmap_constructor();
     test_crt_allocator_page_map_update();
     test_crt_allocator_in_place_resize();
+    test_crt_allocator_free_and_coalescing();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -17063,6 +17071,245 @@ static void insert_allocator_resize_fixture_free(uint32_t descriptor,
         UINT32_C(0x80000000) >> (cls & 31U);
     MEM32(descriptor + (cls < 32U ? 0U : 4U)) |=
         UINT32_C(0x80000000) >> (cls & 31U);
+}
+
+static void initialize_allocator_free_fixture(uint32_t descriptor,
+                                                uint32_t metadata,
+                                                uint32_t region,
+                                                uint32_t group,
+                                                uint32_t live_blocks)
+{
+    initialize_allocator_resize_fixture(descriptor, metadata, region, group);
+    MEM32(descriptor + 4U) = UINT32_MAX;
+    MEM32(descriptor + 8U) = 0U;
+    MEM8(metadata + 0x43U) = 1U;
+    MEM32(metadata + group * 0x204U + 0x144U) = live_blocks;
+    MEM32(UINT32_C(0x00919D68)) = group;
+    MEM32(UINT32_C(0x00919D6C)) = descriptor;
+    MEM32(UINT32_C(0x00919D70)) = descriptor;
+    MEM32(UINT32_C(0x00919D74)) = 1U;
+    MEM32(UINT32_C(0x00919D78)) = descriptor;
+    MEM32(UINT32_C(0x00919D7C)) = UINT32_C(0x12345678);
+}
+
+static void test_crt_allocator_free_and_coalescing(void)
+{
+    const uint32_t descriptor = UINT32_C(0x00905000);
+    const uint32_t metadata = UINT32_C(0x00906000);
+    const uint32_t region = UINT32_C(0x00800000);
+    const uint32_t group = 2U;
+    const uint32_t segment = region + group * 0x8000U;
+    const uint32_t old_active_group = MEM32(UINT32_C(0x00919D68));
+    const uint32_t old_region_table = MEM32(UINT32_C(0x00919D6C));
+    const uint32_t old_active_region = MEM32(UINT32_C(0x00919D70));
+    const uint32_t old_region_count = MEM32(UINT32_C(0x00919D74));
+    const uint32_t old_region_table_pointer = MEM32(UINT32_C(0x00919D78));
+    const uint32_t old_heap = MEM32(UINT32_C(0x00919D7C));
+    const uint32_t old_virtual_free_iat = MEM32(REGION_VIRTUAL_FREE_IAT);
+    const uint32_t old_heap_free_iat = MEM32(REGION_HEAP_FREE_IAT);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_descriptor[40], saved_metadata[0x41C4];
+    uint8_t saved_segment[0x8000];
+
+    memcpy(saved_descriptor, guest_ptr(descriptor), sizeof saved_descriptor);
+    memcpy(saved_metadata, guest_ptr(metadata), sizeof saved_metadata);
+    memcpy(saved_segment, guest_ptr(segment), sizeof saved_segment);
+    write_u32(REGION_VIRTUAL_FREE_IAT, MOCK_REGION_VIRTUAL_FREE_IMPORT);
+    write_u32(REGION_HEAP_FREE_IAT, MOCK_REGION_HEAP_FREE_IMPORT);
+
+    /* A free with no free neighbours is inserted into its size class. */
+    initialize_allocator_free_fixture(descriptor, metadata, region, group, 2U);
+    {
+        const uint32_t header = segment + 0x1000U;
+        const uint32_t payload = header + 4U;
+        const uint32_t size = 64U;
+        write_u32(header, size + 1U);
+        write_u32(header + size - 4U, size + 1U);
+        write_u32(header - 4U, 0x11U);
+        write_u32(header + size, 0x11U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, descriptor);
+        write_u32(STACK_VA + 8U, payload);
+        g_ebx = UINT32_C(0x11223344);
+        g_esi = UINT32_C(0x55667788);
+        g_edi = UINT32_C(0x99AABBCC);
+        g_ebp = UINT32_C(0xDDEEFF00);
+        reset_calls();
+        sub_00418304();
+        {
+            const uint32_t sentinel =
+                metadata + group * 0x204U + 0x144U + 3U * 8U;
+            check("CRT 18304 inserts a released block into its size-class list",
+                  MEM32(sentinel + 4U) == header &&
+                  MEM32(sentinel + 8U) == header &&
+                  MEM32(header) == size &&
+                  MEM32(header + size - 4U) == size);
+            check("CRT 18304 decrements the segment's live-block count",
+                  MEM32(metadata + group * 0x204U + 0x144U) == 1U);
+            check("CRT 18304 preserves nonvolatile registers and cdecl stack",
+                  g_ebx == UINT32_C(0x11223344) &&
+                  g_esi == UINT32_C(0x55667788) &&
+                  g_edi == UINT32_C(0x99AABBCC) &&
+                  g_ebp == UINT32_C(0xDDEEFF00) &&
+                  g_esp == STACK_VA + 4U);
+        }
+    }
+
+    /* The routine unlinks both boundary-tag neighbours and inserts one
+       merged extent in the combined block's size class. */
+    initialize_allocator_free_fixture(descriptor, metadata, region, group, 2U);
+    {
+        const uint32_t header = segment + 0x2000U;
+        const uint32_t payload = header + 4U;
+        const uint32_t current_size = 64U;
+        const uint32_t previous_size = 32U;
+        const uint32_t next_size = 48U;
+        const uint32_t previous = header - previous_size;
+        const uint32_t next = header + current_size;
+        insert_allocator_resize_fixture_free(
+            descriptor, metadata, group, previous, previous_size);
+        insert_allocator_resize_fixture_free(
+            descriptor, metadata, group, next, next_size);
+        write_u32(previous - 4U, 0x11U);
+        write_u32(header, current_size + 1U);
+        write_u32(header + current_size - 4U, current_size + 1U);
+        write_u32(next + next_size, 0x11U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, descriptor);
+        write_u32(STACK_VA + 8U, payload);
+        reset_calls();
+        sub_00418304();
+        {
+            const uint32_t old_previous_sentinel =
+                metadata + group * 0x204U + 0x144U + 1U * 8U;
+            const uint32_t old_next_sentinel =
+                metadata + group * 0x204U + 0x144U + 2U * 8U;
+            const uint32_t merged_sentinel =
+                metadata + group * 0x204U + 0x144U + 8U * 8U;
+            check("CRT 18304 coalesces the previous and following free extents",
+                  MEM32(previous) == 144U &&
+                  MEM32(previous + 140U) == 144U &&
+                  MEM32(merged_sentinel + 4U) == previous &&
+                  MEM32(merged_sentinel + 8U) == previous);
+            check("CRT 18304 removes the two old free-list nodes",
+                  MEM32(old_previous_sentinel + 4U) == old_previous_sentinel &&
+                  MEM32(old_previous_sentinel + 8U) == old_previous_sentinel &&
+                  MEM32(old_next_sentinel + 4U) == old_next_sentinel &&
+                  MEM32(old_next_sentinel + 8U) == old_next_sentinel);
+            check("CRT 18304 keeps the segment active after a partial free",
+                  MEM32(metadata + group * 0x204U + 0x144U) == 1U &&
+                  call_count == 0U);
+        }
+    }
+
+    /* When this is the last allocation, the tail free extent is unlinked and
+       the complete 32 KiB segment is decommitted instead of being reinserted. */
+    initialize_allocator_free_fixture(descriptor, metadata, region, group, 1U);
+    {
+        const uint32_t header = segment + 16U;
+        const uint32_t payload = header + 4U;
+        const uint32_t current_size = 64U;
+        const uint32_t next = header + current_size;
+        const uint32_t next_size = UINT32_C(0x7FB0);
+        insert_allocator_resize_fixture_free(
+            descriptor, metadata, group, next, next_size);
+        write_u32(header, current_size + 1U);
+        write_u32(header + current_size - 4U, current_size + 1U);
+        write_u32(header - 4U, 0x11U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, descriptor);
+        write_u32(STACK_VA + 8U, payload);
+        reset_calls();
+        sub_00418304();
+        check("CRT 18304 decommits an empty 32 KiB segment",
+              call_count == 1U &&
+              calls[0][0] == MOCK_REGION_VIRTUAL_FREE_IMPORT &&
+              calls[0][1] == 3U &&
+              calls[0][2] == segment &&
+              calls[0][3] == 0x8000U &&
+              calls[0][4] == 0x4000U);
+        check("CRT 18304 returns the segment bit and clears its group bitmaps",
+              (MEM32(descriptor + 8U) & (UINT32_C(0x80000000) >> group)) != 0U &&
+              MEM32(metadata + group * 4U + 0x44U) == 0U &&
+              MEM32(metadata + group * 4U + 0xC4U) == 0U &&
+              MEM8(metadata + 0x43U) == 0U);
+        check("CRT 18304 retains the containing region when other segments remain",
+              MEM32(UINT32_C(0x00919D74)) == 1U);
+    }
+
+    /* Returning the final active segment releases the 1 MiB region, frees its
+       metadata and compacts the 20-byte descriptor table. */
+    initialize_allocator_free_fixture(descriptor, metadata, region, group, 1U);
+    {
+        const uint32_t header = segment + 16U;
+        const uint32_t payload = header + 4U;
+        const uint32_t current_size = 64U;
+        const uint32_t next = header + current_size;
+        const uint32_t next_size = UINT32_C(0x7FB0);
+        uint8_t next_record[20];
+        for (uint32_t i = 0U; i < sizeof next_record; ++i)
+            next_record[i] = (uint8_t)(0xA0U + i);
+        memcpy(guest_ptr(descriptor + 20U), next_record, sizeof next_record);
+        MEM32(descriptor + 8U) =
+            UINT32_MAX ^ (UINT32_C(0x80000000) >> group);
+        MEM32(UINT32_C(0x00919D74)) = 2U;
+        MEM32(UINT32_C(0x00919D78)) = descriptor;
+        MEM32(UINT32_C(0x00919D70)) = descriptor + 20U;
+        insert_allocator_resize_fixture_free(
+            descriptor, metadata, group, next, next_size);
+        write_u32(header, current_size + 1U);
+        write_u32(header + current_size - 4U, current_size + 1U);
+        write_u32(header - 4U, 0x11U);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, descriptor);
+        write_u32(STACK_VA + 8U, payload);
+        reset_calls();
+        sub_00418304();
+        check("CRT 18304 releases the segment and the complete 1 MiB region",
+              call_count == 3U &&
+              calls[0][0] == MOCK_REGION_VIRTUAL_FREE_IMPORT &&
+              calls[0][2] == segment && calls[0][3] == 0x8000U &&
+              calls[0][4] == 0x4000U &&
+              calls[1][0] == MOCK_REGION_VIRTUAL_FREE_IMPORT &&
+              calls[1][2] == region && calls[1][3] == 0U &&
+              calls[1][4] == 0x8000U);
+        check("CRT 18304 releases the region metadata through HeapFree",
+              calls[2][0] == MOCK_REGION_HEAP_FREE_IMPORT &&
+              calls[2][1] == 3U &&
+              calls[2][2] == UINT32_C(0x12345678) &&
+              calls[2][3] == 0U && calls[2][4] == metadata);
+        check("CRT 18304 compacts the region table and repairs active pointers",
+              MEM32(UINT32_C(0x00919D74)) == 1U &&
+              MEM32(UINT32_C(0x00919D78)) == descriptor &&
+              MEM32(UINT32_C(0x00919D6C)) == descriptor &&
+              MEM32(UINT32_C(0x00919D70)) == descriptor &&
+              memcmp(guest_ptr(descriptor), next_record,
+                     sizeof next_record) == 0);
+    }
+
+    memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
+    memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
+    memcpy(guest_ptr(segment), saved_segment, sizeof saved_segment);
+    MEM32(UINT32_C(0x00919D68)) = old_active_group;
+    MEM32(UINT32_C(0x00919D6C)) = old_region_table;
+    MEM32(UINT32_C(0x00919D70)) = old_active_region;
+    MEM32(UINT32_C(0x00919D74)) = old_region_count;
+    MEM32(UINT32_C(0x00919D78)) = old_region_table_pointer;
+    MEM32(UINT32_C(0x00919D7C)) = old_heap;
+    MEM32(REGION_VIRTUAL_FREE_IAT) = old_virtual_free_iat;
+    MEM32(REGION_HEAP_FREE_IAT) = old_heap_free_iat;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
 }
 
 static void test_crt_allocator_in_place_resize(void)

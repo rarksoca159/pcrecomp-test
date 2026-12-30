@@ -17221,6 +17221,270 @@ static int spinwin_allocator_insert_free_node(uint32_t descriptor,
     return 1;
 }
 
+/*
+ * sub_00418304: release a small allocation, coalescing its free neighbours.
+ * A segment is returned when its live-allocation count reaches zero; the
+ * backing 1 MiB region and descriptor are released when all 32 segments are
+ * unused. The boundary tags and size-class lists are the executable's native
+ * layout, shared with the allocator and resize HLEs above.
+ */
+void sub_00418304(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418304));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t descriptor = MEM32(entry_esp + 4U);
+        const uint32_t payload = MEM32(entry_esp + 8U);
+
+        if (stack_range(descriptor, 20U) && payload >= 4U &&
+            stack_range(payload - 4U, 4U)) {
+            const uint32_t region_base = MEM32(descriptor + 0x0CU);
+            const uint32_t metadata = MEM32(descriptor + 0x10U);
+            const uint32_t block_header = payload - 4U;
+            const uint32_t allocated_tag = MEM32(block_header);
+            const uint32_t block_size = allocated_tag - 1U;
+            const uint64_t offset = (uint64_t)payload - (uint64_t)region_base;
+            const uint64_t segment_base64 =
+                (uint64_t)region_base + ((offset >> 15U) << 15U);
+            const uint32_t group = (uint32_t)(offset >> 15U);
+
+            if ((allocated_tag & 1U) != 0U && block_size >= 16U &&
+                block_size <= 0x8000U && payload >= region_base &&
+                offset < 0x00100000U && group < 32U &&
+                segment_base64 <= UINT32_MAX &&
+                stack_range(metadata, UINT32_C(0x41C4))) {
+                const uint32_t segment_base = (uint32_t)segment_base64;
+                const uint64_t segment_end64 =
+                    segment_base64 + UINT32_C(0x8000);
+                const uint64_t block_end64 =
+                    (uint64_t)block_header + block_size;
+                const uint32_t group_head =
+                    metadata + group * 0x204U + 0x144U;
+                int valid = segment_end64 <= UINT32_MAX &&
+                            block_header >= segment_base &&
+                            block_end64 <= segment_end64 &&
+                            stack_range(block_header, block_size) &&
+                            stack_range(group_head, 12U);
+
+                if (valid) {
+                    uint32_t free_header = block_header;
+                    uint32_t merged_size = block_size;
+                    uint32_t previous_footer = 0U;
+                    uint32_t next_tag = 0U;
+                    uint32_t previous_header = 0U;
+                    uint32_t next_header = (uint32_t)block_end64;
+                    uint32_t previous_size = 0U;
+                    uint32_t next_size = 0U;
+                    int merge_previous = 0;
+                    int merge_next = 0;
+
+                    if (block_header >= segment_base + 4U) {
+                        previous_footer = MEM32(block_header - 4U);
+                        if ((previous_footer & 1U) == 0U &&
+                            previous_footer >= 16U &&
+                            previous_footer <= block_header - segment_base) {
+                            previous_size = previous_footer;
+                            previous_header = block_header - previous_size;
+                            merge_previous =
+                                stack_range(previous_header, previous_size) &&
+                                stack_range(previous_header + 4U, 8U) &&
+                                stack_range(MEM32(previous_header + 4U), 12U) &&
+                                stack_range(MEM32(previous_header + 8U), 12U);
+                        }
+                    }
+
+                    if (block_end64 + 12U <= segment_end64) {
+                        next_tag = MEM32(next_header);
+                        if ((next_tag & 1U) == 0U && next_tag >= 16U &&
+                            (uint64_t)next_header + next_tag <= segment_end64) {
+                            next_size = next_tag;
+                            merge_next =
+                                stack_range(next_header, next_size) &&
+                                stack_range(next_header + 4U, 8U) &&
+                                stack_range(MEM32(next_header + 4U), 12U) &&
+                                stack_range(MEM32(next_header + 8U), 12U);
+                        }
+                    }
+
+                    if ((previous_footer != 0U &&
+                         (previous_footer & 1U) == 0U && previous_footer >= 16U &&
+                         !merge_previous) ||
+                        ((next_tag & 1U) == 0U && next_tag >= 16U &&
+                         !merge_next)) {
+                        valid = 0;
+                    }
+
+                    if (valid) {
+                        if (merge_previous) {
+                            if (spinwin_allocator_remove_free_node(
+                                    descriptor, metadata, group,
+                                    previous_header, previous_size)) {
+                                free_header = previous_header;
+                                merged_size += previous_size;
+                            } else {
+                                valid = 0;
+                            }
+                        }
+
+                        if (valid && merge_next) {
+                            if (spinwin_allocator_remove_free_node(
+                                    descriptor, metadata, group,
+                                    next_header, next_size)) {
+                                merged_size += next_size;
+                            } else {
+                                valid = 0;
+                            }
+                        }
+                    }
+
+                    if (valid && merged_size <= 0x8000U &&
+                        stack_range(free_header, merged_size)) {
+                        const uint32_t active_before = MEM32(group_head);
+                        if (active_before != 0U) {
+                            const uint32_t active_after = active_before - 1U;
+                            MEM32(group_head) = active_after;
+
+                            if (active_after != 0U) {
+                                (void)spinwin_allocator_insert_free_node(
+                                    descriptor, metadata, group,
+                                    free_header, merged_size);
+                            } else {
+                                const uint32_t group_bit =
+                                    UINT32_C(0x80000000) >> group;
+                                const uint32_t virtual_free_target =
+                                    stack_range(UINT32_C(0x0041D088), 4U)
+                                        ? MEM32(UINT32_C(0x0041D088)) : 0U;
+                                const uint32_t release_segment_args[3] = {
+                                    segment_base, UINT32_C(0x8000),
+                                    UINT32_C(0x4000)
+                                };
+
+                                if (virtual_free_target != 0U) {
+                                    (void)hle_call_guest(
+                                        virtual_free_target, 3,
+                                        release_segment_args);
+                                    RECOMP_FLAGS_IN();
+                                }
+
+                                MEM32(descriptor + 8U) |= group_bit;
+                                MEM32(metadata + group * 4U + 0x44U) = 0U;
+                                MEM32(metadata + group * 4U + 0xC4U) = 0U;
+
+                                const uint8_t live_segments =
+                                    MEM8(metadata + 0x43U);
+                                const uint8_t remaining_segments =
+                                    live_segments != 0U
+                                        ? (uint8_t)(live_segments - 1U) : 0U;
+                                MEM8(metadata + 0x43U) = remaining_segments;
+                                if (remaining_segments == 0U)
+                                    MEM32(descriptor + 4U) &= ~UINT32_C(1);
+
+                                if (MEM32(descriptor + 8U) == UINT32_MAX) {
+                                    const uint32_t region_release_args[3] = {
+                                        region_base, 0U, UINT32_C(0x8000)
+                                    };
+                                    if (virtual_free_target != 0U) {
+                                        (void)hle_call_guest(
+                                            virtual_free_target, 3,
+                                            region_release_args);
+                                        RECOMP_FLAGS_IN();
+                                    }
+
+                                    const uint32_t heap =
+                                        MEM32(UINT32_C(0x00919D7C));
+                                    const uint32_t free_target =
+                                        stack_range(UINT32_C(0x0041D100), 4U)
+                                            ? MEM32(UINT32_C(0x0041D100)) : 0U;
+                                    const uint32_t release_metadata_args[3] = {
+                                        heap, 0U, metadata
+                                    };
+                                    if (free_target != 0U) {
+                                        (void)hle_call_guest(
+                                            free_target, 3,
+                                            release_metadata_args);
+                                        RECOMP_FLAGS_IN();
+                                    }
+
+                                    const uint32_t count_va =
+                                        UINT32_C(0x00919D74);
+                                    const uint32_t table_va =
+                                        UINT32_C(0x00919D78);
+                                    const uint32_t table = MEM32(table_va);
+                                    const uint32_t count = MEM32(count_va);
+                                    const uint32_t previous_active =
+                                        MEM32(UINT32_C(0x00919D70));
+                                    const uint64_t table_bytes =
+                                        (uint64_t)count * 20U;
+                                    const uint64_t table_end =
+                                        (uint64_t)table + table_bytes;
+                                    const uint64_t descriptor_offset =
+                                        (uint64_t)descriptor - table;
+
+                                    if (count != 0U && table != 0U &&
+                                        table_end <= UINT32_MAX &&
+                                        descriptor >= table &&
+                                        descriptor_offset % 20U == 0U &&
+                                        descriptor_offset / 20U < count &&
+                                        stack_range(table, (uint32_t)table_bytes)) {
+                                        const uint32_t index =
+                                            (uint32_t)(descriptor_offset / 20U);
+                                        const uint32_t move_bytes =
+                                            (count - index - 1U) * 20U;
+                                        if (move_bytes != 0U &&
+                                            stack_range(descriptor + 20U,
+                                                        move_bytes)) {
+                                            memmove(hle_ptr(descriptor),
+                                                    hle_ptr(descriptor + 20U),
+                                                    (size_t)move_bytes);
+                                        }
+                                        MEM32(count_va) = count - 1U;
+
+                                        uint32_t new_active = descriptor;
+                                        if (descriptor > previous_active &&
+                                            descriptor >= 20U)
+                                            new_active = descriptor - 20U;
+                                        MEM32(UINT32_C(0x00919D6C)) = table;
+                                        MEM32(UINT32_C(0x00919D70)) =
+                                            new_active;
+                                    } else {
+                                        MEM32(UINT32_C(0x00919D70)) =
+                                            descriptor;
+                                    }
+                                } else {
+                                    MEM32(UINT32_C(0x00919D70)) =
+                                        descriptor;
+                                }
+                                MEM32(UINT32_C(0x00919D68)) = group;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    g_eax = 0U;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_00418AE4: resize an allocated block using its following boundary tag. */
 void sub_00418AE4(void)
 {

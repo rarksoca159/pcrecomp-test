@@ -1450,18 +1450,16 @@ cleanup.
      and cdecl stack tests.
 
 216. **sub_00418304 — small-block free/coalescing and region teardown.**
-     Uses the 32 KiB segment index to find per-segment size-class lists,
-     merges adjacent free extents using their boundary tags, and maintains
-     the per-bucket counts and two bitmap levels. When a segment becomes
-     empty it calls the region callback to release that segment; when the
-     complete 1 MiB region becomes empty it releases the backing allocation
-     and compacts the 20-byte region table with the overlap-safe memory helper.
-     The complete function remains instruction-lifted: its boundary-tag
-     handling, two-level bitmap updates, adjacent-block coalescing, segment
-     callback, and whole-region teardown share one register-heavy frame.
-     The standalone runtime-helper test target does not compile the
-     generated part15 translation unit, so direct calls from that harness
-     are not valid; no approximate HLE has been substituted.
+     Validates the allocated block's boundary tag and segment index, unlinks
+     free previous/following neighbours, coalesces their extents, and inserts
+     the merged block into its size-class list when the segment remains active.
+     When the segment's live-block count reaches zero it decommits the 32 KiB
+     segment and restores its availability bit. When all 32 segments are free,
+     it releases the 1 MiB backing range, frees the metadata through HeapFree,
+     compacts the 20-byte region table, and repairs the active-region pointer.
+     A readable HLE reuses the allocator's boundary-tag/list helpers; regression
+     tests cover plain free, two-sided coalescing, segment decommit, full-region
+     teardown, table compaction, preserved registers, and cdecl stack balance.
 
 217. **sub_0041862F — region small-block allocator.** Rounds the request
      to a 16-byte boundary, searches region summary masks and per-segment
