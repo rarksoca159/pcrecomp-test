@@ -39,6 +39,7 @@ void sub_004176E8(void);
 void sub_004176BF(void);
 void sub_004177F8(void);
 void sub_00417899(void);
+void sub_00417972(void);
 void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
@@ -458,6 +459,8 @@ static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
 #define MOCK_HEAP_ALLOC_IMPORT UINT32_C(0x0060ACCE)
 #define HEAP_ALLOC_IAT UINT32_C(0x0041D108)
 #define PROCESS_HEAP_HANDLE UINT32_C(0x00919D7C)
+#define MOCK_READ_FILE_IMPORT UINT32_C(0x0060ABDD)
+#define MOCK_GET_LAST_ERROR_IMPORT UINT32_C(0x0060ABDE)
 #define MOCK_SET_UNHANDLED_FILTER UINT32_C(0x0060ABD0)
 #define MOCK_IS_BAD_READ_PTR UINT32_C(0x0060ABD1)
 #define MOCK_IS_BAD_WRITE_PTR UINT32_C(0x0060ABD2)
@@ -566,6 +569,12 @@ static int mock_page_transfer_enabled;
 static uint32_t mock_set_end_of_file_result;
 static uint32_t mock_get_last_error_result;
 
+static uint32_t mock_read_file_result[8];
+static uint32_t mock_read_file_bytes_read[8];
+static uint32_t mock_read_file_error[8];
+static uint8_t mock_read_file_data[8][16];
+static unsigned int mock_read_file_call_count;
+static uint32_t mock_last_error;
 static uint32_t mock_sopen_page_index = 7U;
 static uint32_t mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
 static uint32_t mock_sopen_file_type_result = 1U;
@@ -652,6 +661,28 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 
 
 
+
+    if (target == MOCK_READ_FILE_IMPORT && nargs == 5 && args != NULL) {
+        const unsigned int slot = mock_read_file_call_count++;
+        if (slot < 8U) {
+            uint32_t bytes = mock_read_file_bytes_read[slot];
+            if (bytes > args[2]) bytes = args[2];
+            if (args[1] != 0U && bytes != 0U &&
+                hle_vm_accessible(args[1], bytes)) {
+                for (uint32_t i = 0U; i < bytes && i < 16U; ++i)
+                    MEM8(args[1] + i) = mock_read_file_data[slot][i];
+            }
+            if (args[3] != 0U && hle_vm_accessible(args[3], 4U))
+                MEM32(args[3]) = bytes;
+            mock_last_error = mock_read_file_error[slot];
+            return mock_read_file_result[slot];
+        }
+        return 0U;
+    }
+    if (target == MOCK_GET_LAST_ERROR_IMPORT && nargs == 0)
+        return mock_last_error;
+    if (target == UINT32_C(0x0041A4D5) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041A4D5, args[0]);
 
     if (target == MOCK_LOAD_LIBRARY_A && nargs == 1 && args != NULL)
         return mock_load_library_result;
@@ -1138,6 +1169,13 @@ static void reset_calls(void)
     mock_page_table_alloc_results[1] = UINT32_C(0x0092A500);
     mock_page_table_alloc_index = 0U;
 
+    mock_read_file_call_count = 0U;
+    mock_last_error = 0U;
+    memset(mock_read_file_data, 0, sizeof mock_read_file_data);
+    memset(mock_read_file_bytes_read, 0, sizeof mock_read_file_bytes_read);
+    memset(mock_read_file_error, 0, sizeof mock_read_file_error);
+    for (unsigned int i = 0U; i < 8U; ++i)
+        mock_read_file_result[i] = 1U;
     mock_sopen_page_index = 7U;
     mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
     mock_sopen_file_type_result = 1U;
@@ -5229,6 +5267,7 @@ static void test_crt_float_exception_epilogue(void);
 static void test_crt_frexp_converter(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_buffered_stream_character_reader(void);
+static void test_crt_descriptor_text_read(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -5889,6 +5928,7 @@ int main(void)
     test_crt_frexp_converter();
     test_crt_float_formatter_epilogues();
     test_crt_buffered_stream_character_reader();
+    test_crt_descriptor_text_read();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -11278,6 +11318,251 @@ static void test_crt_buffered_stream_character_reader(void)
     MEM32(descriptor_table_slot) = old_descriptor_table;
     mock_sopen_read_result = old_read_result;
     mock_sopen_read_byte = old_read_byte;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_descriptor_text_read(void)
+{
+    const uint32_t descriptor = 3U;
+    const uint32_t record_page = UINT32_C(0x0092D200);
+    const uint32_t record = record_page + descriptor * 8U;
+    const uint32_t destination = UINT32_C(0x0092D400);
+    const uint32_t descriptor_table = UINT32_C(0x00919C60);
+    const uint32_t descriptor_count_address = UINT32_C(0x00919D60);
+    const uint32_t read_iat = UINT32_C(0x0041D09C);
+    const uint32_t error_iat = UINT32_C(0x0041D0A8);
+    const uint32_t handle = UINT32_C(0x1234ABCD);
+    const uint32_t old_descriptor_table = MEM32(descriptor_table);
+    const uint32_t old_descriptor_count = MEM32(descriptor_count_address);
+    const uint32_t old_read_iat = MEM32(read_iat);
+    const uint32_t old_error_iat = MEM32(error_iat);
+    const uint32_t old_errno = MEM32(UINT32_C(0x00918800));
+    const uint32_t old_error_detail = MEM32(UINT32_C(0x00918804));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_page[0x100U], saved_buffer[0x100U];
+
+    memcpy(saved_page, guest_ptr(record_page), sizeof saved_page);
+    memcpy(saved_buffer, guest_ptr(destination), sizeof saved_buffer);
+    MEM32(descriptor_table) = record_page;
+    MEM32(descriptor_count_address) = 32U;
+    MEM32(read_iat) = MOCK_READ_FILE_IMPORT;
+    MEM32(error_iat) = MOCK_GET_LAST_ERROR_IMPORT;
+    memset(guest_ptr(record_page), 0, sizeof saved_page);
+    MEM32(record) = handle;
+    MEM8(record + 4U) = 1U;
+    MEM8(record + 5U) = UINT8_C(0x0A);
+
+    /* Binary mode returns the number of transferred bytes unchanged. */
+    reset_calls();
+    MEM8(record + 4U) = 1U;
+    mock_read_file_result[0] = 1U;
+    mock_read_file_bytes_read[0] = 3U;
+    mock_read_file_data[0][0] = (uint8_t)'A';
+    mock_read_file_data[0][1] = (uint8_t)'B';
+    mock_read_file_data[0][2] = (uint8_t)'C';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 3U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    sub_00417972();
+    check("CRT descriptor reader returns the raw byte count in binary mode",
+          g_eax == 3U && MEM8(destination) == (uint8_t)'A' &&
+          MEM8(destination + 1U) == (uint8_t)'B' &&
+          MEM8(destination + 2U) == (uint8_t)'C');
+    check("CRT descriptor reader calls ReadFile with the descriptor handle and byte-count output",
+          call_count == 1U &&
+          calls[0][0] == MOCK_READ_FILE_IMPORT &&
+          calls[0][1] == 5U && calls[0][2] == handle &&
+          calls[0][3] == destination && calls[0][4] == 3U &&
+          calls[0][5] == STACK_VA - 16U && calls[0][6] == 0U);
+    check("CRT descriptor reader restores nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* CR/LF is collapsed in text mode. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_read_file_result[0] = 1U;
+    mock_read_file_bytes_read[0] = 4U;
+    mock_read_file_data[0][0] = (uint8_t)'A';
+    mock_read_file_data[0][1] = UINT8_C(0x0D);
+    mock_read_file_data[0][2] = UINT8_C(0x0A);
+    mock_read_file_data[0][3] = (uint8_t)'B';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader collapses CR/LF into one LF in text mode",
+          g_eax == 3U && MEM8(destination) == (uint8_t)'A' &&
+          MEM8(destination + 1U) == UINT8_C(0x0A) &&
+          MEM8(destination + 2U) == (uint8_t)'B');
+
+    /* Ctrl-Z terminates text reads and sets the descriptor EOF bit. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_read_file_bytes_read[0] = 3U;
+    mock_read_file_data[0][0] = (uint8_t)'A';
+    mock_read_file_data[0][1] = UINT8_C(0x1A);
+    mock_read_file_data[0][2] = (uint8_t)'Z';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 3U);
+    sub_00417972();
+    check("CRT descriptor reader treats Ctrl-Z as EOF and sets the descriptor EOF bit",
+          g_eax == 1U && MEM8(destination) == (uint8_t)'A' &&
+          (MEM8(record + 4U) & 2U) != 0U);
+
+    /* A pending pushback byte is returned before the next ReadFile result. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0xC1);
+    MEM8(record + 5U) = (uint8_t)'P';
+    mock_read_file_bytes_read[0] = 1U;
+    mock_read_file_data[0][0] = (uint8_t)'Q';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 2U);
+    sub_00417972();
+    check("CRT descriptor reader drains the saved pushback byte before reading",
+          g_eax == 2U && MEM8(destination) == (uint8_t)'P' &&
+          MEM8(destination + 1U) == (uint8_t)'Q' &&
+          MEM8(record + 5U) == UINT8_C(0x0A));
+    check("CRT descriptor reader reduces the ReadFile request after pushback",
+          calls[0][3] == destination + 1U && calls[0][4] == 1U);
+
+    /* The trailing-CR look-ahead reads one byte and rewinds a non-device handle. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    MEM8(record + 5U) = UINT8_C(0x0A);
+    mock_read_file_bytes_read[0] = 2U;
+    mock_read_file_data[0][0] = (uint8_t)'A';
+    mock_read_file_data[0][1] = UINT8_C(0x0D);
+    mock_read_file_bytes_read[1] = 1U;
+    mock_read_file_data[1][0] = UINT8_C(0x0A);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader defers a trailing CR/LF after prior output",
+          g_eax == 1U && MEM8(destination) == (uint8_t)'A' &&
+          call_count == 3U && calls[1][0] == MOCK_READ_FILE_IMPORT &&
+          calls[2][0] == UINT32_C(0x00418052) &&
+          calls[2][2] == descriptor && calls[2][3] == UINT32_MAX &&
+          calls[2][4] == 1U);
+
+    /* Device-style descriptors retain a non-LF look-ahead in record byte 5. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x89);
+    MEM8(record + 5U) = UINT8_C(0x0A);
+    mock_read_file_bytes_read[0] = 1U;
+    mock_read_file_data[0][0] = UINT8_C(0x0D);
+    mock_read_file_bytes_read[1] = 1U;
+    mock_read_file_data[1][0] = (uint8_t)'Z';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader stores a non-LF device look-ahead byte",
+          g_eax == 1U && MEM8(destination) == UINT8_C(0x0D) &&
+          MEM8(record + 5U) == (uint8_t)'Z');
+
+    /* Access denied and broken pipe use the CRT's special error results. */
+    reset_calls();
+    MEM8(record + 4U) = 1U;
+    mock_read_file_result[0] = 0U;
+    mock_read_file_error[0] = 5U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader maps Win32 access denied to EBADF and -1",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918800)) == 9U &&
+          MEM32(UINT32_C(0x00918804)) == 5U);
+
+    reset_calls();
+    MEM8(record + 4U) = 1U;
+    mock_read_file_result[0] = 0U;
+    mock_read_file_error[0] = UINT32_C(0x6D);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader maps broken-pipe EOF to a zero-byte result",
+          g_eax == 0U);
+
+    /* A generic Win32 failure goes through the CRT errno conversion table. */
+    reset_calls();
+    MEM8(record + 4U) = 1U;
+    mock_read_file_result[0] = 0U;
+    mock_read_file_error[0] = 2U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader routes other Win32 failures through errno mapping",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918804)) == 2U &&
+          call_count >= 3U && calls[2][0] == UINT32_C(0x0041A4D5));
+
+    /* Invalid descriptors set EBADF; zero-length reads avoid ReadFile. */
+    reset_calls();
+    MEM8(record + 4U) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 2U);
+    sub_00417972();
+    check("CRT descriptor reader rejects inactive descriptors with EBADF",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918800)) == 9U &&
+          MEM32(UINT32_C(0x00918804)) == 0U &&
+          mock_read_file_call_count == 0U);
+
+    reset_calls();
+    MEM8(record + 4U) = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 0U);
+    sub_00417972();
+    check("CRT descriptor reader returns zero for a zero-length request",
+          g_eax == 0U && mock_read_file_call_count == 0U);
+
+    memcpy(guest_ptr(record_page), saved_page, sizeof saved_page);
+    memcpy(guest_ptr(destination), saved_buffer, sizeof saved_buffer);
+    MEM32(descriptor_table) = old_descriptor_table;
+    MEM32(descriptor_count_address) = old_descriptor_count;
+    MEM32(read_iat) = old_read_iat;
+    MEM32(error_iat) = old_error_iat;
+    MEM32(UINT32_C(0x00918800)) = old_errno;
+    MEM32(UINT32_C(0x00918804)) = old_error_detail;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
