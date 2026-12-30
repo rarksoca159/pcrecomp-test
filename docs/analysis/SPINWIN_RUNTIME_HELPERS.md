@@ -1832,10 +1832,10 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
 
 Readable HLE replacements in this group now include sub_0041997B,
 sub_00419A0D, sub_00419A96, sub_00419B0B, sub_00419D01, sub_00419D1C,
-sub_00419D28, sub_00419D43, sub_00419DD0, sub_00419E37, and
-sub_00419F37. The remaining entries retain their lifted bodies where
-behavior is coupled to shared frames, exception continuations, or larger
-bitmap/descriptor operations.
+sub_00419D28, sub_00419D43, sub_00419DD0, sub_00419E37,
+sub_00419EFE, and sub_00419F37. The remaining entries retain their lifted
+bodies where behavior is coupled to shared frames, exception continuations,
+or larger bitmap/descriptor operations.
 
 ## CRT floating-point flag and fixed-width memory helper tests
 
@@ -1859,9 +1859,15 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      and stack/frame balance.
 
 267. **sub_00419EFE — packed bitmap-mask builder continuation.** Completes
-     the shifted edge mask and writes either one or two DWORDs to the caller's
-     output record according to the active bit width. It remains lifted
-     because it shares the descriptor frame and local mask state.
+     the shifted edge mask using the inherited ESI value, descriptor residual
+     count, high-edge marker, and local bitmap word. Writes a two-DWORD pair
+     for 64-bit output or a single DWORD for 32-bit output; unsupported widths
+     skip the write while preserving the sign marker in ECX. This entry starts
+     after the status was popped, so its HLE uses the shared frame's saved
+     EDI/ESI/EBX slots directly, preserves inherited EAX, writes EDX only for
+     the 64-bit case, and performs the common LEAVE/RET restoration. Tests
+     cover all width branches, mask composition, register restoration, flags,
+     and stack/frame balance.
 
 268. **sub_00419F37 — bitmap-mask common epilogue.** Restores EDI, ESI, EBX,
      and EBP, then returns through the parent descriptor frame. Its readable
