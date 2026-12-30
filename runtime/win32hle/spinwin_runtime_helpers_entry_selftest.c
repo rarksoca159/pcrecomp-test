@@ -97,6 +97,8 @@ void sub_00419BD6(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
+void sub_00419D43(void);
+static void test_crt_bitmap_bit_range_merge(void);
 void sub_00419F37(void);
 void sub_0041A251(void);
 void sub_0041A25A(void);
@@ -7160,6 +7162,7 @@ int main(void)
     test_crt_fpu_flag_converters_and_bitmap_primitives();
     test_crt_optional_callback_and_epilogues();
     test_crt_bitmap_mask_epilogue_and_init_selector();
+    test_crt_bitmap_bit_range_merge();
     test_crt_allocator_helpers_and_error_mapper();
     test_crt_exception_filter_and_pointer_wrappers();
     test_crt_cleanup_initializer_and_success_returns();
@@ -19520,3 +19523,149 @@ static void test_crt_allocator_in_place_resize(void)
     reset_calls();
 }
 
+
+
+
+static void test_crt_bitmap_bit_range_merge(void)
+{
+    const uint32_t bitmap = UINT32_C(0x0092E100);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_bitmap[64U];
+    uint8_t saved_stack[40U];
+
+    memcpy(saved_bitmap, guest_ptr(bitmap - 8U), sizeof saved_bitmap);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* A five-bit shift propagates the low five bits into the next DWORD. */
+    {
+        const uint32_t word0 = UINT32_C(0xFEDCBA98);
+        const uint32_t word1 = UINT32_C(0x76543210);
+        const uint32_t word2 = UINT32_C(0x89ABCDEF);
+        const uint32_t expected0 = word0 >> 5U;
+        const uint32_t expected1 =
+            (word1 >> 5U) | ((word0 & 31U) << 27U);
+        const uint32_t expected2 =
+            (word2 >> 5U) | ((word1 & 31U) << 27U);
+        const uint32_t expected_carry = (word2 & 31U) << 27U;
+
+        reset_calls();
+        memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+        write_u32(bitmap, word0);
+        write_u32(bitmap + 4U, word1);
+        write_u32(bitmap + 8U, word2);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, bitmap);
+        write_u32(STACK_VA + 8U, 5U);
+        g_ebx = UINT32_C(0x11112222);
+        g_esi = UINT32_C(0x33334444);
+        g_edi = UINT32_C(0x55556666);
+        g_ebp = UINT32_C(0x77778888);
+
+        sub_00419D43();
+
+        check("CRT 19D43 shifts all three bitmap words across DWORD boundaries",
+              MEM32(bitmap) == expected0 &&
+              MEM32(bitmap + 4U) == expected1 &&
+              MEM32(bitmap + 8U) == expected2);
+        check("CRT 19D43 leaves the final carry in the caller's offset slot",
+              MEM32(STACK_VA + 8U) == expected_carry);
+        check("CRT 19D43 preserves nonvolatile registers and the cdecl stack",
+              g_ebx == UINT32_C(0x11112222) &&
+              g_esi == UINT32_C(0x33334444) &&
+              g_edi == UINT32_C(0x55556666) &&
+              g_ebp == UINT32_C(0x77778888) &&
+              g_esp == STACK_VA + 4U);
+        check("CRT 19D43 preserves the original return-register and final compare state",
+              g_eax == expected0 &&
+              g_edx == bitmap &&
+              g_ecx == UINT32_C(0xFFFFFFFC) &&
+              g_flag_a == 0U && g_flag_b == 4U &&
+              g_flag_cf == 1U && g_flag_k == FK_CMP);
+    }
+
+    /* A whole-word shift of one copies the preceding DWORD into each slot. */
+    {
+        const uint32_t preceding = UINT32_C(0xAABBCCDD);
+        const uint32_t word0 = UINT32_C(0x11223344);
+        const uint32_t word1 = UINT32_C(0x55667788);
+        const uint32_t word2 = UINT32_C(0x99AABBCC);
+
+        reset_calls();
+        memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+        write_u32(bitmap - 4U, preceding);
+        write_u32(bitmap, word0);
+        write_u32(bitmap + 4U, word1);
+        write_u32(bitmap + 8U, word2);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, bitmap);
+        write_u32(STACK_VA + 8U, 32U);
+
+        sub_00419D43();
+
+        check("CRT 19D43 applies a one-DWORD displacement after the bit shift",
+              MEM32(bitmap) == preceding &&
+              MEM32(bitmap + 4U) == word0 &&
+              MEM32(bitmap + 8U) == word1);
+        check("CRT 19D43 returns the last copied word and base pointer",
+              g_eax == preceding && g_edx == bitmap &&
+              MEM32(STACK_VA + 8U) == 0U);
+    }
+
+    /* A displacement greater than two words clears the three-word window. */
+    {
+        reset_calls();
+        memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+        write_u32(bitmap, UINT32_C(0x12345678));
+        write_u32(bitmap + 4U, UINT32_C(0x87654321));
+        write_u32(bitmap + 8U, UINT32_C(0xA5A5A5A5));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, bitmap);
+        write_u32(STACK_VA + 8U, 96U);
+
+        sub_00419D43();
+
+        check("CRT 19D43 clears all three words when the whole-word offset exceeds two",
+              MEM32(bitmap) == 0U &&
+              MEM32(bitmap + 4U) == 0U &&
+              MEM32(bitmap + 8U) == 0U);
+        check("CRT 19D43 retains the original pointer result on the clear branch",
+              g_eax == bitmap && g_edx == 0U);
+    }
+
+    /* Negative whole-word offsets copy from the following DWORDs. */
+    {
+        reset_calls();
+        memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+        write_u32(bitmap, UINT32_C(0x10101010));
+        write_u32(bitmap + 4U, UINT32_C(0x20202020));
+        write_u32(bitmap + 8U, UINT32_C(0x30303030));
+        write_u32(bitmap + 12U, UINT32_C(0x40404040));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, bitmap);
+        write_u32(STACK_VA + 8U, UINT32_C(0xFFFFFFE0));
+
+        sub_00419D43();
+
+        check("CRT 19D43 handles negative word offsets using signed division",
+              MEM32(bitmap) == UINT32_C(0x20202020) &&
+              MEM32(bitmap + 4U) == UINT32_C(0x30303030) &&
+              MEM32(bitmap + 8U) == UINT32_C(0x40404040));
+        check("CRT 19D43 returns the final negative-offset source word",
+              g_eax == UINT32_C(0x20202020) && g_edx == bitmap);
+    }
+
+    memcpy(guest_ptr(bitmap - 8U), saved_bitmap, sizeof saved_bitmap);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
