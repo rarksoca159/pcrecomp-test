@@ -869,7 +869,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
                 (uint8_t)(mock_fd_reserved2_size & 0xFFU);
             MEM8(args[0] + 0x33U) =
                 (uint8_t)(mock_fd_reserved2_size >> 8U);
-            write_u32(args[0] + 0x34U, mock_fd_reserved2_pointer);
+            MEM32(args[0] + 0x34U) = mock_fd_reserved2_pointer;
         }
         return 0U;
     }
