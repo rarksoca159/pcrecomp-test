@@ -575,6 +575,7 @@ static uint32_t mock_read_file_error[8];
 static uint8_t mock_read_file_data[8][16];
 static unsigned int mock_read_file_call_count;
 static uint32_t mock_last_error;
+static int mock_invoke_errno_mapper;
 static uint32_t mock_sopen_page_index = 7U;
 static uint32_t mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
 static uint32_t mock_sopen_file_type_result = 1U;
@@ -681,8 +682,11 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     }
     if (target == MOCK_GET_LAST_ERROR_IMPORT && nargs == 0)
         return mock_last_error;
-    if (target == UINT32_C(0x0041A4D5) && nargs == 1 && args != NULL)
-        return test_invoke_guest1(sub_0041A4D5, args[0]);
+    if (target == UINT32_C(0x0041A4D5) && nargs == 1 && args != NULL) {
+        if (mock_invoke_errno_mapper)
+            return test_invoke_guest1(sub_0041A4D5, args[0]);
+        return UINT32_C(0xA5A5A5A5);
+    }
 
     if (target == MOCK_LOAD_LIBRARY_A && nargs == 1 && args != NULL)
         return mock_load_library_result;
@@ -1170,6 +1174,7 @@ static void reset_calls(void)
     mock_page_table_alloc_index = 0U;
 
     mock_read_file_call_count = 0U;
+    mock_invoke_errno_mapper = 0;
     mock_last_error = 0U;
     memset(mock_read_file_data, 0, sizeof mock_read_file_data);
     memset(mock_read_file_bytes_read, 0, sizeof mock_read_file_bytes_read);
@@ -11345,6 +11350,7 @@ static void test_crt_descriptor_text_read(void)
     const uint32_t old_error_iat = MEM32(error_iat);
     const uint32_t old_errno = MEM32(UINT32_C(0x00918800));
     const uint32_t old_error_detail = MEM32(UINT32_C(0x00918804));
+    const int old_invoke_errno_mapper = mock_invoke_errno_mapper;
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
     const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
     const uint32_t saved_esi = g_esi, saved_edi = g_edi;
@@ -11518,6 +11524,7 @@ static void test_crt_descriptor_text_read(void)
 
     /* A generic Win32 failure goes through the CRT errno conversion table. */
     reset_calls();
+    mock_invoke_errno_mapper = 1;
     MEM8(record + 4U) = 1U;
     mock_read_file_result[0] = 0U;
     mock_read_file_error[0] = 2U;
@@ -11563,6 +11570,7 @@ static void test_crt_descriptor_text_read(void)
     MEM32(error_iat) = old_error_iat;
     MEM32(UINT32_C(0x00918800)) = old_errno;
     MEM32(UINT32_C(0x00918804)) = old_error_detail;
+    mock_invoke_errno_mapper = old_invoke_errno_mapper;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
