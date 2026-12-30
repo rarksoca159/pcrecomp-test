@@ -5876,7 +5876,7 @@ static void test_crt_descriptor_text_write(void)
     const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
     uint8_t saved_page[0x100U];
     uint8_t saved_source[0x500U];
-    uint8_t saved_stack[0x428U];
+    uint8_t saved_stack[0x434U];
 
     memcpy(saved_page, guest_ptr(record_page), sizeof saved_page);
     memcpy(saved_source, guest_ptr(source), sizeof saved_source);

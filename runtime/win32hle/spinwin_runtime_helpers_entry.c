@@ -8559,7 +8559,7 @@ void sub_00417EA5(void)
     mach_enter();
 
     if (entry_esp >= 0x424U &&
-        stack_range(entry_esp - 0x424U, 0x428U) &&
+        stack_range(entry_esp - 0x424U, 0x434U) &&
         stack_range(scratch, 0x401U) &&
         stack_range(bytes_written_address, 4U)) {
         const uint32_t descriptor = MEM32(entry_esp + 4U);
