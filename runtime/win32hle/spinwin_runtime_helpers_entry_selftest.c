@@ -7082,7 +7082,6 @@ int main(void)
     test_crt_environment_assignment_parser();
     test_crt_process_argument_environment_setup();
     test_crt_environment_block_initializer();
-    test_crt_environment_block_initializer();
     test_crt_command_line_tokenizer();
     test_crt_command_line_executable_name_parser();
     test_crt_runtime_notification_dispatcher();
@@ -13107,14 +13106,16 @@ static void test_crt_environment_block_initializer(void)
 
         sub_004193E4();
 
-        check("CRT 193E4 frees the allocation when the second wide conversion fails",
-              call_count == 5U &&
+        check("CRT 193E4 frees the allocation and then releases the wide source after conversion failure",
+              call_count == 6U &&
               calls[0][0] == MOCK_GET_ENVIRONMENT_W &&
               calls[1][0] == MOCK_WIDE_CHAR_TO_MULTI_BYTE &&
               calls[2][0] == UINT32_C(0x00414FF2) &&
               calls[3][0] == MOCK_WIDE_CHAR_TO_MULTI_BYTE &&
               calls[4][0] == UINT32_C(0x00415203) &&
               calls[4][2] == ENVIRONMENT_OUTPUT_BUFFER &&
+              calls[5][0] == MOCK_FREE_ENVIRONMENT_W &&
+              calls[5][2] == ENVIRONMENT_WIDE_BUFFER &&
               g_eax == 0U);
         check("CRT 193E4 still releases the wide OS environment after conversion failure",
               mock_environment_w_free_count == 1U &&
