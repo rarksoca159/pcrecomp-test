@@ -8189,7 +8189,7 @@ void sub_00418052(void)
                 MEM8(record + 4U) = updated_flags;
                 result = seek_result;
                 _flag_a = (uint32_t)updated_flags << 24U;
-                _flag_b = UINT32_C(0xFDU) << 24U;
+                _flag_b = UINT32_C(0xFD) << 24U;
                 _cf = 0U;
                 _flag_k = FK_NARROW(FK_TEST, 24);
             }
