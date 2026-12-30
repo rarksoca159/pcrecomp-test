@@ -11863,6 +11863,170 @@ void sub_00419FE0(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* sub_0041A041: align the source, then copy DWORDs through the NUL byte. */
+void sub_0041A041(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t saved_edi = 0U;
+    uint32_t destination = 0U;
+    uint32_t source = 0U;
+    uint32_t output = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+    int complete = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A041));
+    mach_enter();
+
+    /*
+     * This entry starts after the caller has saved EDI. Its stack is:
+     * saved EDI, return address, destination, source.
+     */
+    if (stack_range(entry_esp, 16U)) {
+        saved_edi = MEM32(entry_esp);
+        destination = MEM32(entry_esp + 8U);
+        source = MEM32(entry_esp + 12U);
+        output = g_edi;
+        valid = stack_range(source, 1U) && stack_range(output, 1U);
+    }
+
+    _flag_a = source;
+    _flag_b = 3U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    while (valid && !complete) {
+        if ((source & 3U) != 0U) {
+            uint8_t byte;
+
+            if (!stack_range(source, 1U) ||
+                !stack_range(output, 1U)) {
+                valid = 0;
+                break;
+            }
+
+            byte = MEM8(source);
+            g_edx = (g_edx & UINT32_C(0xFFFFFF00)) | byte;
+            source++;
+            _flag_a = (uint32_t)byte << 24U;
+            _flag_b = (uint32_t)byte << 24U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+
+            if (byte == 0U) {
+                MEM8(output) = 0U;
+                complete = 1;
+            } else {
+                MEM8(output) = byte;
+                output++;
+                _flag_a = source;
+                _flag_b = 3U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+            continue;
+        }
+
+        if (!stack_range(source, 4U)) {
+            valid = 0;
+            break;
+        }
+
+        {
+            const uint32_t word = MEM32(source);
+            const uint32_t sum = UINT32_C(0x7EFEFEFF) + word;
+            const uint32_t detector = ((~word) ^ sum) &
+                                      UINT32_C(0x81010100);
+
+            g_eax = detector;
+            g_edx = word;
+            source += 4U;
+
+            if (detector == 0U) {
+                if (!stack_range(output, 4U)) {
+                    valid = 0;
+                    break;
+                }
+                MEM32(output) = word;
+                output += 4U;
+                continue;
+            }
+
+            if ((word & UINT32_C(0x000000FF)) == 0U) {
+                if (!stack_range(output, 1U)) {
+                    valid = 0;
+                    break;
+                }
+                MEM8(output) = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
+                complete = 1;
+                continue;
+            }
+
+            if ((word & UINT32_C(0x0000FF00)) == 0U) {
+                if (!stack_range(output, 2U)) {
+                    valid = 0;
+                    break;
+                }
+                MEM16(output) = (uint16_t)word;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
+                complete = 1;
+                continue;
+            }
+
+            if ((word & UINT32_C(0x00FF0000)) == 0U) {
+                if (!stack_range(output, 3U)) {
+                    valid = 0;
+                    break;
+                }
+                MEM16(output) = (uint16_t)word;
+                MEM8(output + 2U) = 0U;
+                _flag_a = word;
+                _flag_b = UINT32_C(0x00FF0000);
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                complete = 1;
+                continue;
+            }
+
+            if ((word & UINT32_C(0xFF000000)) == 0U) {
+                if (!stack_range(output, 4U)) {
+                    valid = 0;
+                    break;
+                }
+                MEM32(output) = word;
+                _flag_a = word;
+                _flag_b = UINT32_C(0xFF000000);
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                complete = 1;
+                continue;
+            }
+
+            /* The arithmetic detector can report a nonzero false positive. */
+            if (!stack_range(output, 4U)) {
+                valid = 0;
+                break;
+            }
+            MEM32(output) = word;
+            output += 4U;
+        }
+    }
+
+    g_eax = valid && complete ? destination : 0U;
+    g_ecx = source;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = stack_range(entry_esp, 16U) ? entry_esp + 8U : entry_esp;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041A251: initialize the shared CRT state with mode 2. */
 void sub_0041A251(void)
 {
