@@ -13038,6 +13038,20 @@ static void test_crt_process_argument_environment_setup(void)
               calls[2][2] == 23U &&
               MEM32(PROCESS_ARGV_POINTER) == PROCESS_ARGV_ARRAY &&
               MEM32(PROCESS_ARGC) == 1U);
+        printf("DBG19197 vector: calls=%u tokens=%u argc=%u argv=%08x second=(%08x,%08x,%08x,%08x,%08x) vec=(%08x,%08x,%08x) str=%.15s bytes=%02x/%02x/%02x\n",
+               call_count, mock_process_tokenizer_call_count,
+               MEM32(PROCESS_ARGC), MEM32(PROCESS_ARGV_POINTER),
+               mock_process_tokenizer_args[1][0],
+               mock_process_tokenizer_args[1][1],
+               mock_process_tokenizer_args[1][2],
+               mock_process_tokenizer_args[1][3],
+               mock_process_tokenizer_args[1][4],
+               MEM32(PROCESS_ARGV_ARRAY), MEM32(PROCESS_ARGV_ARRAY + 4U),
+               MEM32(PROCESS_ARGV_ARRAY + 8U),
+               (const char *)guest_ptr(PROCESS_ARGV_ARRAY + 8U),
+               MEM8(PROCESS_ARGV_ARRAY + 8U),
+               MEM8(PROCESS_ARGV_ARRAY + 17U),
+               MEM8(PROCESS_ARGV_ARRAY + 22U));
         check("CRT 19197 populates argv pointers and NUL-terminated argument text",
               mock_process_tokenizer_args[1][0] == COMMAND_LINE_BUFFER &&
               mock_process_tokenizer_args[1][1] == PROCESS_ARGV_ARRAY &&
