@@ -55,6 +55,7 @@ void sub_0041825F(void);
 void sub_0041829B(void);
 void sub_00418933(void);
 void sub_00418938(void);
+void sub_004189E9(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
@@ -5381,6 +5382,7 @@ static void test_crt_descriptor_seek(void);
 static void test_crt_stream_position(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
+static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -6796,6 +6798,7 @@ int main(void)
     test_crt_stream_position();
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
+    test_crt_allocator_region_bitmap_constructor();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -16713,3 +16716,125 @@ static void test_crt_allocator_region_table_grower(void)
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
 }
+
+static void test_crt_allocator_region_bitmap_constructor(void)
+{
+    const uint32_t descriptor = UINT32_C(0x0091F000);
+    const uint32_t metadata = UINT32_C(0x00920000);
+    const uint32_t region = UINT32_C(0x00908000);
+    const uint32_t bucket = 1U;
+    const uint32_t segment = region + (bucket << 15U);
+    const uint32_t head = metadata + bucket * 0x204U + 0x144U;
+    const uint32_t old_virtual_iat = MEM32(REGION_VIRTUAL_ALLOC_IAT);
+    const uint32_t old_virtual_result = mock_region_virtual_alloc_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_descriptor[0x14U];
+    uint8_t saved_metadata[0x41C4U];
+    uint8_t saved_segments[0x10000U];
+
+    memcpy(saved_descriptor, guest_ptr(descriptor), sizeof saved_descriptor);
+    memcpy(saved_metadata, guest_ptr(metadata), sizeof saved_metadata);
+    memcpy(saved_segments, guest_ptr(region), sizeof saved_segments);
+    write_u32(REGION_VIRTUAL_ALLOC_IAT, MOCK_REGION_VIRTUAL_ALLOC_IMPORT);
+
+    /* 0x40000000 shifts once into the sign bit and selects class one. */
+    memset(guest_ptr(descriptor), 0, sizeof saved_descriptor);
+    memset(guest_ptr(metadata), 0, sizeof saved_metadata);
+    memset(guest_ptr(region), 0, sizeof saved_segments);
+    write_u32(descriptor + 4U, 0x10U);
+    write_u32(descriptor + 8U, UINT32_C(0x40000000));
+    write_u32(descriptor + 0x0CU, region);
+    write_u32(descriptor + 0x10U, metadata);
+    MEM8(metadata + 0x43U) = 1U;
+    write_u32(metadata + bucket * 4U + 0x44U, UINT32_MAX);
+    write_u32(metadata + bucket * 4U + 0xC4U, UINT32_C(0x87654321));
+    mock_region_virtual_alloc_result = segment;
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    sub_004189E9();
+
+    check("CRT 189E9 reserves the requested 32 KiB size-class segment",
+          call_count == 1U &&
+          calls[0][0] == MOCK_REGION_VIRTUAL_ALLOC_IMPORT &&
+          calls[0][1] == 4U &&
+          calls[0][2] == segment &&
+          calls[0][3] == 0x8000U &&
+          calls[0][4] == 0x1000U &&
+          calls[0][5] == 4U);
+    check("CRT 189E9 initializes the free-list sentinels and bucket-63 links",
+          MEM32(head + 4U) == head && MEM32(head + 8U) == head &&
+          MEM32(head + 63U * 8U + 4U) == segment + 0x0CU &&
+          MEM32(head + 63U * 8U + 8U) == segment + 0x700CU &&
+          MEM32(segment + 0x14U) == segment + 0x100CU &&
+          MEM32(segment + 0x7010U) == segment + 0x800CU);
+    check("CRT 189E9 initializes first and last page boundary tags",
+          MEM32(segment + 0x08U) == UINT32_MAX &&
+          MEM32(segment + 0x0CU) == 0xFF0U &&
+          MEM32(segment + 0x14U) == segment - 0xFF4U &&
+          MEM32(segment + 0x7008U) == UINT32_MAX &&
+          MEM32(segment + 0x700CU) == 0xFF0U &&
+          MEM32(segment + 0x7014U) == segment + 0x600CU);
+    check("CRT 189E9 updates class bitmaps and segment count",
+          MEM32(metadata + bucket * 4U + 0x44U) == 0U &&
+          MEM32(metadata + bucket * 4U + 0xC4U) == 1U &&
+          MEM8(metadata + 0x43U) == 2U);
+    check("CRT 189E9 clears the descriptor class bit without first-use flag",
+          MEM32(descriptor + 4U) == 0x10U &&
+          MEM32(descriptor + 8U) == 0U);
+    check("CRT 189E9 returns class index and preserves saved registers",
+          g_eax == bucket &&
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A negative class code selects bucket zero; failed VirtualAlloc returns -1. */
+    memset(guest_ptr(descriptor), 0, sizeof saved_descriptor);
+    memset(guest_ptr(metadata), 0, sizeof saved_metadata);
+    memset(guest_ptr(region), 0, sizeof saved_segments);
+    write_u32(descriptor + 4U, 0x20U);
+    write_u32(descriptor + 8U, UINT32_C(0x80000000));
+    write_u32(descriptor + 0x0CU, region);
+    write_u32(descriptor + 0x10U, metadata);
+    mock_region_virtual_alloc_result = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    sub_004189E9();
+    check("CRT 189E9 returns -1 when the 32 KiB reservation fails",
+          g_eax == UINT32_MAX &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_REGION_VIRTUAL_ALLOC_IMPORT);
+    check("CRT 189E9 leaves class bitmaps and counters untouched on failure",
+          MEM8(metadata + 0x43U) == 0U &&
+          MEM32(metadata + 0x44U) == 0U &&
+          MEM32(metadata + 0xC4U) == 0U &&
+          MEM32(descriptor + 4U) == 0x20U &&
+          MEM32(descriptor + 8U) == UINT32_C(0x80000000));
+
+    memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
+    memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
+    memcpy(guest_ptr(region), saved_segments, sizeof saved_segments);
+    write_u32(REGION_VIRTUAL_ALLOC_IAT, old_virtual_iat);
+    mock_region_virtual_alloc_result = old_virtual_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+

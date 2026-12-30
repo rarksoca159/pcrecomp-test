@@ -16670,6 +16670,153 @@ void sub_00418933(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_004189E9: initialize one 32 KiB segment of the region's small-block
+ * allocator. The segment is divided into eight 4 KiB pages; their boundary
+ * tags are linked into size-class bucket 63, and the region's class bitmaps
+ * and segment counter are updated.
+ */
+void sub_004189E9(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t descriptor = stack_range(entry_esp, 8U) ?
+                                MEM32(entry_esp + 4U) : 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX;
+
+    RECOMP_ENTER(UINT32_C(0x004189E9));
+    mach_enter();
+
+    if (descriptor != 0U && stack_range(descriptor, 0x14U)) {
+        const uint32_t metadata = MEM32(descriptor + 0x10U);
+        const uint32_t region_base = MEM32(descriptor + 0x0CU);
+        uint32_t size_code = MEM32(descriptor + 0x08U);
+        uint32_t bucket = 0U;
+
+        while ((int32_t)size_code >= 0 && bucket < 32U) {
+            size_code <<= 1U;
+            ++bucket;
+        }
+
+        if (bucket < 32U &&
+            stack_range(metadata, UINT32_C(0x41C4))) {
+            const uint64_t head64 = (uint64_t)metadata +
+                                    (uint64_t)bucket * 0x204U + 0x144U;
+            const uint64_t segment64 = (uint64_t)region_base +
+                                       ((uint64_t)bucket << 15U);
+            if (head64 <= UINT32_MAX && segment64 <= UINT32_MAX &&
+                stack_range((uint32_t)head64, 0x200U) &&
+                stack_range((uint32_t)segment64, 0x8000U)) {
+                const uint32_t segment = (uint32_t)segment64;
+                const uint32_t head = (uint32_t)head64;
+
+                for (uint32_t i = 0U; i < 64U; ++i) {
+                    const uint32_t sentinel = head + i * 8U;
+                    MEM32(sentinel + 4U) = sentinel;
+                    MEM32(sentinel + 8U) = sentinel;
+                }
+
+                const uint32_t alloc_args[4] = {
+                    segment, UINT32_C(0x8000),
+                    UINT32_C(0x1000), 4U
+                };
+                const uint32_t alloc_target =
+                    MEM32(UINT32_C(0x0041D084));
+                const uint32_t allocation =
+                    alloc_target != 0U ?
+                        hle_call_guest(alloc_target, 4, alloc_args) : 0U;
+                RECOMP_FLAGS_IN();
+
+                _flag_a = allocation;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                if (allocation != 0U) {
+                    for (uint32_t page = 0U; page < 8U; ++page) {
+                        const uint32_t record = segment +
+                                                page * 0x1000U + 0x10U;
+                        MEM32(record - 8U) = UINT32_MAX;
+                        MEM32(record + 0xFECU) = UINT32_MAX;
+                        MEM32(record - 4U) = UINT32_C(0xFF0);
+                        MEM32(record) = record + 0xFFCU;
+                        MEM32(record + 4U) = record - 0x1004U;
+                        MEM32(record + 0xFE8U) = UINT32_C(0xFF0);
+                    }
+
+                    {
+                        const uint32_t tail = head + 0x1F8U;
+                        const uint32_t first_node = segment + 0x0CU;
+                        const uint32_t last_node = segment + 0x700CU;
+                        MEM32(tail + 4U) = first_node;
+                        MEM32(first_node + 8U) = tail;
+                        MEM32(tail + 8U) = last_node;
+                        MEM32(last_node + 4U) = tail;
+                    }
+
+                    MEM32(metadata + bucket * 4U + 0x44U) = 0U;
+                    MEM32(metadata + bucket * 4U + 0xC4U) = 1U;
+
+                    {
+                        const uint8_t old_segment_count =
+                            MEM8(metadata + 0x43U);
+                        MEM8(metadata + 0x43U) =
+                            (uint8_t)(old_segment_count + 1U);
+                        if (old_segment_count == 0U)
+                            MEM32(descriptor + 4U) |= 1U;
+                    }
+
+                    {
+                        const uint32_t class_mask =
+                            UINT32_C(0x80000000) >> bucket;
+                        const uint32_t old_flags = MEM32(descriptor + 8U);
+                        const uint32_t new_flags = old_flags & ~class_mask;
+                        MEM32(descriptor + 8U) = new_flags;
+                        _flag_a = old_flags;
+                        _flag_b = ~class_mask;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                        g_edx = ~class_mask;
+                    }
+                    result = bucket;
+                    g_ecx = bucket;
+                }
+            } else {
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        } else {
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    if (result == UINT32_MAX) {
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_00418ADF(void)
 {
     const uint32_t entry_esp = g_esp;

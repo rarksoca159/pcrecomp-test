@@ -1483,11 +1483,14 @@ cleanup.
      It now has readable HLE and tests for table growth, exact allocation
      arguments, success initialization, and both allocation rollback paths.
 
-220. **sub_004189E9 — allocator region bitmap constructor.** Derives the
-     region page count, initializes each 0x204-byte page record, allocates
-     the associated 0x8000-byte bitmap, and writes the region's page mask.
-     It remains lifted because it allocates guest memory and initializes
-     coupled bitmap/list state.
+220. **sub_004189E9 — allocator 32 KiB segment initializer.** Derives
+     the size-class bucket from the descriptor, initializes its 64 circular
+     free-list sentinels, reserves the bucket's 0x8000-byte segment, and
+     creates eight 4 KiB page records. On success it links the segment to
+     bucket 63, updates the class bitmaps and active-segment count, and
+     clears the descriptor's class bit. It now has readable HLE with exact
+     VirtualAlloc arguments, list/page initialization, bitmap/counter, and
+     allocation-failure tests.
 
 221. **sub_00418ADF — region bitmap constructor epilogue.** Restores EDI,
      ESI, EBX, and the caller's EBP frame, then returns with EAX unchanged.
