@@ -6279,7 +6279,7 @@ static void test_crt_stream_position(void)
     uint8_t saved_descriptor_page[0x100U];
     uint8_t saved_stream[0x20U];
     uint8_t saved_buffer[0x40U];
-    uint8_t saved_stack[0x20U];
+    uint8_t saved_stack[0x24U];
 
     memcpy(saved_descriptor_page, guest_ptr(descriptor_page),
            sizeof saved_descriptor_page);
