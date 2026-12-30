@@ -673,6 +673,7 @@ static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
 static uint32_t mock_notification_fallback_result = UINT32_C(0x76543210);
 static uint32_t mock_notification_callback_result = UINT32_C(0x89ABCDEF);
+static uint32_t mock_bitmap_search_result;
 static uint32_t mock_stream_close_result = UINT32_C(0xFACE1234);
 static int32_t mock_stream_status_result = 0;
 static uint32_t mock_resource_cleanup_result;
@@ -902,6 +903,9 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         mock_fd_set_handle_count_argument = args[0];
         return mock_fd_set_handle_count_result;
     }
+
+    if (target == UINT32_C(0x00419C75) && nargs == 2 && args != NULL)
+        return mock_bitmap_search_result;
 
     if (target == MOCK_GET_ENVIRONMENT_W && nargs == 0)
         return mock_environment_w_result;
