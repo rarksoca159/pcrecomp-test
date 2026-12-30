@@ -15157,12 +15157,25 @@ static void test_crt_sopen_entries(void)
     mock_get_last_error_result = 5U;
     mock_sopen_errno_result = 13U;
     sub_0041A756();
-    check("CRT A756 obtains GetLastError and maps it after CreateFileA fails",
-          g_eax == UINT32_MAX && calls[2][0] == MOCK_GET_LAST_ERROR &&
+    check("CRT A756 returns -1 after CreateFileA fails",
+          g_eax == UINT32_MAX);
+    check("CRT A756 obtains the Win32 last-error value",
+          calls[2][0] == MOCK_GET_LAST_ERROR);
+    check("CRT A756 passes error 5 into the CRT errno mapper",
           calls[3][0] == UINT32_C(0x0041A4D5) &&
-          calls[3][2] == 5U &&
+          calls[3][2] == 5U);
+    check("CRT A756 stores the translated request/error pair",
           MEM32(PAGE_MANAGER_REQUEST) == 5U &&
           MEM32(PAGE_MANAGER_ERROR) == 13U);
+    if (g_eax != UINT32_MAX || calls[2][0] != MOCK_GET_LAST_ERROR ||
+        calls[3][0] != UINT32_C(0x0041A4D5) || calls[3][2] != 5U ||
+        MEM32(PAGE_MANAGER_REQUEST) != 5U ||
+        MEM32(PAGE_MANAGER_ERROR) != 13U) {
+        printf("A756 debug: eax=%08x c2=%08x c3=%08x arg3=%08x request=%08x error=%08x mapperFlag=%d\\n",
+               g_eax, calls[2][0], calls[3][0], calls[3][2],
+               MEM32(PAGE_MANAGER_REQUEST), MEM32(PAGE_MANAGER_ERROR),
+               mock_invoke_errno_mapper);
+    }
 
     /* A zero GetFileType result closes the handle before translating the error. */
     reset_calls();
