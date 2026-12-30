@@ -56,6 +56,7 @@ void sub_0041829B(void);
 void sub_00418933(void);
 void sub_00418938(void);
 void sub_004189E9(void);
+void sub_0041862F(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
@@ -5386,6 +5387,7 @@ static void test_crt_stream_position(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
+static void test_crt_allocator_page_map_update(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -6802,6 +6804,7 @@ int main(void)
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
+    test_crt_allocator_page_map_update();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -16845,6 +16848,169 @@ static void test_crt_allocator_region_bitmap_constructor(void)
     memcpy(guest_ptr(region), saved_segments, sizeof saved_segments);
     write_u32(REGION_VIRTUAL_ALLOC_IAT, old_virtual_iat);
     mock_region_virtual_alloc_result = old_virtual_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+static void initialize_allocator_page_map_fixture(uint32_t descriptor,
+                                                  uint32_t metadata,
+                                                  uint32_t region)
+{
+    const uint32_t group_head = metadata + 0x144U;
+    const uint32_t node = region + 0x0CU;
+    const uint32_t sentinel = group_head + 63U * 8U;
+
+    memset(guest_ptr(descriptor), 0, 0x14U);
+    memset(guest_ptr(metadata), 0, 0x41C4U);
+    memset(guest_ptr(region), 0, 0x1000U);
+
+    MEM32(descriptor + 4U) = 1U;
+    MEM32(descriptor + 8U) = UINT32_C(0xFFFFFFFE);
+    MEM32(descriptor + 0x0CU) = region;
+    MEM32(descriptor + 0x10U) = metadata;
+
+    MEM32(metadata) = 0U;
+    MEM32(metadata + 0x44U) = 0U;
+    MEM32(metadata + 0xC4U) = 1U;
+    MEM8(metadata + 0x43U) = 1U;
+    MEM32(group_head) = 0U;
+
+    for (uint32_t i = 0U; i < 64U; ++i) {
+        const uint32_t list = group_head + i * 8U;
+        MEM32(list + 4U) = list;
+        MEM32(list + 8U) = list;
+    }
+
+    MEM32(node) = 0xFF0U;
+    MEM32(node + 4U) = sentinel;
+    MEM32(node + 8U) = sentinel;
+    MEM32(node + 0xFF0U - 4U) = 0xFF0U;
+    MEM32(sentinel + 4U) = node;
+    MEM32(sentinel + 8U) = node;
+}
+
+static void test_crt_allocator_page_map_update(void)
+{
+    const uint32_t descriptor = UINT32_C(0x00928000);
+    const uint32_t metadata = UINT32_C(0x00929000);
+    const uint32_t region = UINT32_C(0x00908000);
+    const uint32_t node = region + 0x0CU;
+    const uint32_t group_head = metadata + 0x144U;
+    const uint32_t sentinel63 = group_head + 63U * 8U;
+    const uint32_t old_current = MEM32(UINT32_C(0x00919D6C));
+    const uint32_t old_group_marker = MEM32(UINT32_C(0x00919D68));
+    const uint32_t old_region_marker = MEM32(UINT32_C(0x00919D70));
+    const uint32_t old_count = MEM32(UINT32_C(0x00919D74));
+    const uint32_t old_table = MEM32(UINT32_C(0x00919D78));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_descriptor[0x14U], saved_metadata[0x41C4U];
+    uint8_t saved_region[0x1000U], saved_stack[0x40U];
+
+    memcpy(saved_descriptor, guest_ptr(descriptor), sizeof saved_descriptor);
+    memcpy(saved_metadata, guest_ptr(metadata), sizeof saved_metadata);
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    MEM32(UINT32_C(0x00919D74)) = 1U;
+    MEM32(UINT32_C(0x00919D78)) = descriptor;
+    MEM32(UINT32_C(0x00919D6C)) = descriptor;
+    MEM32(UINT32_C(0x00919D68)) = 0U;
+    MEM32(UINT32_C(0x00919D70)) = 0U;
+
+    /* A small allocation leaves the 4 KiB free block in the same size bin. */
+    initialize_allocator_page_map_fixture(descriptor, metadata, region);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 32U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    sub_0041862F();
+
+    check("CRT 1862F allocates from the first eligible 4 KiB size-class node",
+          g_eax == node + 0xFC0U + 4U &&
+          MEM32(node) == 0xFC0U &&
+          MEM32(node + 0xFC0U - 4U) == 0xFC0U &&
+          MEM32(sentinel63 + 4U) == node &&
+          MEM32(sentinel63 + 8U) == node);
+    check("CRT 1862F writes the allocated block boundary tags",
+          MEM32(node + 0xFC0U) == 0x31U &&
+          MEM32(node + 0xFC0U + 0x30U - 4U) == 0x31U);
+    check("CRT 1862F records the selected group and active allocation count",
+          MEM32(metadata) == 0U &&
+          MEM32(group_head) == 1U &&
+          MEM32(UINT32_C(0x00919D6C)) == descriptor);
+    check("CRT 1862F preserves nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A large request moves the remaining free extent from bin 63 to bin 29. */
+    initialize_allocator_page_map_fixture(descriptor, metadata, region);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0xE00U);
+    sub_0041862F();
+
+    check("CRT 1862F moves a split remainder to its new size-class list",
+          g_eax == node + 0x1E0U + 4U &&
+          MEM32(node) == 0x1E0U &&
+          MEM32(node + 0x1E0U - 4U) == 0x1E0U &&
+          MEM32(sentinel63 + 4U) == sentinel63 &&
+          MEM32(sentinel63 + 8U) == sentinel63 &&
+          MEM32(group_head + 4U + 29U * 8U) == node &&
+          MEM32(group_head + 4U + 29U * 8U + 4U) == group_head + 4U + 29U * 8U);
+    check("CRT 1862F updates old and new class bitmaps and counts",
+          MEM32(metadata + 0xC4U) == 0U &&
+          MEM32(metadata + 0x44U) == 0x4U &&
+          MEM8(metadata + 0x43U) == 0U &&
+          MEM8(metadata + 4U + 29U) == 1U &&
+          MEM32(descriptor + 4U) == 0U &&
+          MEM32(descriptor) == 0x4U);
+    check("CRT 1862F updates the new allocated block tags after splitting",
+          MEM32(node + 0x1E0U) == 0xE11U &&
+          MEM32(node + 0x1E0U + 0xE10U - 4U) == 0xE11U);
+
+    /* An exact fit removes the sole free node and clears its class summary. */
+    initialize_allocator_page_map_fixture(descriptor, metadata, region);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0xFD9U);
+    sub_0041862F();
+
+    check("CRT 1862F removes a free node when the requested size is an exact fit",
+          g_eax == node + 4U &&
+          MEM32(node) == 0xFF1U &&
+          MEM32(node + 0xFF0U - 4U) == 0xFF1U &&
+          MEM32(sentinel63 + 4U) == sentinel63 &&
+          MEM32(sentinel63 + 8U) == sentinel63);
+    check("CRT 1862F clears the empty class's group and region bitmaps",
+          MEM32(metadata + 0xC4U) == 0U &&
+          MEM8(metadata + 0x43U) == 0U &&
+          MEM32(descriptor + 4U) == 0U);
+
+    memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
+    memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(UINT32_C(0x00919D6C)) = old_current;
+    MEM32(UINT32_C(0x00919D68)) = old_group_marker;
+    MEM32(UINT32_C(0x00919D70)) = old_region_marker;
+    MEM32(UINT32_C(0x00919D74)) = old_count;
+    MEM32(UINT32_C(0x00919D78)) = old_table;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;

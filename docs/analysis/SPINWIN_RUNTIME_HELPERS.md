@@ -1463,11 +1463,14 @@ cleanup.
      generated part15 translation unit, so direct calls from that harness
      are not valid; no approximate HLE has been substituted.
 
-217. **sub_0041862F — allocator page-map update routine.** Computes masks
-     from the requested size, scans the active region records and bitmap,
-     calls sub_00418938 when region capacity is needed, and initializes
-     record metadata with sub_004189E9. It remains lifted because allocation
-     state, bitmap mutation, and failure recovery are interdependent.
+217. **sub_0041862F — region small-block allocator.** Rounds the request
+     to a 16-byte boundary, searches region summary masks and per-segment
+     free-list bitmaps, initializes a 32 KiB segment or grows the 1 MiB
+     region table when needed, then removes and splits a free block from the
+     selected size-class list. It now has readable HLE with regression
+     coverage for same-bin remainder reuse, cross-bin splitting, exact-fit
+     removal, summary bitmap/counter changes, register preservation, and
+     cdecl stack balance.
 
 218. **sub_00418933 — allocator page-map epilogue.** Restores EDI, ESI,
      EBX, and the caller's EBP frame, then returns without changing EAX.

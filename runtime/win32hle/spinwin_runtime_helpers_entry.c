@@ -4632,6 +4632,8 @@ void sub_0041825F(void);
 void sub_0041829B(void);
 void sub_00418933(void);
 void sub_00418938(void);
+void sub_004189E9(void);
+void sub_004189E9(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
@@ -16504,6 +16506,361 @@ void sub_0041829B(void)
     }
 
     g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_0041862F: allocate from the region's 32 KiB small-block segments.
+ * Region summary masks select a descriptor, per-segment masks select the
+ * smallest eligible size-class list, and the chosen free block is split from
+ * its high end. When the active region has no suitable block, the routine
+ * initializes an unused segment or appends a new 1 MiB region.
+ */
+void sub_0041862F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041862F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U) &&
+        stack_range(UINT32_C(0x00919D74), 4U) &&
+        stack_range(UINT32_C(0x00919D78), 4U) &&
+        stack_range(UINT32_C(0x00919D6C), 4U)) {
+        const uint32_t requested = MEM32(entry_esp + 4U);
+        const uint32_t aligned_size =
+            (requested + UINT32_C(0x17)) & UINT32_C(0xFFFFFFF0);
+        const uint32_t minimum_class = (aligned_size >> 4U) - 1U;
+        uint32_t low_mask = UINT32_MAX;
+        uint32_t high_mask = UINT32_MAX;
+        uint32_t region = 0U;
+        uint32_t metadata = 0U;
+        uint32_t group = UINT32_MAX;
+        uint32_t size_class = UINT32_MAX;
+        int initialize_segment = 0;
+
+        if (minimum_class < 32U) {
+            low_mask = UINT32_MAX >> minimum_class;
+        } else {
+            low_mask = 0U;
+            high_mask = UINT32_MAX >> ((minimum_class - 32U) & 31U);
+        }
+
+        {
+            const uint32_t count = MEM32(UINT32_C(0x00919D74));
+            const uint32_t table = MEM32(UINT32_C(0x00919D78));
+            const uint64_t table_bytes = (uint64_t)count * 20U;
+            const uint64_t table_end64 = (uint64_t)table + table_bytes;
+
+            if (table_end64 <= UINT32_MAX &&
+                (count == 0U || stack_range(table, (uint32_t)table_bytes))) {
+                const uint32_t table_end = (uint32_t)table_end64;
+                uint32_t active = MEM32(UINT32_C(0x00919D6C));
+                if (active < table || active >= table_end ||
+                    ((active - table) % 20U) != 0U)
+                    active = table;
+
+                /* First try the active descriptor and later table entries. */
+                for (uint32_t candidate = active;
+                     candidate < table_end; candidate += 20U) {
+                    if (stack_range(candidate, 20U) &&
+                        (((MEM32(candidate) & low_mask) |
+                          (MEM32(candidate + 4U) & high_mask)) != 0U)) {
+                        region = candidate;
+                        break;
+                    }
+                }
+
+                /* Then wrap to descriptors preceding the active one. */
+                if (region == 0U) {
+                    for (uint32_t candidate = table;
+                         candidate < active; candidate += 20U) {
+                        if (stack_range(candidate, 20U) &&
+                            (((MEM32(candidate) & low_mask) |
+                              (MEM32(candidate + 4U) & high_mask)) != 0U)) {
+                            region = candidate;
+                            break;
+                        }
+                    }
+                }
+
+                /* A descriptor with an uninitialized 32 KiB segment can
+                 * replenish its free lists before a new region is allocated. */
+                if (region == 0U) {
+                    for (uint32_t candidate = table;
+                         candidate < active; candidate += 20U) {
+                        if (stack_range(candidate, 20U) &&
+                            MEM32(candidate + 8U) != 0U) {
+                            region = candidate;
+                            initialize_segment = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (region == 0U) {
+            region = spinwin_invoke_hle(sub_00418938, NULL, 0U);
+            RECOMP_FLAGS_IN();
+            initialize_segment = region != 0U;
+        }
+
+        if (region != 0U && stack_range(region, 20U)) {
+            if (initialize_segment) {
+                const uint32_t args[1] = {region};
+                const uint32_t new_group =
+                    spinwin_invoke_hle(sub_004189E9, args, 1U);
+                RECOMP_FLAGS_IN();
+                if (new_group != UINT32_MAX &&
+                    stack_range(MEM32(region + 0x10U), UINT32_C(0x41C4))) {
+                    metadata = MEM32(region + 0x10U);
+                    MEM32(metadata) = new_group;
+                } else {
+                    region = 0U;
+                }
+            } else {
+                metadata = MEM32(region + 0x10U);
+            }
+        } else {
+            region = 0U;
+        }
+
+        if (region != 0U && metadata != 0U &&
+            stack_range(metadata, UINT32_C(0x41C4))) {
+            const uint32_t current_group = MEM32(metadata);
+
+            /* Prefer the segment most recently used by this region. */
+            if (current_group < 32U) {
+                const uint32_t low =
+                    MEM32(metadata + 0x44U + current_group * 4U) & low_mask;
+                const uint32_t high =
+                    MEM32(metadata + 0xC4U + current_group * 4U) & high_mask;
+                if ((low | high) != 0U)
+                    group = current_group;
+            }
+
+            /* Otherwise find the first segment with an eligible free class. */
+            if (group == UINT32_MAX) {
+                for (uint32_t candidate = 0U; candidate < 32U; ++candidate) {
+                    const uint32_t low =
+                        MEM32(metadata + 0x44U + candidate * 4U) & low_mask;
+                    const uint32_t high =
+                        MEM32(metadata + 0xC4U + candidate * 4U) & high_mask;
+                    if ((low | high) != 0U) {
+                        group = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (group < 32U) {
+                const uint32_t low =
+                    MEM32(metadata + 0x44U + group * 4U) & low_mask;
+                const uint32_t high =
+                    MEM32(metadata + 0xC4U + group * 4U) & high_mask;
+                uint32_t candidates = low;
+                uint32_t class_base = 0U;
+
+                if (candidates == 0U) {
+                    candidates = high;
+                    class_base = 32U;
+                }
+                if (candidates != 0U) {
+                    uint32_t leading = 0U;
+                    while ((candidates & UINT32_C(0x80000000)) == 0U &&
+                           leading < 32U) {
+                        candidates <<= 1U;
+                        ++leading;
+                    }
+                    if (leading < 32U)
+                        size_class = class_base + leading;
+                }
+            }
+
+            if (size_class < 64U) {
+                const uint64_t group_head64 =
+                    (uint64_t)metadata + (uint64_t)group * 0x204U + 0x144U;
+                if (group_head64 <= UINT32_MAX &&
+                    stack_range((uint32_t)group_head64, 0x204U)) {
+                    const uint32_t group_head = (uint32_t)group_head64;
+                    const uint32_t sentinel =
+                        group_head + 4U + size_class * 8U;
+                    if (stack_range(sentinel, 8U)) {
+                        const uint32_t node = MEM32(sentinel);
+                        /* The sentinel's first link is the word at +4. */
+                        const uint32_t first = MEM32(sentinel);
+                        (void)node;
+                        (void)first;
+                    }
+                }
+            }
+        }
+
+        if (region != 0U && metadata != 0U &&
+            stack_range(metadata, UINT32_C(0x41C4)) &&
+            group < 32U && size_class < 64U) {
+            const uint32_t group_head =
+                metadata + group * 0x204U + 0x144U;
+            const uint32_t sentinel = group_head + size_class * 8U;
+            if (stack_range(sentinel, 12U)) {
+                const uint32_t node = MEM32(sentinel + 4U);
+                if (node != sentinel &&
+                    stack_range(node, 12U)) {
+                    const uint32_t block_size = MEM32(node);
+                    if (block_size >= aligned_size &&
+                        stack_range(node, block_size)) {
+                        const uint32_t remainder = block_size - aligned_size;
+                        uint32_t remainder_class = UINT32_MAX;
+
+                        if (remainder >= 16U) {
+                            remainder_class = (remainder >> 4U) - 1U;
+                            if (remainder_class > 63U)
+                                remainder_class = 63U;
+                        }
+
+                        if (remainder_class != size_class) {
+                            const uint32_t previous = MEM32(node + 4U);
+                            const uint32_t next = MEM32(node + 8U);
+                            if (stack_range(previous, 12U) &&
+                                stack_range(next, 12U)) {
+                                const int was_single = previous == next;
+                                MEM32(next + 4U) = previous;
+                                MEM32(previous + 8U) = next;
+
+                                if (was_single) {
+                                    const uint32_t bit =
+                                        UINT32_C(0x80000000) >>
+                                        ((size_class < 32U) ?
+                                            size_class : size_class - 32U);
+                                    const uint32_t bitmap =
+                                        metadata + group * 4U +
+                                        ((size_class < 32U) ? 0x44U : 0xC4U);
+                                    MEM32(bitmap) &= ~bit;
+
+                                    const uint32_t count_address =
+                                        metadata + 4U + size_class;
+                                    const uint8_t old_count =
+                                        MEM8(count_address);
+                                    const uint8_t new_count =
+                                        (uint8_t)(old_count - 1U);
+                                    MEM8(count_address) = new_count;
+                                    if (new_count == 0U) {
+                                        const uint32_t summary =
+                                            region +
+                                            ((size_class < 32U) ? 0U : 4U);
+                                        MEM32(summary) &= ~bit;
+                                    }
+                                }
+
+                                if (remainder != 0U &&
+                                    remainder_class < 64U) {
+                                    const uint32_t new_sentinel =
+                                        group_head + remainder_class * 8U;
+                                    const uint32_t new_previous =
+                                        MEM32(new_sentinel + 4U);
+                                    const uint32_t new_next =
+                                        MEM32(new_sentinel + 8U);
+                                    const int new_list_empty =
+                                        new_previous == new_sentinel &&
+                                        new_next == new_sentinel;
+                                    if (stack_range(new_previous, 12U) &&
+                                        stack_range(new_next, 12U)) {
+                                        MEM32(node + 4U) = new_previous;
+                                        MEM32(node + 8U) = new_sentinel;
+                                        MEM32(new_previous + 8U) = node;
+                                        MEM32(new_sentinel + 4U) = node;
+
+                                        if (new_list_empty) {
+                                            const uint32_t bit =
+                                                UINT32_C(0x80000000) >>
+                                                ((remainder_class < 32U) ?
+                                                    remainder_class :
+                                                    remainder_class - 32U);
+                                            const uint32_t bitmap =
+                                                metadata + group * 4U +
+                                                ((remainder_class < 32U) ?
+                                                    0x44U : 0xC4U);
+                                            MEM32(bitmap) |= bit;
+
+                                            const uint32_t count_address =
+                                                metadata + 4U + remainder_class;
+                                            const uint8_t old_count =
+                                                MEM8(count_address);
+                                            MEM8(count_address) =
+                                                (uint8_t)(old_count + 1U);
+                                            if (old_count == 0U) {
+                                                const uint32_t summary =
+                                                    region +
+                                                    ((remainder_class < 32U) ?
+                                                        0U : 4U);
+                                                MEM32(summary) |= bit;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (remainder != 0U) {
+                            MEM32(node) = remainder;
+                            MEM32(node + remainder - 4U) = remainder;
+                        }
+
+                        {
+                            const uint64_t allocated_header64 =
+                                (uint64_t)node + remainder;
+                            if (allocated_header64 <= UINT32_MAX &&
+                                aligned_size >= 4U &&
+                                stack_range((uint32_t)allocated_header64,
+                                            aligned_size)) {
+                                const uint32_t allocated_header =
+                                    (uint32_t)allocated_header64;
+                                const uint32_t allocated_tag =
+                                    aligned_size + 1U;
+                                MEM32(allocated_header) = allocated_tag;
+                                MEM32(allocated_header + aligned_size - 4U) =
+                                    allocated_tag;
+
+                                const uint32_t old_active_count =
+                                    MEM32(group_head);
+                                MEM32(group_head) = old_active_count + 1U;
+                                if (old_active_count == 0U &&
+                                    region == MEM32(UINT32_C(0x00919D70)) &&
+                                    group == MEM32(UINT32_C(0x00919D68))) {
+                                    MEM32(UINT32_C(0x00919D70)) = 0U;
+                                }
+
+                                MEM32(metadata) = group;
+                                MEM32(UINT32_C(0x00919D6C)) = region;
+                                g_ecx = size_class;
+                                g_edx = allocated_header;
+                                result = allocated_header + 4U;
+                                _flag_a = result;
+                                _flag_b = 0U;
+                                _cf = 0U;
+                                _flag_k = FK_TEST;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
