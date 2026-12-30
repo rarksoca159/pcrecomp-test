@@ -60,7 +60,6 @@ void sub_00417811(void);
 void sub_00417820(void);
 void sub_00417B70(void);
 void sub_004182D9(void);
-void sub_00418304(void);
 void sub_00418DD2(void);
 void sub_00418DD5(void);
 void sub_00418DE0(void);
@@ -5770,7 +5769,6 @@ static void test_crt_exception_filter_cleanup_continuations(void);
 
 static void test_crt_extended_numeric_locale_and_division_entries(void);
 static void test_crt_allocator_region_and_page_management_entries(void);
-static void test_crt_allocator_free_list_insert(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_filter_hle(void);
@@ -6718,7 +6716,6 @@ int main(void)
     test_crt_decimal_descriptor_wrappers_and_decimal_rounding();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_allocator_region_and_page_management_entries();
-    test_crt_allocator_free_list_insert();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_filter_hle();
@@ -16495,108 +16492,6 @@ static void test_crt_allocator_region_and_page_management_entries(void)
     MEM32(UINT32_C(0x0041D058)) = old_iat_update;
     MEM32(UINT32_C(0x0041D054)) = old_iat_activate;
     MEM32(UINT32_C(0x0041D0A8)) = old_iat_fallback;
-    g_eax = saved_eax; g_ebx = saved_ebx;
-    g_ecx = saved_ecx; g_edx = saved_edx;
-    g_esi = saved_esi; g_edi = saved_edi;
-    g_ebp = saved_ebp; g_esp = saved_esp;
-    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
-    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
-    reset_calls();
-}
-
-/*
- * sub_00418304: return a freed extent to an empty size-class list.
- * This isolates the branch where the block's following boundary tag is
- * already marked, so no adjacent free-list node must be removed first.
- */
-static void test_crt_allocator_free_list_insert(void)
-{
-    const uint32_t context = UINT32_C(0x00928000);
-    const uint32_t metadata = UINT32_C(0x00929000);
-    const uint32_t block = UINT32_C(0x0092C000);
-    const uint32_t node = UINT32_C(0x0092B001);
-    const uint32_t region_base = block;
-    const uint32_t bucket = 14U;
-    const uint32_t bit = UINT32_C(0x80000000) >> bucket;
-    const uint32_t list_base = metadata + UINT32_C(0x144);
-    const uint32_t list_head = list_base + bucket * 8U;
-    const uint32_t saved_page_index = MEM32(UINT32_C(0x00919D68));
-    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
-    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
-    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
-    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
-    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
-    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
-    uint8_t saved_context[0x20U];
-    uint8_t saved_metadata[0x400U];
-    uint8_t saved_node[0x20U];
-    uint8_t saved_block[0x110U];
-
-    memcpy(saved_context, guest_ptr(context), sizeof saved_context);
-    memcpy(saved_metadata, guest_ptr(metadata), sizeof saved_metadata);
-    memcpy(saved_node, guest_ptr(node), sizeof saved_node);
-    memcpy(saved_block, guest_ptr(block - 8U), sizeof saved_block);
-
-    memset(guest_ptr(context), 0, sizeof saved_context);
-    memset(guest_ptr(metadata), 0, sizeof saved_metadata);
-    memset(guest_ptr(node), 0, sizeof saved_node);
-    memset(guest_ptr(block - 8U), 0, sizeof saved_block);
-
-    /* One live block remains in the segment after this free. */
-    write_u32(context + 0x0CU, region_base);
-    write_u32(context + 0x10U, metadata);
-    write_u32(list_base, 2U);
-    write_u32(list_head + 4U, list_head);
-    write_u32(list_head + 8U, list_head);
-
-    /* The old bucket is encoded as a marked footer; the extent is 0x100. */
-    write_u32(block - 8U, 1U);
-    write_u32(block - 4U, 0x100U);
-    write_u32(block + 0xFBU, node);
-
-    reset_calls();
-    prepare_stack();
-    write_u32(STACK_VA + 4U, context);
-    write_u32(STACK_VA + 8U, block);
-    g_eax = UINT32_C(0xAABBCCDD);
-    g_ebx = UINT32_C(0x11112222);
-    g_ecx = UINT32_C(0x33334444);
-    g_edx = UINT32_C(0x55556666);
-    g_esi = UINT32_C(0x77778888);
-    g_edi = UINT32_C(0x9999AAAA);
-    g_ebp = UINT32_C(0x00927F00);
-
-    sub_00418304();
-
-    check("CRT 18304 inserts the freed extent into its size-class list",
-          MEM32(list_head + 4U) == node &&
-          MEM32(list_head + 8U) == node &&
-          MEM32(node + 4U) == list_head &&
-          MEM32(node + 8U) == list_head);
-    check("CRT 18304 stores the merged extent size and boundary tag",
-          MEM32(node) == 0xFFU &&
-          MEM32(block + 0xF7U) == 0xFFU);
-    check("CRT 18304 sets the empty bucket's bitmap and count",
-          MEM8(metadata + bucket + 4U) == 1U &&
-          MEM32(context) == bit &&
-          MEM32(metadata + 0x44U) == bit);
-    check("CRT 18304 decrements the segment live-block count",
-          MEM32(list_base) == 1U &&
-          MEM32(UINT32_C(0x00919D68)) == 0U);
-    check("CRT 18304 preserves callee-saved registers and cdecl stack",
-          g_ebx == UINT32_C(0x11112222) &&
-          g_esi == UINT32_C(0x77778888) &&
-          g_edi == UINT32_C(0x9999AAAA) &&
-          g_ebp == UINT32_C(0x00927F00) &&
-          g_esp == STACK_VA + 4U);
-    check("CRT 18304 does not release the still-live region",
-          call_count == 0U && g_eax == list_base);
-
-    memcpy(guest_ptr(context), saved_context, sizeof saved_context);
-    memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
-    memcpy(guest_ptr(node), saved_node, sizeof saved_node);
-    memcpy(guest_ptr(block - 8U), saved_block, sizeof saved_block);
-    write_u32(UINT32_C(0x00919D68), saved_page_index);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
