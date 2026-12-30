@@ -9,6 +9,9 @@
 #include <stdint.h>
 #include <string.h>
 
+/* Lifted bitmap search helper called by the region converter. */
+void sub_00419C75(void);
+
 #define SPINWIN_CONFIG_OPEN UINT32_C(0x0040FB60)
 #define SPINWIN_CONFIG_READ UINT32_C(0x00415232)
 #define SPINWIN_CONFIG_CLOSE UINT32_C(0x0040FB80)
@@ -11300,7 +11303,257 @@ void sub_00419D43(void)
     g_ebx = saved_ebx;
     g_ebp = saved_ebp;
     g_esi = saved_esi;
+    
+
+typedef void (*spinwin_bitmap_guest_routine)(void);
+
+/*
+ * Invoke an existing guest routine from a readable HLE while preserving the
+ * caller's simulated stack. The target is cdecl and removes only its return
+ * address; the caller then discards its arguments.
+ */
+static uint32_t spinwin_bitmap_call1(spinwin_bitmap_guest_routine routine,
+                                     uint32_t argument,
+                                     uint32_t return_address)
+{
+    const uint32_t caller_esp = g_esp;
+    uint32_t call_esp;
+
+    if (routine == 0 || caller_esp < 8U)
+        return 0U;
+
+    call_esp = caller_esp - 8U;
+    if (!stack_range(call_esp, 8U))
+        return 0U;
+
+    MEM32(call_esp) = return_address;
+    MEM32(call_esp + 4U) = argument;
+    g_esp = call_esp;
+    routine();
+
+    {
+        const uint32_t result = g_eax;
+        g_esp = caller_esp;
+        return result;
+    }
+}
+
+static uint32_t spinwin_bitmap_call2(spinwin_bitmap_guest_routine routine,
+                                     uint32_t first_argument,
+                                     uint32_t second_argument,
+                                     uint32_t return_address)
+{
+    const uint32_t caller_esp = g_esp;
+    uint32_t call_esp;
+
+    if (routine == 0 || caller_esp < 12U)
+        return 0U;
+
+    call_esp = caller_esp - 12U;
+    if (!stack_range(call_esp, 12U))
+        return 0U;
+
+    MEM32(call_esp) = return_address;
+    MEM32(call_esp + 4U) = first_argument;
+    MEM32(call_esp + 8U) = second_argument;
+    g_esp = call_esp;
+    routine();
+
+    {
+        const uint32_t result = g_eax;
+        g_esp = caller_esp;
+        return result;
+    }
+}
+
+/*
+ * sub_00419DD0: convert a packed descriptor and its three-DWORD bitmap state
+ * into the caller's 32- or 64-bit region mask.
+ */
+void sub_00419DD0(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t result = 0U;
+    uint32_t output_mask = 0U;
+    uint32_t output_ecx = 0U;
+    uint32_t output_edx = 0U;
+    uint32_t output_width = 0U;
+    uint32_t output_pointer = 0U;
+    uint32_t descriptor = 0U;
+    uint32_t region = 0U;
+    uint32_t bitmap = 0U;
+    uint32_t saved_second_word = 0U;
+    uint32_t flags = 0U;
+    uint32_t count_offset = 0U;
+    uint32_t base_coordinate = 0U;
+    uint32_t upper_coordinate = 0U;
+    uint32_t base_shift = 0U;
+    uint32_t first_search_result = 0U;
+    uint32_t high_flag = 0U;
+    uint32_t frame_ebp = 0U;
+    uint32_t frame_esp = 0U;
+    uint32_t local_copy = 0U;
+    uint32_t sign_mask = 0U;
+    int32_t coordinate = 0;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00419DD0));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U) && entry_esp >= 0x28U &&
+        stack_range(entry_esp - 0x28U, 0x28U)) {
+        descriptor = MEM32(entry_esp + 4U);
+        output_pointer = MEM32(entry_esp + 8U);
+        region = MEM32(entry_esp + 12U);
+
+        if (stack_range(descriptor, 12U) && stack_range(region, 0x18U)) {
+            flags = (uint32_t)MEM16(descriptor + 0x0AU);
+            high_flag = flags & 0x8000U;
+            coordinate =
+                (int32_t)(flags & 0x7FFFU) - INT32_C(0x3FFF);
+            count_offset = MEM32(region + 0x0CU);
+            base_coordinate = MEM32(region + 0x08U);
+            upper_coordinate = MEM32(region + 0x04U) - base_coordinate;
+            output_width = MEM32(region + 0x10U);
+            base_shift = MEM32(region + 0x14U);
+
+            frame_ebp = entry_esp - 4U;
+            frame_esp = entry_esp - 0x28U;
+            bitmap = frame_ebp - 0x0CU;
+            local_copy = frame_ebp - 0x18U;
+
+            /*
+             * The three-DWORD local bitmap is assembled from unaligned
+             * descriptor fields at +6, +2, and WORD[0] shifted left 16.
+             */
+            MEM32(bitmap) = MEM32(descriptor + 0x06U);
+            MEM32(bitmap + 4U) = MEM32(descriptor + 0x02U);
+            MEM32(bitmap + 8U) =
+                (uint32_t)MEM16(descriptor) << 16U;
+            saved_second_word = MEM32(bitmap + 4U);
+
+            g_ebp = frame_ebp;
+            g_esp = frame_esp;
+
+            if ((flags & 0x7FFFU) == 0x3FFFU) {
+                /*
+                 * Zero-format descriptors return 0 when the three words are
+                 * already empty; otherwise clear them and return 2.
+                 */
+                first_search_result =
+                    spinwin_bitmap_call1(sub_00419D28, bitmap,
+                                         UINT32_C(0x00419E22));
+                if (first_search_result != 0U) {
+                    result = 0U;
+                } else {
+                    (void)spinwin_bitmap_call1(sub_00419D1C, bitmap,
+                                                UINT32_C(0x00419E34));
+                    result = 2U;
+                }
+            } else {
+                /* Save the input words before the bitmap scan changes them. */
+                (void)spinwin_bitmap_call2(sub_00419D01, local_copy, bitmap,
+                                            UINT32_C(0x00419E4A));
+                first_search_result =
+                    spinwin_bitmap_call2(sub_00419C75, bitmap,
+                                         base_coordinate,
+                                         UINT32_C(0x00419E56));
+                if (first_search_result != 0U)
+                    ++coordinate;
+
+                if (coordinate < (int32_t)upper_coordinate) {
+                    (void)spinwin_bitmap_call1(sub_00419D1C, bitmap,
+                                                UINT32_C(0x00419E73));
+                    output_mask = 0U;
+                    result = 2U;
+                } else if (coordinate <= (int32_t)first_search_result) {
+                    const uint32_t shift =
+                        (uint32_t)((int32_t)first_search_result -
+                                   coordinate);
+                    (void)spinwin_bitmap_call2(sub_00419D01, local_copy,
+                                                bitmap,
+                                                UINT32_C(0x00419E8B));
+                    (void)spinwin_bitmap_call2(sub_00419D43, bitmap, shift,
+                                                UINT32_C(0x00419E95));
+                    (void)spinwin_bitmap_call2(sub_00419C75, bitmap,
+                                                base_coordinate,
+                                                UINT32_C(0x00419EA1));
+                    (void)spinwin_bitmap_call2(sub_00419D43, bitmap,
+                                                count_offset + 1U,
+                                                UINT32_C(0x00419EAF));
+                    output_mask = shift;
+                    result = 2U;
+                } else if (coordinate < (int32_t)MEM32(region)) {
+                    /* Coordinate precedes the region: keep the high bit clear. */
+                    MEM8(bitmap + 3U) &= 0x7FU;
+                    (void)spinwin_bitmap_call2(sub_00419D43, bitmap,
+                                                count_offset,
+                                                UINT32_C(0x00419EFA));
+                    output_mask = base_shift + (uint32_t)coordinate;
+                    result = 0U;
+                } else {
+                    /* Coordinate follows the region: mark its high edge. */
+                    (void)spinwin_bitmap_call1(sub_00419D1C, bitmap,
+                                                UINT32_C(0x00419EC6));
+                    MEM8(bitmap + 3U) |= 0x80U;
+                    (void)spinwin_bitmap_call2(sub_00419D43, bitmap,
+                                                count_offset,
+                                                UINT32_C(0x00419ED6));
+                    output_mask = base_shift + MEM32(region);
+                    result = 1U;
+                }
+            }
+
+            sign_mask =
+                high_flag != 0U ? UINT32_C(0x80000000) : 0U;
+            output_mask =
+                (output_mask << ((31U - count_offset) & 31U)) |
+                sign_mask | MEM32(bitmap);
+
+            if (output_width == 0x40U) {
+                if (stack_range(output_pointer, 8U)) {
+                    MEM32(output_pointer) = saved_second_word;
+                    MEM32(output_pointer + 4U) = output_mask;
+                    output_ecx = output_pointer;
+                    output_edx = saved_second_word;
+                }
+                _flag_a = output_width;
+                _flag_b = 0x40U;
+                _cf = (uint32_t)(output_width < 0x40U);
+                _flag_k = FK_CMP;
+            } else {
+                if (output_width == 0x20U &&
+                    stack_range(output_pointer, 4U)) {
+                    MEM32(output_pointer) = output_mask;
+                    output_ecx = output_pointer;
+                } else {
+                    output_ecx = sign_mask;
+                }
+                _flag_a = output_width;
+                _flag_b = 0x20U;
+                _cf = (uint32_t)(output_width < 0x20U);
+                _flag_k = FK_CMP;
+            }
+        }
+    }
+
+    g_eax = result;
+    g_ecx = output_ecx;
+    if (output_width == 0x40U)
+        g_edx = output_edx;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
     g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+g_edi = saved_edi;
     g_esp = entry_esp + 4U;
 
     mach_leave();
