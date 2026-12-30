@@ -126,6 +126,7 @@ void sub_00419D1C(void);
 void sub_00419D28(void);
 void sub_00419FD0(void);
 void sub_0041A041(void);
+void sub_0041A061(void);
 void sub_00419FE0(void);
 void sub_0041A29E(void);
 void sub_0041A6C2(void);
@@ -3907,6 +3908,7 @@ static void test_crt_three_dword_memory_helpers(void);
 static void test_crt_runtime_cache_record_lookup(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
 static void test_crt_string_copy_alignment_continuation(void);
+static void test_crt_aligned_string_copy_continuation(void);
 static void test_crt_string_locale_and_state_helpers(void);
 static void test_crt_locale_aware_string_compare(void);
 static void test_crt_string_duplication_wrapper(void);
@@ -7080,6 +7082,7 @@ int main(void)
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
     test_crt_string_copy_alignment_continuation();
+    test_crt_aligned_string_copy_continuation();
     test_crt_string_locale_and_state_helpers();
     test_crt_locale_aware_string_compare();
     test_crt_locale_character_conversion();
@@ -10365,6 +10368,123 @@ static void test_crt_string_copy_alignment_continuation(void)
               g_flag_cf == 0U &&
               g_flag_k == cases[i].expected_flag_k);
         check("0x41A041 preserves EBX/ESI/EBP and makes no helper calls",
+              g_ebx == saved_ebx_word && g_esi == saved_esi_word &&
+              g_ebp == saved_ebp_word && call_count == 0U);
+    }
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+
+
+static void test_crt_aligned_string_copy_continuation(void)
+{
+    static const struct {
+        uint32_t first_word;
+        uint32_t source_words[3];
+        uint32_t source_count;
+        uint32_t copied_bytes;
+        uint32_t source_advance;
+        uint32_t expected_terminal_word;
+        uint32_t expected_flag_a;
+        uint32_t expected_flag_b;
+        uint32_t expected_flag_k;
+    } cases[] = {
+        {
+            UINT32_C(0x44434241), {UINT32_C(0x44434200), 0U, 0U},
+            1U, 5U, 4U, UINT32_C(0x44434200),
+            0U, 0U, FK_NARROW(FK_TEST, 24)
+        },
+        {
+            UINT32_C(0x44434241), {UINT32_C(0x44430041), 0U, 0U},
+            1U, 6U, 4U, UINT32_C(0x44430041),
+            0U, 0U, FK_NARROW(FK_TEST, 24)
+        },
+        {
+            UINT32_C(0x44434241), {UINT32_C(0x44004241), 0U, 0U},
+            1U, 7U, 4U, UINT32_C(0x44004241),
+            UINT32_C(0x44004241), UINT32_C(0x00FF0000), FK_TEST
+        },
+        {
+            UINT32_C(0x44434241), {UINT32_C(0x00434241), 0U, 0U},
+            1U, 8U, 4U, UINT32_C(0x00434241),
+            UINT32_C(0x00434241), UINT32_C(0xFF000000), FK_TEST
+        },
+        {
+            UINT32_C(0x44434241),
+            {UINT32_C(0x48474645), UINT32_C(0x4B004A49), 0U},
+            2U, 11U, 8U, UINT32_C(0x4B004A49),
+            UINT32_C(0x4B004A49), UINT32_C(0x00FF0000), FK_TEST
+        }
+    };
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t saved_edi_word = UINT32_C(0x13572468);
+    const uint32_t saved_ebx_word = UINT32_C(0x24681357);
+    const uint32_t saved_esi_word = UINT32_C(0x89ABCDEF);
+    const uint32_t saved_ebp_word = UINT32_C(0x31415926);
+    const uint32_t destination_base = UINT32_C(0x00923003);
+    const uint32_t source_base = UINT32_C(0x00924000);
+
+    reset_calls();
+    for (size_t i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+        const uint32_t destination = destination_base + (uint32_t)i * 0x20U;
+        const uint32_t source = source_base + (uint32_t)i * 0x20U;
+        uint8_t expected[16];
+        size_t expected_size = 0U;
+
+        memset(guest_ptr(destination - 1U), 0xCC, 24U);
+        memcpy(guest_ptr(source), cases[i].source_words,
+               (size_t)cases[i].source_count * sizeof(uint32_t));
+        memset(guest_ptr(source + cases[i].source_count * 4U), 0xCC, 8U);
+        write_u32(STACK_VA, saved_edi_word);
+        write_u32(STACK_VA + 4U, UINT32_C(0x00405678));
+        write_u32(STACK_VA + 8U, destination);
+        write_u32(STACK_VA + 12U, source);
+        g_esp = STACK_VA;
+        g_edi = destination;
+        g_ecx = source;
+        g_edx = cases[i].first_word;
+        g_ebx = saved_ebx_word;
+        g_esi = saved_esi_word;
+        g_ebp = saved_ebp_word;
+
+        memcpy(expected + expected_size, &cases[i].first_word, 4U);
+        expected_size += 4U;
+        memcpy(expected + expected_size, cases[i].source_words,
+               (size_t)cases[i].source_count * 4U);
+        expected_size += cases[i].copied_bytes - 4U;
+
+        sub_0041A061();
+
+        check("0x41A061 copies the inherited DWORD and exact NUL-terminated tail",
+              expected_size == cases[i].copied_bytes &&
+              memcmp(guest_ptr(destination), expected,
+                     cases[i].copied_bytes) == 0 &&
+              guest_ptr(destination - 1U)[0] == 0xCCU &&
+              guest_ptr(destination + cases[i].copied_bytes)[0] == 0xCCU);
+        check("0x41A061 returns the original destination and restores EDI/stack",
+              g_eax == destination && g_edi == saved_edi_word &&
+              g_esp == STACK_VA + 8U);
+        check("0x41A061 advances ECX beyond the terminal DWORD",
+              g_ecx == source + cases[i].source_advance);
+        check("0x41A061 retains the terminal DWORD in EDX",
+              g_edx == cases[i].expected_terminal_word);
+        check("0x41A061 leaves flags from the terminating byte test",
+              g_flag_a == cases[i].expected_flag_a &&
+              g_flag_b == cases[i].expected_flag_b &&
+              g_flag_cf == 0U &&
+              g_flag_k == cases[i].expected_flag_k);
+        check("0x41A061 preserves EBX/ESI/EBP and makes no helper calls",
               g_ebx == saved_ebx_word && g_esi == saved_esi_word &&
               g_ebp == saved_ebp_word && call_count == 0U);
     }
