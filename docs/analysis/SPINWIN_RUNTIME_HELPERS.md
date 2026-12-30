@@ -1500,10 +1500,14 @@ cleanup.
      It now uses the shared CRT frame-restoration HLE and is included in the
      common epilogue register, frame, and cdecl-stack regression tests.
 
-222. **sub_00418AE4 — allocator page-range bitmap operation.** Applies
-     aligned page-range masks to the region bitmap and updates the record's
-     first/last page and allocation metadata. Its numerous bit shifts and
-     frame-dependent exits remain instruction-lifted.
+222. **sub_00418AE4 — in-place allocation resize.** Rounds the requested
+     size to 16 bytes, checks the block's following boundary tag, and either
+     shrinks the block (coalescing a free successor) or grows into a free
+     successor when enough space is available. It removes consumed free
+     nodes, reinserts any released tail into the proper size-class list,
+     updates segment and region bitmaps/counts, and writes the new boundary
+     tags. It now has readable HLE with shrink, exact adjacent-block growth,
+     and failed-growth coverage across a nonzero segment group.
 
 223. **sub_00418DD2 — allocator success epilogue.** Sets EAX to one, restores
      EDI, ESI, EBX, and EBP, then returns. It remains lifted as a success

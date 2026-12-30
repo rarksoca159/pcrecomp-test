@@ -4635,6 +4635,7 @@ void sub_00418938(void);
 void sub_004189E9(void);
 void sub_004189E9(void);
 void sub_00418ADF(void);
+void sub_00418AE4(void);
 void sub_00417803(void);
 void sub_00417811(void);
 void sub_00417820(void);
@@ -17152,6 +17153,182 @@ void sub_004189E9(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+static int spinwin_allocator_remove_free_node(uint32_t descriptor,
+                                               uint32_t metadata,
+                                               uint32_t group,
+                                               uint32_t block,
+                                               uint32_t block_size)
+{
+    if (block_size < 16U) return 0;
+    uint32_t cls = (block_size >> 4U) - 1U;
+    if (cls > 63U) cls = 63U;
+    const uint32_t base = metadata + group * 0x204U + 0x144U;
+    const uint32_t previous = MEM32(block + 4U);
+    const uint32_t next = MEM32(block + 8U);
+    if (!stack_range(base, 0x204U) ||
+        !stack_range(previous, 12U) ||
+        !stack_range(next, 12U)) return 0;
+    if (previous == next) {
+        const uint32_t bit = UINT32_C(0x80000000) >> (cls & 31U);
+        MEM32(metadata + group * 4U + (cls < 32U ? 0x44U : 0xC4U)) &= ~bit;
+        const uint32_t count_addr = metadata + 4U + cls;
+        const uint8_t count = (uint8_t)(MEM8(count_addr) - 1U);
+        MEM8(count_addr) = count;
+        if (count == 0U)
+            MEM32(descriptor + (cls < 32U ? 0U : 4U)) &= ~bit;
+    }
+    MEM32(next + 4U) = previous;
+    MEM32(previous + 8U) = next;
+    return 1;
+}
+
+static int spinwin_allocator_insert_free_node(uint32_t descriptor,
+                                               uint32_t metadata,
+                                               uint32_t group,
+                                               uint32_t block,
+                                               uint32_t size)
+{
+    if (size < 16U || !stack_range(block, size)) return 0;
+    uint32_t cls = (size >> 4U) - 1U;
+    if (cls > 63U) cls = 63U;
+    const uint32_t base = metadata + group * 0x204U + 0x144U;
+    const uint32_t sentinel = base + cls * 8U;
+    if (!stack_range(base, 0x204U) || !stack_range(sentinel, 12U))
+        return 0;
+    const uint32_t first = MEM32(sentinel + 4U);
+    if (!stack_range(first, 12U)) return 0;
+    MEM32(block + 4U) = first;
+    MEM32(block + 8U) = sentinel;
+    MEM32(sentinel + 4U) = block;
+    MEM32(first + 8U) = block;
+    if (first == sentinel) {
+        const uint32_t count_addr = metadata + 4U + cls;
+        const uint8_t old_count = MEM8(count_addr);
+        MEM8(count_addr) = (uint8_t)(old_count + 1U);
+        if (old_count == 0U)
+            MEM32(descriptor + (cls < 32U ? 0U : 4U)) |=
+                UINT32_C(0x80000000) >> (cls & 31U);
+    }
+    MEM32(metadata + group * 4U + (cls < 32U ? 0x44U : 0xC4U)) |=
+        UINT32_C(0x80000000) >> (cls & 31U);
+    MEM32(block) = size;
+    MEM32(block + size - 4U) = size;
+    return 1;
+}
+
+/* sub_00418AE4: resize an allocated block using its following boundary tag. */
+void sub_00418AE4(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00418AE4));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t descriptor = MEM32(entry_esp + 4U);
+        const uint32_t payload = MEM32(entry_esp + 8U);
+        const uint32_t requested = MEM32(entry_esp + 12U);
+        if (stack_range(descriptor, 20U) && payload >= 4U &&
+            stack_range(payload - 4U, 4U)) {
+            const uint32_t base = MEM32(descriptor + 0x0CU);
+            const uint32_t metadata = MEM32(descriptor + 0x10U);
+            const uint32_t tag = MEM32(payload - 4U);
+            const uint32_t old_size = tag - 1U;
+            const uint64_t offset = (uint64_t)payload - (uint64_t)base;
+            const uint64_t aligned64 =
+                ((uint64_t)requested + 0x17U) & ~UINT64_C(0x0F);
+            if ((tag & 1U) != 0U && old_size >= 16U &&
+                payload >= base && offset < 0x100000U &&
+                aligned64 >= 16U && aligned64 <= UINT32_MAX) {
+                const uint32_t group = (uint32_t)(offset >> 15U);
+                const uint32_t aligned = (uint32_t)aligned64;
+                const uint64_t following64 =
+                    (uint64_t)payload + old_size - 4U;
+                if (group < 32U && stack_range(metadata, 0x41C4U) &&
+                    following64 <= UINT32_MAX &&
+                    stack_range((uint32_t)following64, 12U)) {
+                    const uint32_t following = (uint32_t)following64;
+                    const uint32_t following_tag = MEM32(following);
+                    uint32_t remainder = 0U;
+                    int valid = 1;
+
+                    if (aligned > old_size) {
+                        if ((following_tag & 1U) != 0U ||
+                            (uint64_t)old_size + following_tag > UINT32_MAX ||
+                            (uint64_t)old_size + following_tag < aligned) {
+                            valid = 0;
+                        } else {
+                            remainder = old_size + following_tag - aligned;
+                            if (!spinwin_allocator_remove_free_node(
+                                    descriptor, metadata, group,
+                                    following, following_tag))
+                                valid = 0;
+                        }
+                    } else if (aligned < old_size) {
+                        remainder = old_size - aligned;
+                        if ((following_tag & 1U) == 0U && following_tag >= 16U) {
+                            const uint64_t merged =
+                                (uint64_t)remainder + following_tag;
+                            if (merged > UINT32_MAX ||
+                                !spinwin_allocator_remove_free_node(
+                                    descriptor, metadata, group,
+                                    following, following_tag))
+                                valid = 0;
+                            else
+                                remainder = (uint32_t)merged;
+                        }
+                    }
+
+                    if (valid && remainder != 0U) {
+                        const uint64_t free64 =
+                            (uint64_t)payload + aligned - 4U;
+                        if (free64 > UINT32_MAX ||
+                            !spinwin_allocator_insert_free_node(
+                                descriptor, metadata, group,
+                                (uint32_t)free64, remainder))
+                            valid = 0;
+                    }
+
+                    if (valid) {
+                        const uint64_t footer64 =
+                            (uint64_t)payload + aligned - 8U;
+                        if (footer64 <= UINT32_MAX &&
+                            stack_range((uint32_t)footer64, 4U)) {
+                            const uint32_t new_tag = aligned + 1U;
+                            MEM32(payload - 4U) = new_tag;
+                            MEM32((uint32_t)footer64) = new_tag;
+                            result = 1U;
+                            _flag_a = aligned;
+                            _flag_b = old_size;
+                            _cf = (uint32_t)(aligned < old_size);
+                            _flag_k = FK_CMP;
+                            g_ecx = aligned;
+                            g_edx = group;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (result == 0U) {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+    g_eax = result;
+    g_ebx = saved_ebx; g_esi = saved_esi;
+    g_edi = saved_edi; g_ebp = saved_ebp;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

@@ -57,6 +57,7 @@ void sub_00418933(void);
 void sub_00418938(void);
 void sub_004189E9(void);
 void sub_0041862F(void);
+void sub_00418AE4(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
@@ -5388,6 +5389,7 @@ static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_allocator_page_map_update(void);
+static void test_crt_allocator_in_place_resize(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -6805,6 +6807,7 @@ int main(void)
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
     test_crt_allocator_page_map_update();
+    test_crt_allocator_in_place_resize();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -17005,6 +17008,158 @@ static void test_crt_allocator_page_map_update(void)
     memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
     memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
     memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(UINT32_C(0x00919D6C)) = old_current;
+    MEM32(UINT32_C(0x00919D68)) = old_group_marker;
+    MEM32(UINT32_C(0x00919D70)) = old_region_marker;
+    MEM32(UINT32_C(0x00919D74)) = old_count;
+    MEM32(UINT32_C(0x00919D78)) = old_table;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+static void initialize_allocator_resize_fixture(uint32_t descriptor,
+                                                uint32_t metadata,
+                                                uint32_t region,
+                                                uint32_t group)
+{
+    const uint32_t head = metadata + group * 0x204U + 0x144U;
+    const uint32_t segment = region + group * 0x8000U;
+    memset(guest_ptr(descriptor), 0, 0x14U);
+    memset(guest_ptr(metadata), 0, 0x41C4U);
+    memset(guest_ptr(segment), 0, 0x8000U);
+    MEM32(descriptor + 0x0CU) = region;
+    MEM32(descriptor + 0x10U) = metadata;
+    for (uint32_t i = 0U; i < 64U; ++i) {
+        const uint32_t sentinel = head + i * 8U;
+        MEM32(sentinel + 4U) = sentinel;
+        MEM32(sentinel + 8U) = sentinel;
+    }
+}
+
+static void insert_allocator_resize_fixture_free(uint32_t descriptor,
+                                                 uint32_t metadata,
+                                                 uint32_t group,
+                                                 uint32_t block,
+                                                 uint32_t size)
+{
+    uint32_t cls = (size >> 4U) - 1U;
+    if (cls > 63U) cls = 63U;
+    const uint32_t head = metadata + group * 0x204U + 0x144U;
+    const uint32_t sentinel = head + cls * 8U;
+    MEM32(block) = size;
+    MEM32(block + size - 4U) = size;
+    MEM32(block + 4U) = sentinel;
+    MEM32(block + 8U) = sentinel;
+    MEM32(sentinel + 4U) = block;
+    MEM32(sentinel + 8U) = block;
+    MEM8(metadata + 4U + cls) = 1U;
+    MEM32(metadata + group * 4U + (cls < 32U ? 0x44U : 0xC4U)) |=
+        UINT32_C(0x80000000) >> (cls & 31U);
+    MEM32(descriptor + (cls < 32U ? 0U : 4U)) |=
+        UINT32_C(0x80000000) >> (cls & 31U);
+}
+
+static void test_crt_allocator_in_place_resize(void)
+{
+    const uint32_t descriptor = UINT32_C(0x00928000);
+    const uint32_t metadata = UINT32_C(0x00929000);
+    const uint32_t region = UINT32_C(0x00908000);
+    const uint32_t group = 1U;
+    const uint32_t segment = region + group * 0x8000U;
+    const uint32_t payload = segment + 0x300U;
+    const uint32_t allocated_next = payload + 0x300U - 4U;
+    const uint32_t old_current = MEM32(UINT32_C(0x00919D6C));
+    const uint32_t old_group_marker = MEM32(UINT32_C(0x00919D68));
+    const uint32_t old_region_marker = MEM32(UINT32_C(0x00919D70));
+    const uint32_t old_count = MEM32(UINT32_C(0x00919D74));
+    const uint32_t old_table = MEM32(UINT32_C(0x00919D78));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_descriptor[0x14U], saved_metadata[0x41C4U];
+    uint8_t saved_segment[0x8000U], saved_stack[0x40U];
+
+    memcpy(saved_descriptor, guest_ptr(descriptor), sizeof saved_descriptor);
+    memcpy(saved_metadata, guest_ptr(metadata), sizeof saved_metadata);
+    memcpy(saved_segment, guest_ptr(segment), sizeof saved_segment);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* Shrink an allocated 0x300-byte block beside an allocated neighbor. */
+    initialize_allocator_resize_fixture(descriptor, metadata, region, group);
+    MEM32(payload - 4U) = 0x301U;
+    MEM32(payload + 0x300U - 8U) = 0x301U;
+    MEM32(allocated_next) = 0x101U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, payload);
+    write_u32(STACK_VA + 12U, 0xE9U);
+    sub_00418AE4();
+
+    check("CRT 18AE4 shrinks an allocation and exposes its free tail",
+          g_eax == 1U &&
+          MEM32(payload - 4U) == 0x101U &&
+          MEM32(payload + 0x100U - 8U) == 0x101U &&
+          MEM32(payload + 0x100U - 4U) == 0x200U &&
+          MEM32(payload + 0x300U - 8U) == 0x200U);
+    check("CRT 18AE4 publishes the released tail in segment group's size bin",
+          MEM32(metadata + group * 4U + 0x44U) == 1U &&
+          MEM32(descriptor) == 1U &&
+          MEM8(metadata + 4U + 31U) == 1U &&
+          MEM32(metadata + group * 0x204U + 0x144U + 31U * 8U + 4U) ==
+              payload + 0x100U - 4U);
+
+    /* Grow by consuming the sole adjacent free block exactly. */
+    initialize_allocator_resize_fixture(descriptor, metadata, region, group);
+    MEM32(payload - 4U) = 0x101U;
+    MEM32(payload + 0x100U - 8U) = 0x101U;
+    insert_allocator_resize_fixture_free(descriptor, metadata, group,
+                                         payload + 0x100U - 4U, 0x200U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, payload);
+    write_u32(STACK_VA + 12U, 0x2E9U);
+    sub_00418AE4();
+
+    check("CRT 18AE4 grows an allocation by consuming its exact adjacent free block",
+          g_eax == 1U &&
+          MEM32(payload - 4U) == 0x301U &&
+          MEM32(payload + 0x300U - 8U) == 0x301U &&
+          MEM32(metadata + group * 4U + 0x44U) == 0U &&
+          MEM8(metadata + 4U + 31U) == 0U &&
+          MEM32(descriptor) == 0U);
+
+    /* Failed growth must leave the allocated tags and neighbor unchanged. */
+    initialize_allocator_resize_fixture(descriptor, metadata, region, group);
+    MEM32(payload - 4U) = 0x101U;
+    MEM32(payload + 0x100U - 8U) = 0x101U;
+    MEM32(allocated_next) = 0x101U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, payload);
+    write_u32(STACK_VA + 12U, 0x1E9U);
+    sub_00418AE4();
+
+    check("CRT 18AE4 rejects growth across an allocated neighbor",
+          g_eax == 0U &&
+          MEM32(payload - 4U) == 0x101U &&
+          MEM32(payload + 0x100U - 8U) == 0x101U &&
+          MEM32(allocated_next) == 0x101U);
+
+    memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
+    memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
+    memcpy(guest_ptr(segment), saved_segment, sizeof saved_segment);
     memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
     MEM32(UINT32_C(0x00919D6C)) = old_current;
     MEM32(UINT32_C(0x00919D68)) = old_group_marker;
