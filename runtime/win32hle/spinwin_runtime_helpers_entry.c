@@ -11500,10 +11500,10 @@ void sub_00419DD0(void)
                 } else if (coordinate < (int32_t)MEM32(region)) {
                     /* Coordinate precedes the region: keep the high bit clear. */
                     MEM8(bitmap + 3U) &= 0x7FU;
-                    (void)spinwin_bitmap_call2(sub_00419D43, bitmap,
-                                                count_offset,
-                                                UINT32_C(0x00419EFA));
                     output_mask = base_shift + (uint32_t)coordinate;
+                    (void)spinwin_bitmap_call2(sub_00419D43, bitmap,
+                                                output_mask,
+                                                UINT32_C(0x00419EFA));
                     result = 0U;
                 } else {
                     /* Coordinate follows the region: mark its high edge. */
