@@ -100,6 +100,8 @@ void sub_00419D28(void);
 void sub_00419D43(void);
 void sub_00419DD0(void);
 void sub_00419E37(void);
+void sub_00419EFE(void);
+static void test_crt_packed_bitmap_mask_builder(void);
 static void test_crt_packed_bitmap_mask_continuation(void);
 static void test_crt_packed_bitmap_region_converter(void);
 static void test_crt_bitmap_bit_range_merge(void);
@@ -7173,6 +7175,7 @@ int main(void)
     test_crt_bitmap_bit_range_merge();
     test_crt_packed_bitmap_region_converter();
     test_crt_packed_bitmap_mask_continuation();
+    test_crt_packed_bitmap_mask_builder();
     test_crt_allocator_helpers_and_error_mapper();
     test_crt_exception_filter_and_pointer_wrappers();
     test_crt_cleanup_initializer_and_success_returns();
@@ -19982,6 +19985,163 @@ static void test_crt_packed_bitmap_mask_continuation(void)
           g_ebp == 0x84848484U &&
           g_esp == frame + 8U);
     check("CRT 19E37 exposes CMP flags for width 24 compared with 32",
+          g_flag_a == 0x18U && g_flag_b == 0x20U &&
+          g_flag_cf == 1U && g_flag_k == FK_CMP);
+
+    memcpy(guest_ptr(entry_esp), saved_stack, sizeof saved_stack);
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
+static void test_crt_packed_bitmap_mask_builder(void)
+{
+    const uint32_t frame = UINT32_C(0x00927100);
+    const uint32_t entry_esp = frame - 0x24U;
+    const uint32_t region = UINT32_C(0x0092E900);
+    const uint32_t output = UINT32_C(0x0092EA00);
+    uint8_t saved_stack[0x40U];
+    uint8_t saved_region[0x18U];
+    uint8_t saved_output[8U];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_stack, guest_ptr(entry_esp), sizeof saved_stack);
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+
+    /* At 19EFE the status is already in EAX and ESP points directly at the
+       saved EDI/ESI/EBX slots. Test the two-DWORD output branch. */
+    reset_calls();
+    memset(guest_ptr(entry_esp), 0, sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    write_u32(entry_esp, 0x11112222U);              /* saved EDI */
+    write_u32(entry_esp + 4U, 0x33334444U);         /* saved ESI */
+    write_u32(entry_esp + 8U, 0x55556666U);         /* saved EBX */
+    write_u32(frame, 0x77778888U);                 /* caller EBP */
+    write_u32(frame + 4U, 0x00405678U);            /* return address */
+    write_u32(frame + 8U, 0x8000U);                /* high-edge flag */
+    write_u32(frame + 12U, output);
+    write_u32(frame - 12U, 0x00000035U);           /* local bitmap bits */
+    write_u32(frame - 8U, 0xAABBCCDDU);            /* low output word */
+    write_u32(region + 12U, 5U);
+    write_u32(region + 16U, 0x40U);
+    g_ebp = frame;
+    g_esp = entry_esp;
+    g_edi = region;
+    g_esi = 0x00000012U;                           /* shifts to 0x48000000 */
+    g_eax = 2U;                                    /* inherited status */
+    g_edx = 0xDEADBEEFU;
+
+    sub_00419EFE();
+
+    check("CRT 19EFE composes shifted bits, high-edge marker and local bitmap",
+          MEM32(output + 4U) == 0xC8000035U);
+    check("CRT 19EFE writes the saved low word for 64-bit output",
+          MEM32(output) == 0xAABBCCDDU &&
+          g_edx == 0xAABBCCDDU && g_ecx == output);
+    check("CRT 19EFE preserves inherited EAX status and restores saved registers",
+          g_eax == 2U &&
+          g_edi == 0x11112222U &&
+          g_esi == 0x33334444U &&
+          g_ebx == 0x55556666U);
+    check("CRT 19EFE performs LEAVE/RET through the shared parent frame",
+          g_ebp == 0x77778888U && g_esp == frame + 8U);
+    check("CRT 19EFE exposes the 64-bit width CMP flags",
+          g_flag_a == 0x40U && g_flag_b == 0x40U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP);
+
+    /* A 32-bit output writes only the high/active mask DWORD and leaves EDX
+       untouched. */
+    reset_calls();
+    memset(guest_ptr(entry_esp), 0, sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    write_u32(entry_esp, 0x10101010U);
+    write_u32(entry_esp + 4U, 0x20202020U);
+    write_u32(entry_esp + 8U, 0x30303030U);
+    write_u32(frame, 0x40404040U);
+    write_u32(frame + 4U, 0x00401234U);
+    write_u32(frame + 8U, 0U);
+    write_u32(frame + 12U, output);
+    write_u32(frame - 12U, 0x000000F0U);
+    write_u32(frame - 8U, 0x99887766U);
+    write_u32(region + 12U, 31U);                  /* shift by zero */
+    write_u32(region + 16U, 0x20U);
+    g_ebp = frame;
+    g_esp = entry_esp;
+    g_edi = region;
+    g_esi = 0x12340000U;
+    g_eax = 1U;
+    g_edx = 0xCAFEBABEU;
+
+    sub_00419EFE();
+
+    check("CRT 19EFE writes the merged mask for 32-bit output only",
+          MEM32(output) == 0x123400F0U &&
+          MEM32(output + 4U) == 0xA5A5A5A5U);
+    check("CRT 19EFE preserves EDX and returns the output pointer in ECX",
+          g_edx == 0xCAFEBABEU && g_ecx == output);
+    check("CRT 19EFE preserves status and restores the 32-bit frame",
+          g_eax == 1U && g_ebx == 0x30303030U &&
+          g_esi == 0x20202020U && g_edi == 0x10101010U &&
+          g_ebp == 0x40404040U && g_esp == frame + 8U);
+    check("CRT 19EFE exposes the 32-bit width CMP flags",
+          g_flag_a == 0x20U && g_flag_b == 0x20U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP);
+
+    /* Unsupported widths skip the memory write, leave ECX holding the sign
+       marker, and still restore the exact shared frame. */
+    reset_calls();
+    memset(guest_ptr(entry_esp), 0, sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    write_u32(entry_esp, 0x51515151U);
+    write_u32(entry_esp + 4U, 0x62626262U);
+    write_u32(entry_esp + 8U, 0x73737373U);
+    write_u32(frame, 0x84848484U);
+    write_u32(frame + 4U, 0x00408765U);
+    write_u32(frame + 8U, 0U);
+    write_u32(frame + 12U, output);
+    write_u32(frame - 12U, 0x0000000FU);
+    write_u32(frame - 8U, 0x88776655U);
+    write_u32(region + 12U, 1U);                   /* shift by 30 */
+    write_u32(region + 16U, 0x18U);                /* unsupported width */
+    g_ebp = frame;
+    g_esp = entry_esp;
+    g_edi = region;
+    g_esi = 3U;
+    g_eax = 0U;
+    g_edx = 0xABCD1234U;
+
+    sub_00419EFE();
+
+    check("CRT 19EFE leaves the output record untouched for unsupported width",
+          MEM32(output) == 0xA5A5A5A5U &&
+          MEM32(output + 4U) == 0xA5A5A5A5U);
+    check("CRT 19EFE keeps the zero sign mask in ECX and preserves EDX",
+          g_ecx == 0U && g_edx == 0xABCD1234U);
+    check("CRT 19EFE restores status, saved registers and shared frame",
+          g_eax == 0U &&
+          g_ebx == 0x73737373U &&
+          g_esi == 0x62626262U &&
+          g_edi == 0x51515151U &&
+          g_ebp == 0x84848484U &&
+          g_esp == frame + 8U);
+    check("CRT 19EFE exposes CMP flags for unsupported width 24 versus 32",
           g_flag_a == 0x18U && g_flag_b == 0x20U &&
           g_flag_cf == 1U && g_flag_k == FK_CMP);
 
