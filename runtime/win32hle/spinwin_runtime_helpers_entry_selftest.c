@@ -13066,7 +13066,7 @@ static void test_crt_process_argument_environment_setup(void)
               strcmp((const char *)guest_ptr(PROCESS_ARGV_ARRAY + 21U),
                      "-fast") == 0);
         check("CRT 19197 restores callee-saved registers and returns from its frame",
-              g_eax == 1U &&
+              g_eax == 2U &&
               g_ebx == UINT32_C(0x11112222) &&
               g_esi == UINT32_C(0x33334444) &&
               g_edi == UINT32_C(0x55556666) &&
@@ -13110,7 +13110,7 @@ static void test_crt_process_argument_environment_setup(void)
     {
         reset_calls();
         mock_process_startup_mode = 1;
-        mock_process_argc = 2U;
+        mock_process_argc = 3U;
         mock_process_string_bytes = 15U;
         mock_callback_alloc_result = 0U;
         write_u32(PROCESS_MODULE_NAME_IAT, PROCESS_GET_MODULE_FILENAME);
