@@ -1508,11 +1508,13 @@ cleanup.
      and failed-growth coverage across a nonzero segment group.
 
 223. **sub_00418DD2 — allocator success epilogue.** Sets EAX to one, restores
-     EDI, ESI, EBX, and EBP, then returns. It remains lifted as a success
-     continuation of sub_00418AE4.
+     EDI, ESI, EBX, and EBP, then returns. Its readable HLE uses the shared
+     CRT frame-restoration helper and is covered by saved-register, parent
+     frame, and cdecl stack tests.
 
 224. **sub_00418DD5 — allocator common epilogue.** Restores EDI, ESI, EBX,
-     and the parent EBP frame. It remains lifted as a shared-frame exit.
+     and the parent EBP frame. Its readable HLE uses the same shared
+     restoration helper and preserves the incoming EAX value.
 
 225. **sub_00418DE0 — CRT byte-range fill.** Fills the requested guest range
      with the low byte of the supplied value and returns the original
@@ -1520,12 +1522,17 @@ cleanup.
      tests cover unaligned ranges, word-sized spans and byte tails, short
      fills, zero length, invalid ranges, EDI preservation, and cdecl balance.
 
-226. **sub_00418E38 — CRT stream-object buffer initializer.** Checks the
-     stream's underlying handle and special standard-stream objects,
-     increments stream bookkeeping, allocates a 0x1000-byte buffer when
-     required, and initializes the buffer cursor and mode flags. It remains
-     lifted because its allocation and object mutation depend on callback
-     results and stream state.
+226. **sub_00418E38 — CRT standard-stream buffer initializer.** Queries the
+     page record for the stream's handle and only initializes the two
+     standard-stream objects at 0x00425220 and 0x00425240. It increments the
+     stream-init counter, skips streams whose initialization flags are set,
+     and reuses the cached buffer pointer when available. Otherwise it asks
+     the CRT allocator for 0x1000 bytes; allocation failure selects the
+     stream's embedded two-byte buffer. It sets the stream cursor, size, and
+     mode flags. A readable HLE reuses the existing page-flag and buffer
+     allocation helpers. Tests cover non-standard and page-managed streams,
+     initialization guards, cached-buffer reuse, allocation success/failure,
+     saved-register preservation, and cdecl stack balance.
 
 227. **sub_00418EC5 — CRT stream close/clear helper.** Checks the stream's
      close flag, dispatches the close helper when required, and clears the
@@ -1581,11 +1588,11 @@ cleanup.
      output pointer and argument counters before joining the tokenizer's
      common epilogue. It remains lifted as a shared-frame continuation.
 
-For this batch, three entries now have readable HLE replacements:
-sub_004182D9, sub_00418DE0, and sub_00419043. The other twenty-seven remain
-instruction-lifted, including allocator lifecycle and page-map operations,
-indirect stream/descriptor callbacks, process-startup parsing, and shared
-epilogues/continuations.
+For this batch, six entries now have readable HLE replacements:
+sub_004182D9, sub_00418DD2, sub_00418DD5, sub_00418DE0, sub_00418E38,
+and sub_00419043. The other twenty-four remain instruction-lifted, including
+allocator lifecycle and page-map operations, indirect stream/descriptor
+callbacks, process-startup parsing, and shared-frame continuations.
 
 ## CRT allocator lookup, memory-fill, and record lookup tests
 

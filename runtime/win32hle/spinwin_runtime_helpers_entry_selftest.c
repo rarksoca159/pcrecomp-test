@@ -68,6 +68,7 @@ void sub_004182D9(void);
 void sub_00418DD2(void);
 void sub_00418DD5(void);
 void sub_00418DE0(void);
+void sub_00418E38(void);
 void sub_00419040(void);
 void sub_00419043(void);
 void sub_0041950D(void);
@@ -228,6 +229,10 @@ void sub_004165F7(void);
 #define RAW_STREAM_TAG UINT32_C(0x00101010)
 #define STREAM_BUFFER UINT32_C(0x008ED574)
 #define STREAM_CURSOR UINT32_C(0x008ED594)
+#define STREAM_BUFFER_POINTERS UINT32_C(0x00918864)
+#define STREAM_INIT_COUNT UINT32_C(0x009189B0)
+#define STANDARD_STREAM_0 UINT32_C(0x00425220)
+#define STANDARD_STREAM_1 UINT32_C(0x00425240)
 #define OBJECT_VA UINT32_C(0x00900000)
 #define PIXEL_BUFFER_VA UINT32_C(0x00901000)
 #define OLD_PIXELS_VA UINT32_C(0x00901100)
@@ -716,6 +721,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         mock_memory_resource_released_handle = args[0];
         return mock_memory_resource_release_result;
     }
+    if (target == UINT32_C(0x0041A29E) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041A29E, args[0]);
     if (target == UINT32_C(0x0041829B) && nargs == 0)
         return test_invoke_guest0(sub_0041829B);
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
@@ -6816,6 +6823,7 @@ int main(void)
     test_crt_allocator_page_map_update();
     test_crt_allocator_in_place_resize();
     test_crt_allocator_free_and_coalescing();
+    test_crt_stream_object_buffer_initializer();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -12453,6 +12461,176 @@ static void test_crt_descriptor_text_read(void)
     MEM32(UINT32_C(0x00918800)) = old_errno;
     MEM32(UINT32_C(0x00918804)) = old_error_detail;
     mock_invoke_errno_mapper = old_invoke_errno_mapper;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_stream_object_buffer_initializer(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t old_init_count = MEM32(STREAM_INIT_COUNT);
+    const uint32_t old_buffer_0 = MEM32(STREAM_BUFFER_POINTERS);
+    const uint32_t old_buffer_1 = MEM32(STREAM_BUFFER_POINTERS + 4U);
+    const uint32_t old_page_count = MEM32(PAGE_COUNT_GLOBAL);
+    const uint32_t old_page_table = MEM32(PAGE_TABLE_GLOBAL);
+    const uint32_t old_page_record = MEM32(PAGE_RECORD_VA);
+    const uint32_t old_page_flags = MEM32(PAGE_RECORD_VA + 4U);
+    const uint32_t old_alloc_result = mock_callback_alloc_result;
+    uint8_t saved_stream_0[0x1CU], saved_stream_1[0x1CU];
+    uint8_t saved_stack[12U];
+
+    memcpy(saved_stream_0, guest_ptr(STANDARD_STREAM_0), sizeof saved_stream_0);
+    memcpy(saved_stream_1, guest_ptr(STANDARD_STREAM_1), sizeof saved_stream_1);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    write_u32(PAGE_COUNT_GLOBAL, 0U);
+    write_u32(PAGE_TABLE_GLOBAL, 0U);
+    write_u32(STREAM_INIT_COUNT, 0U);
+    write_u32(STREAM_BUFFER_POINTERS, 0U);
+    write_u32(STREAM_BUFFER_POINTERS + 4U, 0U);
+    memset(guest_ptr(STANDARD_STREAM_0), 0, 0x1CU);
+    memset(guest_ptr(STANDARD_STREAM_1), 0, 0x1CU);
+
+    /* A normal FILE object is not one of the two standard stream objects. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, OBJECT_VA);
+    g_eax = UINT32_C(0x12345678);
+    sub_00418E38();
+    check("CRT 18E38 rejects non-standard stream objects",
+          g_eax == 0U && MEM32(STREAM_INIT_COUNT) == 0U);
+    check("CRT 18E38 checks the page flag before the stream identity",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0041A29E) &&
+          calls[0][2] == 0U);
+
+    /* A page record carrying bit 0x40 suppresses standard-stream setup. */
+    reset_calls();
+    write_u32(PAGE_COUNT_GLOBAL, 8U);
+    write_u32(PAGE_TABLE_GLOBAL, PAGE_REGION_VA);
+    write_u32(PAGE_RECORD_VA, PAGE_BACKING_VA);
+    write_u32(PAGE_RECORD_VA + 4U, 0x40U);
+    write_u32(STANDARD_STREAM_0 + 0x10U, 7U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, STANDARD_STREAM_0);
+    sub_00418E38();
+    check("CRT 18E38 leaves page-managed streams untouched",
+          g_eax == 0U && MEM32(STREAM_INIT_COUNT) == 0U &&
+          MEM32(STREAM_BUFFER_POINTERS) == 0U);
+    check("CRT 18E38 page-managed early return skips allocation",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0041A29E));
+
+    /* Restore the unpaged case and verify the stream-state guard. */
+    reset_calls();
+    write_u32(PAGE_COUNT_GLOBAL, 0U);
+    write_u32(STANDARD_STREAM_0 + 0x10U, 0U);
+    write_u32(STANDARD_STREAM_0 + 0x0CU, 0x0004U);
+    write_u32(STREAM_INIT_COUNT, 10U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, STANDARD_STREAM_0);
+    sub_00418E38();
+    check("CRT 18E38 increments bookkeeping before the initialized-state guard",
+          g_eax == 0U && MEM32(STREAM_INIT_COUNT) == 11U);
+    check("CRT 18E38 does not allocate an already-initialized stream",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0041A29E));
+
+    /* Fresh standard stream: the callback supplies a new 4 KiB buffer. */
+    reset_calls();
+    write_u32(STANDARD_STREAM_0 + 0x0CU, 0U);
+    write_u32(STREAM_INIT_COUNT, 20U);
+    mock_callback_alloc_result = UINT32_C(0x00921000);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, STANDARD_STREAM_0);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    sub_00418E38();
+    check("CRT 18E38 allocates and publishes a 4 KiB standard-stream buffer",
+          g_eax == 1U &&
+          MEM32(STREAM_BUFFER_POINTERS) == UINT32_C(0x00921000) &&
+          MEM32(STANDARD_STREAM_0) == UINT32_C(0x00921000) &&
+          MEM32(STANDARD_STREAM_0 + 8U) == UINT32_C(0x00921000) &&
+          MEM32(STANDARD_STREAM_0 + 4U) == 0x1000U &&
+          MEM32(STANDARD_STREAM_0 + 0x18U) == 0x1000U);
+    check("CRT 18E38 marks the stream initialized and sets bookkeeping",
+          MEM16(STANDARD_STREAM_0 + 0x0CU) == 0x1102U &&
+          MEM32(STREAM_INIT_COUNT) == 21U);
+    check("CRT 18E38 forwards the page index and 0x1000 allocation size",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041A29E) && calls[0][2] == 0U &&
+          calls[1][0] == UINT32_C(0x00414FF2) && calls[1][2] == 0x1000U);
+    check("CRT 18E38 preserves callee-saved registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Existing global buffer is reused without a second allocation. */
+    reset_calls();
+    write_u32(STREAM_BUFFER_POINTERS, UINT32_C(0x00921100));
+    memset(guest_ptr(STANDARD_STREAM_0), 0, 0x1CU);
+    write_u32(STREAM_INIT_COUNT, 30U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, STANDARD_STREAM_0);
+    sub_00418E38();
+    check("CRT 18E38 reuses the cached standard-stream buffer",
+          g_eax == 1U &&
+          MEM32(STANDARD_STREAM_0) == UINT32_C(0x00921100) &&
+          MEM32(STANDARD_STREAM_0 + 8U) == UINT32_C(0x00921100) &&
+          MEM32(STANDARD_STREAM_0 + 4U) == 0x1000U &&
+          MEM32(STREAM_INIT_COUNT) == 31U);
+    check("CRT 18E38 skips allocation when a cached buffer exists",
+          call_count == 1U && calls[0][0] == UINT32_C(0x0041A29E));
+
+    /* Allocation failure selects the stream's embedded two-byte buffer. */
+    reset_calls();
+    write_u32(STREAM_BUFFER_POINTERS + 4U, 0U);
+    memset(guest_ptr(STANDARD_STREAM_1), 0, 0x1CU);
+    write_u32(STREAM_INIT_COUNT, 40U);
+    mock_callback_alloc_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, STANDARD_STREAM_1);
+    sub_00418E38();
+    check("CRT 18E38 falls back to the embedded buffer when allocation fails",
+          g_eax == 1U &&
+          MEM32(STANDARD_STREAM_1) == STANDARD_STREAM_1 + 0x14U &&
+          MEM32(STANDARD_STREAM_1 + 8U) == STANDARD_STREAM_1 + 0x14U &&
+          MEM32(STANDARD_STREAM_1 + 4U) == 2U &&
+          MEM32(STANDARD_STREAM_1 + 0x18U) == 2U &&
+          MEM16(STANDARD_STREAM_1 + 0x0CU) == 0x1102U);
+    check("CRT 18E38 keeps the failed global buffer slot empty",
+          MEM32(STREAM_BUFFER_POINTERS + 4U) == 0U &&
+          MEM32(STREAM_INIT_COUNT) == 41U);
+    check("CRT 18E38 attempts exactly one 4 KiB allocation for stream one",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041A29E) &&
+          calls[1][0] == UINT32_C(0x00414FF2) &&
+          calls[1][2] == 0x1000U);
+
+    mock_callback_alloc_result = old_alloc_result;
+    write_u32(STREAM_INIT_COUNT, old_init_count);
+    write_u32(STREAM_BUFFER_POINTERS, old_buffer_0);
+    write_u32(STREAM_BUFFER_POINTERS + 4U, old_buffer_1);
+    write_u32(PAGE_COUNT_GLOBAL, old_page_count);
+    write_u32(PAGE_TABLE_GLOBAL, old_page_table);
+    write_u32(PAGE_RECORD_VA, old_page_record);
+    write_u32(PAGE_RECORD_VA + 4U, old_page_flags);
+    memcpy(guest_ptr(STANDARD_STREAM_0), saved_stream_0, sizeof saved_stream_0);
+    memcpy(guest_ptr(STANDARD_STREAM_1), saved_stream_1, sizeof saved_stream_1);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;

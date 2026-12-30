@@ -30,6 +30,10 @@
 #define SPINWIN_RAW_STREAM_TAG UINT32_C(0x00101010)
 #define SPINWIN_STREAM_BUFFER UINT32_C(0x008ED574)
 #define SPINWIN_STREAM_CURSOR UINT32_C(0x008ED594)
+#define SPINWIN_STREAM_BUFFER_POINTERS UINT32_C(0x00918864)
+#define SPINWIN_STREAM_INIT_COUNT UINT32_C(0x009189B0)
+#define SPINWIN_STANDARD_STREAM_0 UINT32_C(0x00425220)
+#define SPINWIN_STANDARD_STREAM_1 UINT32_C(0x00425240)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
 #define SPINWIN_DUPLICATE_STRING UINT32_C(0x004101F0)
@@ -8981,6 +8985,124 @@ void sub_00418DE0(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+
+/* sub_00418E38: initialize one of the two CRT standard-stream buffers. */
+void sub_00418E38(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418E38));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t stream = MEM32(entry_esp + 4U);
+
+        if (stack_range(stream, 0x1CU)) {
+            const uint32_t page_index = MEM32(stream + 0x10U);
+            const uint32_t page_flags =
+                hle_call_guest(UINT32_C(0x0041A29E), 1, &page_index);
+            RECOMP_FLAGS_IN();
+            /* The original POP ECX restores the address of the page index. */
+            g_ecx = stream + 0x10U;
+
+            if (page_flags == 0U) {
+                uint32_t stream_index = UINT32_MAX;
+
+                if (stream == SPINWIN_STANDARD_STREAM_0) {
+                    stream_index = 0U;
+                } else if (stream == SPINWIN_STANDARD_STREAM_1) {
+                    stream_index = 1U;
+                }
+
+                if (stream_index != UINT32_MAX &&
+                    stack_range(SPINWIN_STREAM_INIT_COUNT, 4U)) {
+                    const uint32_t previous_count =
+                        MEM32(SPINWIN_STREAM_INIT_COUNT);
+                    MEM32(SPINWIN_STREAM_INIT_COUNT) = previous_count + 1U;
+                    _flag_a = previous_count;
+                    _flag_b = 1U;
+                    _cf = 0U;
+                    _flag_k = FK_INC;
+
+                    if ((MEM16(stream + 0x0CU) & 0x010CU) == 0U) {
+                        const uint32_t buffer_slot =
+                            SPINWIN_STREAM_BUFFER_POINTERS +
+                            stream_index * 4U;
+
+                        if (stack_range(buffer_slot, 4U)) {
+                            uint32_t buffer = MEM32(buffer_slot);
+                            uint32_t buffer_size = 0x1000U;
+
+                            if (buffer == 0U) {
+                                const uint32_t requested_size = 0x1000U;
+                                buffer = hle_call_guest(
+                                    UINT32_C(0x00414FF2), 1, &requested_size);
+                                RECOMP_FLAGS_IN();
+                                /* The original POP ECX consumes the size. */
+                                g_ecx = requested_size;
+                                MEM32(buffer_slot) = buffer;
+
+                                if (buffer == 0U) {
+                                    buffer = stream + 0x14U;
+                                    buffer_size = 2U;
+                                }
+                            }
+
+                            MEM32(stream) = buffer;
+                            MEM32(stream + 4U) = buffer_size;
+                            MEM32(stream + 8U) = buffer;
+                            MEM32(stream + 0x18U) = buffer_size;
+
+                            const uint16_t stream_flags =
+                                (uint16_t)(MEM16(stream + 0x0CU) | 0x1102U);
+                            MEM16(stream + 0x0CU) = stream_flags;
+                            _flag_a = (uint32_t)stream_flags << 16U;
+                            _flag_b = _flag_a;
+                            _cf = 0U;
+                            _flag_k = FK_NARROW(FK_TEST, 16);
+                            result = 1U;
+                        }
+                    } else {
+                        _flag_a = 0U;
+                        _flag_b = 0U;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    }
+                } else {
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                }
+            } else {
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        } else {
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 
 /* sub_00419040: POP EBX; POP EBP; RET shared parent-frame tail. */
