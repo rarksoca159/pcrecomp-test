@@ -11208,6 +11208,106 @@ void sub_00419D28(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_00419D43: shift a three-DWORD bitmap window by a signed bit offset.
+ * The bit shift is performed first; the quotient then moves the three-word
+ * window, copying from low to high addresses in the original descending
+ * destination order, or clearing it when the whole-word shift exceeds two.
+ */
+void sub_00419D43(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t result = 0U;
+    uint32_t edx_result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419D43));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t bitmap = MEM32(entry_esp + 4U);
+        const int32_t bit_offset = (int32_t)MEM32(entry_esp + 8U);
+        const int32_t word_offset = bit_offset / 32;
+        const int32_t bit_remainder = bit_offset % 32;
+        const uint32_t shift = (uint32_t)bit_remainder & 31U;
+        const uint32_t carry_shift = (32U - shift) & 31U;
+        const int64_t source_low_index = -(int64_t)word_offset;
+        const int64_t source_high_index = 2 - (int64_t)word_offset;
+        const int64_t source_start =
+            (int64_t)bitmap + source_low_index * 4;
+        const int64_t source_bytes =
+            (source_high_index - source_low_index + 1) * 4;
+        const int source_span_valid =
+            word_offset > 2 ||
+            (source_start > 0 && source_start <= UINT32_MAX &&
+             source_bytes > 0 && source_bytes <= UINT32_MAX &&
+             source_start + source_bytes <= INT64_C(0x100000000) &&
+             stack_range((uint32_t)source_start, (uint32_t)source_bytes));
+
+        if (stack_range(bitmap, 12U) && source_span_valid) {
+            const uint32_t low_mask = ~(UINT32_MAX << shift);
+            uint32_t carry_in = 0U;
+
+            edx_result = (uint32_t)bit_remainder;
+
+            for (uint32_t index = 0U; index < 3U; ++index) {
+                const uint32_t address = bitmap + index * 4U;
+                const uint32_t old_word = MEM32(address);
+                const uint32_t low_bits = old_word & low_mask;
+                const uint32_t shifted =
+                    (old_word >> shift) | carry_in;
+                const uint32_t next_carry =
+                    low_bits << carry_shift;
+
+                MEM32(address) = shifted;
+                MEM32(entry_esp + 8U) = next_carry;
+                carry_in = next_carry;
+            }
+
+            for (int32_t destination = 2; destination >= 0; --destination) {
+                const uint32_t destination_address =
+                    bitmap + (uint32_t)destination * 4U;
+
+                if (word_offset > 2) {
+                    MEM32(destination_address) = 0U;
+                    result = bitmap;
+                } else {
+                    const int64_t source_address =
+                        (int64_t)bitmap +
+                        ((int64_t)destination - word_offset) * 4;
+                    const uint32_t value = MEM32((uint32_t)source_address);
+                    MEM32(destination_address) = value;
+                    result = value;
+                    edx_result = bitmap;
+                }
+            }
+
+            /* The final instruction is SUB ECX,4 from an initial ECX of 0. */
+            g_ecx = UINT32_C(0xFFFFFFFC);
+            _flag_a = 0U;
+            _flag_b = 4U;
+            _cf = 1U;
+            _flag_k = FK_CMP;
+        }
+    }
+
+    g_eax = result;
+    g_edx = edx_result;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* Return the byte count, including NUL, for a bounded guest C string. */
 
 
