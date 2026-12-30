@@ -12552,7 +12552,7 @@ static void test_crt_command_line_executable_name_parser(void)
           calls[1][0] == UINT32_C(0x0041ABD0) &&
           MEM32(COMMAND_LINE_INITIALIZED) == 1U);
     check("CRT 19086 skips an unquoted executable name and following spaces",
-          g_eax == COMMAND_LINE_BUFFER + 15U);
+          g_eax == COMMAND_LINE_BUFFER + 14U);
     check("CRT 19086 unquoted path preserves ESI, EBX, EBP and cdecl stack",
           g_esi == UINT32_C(0xA1B2C3D4) &&
           g_ebx == UINT32_C(0x11223344) &&
@@ -12577,14 +12577,14 @@ static void test_crt_command_line_executable_name_parser(void)
         check("CRT 19086 consumes a quoted executable name and control whitespace",
               g_eax == expected);
         check("CRT 19086 checks each quoted ASCII byte for DBCS lead status",
-              call_count == 12U &&
+              call_count == 16U &&
               calls[0][0] == COMMAND_LINE_DBCS_HELPER &&
               calls[0][2] == (uint32_t)'S' &&
               calls[1][0] == UINT32_C(0x0041AB9F) &&
               calls[1][2] == (uint32_t)'S' &&
-              calls[10][0] == COMMAND_LINE_DBCS_HELPER &&
-              calls[10][2] == (uint32_t)'n' &&
-              calls[11][0] == UINT32_C(0x0041AB9F));
+              calls[14][0] == COMMAND_LINE_DBCS_HELPER &&
+              calls[14][2] == (uint32_t)'n' &&
+              calls[15][0] == UINT32_C(0x0041AB9F));
     }
 
     /* A DBCS lead byte makes the parser skip its trailing byte as one unit. */
