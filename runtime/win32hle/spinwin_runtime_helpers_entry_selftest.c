@@ -685,7 +685,9 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x0041A4D5) && nargs == 1 && args != NULL) {
         if (mock_invoke_errno_mapper)
             return test_invoke_guest1(sub_0041A4D5, args[0]);
-        return UINT32_C(0xA5A5A5A5);
+        MEM32(PAGE_MANAGER_REQUEST) = args[0];
+        MEM32(PAGE_MANAGER_ERROR) = mock_sopen_errno_result;
+        return UINT32_C(0x004255E8);
     }
 
     if (target == MOCK_LOAD_LIBRARY_A && nargs == 1 && args != NULL)
