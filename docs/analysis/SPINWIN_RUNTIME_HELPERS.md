@@ -1599,22 +1599,28 @@ cleanup.
      cover both input sources, initialization, allocation sizing/failure,
      two-pass tokenizer arguments, output layout, and register/stack restore.
 
-234. **sub_00419230 — CRT command-line tokenizer.** Walks quoted and
-     unquoted command-line text, counts backslash runs, handles escaped
-     quotation marks and DBCS-related character state, writes argument
-     pointers, and updates the shared token/argument counters. It remains
-     lifted because its output pointers and locals are supplied by the
-     process-startup frame.
+234. **sub_00419230 — CRT command-line tokenizer.** Copies the executable
+     token into argv[0], then parses the remaining arguments with the
+     executable's exact space/tab, quote, and backslash-run branches. Even
+     backslash runs are halved before a quote toggles quote state; odd runs
+     preserve a literal quote, and the quoted doubled-quote path follows the
+     original shared-frame transition. DBCS lead-byte flags make the parser
+     copy the following byte as a pair. Each populated argument receives a
+     pointer and NUL-terminated text; the argv vector ends with NULL and the
+     count includes that slot. The native byte counter is reset after argv[0],
+     so the sizing pass reports only the remaining argument strings. Focused
+     tests cover count/population passes, pointer layout, empty quoted
+     arguments, odd backslash runs, tabs, DBCS pairs, and register/stack state.
 
 235. **sub_004192EA — command-line tokenizer continuation.** Continues the
      same whitespace, quote, and backslash parsing loop and updates the
      output pointer and argument counters before joining the tokenizer's
      common epilogue. It remains lifted as a shared-frame continuation.
 
-This section now has twelve readable HLE replacements:
+This section now has thirteen readable HLE replacements:
 sub_004182D9, sub_00418DD2, sub_00418DD5, sub_00418DE0, sub_00418E38,
 sub_00418EC5, sub_00418F02, sub_00419040, sub_00419043, sub_00419086,
-sub_004190DE, and sub_00419197. The other eighteen remain instruction-lifted,
+sub_004190DE, sub_00419197, and sub_00419230. The other seventeen remain instruction-lifted,
 including allocator lifecycle and page-map operations, indirect
 stream/descriptor callbacks, process-startup tokenization, and shared-frame
 continuations.

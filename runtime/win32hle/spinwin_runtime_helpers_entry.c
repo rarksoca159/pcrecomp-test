@@ -9565,6 +9565,352 @@ void sub_004190DE(void)
 }
 
 
+
+/* Count and populate command-line arguments using the original CRT rules. */
+static void process_tokenizer_emit(uint32_t *destination,
+                                   uint32_t byte_count_va,
+                                   uint8_t value)
+{
+    if (destination != NULL && *destination != 0U) {
+        if (stack_range(*destination, 1U)) {
+            MEM8(*destination) = value;
+            if (*destination == UINT32_MAX)
+                *destination = 0U;
+            else
+                ++*destination;
+        } else {
+            *destination = 0U;
+        }
+    }
+    if (stack_range(byte_count_va, 4U))
+        MEM32(byte_count_va) += 1U;
+}
+
+static int process_tokenizer_dbcs_lead(uint8_t value)
+{
+    const uint32_t class_va = SPINWIN_LOCALE_CLASS_FLAGS + value;
+    return stack_range(class_va, 1U) &&
+           (MEM8(class_va) & UINT8_C(4)) != 0U;
+}
+
+/*
+ * sub_00419230: split the CRT command line into argv strings. The first
+ * executable-name token is copied to argv[0], but its byte count is cleared
+ * before the remaining arguments are measured, matching the native routine.
+ */
+void sub_00419230(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t command_line = 0U;
+    uint32_t source = 0U;
+    uint32_t argv_cursor = 0U;
+    uint32_t text_cursor = 0U;
+    uint32_t argc_va = 0U;
+    uint32_t bytes_va = 0U;
+    uint32_t last_character = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419230));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 24U)) {
+        g_eax = 0U;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+        g_esp = entry_esp + 4U;
+        mach_leave();
+        RECOMP_FLAGS_OUT();
+        return;
+    }
+
+    command_line = MEM32(entry_esp + 4U);
+    argv_cursor = MEM32(entry_esp + 8U);
+    text_cursor = MEM32(entry_esp + 12U);
+    argc_va = MEM32(entry_esp + 16U);
+    bytes_va = MEM32(entry_esp + 20U);
+    if (!stack_range(argc_va, 4U) || !stack_range(bytes_va, 4U)) {
+        g_eax = argc_va;
+        _flag_a = 0U; _flag_b = 0U; _cf = 0U; _flag_k = FK_TEST;
+        g_ebx = saved_ebx; g_esi = saved_esi;
+        g_edi = saved_edi; g_ebp = saved_ebp;
+        g_ecx = bytes_va;
+        g_esp = entry_esp + 4U;
+        mach_leave();
+        RECOMP_FLAGS_OUT();
+        return;
+    }
+
+    MEM32(bytes_va) = 0U;
+    MEM32(argc_va) = 1U;
+
+    /* argv[0] always points at the supplied packed-string destination. */
+    if (argv_cursor != 0U) {
+        if (stack_range(argv_cursor, 4U)) {
+            MEM32(argv_cursor) = text_cursor;
+            argv_cursor += 4U;
+        } else {
+            argv_cursor = 0U;
+        }
+    }
+
+    source = command_line;
+    if (stack_range(source, 1U)) {
+        uint8_t character = MEM8(source);
+
+        if (character == UINT8_C(0x22)) {
+            /* The executable name is quoted: skip its opening quote. */
+            if (source != UINT32_MAX)
+                ++source;
+            for (uint32_t scanned = 0U;
+                 scanned < UINT32_C(0x100000) &&
+                 stack_range(source, 1U); ++scanned) {
+                character = MEM8(source);
+                last_character = character;
+                if (character == 0U || character == UINT8_C(0x22))
+                    break;
+
+                if (process_tokenizer_dbcs_lead(character)) {
+                    process_tokenizer_emit(&text_cursor, bytes_va,
+                                           character);
+                    if (source == UINT32_MAX)
+                        break;
+                    ++source;
+                    if (!stack_range(source, 1U))
+                        break;
+                    process_tokenizer_emit(&text_cursor, bytes_va,
+                                           MEM8(source));
+                    if (source == UINT32_MAX)
+                        break;
+                    ++source;
+                } else {
+                    process_tokenizer_emit(&text_cursor, bytes_va,
+                                           character);
+                    if (source == UINT32_MAX)
+                        break;
+                    ++source;
+                }
+            }
+            if (stack_range(source, 1U) &&
+                MEM8(source) == UINT8_C(0x22) &&
+                source != UINT32_MAX)
+                ++source;
+        } else {
+            /* The unquoted executable name ends at space, tab, or NUL. */
+            for (uint32_t scanned = 0U;
+                 scanned < UINT32_C(0x100000) &&
+                 stack_range(source, 1U); ++scanned) {
+                character = MEM8(source);
+                last_character = character;
+                if (character == 0U) {
+                    process_tokenizer_emit(&text_cursor, bytes_va, 0U);
+                    break;
+                }
+                if (character == (uint8_t)' ' ||
+                    character == (uint8_t)'\t') {
+                    if (source != UINT32_MAX)
+                        ++source;
+                    process_tokenizer_emit(&text_cursor, bytes_va, 0U);
+                    break;
+                }
+
+                process_tokenizer_emit(&text_cursor, bytes_va, character);
+                if (source == UINT32_MAX)
+                    break;
+                ++source;
+                if (process_tokenizer_dbcs_lead(character)) {
+                    if (!stack_range(source, 1U))
+                        break;
+                    process_tokenizer_emit(&text_cursor, bytes_va,
+                                           MEM8(source));
+                    if (source == UINT32_MAX)
+                        break;
+                    ++source;
+                }
+            }
+        }
+    }
+
+    /* The machine code deliberately excludes argv[0] from this byte count. */
+    MEM32(bytes_va) = 0U;
+
+    /* Remaining arguments: only spaces and tabs delimit outside quotes. */
+    for (uint32_t argument_scan = 0U;
+         argument_scan < UINT32_C(0x100000); ++argument_scan) {
+        uint8_t character;
+        int token_finished = 0;
+        int input_finished = 0;
+        int input_valid = 1;
+        int in_quotes = 0;
+
+        while (stack_range(source, 1U)) {
+            character = MEM8(source);
+            if (character != (uint8_t)' ' &&
+                character != (uint8_t)'\t')
+                break;
+            if (source == UINT32_MAX) {
+                input_valid = 0;
+                break;
+            }
+            ++source;
+        }
+        if (!input_valid || !stack_range(source, 1U))
+            break;
+        if (MEM8(source) == 0U)
+            break;
+
+        if (argv_cursor != 0U) {
+            if (stack_range(argv_cursor, 4U)) {
+                MEM32(argv_cursor) = text_cursor;
+                if (argv_cursor > UINT32_MAX - 4U)
+                    argv_cursor = 0U;
+                else
+                    argv_cursor += 4U;
+            } else {
+                argv_cursor = 0U;
+            }
+        }
+        MEM32(argc_va) += 1U;
+
+        for (uint32_t character_scan = 0U;
+             character_scan < UINT32_C(0x100000); ++character_scan) {
+            uint32_t backslashes = 0U;
+            int copy_character = 1;
+
+            while (stack_range(source, 1U) &&
+                   MEM8(source) == (uint8_t)'\\') {
+                if (backslashes != UINT32_MAX)
+                    ++backslashes;
+                if (source == UINT32_MAX) {
+                    input_valid = 0;
+                    break;
+                }
+                ++source;
+            }
+            if (!input_valid || !stack_range(source, 1U))
+                break;
+
+            character = MEM8(source);
+            last_character = character;
+            if (character == UINT8_C(0x22)) {
+                if ((backslashes & 1U) != 0U) {
+                    /* Odd backslash runs leave the quote literal. */
+                    backslashes >>= 1U;
+                } else {
+                    backslashes >>= 1U;
+                    if (in_quotes) {
+                        const uint32_t next = source == UINT32_MAX
+                            ? 0U : source + 1U;
+                        if (next != 0U && stack_range(next, 1U) &&
+                            MEM8(next) == UINT8_C(0x22)) {
+                            /* Inside quotes, a doubled quote emits one. */
+                            ++source;
+                        } else {
+                            copy_character = 0;
+                        }
+                    } else {
+                        copy_character = 0;
+                    }
+                    in_quotes = !in_quotes;
+                }
+            }
+
+            while (backslashes != 0U) {
+                process_tokenizer_emit(&text_cursor, bytes_va,
+                                       (uint8_t)'\\');
+                --backslashes;
+            }
+            if (!stack_range(source, 1U)) {
+                input_valid = 0;
+                break;
+            }
+
+            character = MEM8(source);
+            last_character = character;
+            if (!in_quotes &&
+                (character == (uint8_t)' ' ||
+                 character == (uint8_t)'\t')) {
+                process_tokenizer_emit(&text_cursor, bytes_va, 0U);
+                token_finished = 1;
+                break;
+            }
+            if (character == 0U) {
+                process_tokenizer_emit(&text_cursor, bytes_va, 0U);
+                token_finished = 1;
+                input_finished = 1;
+                break;
+            }
+
+            if (copy_character) {
+                process_tokenizer_emit(&text_cursor, bytes_va, character);
+                if (process_tokenizer_dbcs_lead(character)) {
+                    if (source == UINT32_MAX) {
+                        input_valid = 0;
+                        break;
+                    }
+                    ++source;
+                    if (!stack_range(source, 1U)) {
+                        input_valid = 0;
+                        break;
+                    }
+                    character = MEM8(source);
+                    last_character = character;
+                    process_tokenizer_emit(&text_cursor, bytes_va,
+                                           character);
+                    if (source == UINT32_MAX) {
+                        input_valid = 0;
+                        break;
+                    }
+                    ++source;
+                } else {
+                    if (source == UINT32_MAX) {
+                        input_valid = 0;
+                        break;
+                    }
+                    ++source;
+                }
+            } else {
+                if (source == UINT32_MAX) {
+                    input_valid = 0;
+                    break;
+                }
+                ++source;
+            }
+        }
+
+        if (!input_valid || !token_finished)
+            break;
+        if (input_finished)
+            break;
+    }
+
+    /* argv ends with a NULL slot; the final INC counts that slot as well. */
+    if (argv_cursor != 0U && stack_range(argv_cursor, 4U))
+        MEM32(argv_cursor) = 0U;
+
+    {
+        const uint32_t old_count = MEM32(argc_va);
+        MEM32(argc_va) = old_count + 1U;
+        _flag_a = old_count;
+        _flag_b = 1U;
+        _cf = 0U;
+        _flag_k = FK_INC;
+    }
+
+    g_eax = argc_va;
+    g_ecx = bytes_va;
+    g_edx = last_character;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * sub_00419197: build the CRT argv vector with a count pass followed by a
  * population pass. The single allocation contains argc pointers and the

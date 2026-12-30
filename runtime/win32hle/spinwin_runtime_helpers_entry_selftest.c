@@ -75,6 +75,8 @@ void sub_00419043(void);
 void sub_00419086(void);
 void sub_004190DE(void);
 void sub_00419197(void);
+void sub_00419230(void);
+static void test_crt_command_line_tokenizer(void);
 void sub_00418F02(void);
 void sub_0041950D(void);
 void sub_0041950F(void);
@@ -6990,6 +6992,7 @@ int main(void)
     test_crt_allocator_free_and_coalescing();
     test_crt_environment_assignment_parser();
     test_crt_process_argument_environment_setup();
+    test_crt_command_line_tokenizer();
     test_crt_command_line_executable_name_parser();
     test_crt_runtime_notification_dispatcher();
     test_crt_stream_close_and_clear();
@@ -12643,6 +12646,197 @@ static void test_crt_descriptor_text_read(void)
 
 
 
+
+
+static void test_crt_command_line_tokenizer(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t argc_va = UINT32_C(0x0092D700);
+    const uint32_t bytes_va = UINT32_C(0x0092D704);
+    const uint32_t text_va = PROCESS_ARGV_ARRAY + UINT32_C(0x100);
+    const uint32_t lead_class_va = UINT32_C(0x00918BA2);
+    const uint8_t saved_lead_class = MEM8(lead_class_va);
+    uint8_t saved_command[128U];
+    uint8_t saved_argv[64U];
+    uint8_t saved_text[128U];
+    uint8_t saved_stack[40U];
+
+    memcpy(saved_command, guest_ptr(COMMAND_LINE_BUFFER),
+           sizeof saved_command);
+    memcpy(saved_argv, guest_ptr(PROCESS_ARGV_ARRAY), sizeof saved_argv);
+    memcpy(saved_text, guest_ptr(text_va), sizeof saved_text);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* The first pass measures only arguments after argv[0]. */
+    {
+        static const uint8_t command[] =
+            "program.exe -fast \"two words\"";
+        reset_calls();
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), command, sizeof command);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, COMMAND_LINE_BUFFER);
+        write_u32(STACK_VA + 8U, 0U);
+        write_u32(STACK_VA + 12U, 0U);
+        write_u32(STACK_VA + 16U, argc_va);
+        write_u32(STACK_VA + 20U, bytes_va);
+        g_ebx = UINT32_C(0x11112222);
+        g_esi = UINT32_C(0x33334444);
+        g_edi = UINT32_C(0x55556666);
+        g_ebp = UINT32_C(0x77778888);
+
+        sub_00419230();
+
+        check("CRT 19230 count pass returns the argc counter address",
+              g_eax == argc_va && g_ecx == bytes_va);
+        check("CRT 19230 counts two arguments plus argv and NULL slots",
+              MEM32(argc_va) == 4U);
+        check("CRT 19230 byte count includes each tail argument terminator",
+              MEM32(bytes_va) == 16U);
+        check("CRT 19230 count pass preserves callee-saved registers and stack",
+              g_ebx == UINT32_C(0x11112222) &&
+              g_esi == UINT32_C(0x33334444) &&
+              g_edi == UINT32_C(0x55556666) &&
+              g_ebp == UINT32_C(0x77778888) &&
+              g_esp == STACK_VA + 4U);
+        check("CRT 19230 count pass makes no helper calls", call_count == 0U);
+    }
+
+    /* The population pass writes argv pointers and packed NUL strings. */
+    {
+        static const uint8_t command[] =
+            "program.exe -fast \"two words\"";
+        reset_calls();
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), command, sizeof command);
+        memset(guest_ptr(PROCESS_ARGV_ARRAY), 0xCC, sizeof saved_argv);
+        memset(guest_ptr(text_va), 0xCC, sizeof saved_text);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, COMMAND_LINE_BUFFER);
+        write_u32(STACK_VA + 8U, PROCESS_ARGV_ARRAY);
+        write_u32(STACK_VA + 12U, text_va);
+        write_u32(STACK_VA + 16U, argc_va);
+        write_u32(STACK_VA + 20U, bytes_va);
+
+        sub_00419230();
+
+        check("CRT 19230 stores argv[0], both arguments, and the NULL slot",
+              MEM32(PROCESS_ARGV_ARRAY) == text_va &&
+              MEM32(PROCESS_ARGV_ARRAY + 4U) == text_va + 12U &&
+              MEM32(PROCESS_ARGV_ARRAY + 8U) == text_va + 18U &&
+              MEM32(PROCESS_ARGV_ARRAY + 12U) == 0U);
+        check("CRT 19230 copies executable name and quoted argument text",
+              strcmp((const char *)guest_ptr(text_va), "program.exe") == 0 &&
+              strcmp((const char *)guest_ptr(text_va + 12U), "-fast") == 0 &&
+              strcmp((const char *)guest_ptr(text_va + 18U), "two words") == 0);
+        check("CRT 19230 population pass preserves the measured byte count",
+              MEM32(argc_va) == 4U && MEM32(bytes_va) == 16U);
+    }
+
+    /* An odd backslash run leaves the following quotation mark literal. */
+    {
+        static const uint8_t command[] = {
+            'a','p','p','.','e','x','e',' ','a',
+            '\\','\\','\\','"','b',0U
+        };
+        static const uint8_t expected[] = {'a','\\','"','b',0U};
+        reset_calls();
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), command, sizeof command);
+        memset(guest_ptr(PROCESS_ARGV_ARRAY), 0, sizeof saved_argv);
+        memset(guest_ptr(text_va), 0, sizeof saved_text);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, COMMAND_LINE_BUFFER);
+        write_u32(STACK_VA + 8U, PROCESS_ARGV_ARRAY);
+        write_u32(STACK_VA + 12U, text_va);
+        write_u32(STACK_VA + 16U, argc_va);
+        write_u32(STACK_VA + 20U, bytes_va);
+
+        sub_00419230();
+
+        check("CRT 19230 halves odd backslash runs before a literal quote",
+              memcmp(guest_ptr(text_va + 8U), expected,
+                     sizeof expected) == 0);
+        check("CRT 19230 counts the escaped-quote argument and NULL slot",
+              MEM32(argc_va) == 3U && MEM32(bytes_va) == 5U);
+    }
+
+    /* A pair of quotes can form an empty argument; tabs also delimit. */
+    {
+        static const uint8_t command[] = {
+            'p','r','o','g','.','e','x','e',' ','"','"','\t','z',0U
+        };
+        reset_calls();
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), command, sizeof command);
+        memset(guest_ptr(PROCESS_ARGV_ARRAY), 0, sizeof saved_argv);
+        memset(guest_ptr(text_va), 0xCC, sizeof saved_text);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, COMMAND_LINE_BUFFER);
+        write_u32(STACK_VA + 8U, PROCESS_ARGV_ARRAY);
+        write_u32(STACK_VA + 12U, text_va);
+        write_u32(STACK_VA + 16U, argc_va);
+        write_u32(STACK_VA + 20U, bytes_va);
+
+        sub_00419230();
+
+        check("CRT 19230 preserves an empty quoted argument",
+              MEM32(PROCESS_ARGV_ARRAY + 4U) == text_va + 9U &&
+              MEM32(PROCESS_ARGV_ARRAY + 8U) == text_va + 10U &&
+              MEM32(PROCESS_ARGV_ARRAY + 12U) == 0U &&
+              MEM8(text_va + 9U) == 0U &&
+              strcmp((const char *)guest_ptr(text_va + 10U), "z") == 0);
+        check("CRT 19230 counts the empty argument, tab-delimited token, and NULL slot",
+              MEM32(argc_va) == 4U && MEM32(bytes_va) == 3U);
+    }
+
+    /* DBCS lead-byte class entries cause the next byte to be copied as a pair. */
+    {
+        static const uint8_t command[] = {
+            'a','p','p','.','e','x','e',' ','x',0x81U,0x40U,'y',0U
+        };
+        static const uint8_t expected[] = {'x',0x81U,0x40U,'y',0U};
+        reset_calls();
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), command, sizeof command);
+        memset(guest_ptr(PROCESS_ARGV_ARRAY), 0, sizeof saved_argv);
+        memset(guest_ptr(text_va), 0, sizeof saved_text);
+        MEM8(lead_class_va) = (uint8_t)(saved_lead_class | UINT8_C(4));
+        prepare_stack();
+        write_u32(STACK_VA + 4U, COMMAND_LINE_BUFFER);
+        write_u32(STACK_VA + 8U, PROCESS_ARGV_ARRAY);
+        write_u32(STACK_VA + 12U, text_va);
+        write_u32(STACK_VA + 16U, argc_va);
+        write_u32(STACK_VA + 20U, bytes_va);
+
+        sub_00419230();
+
+        check("CRT 19230 copies a DBCS lead and trail byte together",
+              memcmp(guest_ptr(text_va + 8U), expected,
+                     sizeof expected) == 0);
+        check("CRT 19230 includes both DBCS bytes in the output count",
+              MEM32(argc_va) == 3U && MEM32(bytes_va) == 5U);
+    }
+
+    memcpy(guest_ptr(COMMAND_LINE_BUFFER), saved_command,
+           sizeof saved_command);
+    memcpy(guest_ptr(PROCESS_ARGV_ARRAY), saved_argv, sizeof saved_argv);
+    memcpy(guest_ptr(text_va), saved_text, sizeof saved_text);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM8(lead_class_va) = saved_lead_class;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
 
 static void test_crt_command_line_executable_name_parser(void)
 {
