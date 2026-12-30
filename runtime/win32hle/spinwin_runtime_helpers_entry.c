@@ -16713,7 +16713,7 @@ void sub_004189E9(void)
                 const uint32_t segment = (uint32_t)segment64;
                 const uint32_t head = (uint32_t)head64;
 
-                for (uint32_t i = 0U; i < 63U; ++i) {
+                for (uint32_t i = 0U; i < 64U; ++i) {
                     const uint32_t sentinel = head + i * 8U;
                     MEM32(sentinel + 4U) = sentinel;
                     MEM32(sentinel + 8U) = sentinel;

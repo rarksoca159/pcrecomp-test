@@ -14021,15 +14021,6 @@ static void test_crt_paged_resource_backing_manager(void)
     write_u32(STACK_VA + 4U, 7U);
     write_u32(STACK_VA + 8U, 0x1800U);
     sub_0041BE33();
-    if (!(g_eax == UINT32_MAX && call_count == 1U &&
-          calls[0][0] == UINT32_C(0x00418052) &&
-          calls[0][2] == 7U && calls[0][4] == 1U)) {
-        printf("BE33 initial debug: eax=%08x n=%u c0=%08x args=%08x,%08x,%08x pagecount=%u region=%08x flags=%02x probe=%08x\\n",
-               g_eax, call_count, calls[0][0], calls[0][2],
-               calls[0][3], calls[0][4], MEM32(PAGE_COUNT_GLOBAL),
-               MEM32(PAGE_TABLE_GLOBAL), MEM8(PAGE_RECORD_VA + 4U),
-               STACK_VA - 0x1004U);
-    }
     check("paged resource manager propagates an initial size-query failure",
           g_eax == UINT32_MAX &&
           call_count == 1U &&
@@ -16129,14 +16120,6 @@ static void test_crt_sopen_entries(void)
     mock_sopen_read_byte = 0x1AU;
     mock_sopen_chsize_result = 0U;
     sub_0041A756();
-    if (!(g_eax == 7U && calls[6][0] == UINT32_C(0x0041BE33) &&
-          calls[6][2] == 7U && calls[6][3] == 0x1234U)) {
-        printf("A756 debug: eax=%08x n=%u c4=%08x c5=%08x c6=%08x c6a=%08x c6b=%08x c6c=%08x byte=%02x errno=%08x\\n",
-               g_eax, call_count,
-               calls[4][0], calls[5][0], calls[6][0],
-               calls[6][2], calls[6][3], calls[6][4],
-               MEM8(STACK_VA + 0x0FU), MEM32(PAGE_MANAGER_ERROR));
-    }
     check("CRT A756 seeks to EOF and reads one byte in text mode",
           calls[4][0] == UINT32_C(0x00418052) &&
           calls[4][2] == 7U && calls[4][3] == UINT32_MAX &&
@@ -16789,16 +16772,16 @@ static void test_crt_allocator_region_bitmap_constructor(void)
           calls[0][3] == 0x8000U &&
           calls[0][4] == 0x1000U &&
           calls[0][5] == 4U);
-    check("CRT 189E9 initializes the free-list sentinels and bucket-63 links",
+    check("CRT 189E9 initializes list sentinels and links both segment ends",
           MEM32(head + 4U) == head && MEM32(head + 8U) == head &&
           MEM32(head + 63U * 8U + 4U) == segment + 0x0CU &&
           MEM32(head + 63U * 8U + 8U) == segment + 0x700CU &&
-          MEM32(segment + 0x10U) == segment + 0x100CU &&
-          MEM32(segment + 0x7010U) == segment + 0x800CU);
+          MEM32(segment + 0x14U) == head + 0x1F8U &&
+          MEM32(segment + 0x7010U) == head + 0x1F8U);
     check("CRT 189E9 initializes first and last page boundary tags",
           MEM32(segment + 0x08U) == UINT32_MAX &&
           MEM32(segment + 0x0CU) == 0xFF0U &&
-          MEM32(segment + 0x14U) == segment - 0xFF4U &&
+          MEM32(segment + 0x10U) == segment + 0x100CU &&
           MEM32(segment + 0x7008U) == UINT32_MAX &&
           MEM32(segment + 0x700CU) == 0xFF0U &&
           MEM32(segment + 0x7014U) == segment + 0x600CU);
@@ -16840,9 +16823,12 @@ static void test_crt_allocator_region_bitmap_constructor(void)
           MEM32(metadata + 0xC4U) == 0U &&
           MEM32(descriptor + 4U) == 0x20U &&
           MEM32(descriptor + 8U) == UINT32_C(0x80000000));
-    check("CRT 189E9 leaves the unlinked bucket-63 head untouched on failure",
-          MEM32(metadata + 0x144U + 63U * 8U + 4U) == 0U &&
-          MEM32(metadata + 0x144U + 63U * 8U + 8U) == 0U);
+    check("CRT 189E9 initializes all 64 sentinels before a failed reservation",
+          MEM32(metadata + 0x144U + 63U * 8U + 4U) ==
+              metadata + 0x144U + 63U * 8U &&
+          MEM32(metadata + 0x144U + 63U * 8U + 8U) ==
+              metadata + 0x144U + 63U * 8U);
+
 
     memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
     memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
