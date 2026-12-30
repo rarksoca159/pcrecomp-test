@@ -16686,23 +16686,6 @@ void sub_0041862F(void)
                 }
             }
 
-            if (size_class < 64U) {
-                const uint64_t group_head64 =
-                    (uint64_t)metadata + (uint64_t)group * 0x204U + 0x144U;
-                if (group_head64 <= UINT32_MAX &&
-                    stack_range((uint32_t)group_head64, 0x204U)) {
-                    const uint32_t group_head = (uint32_t)group_head64;
-                    const uint32_t sentinel =
-                        group_head + 4U + size_class * 8U;
-                    if (stack_range(sentinel, 8U)) {
-                        const uint32_t node = MEM32(sentinel);
-                        /* The sentinel's first link is the word at +4. */
-                        const uint32_t first = MEM32(sentinel);
-                        (void)node;
-                        (void)first;
-                    }
-                }
-            }
         }
 
         if (region != 0U && metadata != 0U &&

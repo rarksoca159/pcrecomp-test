@@ -16972,7 +16972,7 @@ static void test_crt_allocator_page_map_update(void)
           MEM32(sentinel63 + 4U) == sentinel63 &&
           MEM32(sentinel63 + 8U) == sentinel63 &&
           MEM32(group_head + 4U + 29U * 8U) == node &&
-          MEM32(group_head + 4U + 29U * 8U + 4U) == group_head + 4U + 29U * 8U);
+          MEM32(group_head + 4U + 29U * 8U + 4U) == node);
     check("CRT 1862F updates old and new class bitmaps and counts",
           MEM32(metadata + 0xC4U) == 0U &&
           MEM32(metadata + 0x44U) == 0x4U &&
