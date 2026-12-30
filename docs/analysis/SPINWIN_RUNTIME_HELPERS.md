@@ -1690,11 +1690,15 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      lifted as a shared-frame exit.
 
 246. **sub_00419516 — CRT descriptor-table and standard-handle initializer.**
-     Allocates and initializes the descriptor table, obtains the process
-     startup information, expands storage for the inherited descriptors,
-     populates the standard descriptor records, and invokes the associated
-     operating-system callbacks. It remains lifted because of its callback
-     lifecycle and global descriptor-table mutations.
+     Allocates the initial 32 eight-byte descriptor records, obtains
+     STARTUPINFOA, imports eligible inherited handles from Reserved2, and
+     expands the table in 32-entry pages up to 0x800 descriptors. It validates
+     inherited handles with GetFileType, fills missing standard descriptors
+     with GetStdHandle(-10/-11/-12), applies the CRT text/pipe/device flags,
+     and publishes the final capacity with SetHandleCount. The readable HLE
+     preserves the nonvolatile registers and cdecl stack; tests cover first
+     allocation, inherited-handle filtering, table growth, allocation failure,
+     standard-handle setup, and API call ordering.
 
 247. **sub_004196CC — Microsoft C++ exception catch-state matcher.** Checks
      the exception flags, examines the active try-block/catchable-type
@@ -1800,11 +1804,15 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      HLE with zero, nonzero-middle, nonzero-final, invalid-range, and
      cdecl stack tests.
 
-263. **sub_00419D43 — bitmap bit-range merge helper.** Builds a mask from
-     the starting bit and word offset, updates three words in the target
-     map, and copies/clears the adjacent word span as required. It remains
-     lifted because its coordinate and bitmap-boundary state span a larger
-     frame.
+263. **sub_00419D43 — bitmap bit-range merge helper.** Applies a signed bit
+     offset to a three-DWORD window: it shifts the bit range across adjacent
+     words, stores the final carry in the caller's offset slot, then moves
+     the three-DWORD window by the quotient. Whole-word copies retain the
+     original descending in-place order (including overlap behavior for
+     negative offsets); offsets greater than two words clear the window.
+     The readable HLE preserves the return registers, final ECX/flags, and
+     cdecl stack. Tests cover cross-DWORD carries, whole-word movement,
+     negative-offset overlap, the clear branch, and nonvolatile registers.
 
 264. **sub_00419DD0 — packed pixel/bitmap region converter.** Examines the
      descriptor's format flags, validates its three-DWORD state, computes
@@ -1816,11 +1824,11 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      row mask from the active range and writes the accumulated bits through
      the parent region-conversion frame. It remains lifted as a continuation.
 
-For this batch, five entries now have readable HLE replacements:
-sub_0041997B, sub_00419A0D, sub_00419D01, sub_00419D1C, and
-sub_00419D28. The other twenty-five remain instruction-lifted, including
-tokenizer/locale continuations, process startup and exception dispatch,
-and bitmap/descriptor operations.
+Readable HLE replacements in this group now include sub_0041997B,
+sub_00419A0D, sub_00419A96, sub_00419B0B, sub_00419D01, sub_00419D1C,
+sub_00419D28, and sub_00419D43. The remaining entries retain their lifted
+bodies where behavior is coupled to shared frames, exception continuations,
+or larger bitmap/descriptor operations.
 
 ## CRT floating-point flag and fixed-width memory helper tests
 
