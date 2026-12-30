@@ -40,6 +40,7 @@ void sub_004176BF(void);
 void sub_004177F8(void);
 void sub_00417899(void);
 void sub_00417972(void);
+void sub_00417EA5(void);
 void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
@@ -701,7 +702,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             mock_write_file_handle[slot] = args[0];
             if (args[1] != 0U && requested <= sizeof mock_write_file_data[slot] &&
                 hle_vm_accessible(args[1], requested)) {
-                memcpy(mock_write_file_data[slot], hle_ptr(args[1]), requested);
+                memcpy(mock_write_file_data[slot], guest_ptr(args[1]), requested);
             }
             if (args[3] != 0U && hle_vm_accessible(args[3], 4U))
                 MEM32(args[3]) = bytes;
