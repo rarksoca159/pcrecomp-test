@@ -125,6 +125,7 @@ void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
 void sub_00419FD0(void);
+void sub_0041A041(void);
 void sub_00419FE0(void);
 void sub_0041A29E(void);
 void sub_0041A6C2(void);
@@ -3905,6 +3906,7 @@ static void test_crt_status_flag_converters(void);
 static void test_crt_three_dword_memory_helpers(void);
 static void test_crt_runtime_cache_record_lookup(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
+static void test_crt_string_copy_alignment_continuation(void);
 static void test_crt_string_locale_and_state_helpers(void);
 static void test_crt_locale_aware_string_compare(void);
 static void test_crt_string_duplication_wrapper(void);
@@ -7077,6 +7079,7 @@ int main(void)
     test_crt_status_flag_converters();
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
+    test_crt_string_copy_alignment_continuation();
     test_crt_string_locale_and_state_helpers();
     test_crt_locale_aware_string_compare();
     test_crt_locale_character_conversion();
@@ -10249,6 +10252,131 @@ static void test_crt_string_copy_and_allocator_page_helpers(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
 }
+
+
+static void test_crt_string_copy_alignment_continuation(void)
+{
+    static const struct {
+        const char *label;
+        uint32_t source_offset;
+        uint8_t bytes[12];
+        uint32_t copied_bytes;
+        uint32_t source_advance;
+        uint32_t expected_edx;
+        uint32_t expected_flag_a;
+        uint32_t expected_flag_b;
+        uint32_t expected_flag_k;
+    } cases[] = {
+        {
+            "unaligned prefix terminator", 1U,
+            {'X', 0, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'},
+            2U, 2U, UINT32_C(0xAABBCC00),
+            0U, 0U, FK_NARROW(FK_TEST, 24)
+        },
+        {
+            "unaligned prefix and word third-byte terminator", 1U,
+            {'P', 'Q', 'R', 'A', 'B', 0, 'D', 0xEE, 'x', 'y', 'z', 'w'},
+            6U, 7U, UINT32_C(0x44004241),
+            UINT32_C(0x44004241), UINT32_C(0x00FF0000), FK_TEST
+        },
+        {
+            "aligned low-byte terminator", 0U,
+            {0, 'B', 'C', 'D', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'},
+            1U, 4U, UINT32_C(0x44434200),
+            0U, 0U, FK_NARROW(FK_TEST, 24)
+        },
+        {
+            "aligned second-byte terminator", 0U,
+            {'A', 0, 'C', 'D', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'},
+            2U, 4U, UINT32_C(0x44430041),
+            0U, 0U, FK_NARROW(FK_TEST, 24)
+        },
+        {
+            "aligned third-byte terminator", 0U,
+            {'A', 'B', 0, 'D', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'},
+            3U, 4U, UINT32_C(0x44004241),
+            UINT32_C(0x44004241), UINT32_C(0x00FF0000), FK_TEST
+        },
+        {
+            "aligned fourth-byte terminator", 0U,
+            {'A', 'B', 'C', 0, 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'},
+            4U, 4U, UINT32_C(0x00434241),
+            UINT32_C(0x00434241), UINT32_C(0xFF000000), FK_TEST
+        },
+        {
+            "multiple DWORDs before terminator", 0U,
+            {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 0, 'I', 'J', 'K'},
+            9U, 12U, UINT32_C(0x4B4A4900),
+            0U, 0U, FK_NARROW(FK_TEST, 24)
+        }
+    };
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t saved_edi_word = UINT32_C(0x13572468);
+    const uint32_t saved_ebx_word = UINT32_C(0x24681357);
+    const uint32_t saved_esi_word = UINT32_C(0x89ABCDEF);
+    const uint32_t saved_ebp_word = UINT32_C(0x31415926);
+    const uint32_t source_base = UINT32_C(0x00922000);
+    const uint32_t destination_base = UINT32_C(0x00922E03);
+
+    reset_calls();
+    for (size_t i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+        const uint32_t source = source_base + (uint32_t)i * 0x20U +
+                                cases[i].source_offset;
+        const uint32_t destination = destination_base + (uint32_t)i * 0x20U;
+
+        memset(guest_ptr(source), 0xCC, 16U);
+        memcpy(guest_ptr(source), cases[i].bytes, sizeof cases[i].bytes);
+        memset(guest_ptr(destination - 1U), 0xCC, 32U);
+
+        write_u32(STACK_VA, saved_edi_word);
+        write_u32(STACK_VA + 4U, UINT32_C(0x00401234));
+        write_u32(STACK_VA + 8U, destination);
+        write_u32(STACK_VA + 12U, source);
+        g_esp = STACK_VA;
+        g_edi = destination;
+        g_ebx = saved_ebx_word;
+        g_esi = saved_esi_word;
+        g_ebp = saved_ebp_word;
+        g_edx = UINT32_C(0xAABBCCDD);
+        g_ecx = UINT32_C(0xDEADBEEF);
+
+        sub_0041A041();
+
+        check("0x41A041 copies the expected bytes including NUL",
+              memcmp(guest_ptr(destination), cases[i].bytes,
+                     cases[i].copied_bytes) == 0 &&
+              guest_ptr(destination - 1U)[0] == 0xCCU &&
+              guest_ptr(destination + cases[i].copied_bytes)[0] == 0xCCU);
+        check("0x41A041 returns the destination and restores EDI/stack",
+              g_eax == destination && g_edi == saved_edi_word &&
+              g_esp == STACK_VA + 8U);
+        check("0x41A041 advances ECX past the terminating DWORD or byte",
+              g_ecx == source + cases[i].source_advance);
+        check("0x41A041 leaves the exact terminal scan word in EDX",
+              g_edx == cases[i].expected_edx);
+        check("0x41A041 publishes the terminal NUL-test flags",
+              g_flag_a == cases[i].expected_flag_a &&
+              g_flag_b == cases[i].expected_flag_b &&
+              g_flag_cf == 0U &&
+              g_flag_k == cases[i].expected_flag_k);
+        check("0x41A041 preserves EBX/ESI/EBP and makes no helper calls",
+              g_ebx == saved_ebx_word && g_esi == saved_esi_word &&
+              g_ebp == saved_ebp_word && call_count == 0U);
+    }
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
 
 
 static void test_crt_string_locale_and_state_helpers(void)
