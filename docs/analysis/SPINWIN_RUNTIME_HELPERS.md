@@ -1906,10 +1906,16 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      append/empty-source, unterminated-destination, terminator, register, and
      cdecl stack tests.
 
-275. **sub_0041A041 — shared string-copy alignment continuation.** Handles
-     the leading unaligned bytes before entering the word-at-a-time copy
-     path used by the string routines. It remains lifted as a shared basic
-     block.
+275. **sub_0041A041 — shared string-copy alignment continuation.**
+     Starts with saved EDI above the return address and the destination/source
+     arguments. It copies leading bytes until the source is DWORD-aligned,
+     then applies the executable's 0x7EFEFEFF/0x81010100 NUL detector and
+     copies full DWORDs. The terminal path writes exactly one, two, three,
+     or four bytes according to the NUL position, returns the destination
+     in EAX, advances ECX past the scanned terminator, restores EDI, and
+     consumes the saved EDI plus return address. Its readable HLE has
+     regression coverage for the unaligned prefix, every DWORD terminator
+     position, multi-DWORD loops, flags, registers, and stack cleanup.
 
 276. **sub_0041A061 — aligned string-copy word continuation.** Writes a
      four-byte word and advances the destination before the next scan. It
@@ -3092,13 +3098,14 @@ The next 15 entries were checked against the Library `SpinWin.exe` disassembly:
 - **733–734 — `sub_00419F3C` / `sub_00419F52`:** descriptor wrappers for constants `0x004251C8` and `0x004251E0`. Both now have readable HLEs and exact guest-call, result, flag and stack tests; the shared `sub_00419DD0` converter remains instruction-lifted.
 - **735–736 — `sub_00419F68` / `sub_00419F95`:** parser-backed temporary-record wrappers. Both now have readable HLEs that call `sub_0041B677`, preserve the parser end-pointer write-back, and pass the generated 12-byte record through their descriptor-specific wrapper.
 - **737–738 — `sub_00419FD0` / `sub_00419FE0`:** the existing readable `strcpy` and `strcat` HLEs. Their bounded guest-memory, terminator, register, and cdecl-stack tests remain in place; no duplicate definitions were added.
-- **739–741 — `sub_0041A041`, `sub_0041A061`, and `sub_0041A066`:** shared string-copy alignment, word-copy, and DWORD NUL-byte-detection continuations. They remain instruction-lifted.
+- **739 — `sub_0041A041`:** now has a readable HLE for the saved-EDI string-copy entry. It handles the unaligned byte prefix, DWORD scan/copy loop, arithmetic NUL detector, and exact byte/word/DWORD terminator store. The independently enterable following blocks remain available in generated form.
+- **740–741 — `sub_0041A061` / `sub_0041A066`:** aligned DWORD-copy and DWORD NUL-byte-detection continuations. They remain instruction-lifted as their own entry points.
 - **742 — `sub_0041A0C0`:** decimal digit copy and rounding helper. It now has readable HLE reproducing guard-zero removal, rounding at five, carry propagation through nines, decimal-scale increment, and cdecl register/stack effects. Tests cover ordinary rounding, scale carry, and the below-five path.
 - **743 — `sub_0041A137`:** numeric-information initializer that coordinates the extended-float converter and numeric-information builder; remains instruction-lifted.
 - **744 — `sub_0041A19B`:** 80-bit extended-float record conversion and significand normalization; remains instruction-lifted.
 - **745 — `sub_0041A251`:** CRT initialization selector. It now has readable HLE that calls `sub_0041535A(2)`, returns the initializer's EAX value, reproduces the argument pop into ECX, and performs the wrapper's RET.
 
-The focused self-test covers the `0x419F37` saved-register/frame restoration and flag preservation, plus the `0x41A251` callback target, mode argument, return value, ECX result, stack cleanup, and callback flags. Six continuation/wrapper/stateful entries above remain in generated instruction form rather than being approximated as standalone HLEs.
+The focused self-test covers the `0x419F37` saved-register/frame restoration and flag preservation, plus the `0x41A251` callback target, mode argument, return value, ECX result, stack cleanup, and callback flags. Five continuation/wrapper/stateful entries above remain in generated instruction form rather than being approximated as standalone HLEs.
 
 ### CRT exception filters and pointer-validation wrappers — manifest entries 761–775
 
