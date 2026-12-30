@@ -10186,6 +10186,291 @@ environment_done:
 }
 
 
+/* CRT low-level descriptor table and standard-handle initialization. */
+#define SPINWIN_CRT_FD_TABLE_POINTERS UINT32_C(0x00919C60)
+#define SPINWIN_CRT_FD_TABLE_CAPACITY UINT32_C(0x00919D60)
+#define SPINWIN_CRT_FD_GET_FILE_TYPE_IAT UINT32_C(0x0041D05C)
+#define SPINWIN_CRT_FD_GET_STD_HANDLE_IAT UINT32_C(0x0041D060)
+#define SPINWIN_CRT_FD_SET_HANDLE_COUNT_IAT UINT32_C(0x0041D064)
+#define SPINWIN_CRT_FD_GET_STARTUP_INFO_A_IAT UINT32_C(0x0041D0F8)
+
+static int spinwin_crt_fd_initialize_page(uint32_t page)
+{
+    if (!stack_range(page, 0x100U))
+        return 0;
+
+    for (uint32_t index = 0U; index < 32U; ++index) {
+        const uint32_t descriptor = page + index * 8U;
+        MEM32(descriptor) = UINT32_MAX;
+        MEM8(descriptor + 4U) = 0U;
+        MEM8(descriptor + 5U) = 0x0AU;
+    }
+
+    return 1;
+}
+
+static uint32_t spinwin_crt_fd_entry_address(uint32_t index)
+{
+    const uint32_t page_index = index >> 5U;
+    const uint32_t slot = index & 31U;
+    const uint64_t pointer_address =
+        (uint64_t)SPINWIN_CRT_FD_TABLE_POINTERS +
+        (uint64_t)page_index * 4U;
+
+    if (index >= 0x800U || pointer_address > UINT32_MAX ||
+        !stack_range((uint32_t)pointer_address, 4U))
+        return 0U;
+
+    const uint32_t page = MEM32((uint32_t)pointer_address);
+    const uint64_t descriptor =
+        (uint64_t)page + (uint64_t)slot * 8U;
+
+    if (page == 0U || descriptor > UINT32_MAX ||
+        !stack_range((uint32_t)descriptor, 8U))
+        return 0U;
+
+    return (uint32_t)descriptor;
+}
+
+/*
+ * sub_00419516: create the CRT descriptor table, import inheritable handles
+ * from STARTUPINFOA.Reserved2, initialize descriptors 0..2, and publish the
+ * available descriptor count through SetHandleCount.
+ */
+void sub_00419516(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t result = 0U;
+    uint32_t first_page = 0U;
+    uint32_t startup_info = 0U;
+    uint32_t startup_target = 0U;
+    uint32_t file_type_target = 0U;
+    uint32_t std_handle_target = 0U;
+    uint32_t set_handle_count_target = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419516));
+    mach_enter();
+
+    if (entry_esp < 0x44U || entry_esp > UINT32_MAX - 4U ||
+        !stack_range(entry_esp - 0x44U, 0x44U)) {
+        goto descriptor_table_done;
+    }
+
+    /* The first allocation contains 32 descriptors, each eight bytes long. */
+    {
+        const uint32_t allocation_args[1] = {0x100U};
+        first_page = hle_call_guest(
+            SPINWIN_ENVIRONMENT_ALLOC, 1, allocation_args);
+        RECOMP_FLAGS_IN();
+    }
+
+    MEM32(SPINWIN_CRT_FD_TABLE_POINTERS) = first_page;
+    MEM32(SPINWIN_CRT_FD_TABLE_CAPACITY) = 32U;
+
+    if (!spinwin_crt_fd_initialize_page(first_page)) {
+        const uint32_t error_args[1] = {0x1BU};
+        (void)hle_call_guest(SPINWIN_ENVIRONMENT_ERROR, 1, error_args);
+        RECOMP_FLAGS_IN();
+        goto descriptor_table_done;
+    }
+
+    /* The original STARTUPINFOA local begins at entry ESP minus 0x44. */
+    startup_info = entry_esp - 0x44U;
+    for (uint32_t offset = 0U; offset < 0x44U; offset += 4U)
+        MEM32(startup_info + offset) = 0U;
+
+    startup_target =
+        stack_range(SPINWIN_CRT_FD_GET_STARTUP_INFO_A_IAT, 4U)
+            ? MEM32(SPINWIN_CRT_FD_GET_STARTUP_INFO_A_IAT) : 0U;
+    if (startup_target != 0U) {
+        const uint32_t startup_args[1] = {startup_info};
+        (void)hle_call_guest(startup_target, 1, startup_args);
+        RECOMP_FLAGS_IN();
+    }
+
+    /* STARTUPINFOA.cbReserved2 is at +0x32, lpReserved2 at +0x34. */
+    {
+        const uint32_t reserved_size =
+            (uint32_t)MEM8(startup_info + 0x32U) |
+            ((uint32_t)MEM8(startup_info + 0x33U) << 8U);
+        const uint32_t reserved_block = MEM32(startup_info + 0x34U);
+
+        if (reserved_size != 0U && reserved_block != 0U &&
+            stack_range(reserved_block, 4U)) {
+            const uint32_t inherited_total = MEM32(reserved_block);
+            uint32_t inherited_count = inherited_total;
+            const uint64_t flags_address64 =
+                (uint64_t)reserved_block + 4U;
+            const uint64_t handles_address64 =
+                flags_address64 + inherited_total;
+
+            if (inherited_count > 0x800U)
+                inherited_count = 0x800U;
+
+            if (flags_address64 <= UINT32_MAX &&
+                handles_address64 <= UINT32_MAX &&
+                (inherited_count == 0U ||
+                 (stack_range((uint32_t)flags_address64, inherited_count) &&
+                  stack_range((uint32_t)handles_address64,
+                              inherited_count * 4U)))) {
+                uint32_t capacity =
+                    MEM32(SPINWIN_CRT_FD_TABLE_CAPACITY);
+
+                /* Each additional allocation contributes another 32 slots. */
+                while (capacity < inherited_count && capacity < 0x800U) {
+                    const uint32_t page_index = capacity >> 5U;
+                    const uint64_t pointer_address64 =
+                        (uint64_t)SPINWIN_CRT_FD_TABLE_POINTERS +
+                        (uint64_t)page_index * 4U;
+                    const uint32_t allocation_args[1] = {0x100U};
+                    uint32_t page = 0U;
+
+                    if (pointer_address64 > UINT32_MAX ||
+                        !stack_range((uint32_t)pointer_address64, 4U))
+                        break;
+
+                    page = hle_call_guest(
+                        SPINWIN_ENVIRONMENT_ALLOC, 1, allocation_args);
+                    RECOMP_FLAGS_IN();
+
+                    if (!spinwin_crt_fd_initialize_page(page)) {
+                        inherited_count = capacity;
+                        break;
+                    }
+
+                    MEM32((uint32_t)pointer_address64) = page;
+                    capacity += 32U;
+                    MEM32(SPINWIN_CRT_FD_TABLE_CAPACITY) = capacity;
+                }
+
+                capacity = MEM32(SPINWIN_CRT_FD_TABLE_CAPACITY);
+                if (inherited_count > capacity)
+                    inherited_count = capacity;
+
+                file_type_target =
+                    stack_range(SPINWIN_CRT_FD_GET_FILE_TYPE_IAT, 4U)
+                        ? MEM32(SPINWIN_CRT_FD_GET_FILE_TYPE_IAT) : 0U;
+
+                for (uint32_t index = 0U;
+                     index < inherited_count; ++index) {
+                    const uint32_t handle =
+                        MEM32((uint32_t)handles_address64 + index * 4U);
+                    const uint32_t inherited_flags =
+                        MEM8((uint32_t)flags_address64 + index);
+                    int valid = handle != UINT32_MAX &&
+                                (inherited_flags & 1U) != 0U;
+
+                    /* Flag 0x08 marks an inherited handle as prevalidated. */
+                    if (valid && (inherited_flags & 8U) == 0U) {
+                        uint32_t file_type = 0U;
+                        if (file_type_target != 0U) {
+                            const uint32_t file_type_args[1] = {handle};
+                            file_type = hle_call_guest(
+                                file_type_target, 1, file_type_args);
+                            RECOMP_FLAGS_IN();
+                        }
+                        if (file_type == 0U)
+                            valid = 0;
+                    }
+
+                    if (valid) {
+                        const uint32_t descriptor =
+                            spinwin_crt_fd_entry_address(index);
+                        if (descriptor != 0U) {
+                            MEM32(descriptor) = handle;
+                            MEM8(descriptor + 4U) =
+                                (uint8_t)inherited_flags;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /* Fill missing standard descriptors from GetStdHandle(-10, -11, -12). */
+    std_handle_target =
+        stack_range(SPINWIN_CRT_FD_GET_STD_HANDLE_IAT, 4U)
+            ? MEM32(SPINWIN_CRT_FD_GET_STD_HANDLE_IAT) : 0U;
+    file_type_target =
+        stack_range(SPINWIN_CRT_FD_GET_FILE_TYPE_IAT, 4U)
+            ? MEM32(SPINWIN_CRT_FD_GET_FILE_TYPE_IAT) : 0U;
+
+    for (uint32_t index = 0U; index < 3U; ++index) {
+        const uint32_t descriptor = spinwin_crt_fd_entry_address(index);
+        if (descriptor == 0U)
+            continue;
+
+        if (MEM32(descriptor) != UINT32_MAX) {
+            MEM8(descriptor + 4U) |= 0x80U;
+        } else {
+            uint32_t standard_handle = UINT32_MAX;
+            uint32_t file_type = 0U;
+            const uint32_t standard_argument = UINT32_C(0xFFFFFFF6) - index;
+
+            MEM8(descriptor + 4U) = 0x81U;
+            if (std_handle_target != 0U) {
+                const uint32_t standard_args[1] = {standard_argument};
+                standard_handle = hle_call_guest(
+                    std_handle_target, 1, standard_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (standard_handle != UINT32_MAX && file_type_target != 0U) {
+                const uint32_t file_type_args[1] = {standard_handle};
+                file_type = hle_call_guest(
+                    file_type_target, 1, file_type_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (standard_handle != UINT32_MAX && file_type != 0U) {
+                MEM32(descriptor) = standard_handle;
+                file_type &= 0xFFU;
+                if (file_type == 2U)
+                    MEM8(descriptor + 4U) |= 0x40U;
+                else if (file_type == 3U)
+                    MEM8(descriptor + 4U) |= 0x08U;
+            } else {
+                MEM8(descriptor + 4U) |= 0x40U;
+            }
+        }
+    }
+
+    set_handle_count_target =
+        stack_range(SPINWIN_CRT_FD_SET_HANDLE_COUNT_IAT, 4U)
+            ? MEM32(SPINWIN_CRT_FD_SET_HANDLE_COUNT_IAT) : 0U;
+    if (set_handle_count_target != 0U) {
+        const uint32_t count_args[1] = {
+            MEM32(SPINWIN_CRT_FD_TABLE_CAPACITY)
+        };
+        result = hle_call_guest(set_handle_count_target, 1, count_args);
+        RECOMP_FLAGS_IN();
+    }
+
+descriptor_table_done:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_esp = entry_esp + 4U;
+
+    /* The native epilogue ends with ADD ESP,0x44. */
+    _flag_a = entry_esp - 0x44U;
+    _flag_b = 0x44U;
+    _cf = 0U;
+    _flag_k = FK_ADD;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
+
 /*
  * sub_00419197: build the CRT argv vector with a count pass followed by a
  * population pass. The single allocation contains argc pointers and the
