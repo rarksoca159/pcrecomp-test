@@ -73,6 +73,7 @@ void sub_00418EC5(void);
 void sub_00419040(void);
 void sub_00419043(void);
 void sub_00419086(void);
+void sub_004190DE(void);
 void sub_00418F02(void);
 void sub_0041950D(void);
 void sub_0041950F(void);
@@ -249,6 +250,16 @@ void sub_004165F7(void);
 #define COMMAND_LINE_BUFFER UINT32_C(0x0092E000)
 #define COMMAND_LINE_INIT_HELPER UINT32_C(0x0041AF94)
 #define COMMAND_LINE_DBCS_HELPER UINT32_C(0x0041AB8E)
+#define ENVIRONMENT_BLOCK UINT32_C(0x009187E4)
+#define ENVIRONMENT_POINTERS UINT32_C(0x00918828)
+#define ENVIRONMENT_READY UINT32_C(0x00919D80)
+#define ENVIRONMENT_INPUT UINT32_C(0x00931000)
+#define ENVIRONMENT_ARRAY UINT32_C(0x00932000)
+#define ENVIRONMENT_ALLOC_BASE UINT32_C(0x00933000)
+#define ENVIRONMENT_ALLOC_0 (ENVIRONMENT_ALLOC_BASE + 0x000U)
+#define ENVIRONMENT_ALLOC_1 (ENVIRONMENT_ALLOC_BASE + 0x100U)
+#define ENVIRONMENT_ALLOC_2 (ENVIRONMENT_ALLOC_BASE + 0x200U)
+#define ENVIRONMENT_ALLOC_3 (ENVIRONMENT_ALLOC_BASE + 0x300U)
 #define MOCK_NOTIFICATION_FALLBACK UINT32_C(0x0060AE10)
 #define MOCK_NOTIFICATION_CALLBACK UINT32_C(0x0060AE11)
 #define STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
@@ -672,6 +683,10 @@ static uint32_t mock_format_scientific_result;
 static uint32_t mock_format_fixed_result;
 static uint32_t mock_format_general_result;
 static uint32_t mock_string_length_result;
+static int mock_environment_parser_mode;
+static uint32_t mock_environment_allocation_results[8];
+static unsigned int mock_environment_allocation_count;
+static unsigned int mock_environment_allocation_index;
 static uint32_t mock_string_move_result;
 static uint32_t mock_stream_character_result;
 static uint32_t mock_stream_buffer_write_result;
@@ -709,6 +724,24 @@ static uint32_t test_invoke_guest1(void (*entry)(void), uint32_t argument)
     g_esp = saved_esp - 8U;
     MEM32(g_esp) = UINT32_C(0xDEADBEEF);
     MEM32(g_esp + 4U) = argument;
+    entry();
+    const uint32_t result = g_eax;
+    g_esp = saved_esp;
+    return result;
+}
+
+
+static uint32_t test_invoke_guest2(void (*entry)(void),
+                                   uint32_t argument0,
+                                   uint32_t argument1)
+{
+    const uint32_t saved_esp = g_esp;
+    if (saved_esp < 12U || !hle_vm_accessible(saved_esp - 12U, 12U))
+        return 0U;
+    g_esp = saved_esp - 12U;
+    MEM32(g_esp) = UINT32_C(0xDEADBEEF);
+    MEM32(g_esp + 4U) = argument0;
+    MEM32(g_esp + 8U) = argument1;
     entry();
     const uint32_t result = g_eax;
     g_esp = saved_esp;
@@ -1097,7 +1130,14 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_page_fallback_result;
     if (target == MOCK_PAGE_RECORD_CALLBACK && nargs == 2 && args != NULL)
         return 0U;
-    if (target == UINT32_C(0x00414FF2)) return mock_callback_alloc_result;
+    if (target == UINT32_C(0x00414FF2)) {
+        if (mock_environment_parser_mode && nargs == 1 && args != NULL) {
+            const unsigned int index = mock_environment_allocation_index++;
+            return index < mock_environment_allocation_count
+                ? mock_environment_allocation_results[index] : 0U;
+        }
+        return mock_callback_alloc_result;
+    }
     if (target == UINT32_C(0x0041535A)) return mock_callback_fallback_result;
     if (target == MOCK_SET_UNHANDLED_FILTER && nargs == 1 && args != NULL)
         return mock_set_unhandled_filter_result;
@@ -1136,10 +1176,16 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_format_fixed_result;
     if (target == UINT32_C(0x004156FC) && nargs == 4 && args != NULL)
         return mock_format_general_result;
-    if (target == UINT32_C(0x00416680) && nargs == 1 && args != NULL)
+    if (target == UINT32_C(0x00416680) && nargs == 1 && args != NULL) {
+        if (mock_environment_parser_mode)
+            return test_invoke_guest1(sub_00416680, args[0]);
         return mock_string_length_result;
-    if (target == UINT32_C(0x00419FD0) && nargs == 2 && args != NULL)
+    }
+    if (target == UINT32_C(0x00419FD0) && nargs == 2 && args != NULL) {
+        if (mock_environment_parser_mode)
+            return test_invoke_guest2(sub_00419FD0, args[0], args[1]);
         return args[0]; /* strcpy returns the destination pointer. */
+    }
     if (target == UINT32_C(0x00414320) && nargs == 3 && args != NULL)
         return mock_string_move_result;
     if (target == UINT32_C(0x004158A6) && nargs == 3 && args != NULL)
@@ -1290,6 +1336,9 @@ static void check(const char *name, int condition)
 
 static void reset_calls(void)
 {
+    mock_environment_parser_mode = 0;
+    mock_environment_allocation_count = 0U;
+    mock_environment_allocation_index = 0U;
     memset(calls, 0, sizeof calls);
     memset(call_ecx, 0, sizeof call_ecx);
     call_count = 0U;
@@ -5439,6 +5488,7 @@ static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_allocator_page_map_update(void);
 static void test_crt_allocator_free_and_coalescing(void);
 static void test_crt_allocator_in_place_resize(void);
+static void test_crt_environment_assignment_parser(void);
 static void test_crt_command_line_executable_name_parser(void);
 static void test_crt_runtime_notification_dispatcher(void);
 static void test_crt_stream_close_and_clear(void);
@@ -6862,6 +6912,7 @@ int main(void)
     test_crt_allocator_page_map_update();
     test_crt_allocator_in_place_resize();
     test_crt_allocator_free_and_coalescing();
+    test_crt_environment_assignment_parser();
     test_crt_command_line_executable_name_parser();
     test_crt_runtime_notification_dispatcher();
     test_crt_stream_close_and_clear();
@@ -12669,6 +12720,181 @@ static void test_crt_command_line_executable_name_parser(void)
     write_u32(COMMAND_LINE_INITIALIZED, old_initialized);
     write_u32(COMMAND_LINE_POINTER, old_pointer);
     mock_character_class_result = old_character_class;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_environment_assignment_parser(void)
+{
+    const uint32_t saved_environment = MEM32(ENVIRONMENT_BLOCK);
+    const uint32_t saved_array = MEM32(ENVIRONMENT_POINTERS);
+    const uint32_t saved_ready = MEM32(ENVIRONMENT_READY);
+    const uint32_t saved_command_line_ready = MEM32(COMMAND_LINE_INITIALIZED);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_input[128U];
+    uint8_t saved_array_bytes[32U];
+    uint8_t saved_allocations[0x400U];
+    uint8_t saved_stack[16U];
+
+    memcpy(saved_input, guest_ptr(ENVIRONMENT_INPUT), sizeof saved_input);
+    memcpy(saved_array_bytes, guest_ptr(ENVIRONMENT_ARRAY),
+           sizeof saved_array_bytes);
+    memcpy(saved_allocations, guest_ptr(ENVIRONMENT_ALLOC_BASE),
+           sizeof saved_allocations);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 16U), sizeof saved_stack);
+
+    /* Normal assignments are copied; the special '=C:' record is omitted. */
+    {
+        static const char environment_text[] =
+            "USER=alice\0PATH=C:\\bin\0=C:=C:\\win\0EMPTY=\0";
+        reset_calls();
+        mock_environment_parser_mode = 1;
+        mock_environment_allocation_count = 4U;
+        mock_environment_allocation_results[0] = ENVIRONMENT_ARRAY;
+        mock_environment_allocation_results[1] = ENVIRONMENT_ALLOC_0;
+        mock_environment_allocation_results[2] = ENVIRONMENT_ALLOC_1;
+        mock_environment_allocation_results[3] = ENVIRONMENT_ALLOC_2;
+
+        memset(guest_ptr(ENVIRONMENT_INPUT), 0, sizeof saved_input);
+        memcpy(guest_ptr(ENVIRONMENT_INPUT), environment_text,
+               sizeof environment_text);
+        memset(guest_ptr(ENVIRONMENT_ARRAY), 0xCC, sizeof saved_array_bytes);
+        memset(guest_ptr(ENVIRONMENT_ALLOC_BASE), 0xCC,
+               sizeof saved_allocations);
+        write_u32(ENVIRONMENT_BLOCK, ENVIRONMENT_INPUT);
+        write_u32(ENVIRONMENT_POINTERS, 0U);
+        write_u32(ENVIRONMENT_READY, 0U);
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        prepare_stack();
+        g_ebx = UINT32_C(0x11112222);
+        g_esi = UINT32_C(0x33334444);
+        g_edi = UINT32_C(0x55556666);
+        g_ebp = UINT32_C(0x77778888);
+
+        sub_004190DE();
+
+        check("CRT 190DE allocates a NULL-terminated vector for visible environment entries",
+              call_count == 16U &&
+              calls[4][0] == UINT32_C(0x00414FF2) &&
+              calls[4][2] == 16U &&
+              MEM32(ENVIRONMENT_POINTERS) == ENVIRONMENT_ARRAY &&
+              MEM32(ENVIRONMENT_ARRAY) == ENVIRONMENT_ALLOC_0 &&
+              MEM32(ENVIRONMENT_ARRAY + 4U) == ENVIRONMENT_ALLOC_1 &&
+              MEM32(ENVIRONMENT_ARRAY + 8U) == ENVIRONMENT_ALLOC_2 &&
+              MEM32(ENVIRONMENT_ARRAY + 12U) == 0U);
+        check("CRT 190DE duplicates each visible assignment with its NUL byte",
+              strcmp((const char *)guest_ptr(ENVIRONMENT_ALLOC_0),
+                     "USER=alice") == 0 &&
+              strcmp((const char *)guest_ptr(ENVIRONMENT_ALLOC_1),
+                     "PATH=C:\\bin") == 0 &&
+              strcmp((const char *)guest_ptr(ENVIRONMENT_ALLOC_2),
+                     "EMPTY=") == 0 &&
+              calls[6][2] == sizeof("USER=alice") &&
+              calls[9][2] == sizeof("PATH=C:\\bin") &&
+              calls[13][2] == sizeof("EMPTY="));
+        check("CRT 190DE omits hidden '=C:' records and releases the original block",
+              calls[15][0] == UINT32_C(0x00415203) &&
+              calls[15][2] == ENVIRONMENT_INPUT &&
+              MEM32(ENVIRONMENT_BLOCK) == 0U &&
+              MEM32(ENVIRONMENT_READY) == 1U);
+        check("CRT 190DE preserves EBX, ESI, EDI, EBP and caller stack",
+              g_ebx == UINT32_C(0x11112222) &&
+              g_esi == UINT32_C(0x33334444) &&
+              g_edi == UINT32_C(0x55556666) &&
+              g_ebp == UINT32_C(0x77778888) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* An individual string-allocation failure reports error 9 and continues. */
+    {
+        static const char environment_text[] = "ONE=1\0TWO=2\0";
+        reset_calls();
+        mock_environment_parser_mode = 1;
+        mock_environment_allocation_count = 3U;
+        mock_environment_allocation_results[0] = ENVIRONMENT_ARRAY;
+        mock_environment_allocation_results[1] = 0U;
+        mock_environment_allocation_results[2] = ENVIRONMENT_ALLOC_3;
+
+        memset(guest_ptr(ENVIRONMENT_INPUT), 0, sizeof saved_input);
+        memcpy(guest_ptr(ENVIRONMENT_INPUT), environment_text,
+               sizeof environment_text);
+        memset(guest_ptr(ENVIRONMENT_ARRAY), 0, sizeof saved_array_bytes);
+        memset(guest_ptr(ENVIRONMENT_ALLOC_BASE), 0, sizeof saved_allocations);
+        write_u32(ENVIRONMENT_BLOCK, ENVIRONMENT_INPUT);
+        write_u32(ENVIRONMENT_POINTERS, 0U);
+        write_u32(ENVIRONMENT_READY, 0U);
+        write_u32(COMMAND_LINE_INITIALIZED, 0U);
+        prepare_stack();
+
+        sub_004190DE();
+
+        check("CRT 190DE initializes parser state before processing the environment",
+              call_count >= 2U &&
+              calls[0][0] == COMMAND_LINE_INIT_HELPER &&
+              calls[1][0] == UINT32_C(0x0041ABD0) &&
+              MEM32(COMMAND_LINE_INITIALIZED) == 1U);
+        check("CRT 190DE reports string allocation failure with error 9 and continues",
+              MEM32(ENVIRONMENT_ARRAY) == 0U &&
+              MEM32(ENVIRONMENT_ARRAY + 4U) == ENVIRONMENT_ALLOC_3 &&
+              strcmp((const char *)guest_ptr(ENVIRONMENT_ALLOC_3), "TWO=2") == 0 &&
+              calls[7][0] == UINT32_C(0x0041535A) &&
+              calls[7][2] == 9U);
+        check("CRT 190DE completes cleanup after a string allocation failure",
+              MEM32(ENVIRONMENT_BLOCK) == 0U &&
+              MEM32(ENVIRONMENT_READY) == 1U &&
+              calls[call_count - 1U][0] == UINT32_C(0x00415203));
+    }
+
+    /* Failure to allocate the vector is handled without a NULL write. */
+    {
+        static const char environment_text[] = "ONLY=VALUE\0";
+        reset_calls();
+        mock_environment_parser_mode = 1;
+        mock_environment_allocation_count = 1U;
+        mock_environment_allocation_results[0] = 0U;
+        memset(guest_ptr(ENVIRONMENT_INPUT), 0, sizeof saved_input);
+        memcpy(guest_ptr(ENVIRONMENT_INPUT), environment_text,
+               sizeof environment_text);
+        write_u32(ENVIRONMENT_BLOCK, ENVIRONMENT_INPUT);
+        write_u32(ENVIRONMENT_POINTERS, 0U);
+        write_u32(ENVIRONMENT_READY, 0U);
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        prepare_stack();
+
+        sub_004190DE();
+
+        check("CRT 190DE handles pointer-vector allocation failure without invalid writes",
+              MEM32(ENVIRONMENT_POINTERS) == 0U &&
+              calls[1][0] == UINT32_C(0x00414FF2) &&
+              calls[2][0] == UINT32_C(0x0041535A) &&
+              calls[2][2] == 9U);
+        check("CRT 190DE still releases and clears the source block after vector failure",
+              MEM32(ENVIRONMENT_BLOCK) == 0U &&
+              MEM32(ENVIRONMENT_READY) == 1U &&
+              calls[call_count - 1U][0] == UINT32_C(0x00415203));
+    }
+
+    memcpy(guest_ptr(ENVIRONMENT_INPUT), saved_input, sizeof saved_input);
+    memcpy(guest_ptr(ENVIRONMENT_ARRAY), saved_array_bytes,
+           sizeof saved_array_bytes);
+    memcpy(guest_ptr(ENVIRONMENT_ALLOC_BASE), saved_allocations,
+           sizeof saved_allocations);
+    memcpy(guest_ptr(STACK_VA - 16U), saved_stack, sizeof saved_stack);
+    write_u32(ENVIRONMENT_BLOCK, saved_environment);
+    write_u32(ENVIRONMENT_POINTERS, saved_array);
+    write_u32(ENVIRONMENT_READY, saved_ready);
+    write_u32(COMMAND_LINE_INITIALIZED, saved_command_line_ready);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;

@@ -46,6 +46,13 @@
 #define SPINWIN_COMMAND_LINE_POINTER UINT32_C(0x00919D90)
 #define SPINWIN_COMMAND_LINE_INIT_HELPER UINT32_C(0x0041AF94)
 #define SPINWIN_COMMAND_LINE_DBCS_HELPER UINT32_C(0x0041AB8E)
+#define SPINWIN_ENVIRONMENT_BLOCK UINT32_C(0x009187E4)
+#define SPINWIN_ENVIRONMENT_POINTERS UINT32_C(0x00918828)
+#define SPINWIN_ENVIRONMENT_READY UINT32_C(0x00919D80)
+#define SPINWIN_ENVIRONMENT_STRING_LENGTH UINT32_C(0x00416680)
+#define SPINWIN_ENVIRONMENT_ALLOC UINT32_C(0x00414FF2)
+#define SPINWIN_ENVIRONMENT_ERROR UINT32_C(0x0041535A)
+#define SPINWIN_ENVIRONMENT_COPY UINT32_C(0x00419FD0)
 #define SPINWIN_STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
@@ -9322,6 +9329,234 @@ void sub_00419BD6(void)
 
 
 
+
+
+/*
+ * sub_004190DE: materialize the process environment as a NULL-terminated
+ * pointer array. Windows drive-current-directory entries beginning with '='
+ * are skipped; every other entry receives its own copied string.
+ */
+void sub_004190DE(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t environment = 0U;
+    uint32_t scan = 0U;
+    uint32_t array = 0U;
+    uint32_t array_cursor = 0U;
+    uint32_t visible_count = 0U;
+    uint32_t array_bytes = 4U;
+    uint32_t release_result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004190DE));
+    mach_enter();
+
+    g_ebx = 0U;
+    if (stack_range(SPINWIN_COMMAND_LINE_INITIALIZED, 4U)) {
+        const uint32_t initialized = MEM32(SPINWIN_COMMAND_LINE_INITIALIZED);
+        _flag_a = initialized;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+        if (initialized == 0U) {
+            g_eax = hle_call_guest(SPINWIN_COMMAND_LINE_INIT_HELPER, 0, NULL);
+            RECOMP_FLAGS_IN();
+        }
+    }
+
+    if (stack_range(SPINWIN_ENVIRONMENT_BLOCK, 4U))
+        environment = MEM32(SPINWIN_ENVIRONMENT_BLOCK);
+    scan = environment;
+    g_esi = scan;
+    g_edi = 0U;
+
+    /* First pass: count entries that are not hidden '=X:' records. */
+    for (uint32_t entry_index = 0U; entry_index < UINT32_C(65536);
+         ++entry_index) {
+        uint32_t first;
+        uint32_t length;
+        uint32_t args[1];
+
+        if (!stack_range(scan, 1U))
+            break;
+        first = MEM8(scan);
+        _flag_a = first << 24U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_NARROW(FK_CMP, 24);
+        if (first == 0U)
+            break;
+
+        if (first != (uint32_t)'=') {
+            ++visible_count;
+            _flag_a = visible_count - 1U;
+            _flag_b = 1U;
+            _cf = 0U;
+            _flag_k = FK_INC;
+        }
+
+        args[0] = scan;
+        length = hle_call_guest(SPINWIN_ENVIRONMENT_STRING_LENGTH, 1, args);
+        RECOMP_FLAGS_IN();
+        g_eax = length;
+        g_ecx = scan;
+        if (length == UINT32_MAX ||
+            !stack_range(scan, length + 1U) ||
+            (uint64_t)scan + length + 1U > UINT32_MAX) {
+            break;
+        }
+        scan += length + 1U;
+        g_esi = scan;
+    }
+
+    if (visible_count <= (UINT32_MAX - 4U) / 4U)
+        array_bytes = visible_count * 4U + 4U;
+    else
+        array_bytes = 0U;
+
+    {
+        const uint32_t args[1] = {array_bytes};
+        array = hle_call_guest(SPINWIN_ENVIRONMENT_ALLOC, 1, args);
+        RECOMP_FLAGS_IN();
+        g_eax = array;
+        g_esi = array;
+        g_ecx = array_bytes;
+    }
+    array_cursor = array;
+
+    if (stack_range(SPINWIN_ENVIRONMENT_POINTERS, 4U))
+        MEM32(SPINWIN_ENVIRONMENT_POINTERS) = array;
+
+    _flag_a = array;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_CMP;
+    if (!stack_range(array, 4U)) {
+        const uint32_t error_code = 9U;
+        g_eax = hle_call_guest(SPINWIN_ENVIRONMENT_ERROR, 1, &error_code);
+        RECOMP_FLAGS_IN();
+        g_ecx = error_code;
+    }
+
+    /*
+     * Second pass: allocate/copy each visible entry. If the pointer vector
+     * could not be allocated, avoid dereferencing a null/invalid vector.
+     */
+    if (stack_range(array, 4U)) {
+        scan = environment;
+        g_edi = scan;
+        if (stack_range(scan, 1U) && MEM8(scan) != 0U) {
+            for (uint32_t entry_index = 0U;
+                 entry_index < UINT32_C(65536); ++entry_index) {
+                uint32_t length;
+                uint32_t entry_bytes;
+                uint32_t first;
+                uint32_t args[2];
+
+                if (!stack_range(scan, 1U))
+                    break;
+                first = MEM8(scan);
+                if (first == 0U)
+                    break;
+
+                args[0] = scan;
+                length = hle_call_guest(
+                    SPINWIN_ENVIRONMENT_STRING_LENGTH, 1, args);
+                RECOMP_FLAGS_IN();
+                g_eax = length;
+                g_ecx = scan;
+                if (length == UINT32_MAX)
+                    break;
+                entry_bytes = length + 1U;
+                if (!stack_range(scan, entry_bytes) ||
+                    (uint64_t)scan + entry_bytes > UINT32_MAX)
+                    break;
+
+                g_ebp = entry_bytes;
+                _flag_a = length;
+                _flag_b = 1U;
+                _cf = 0U;
+                _flag_k = FK_INC;
+
+                if (first != (uint32_t)'=') {
+                    uint32_t string_copy;
+                    args[0] = entry_bytes;
+                    string_copy = hle_call_guest(
+                        SPINWIN_ENVIRONMENT_ALLOC, 1, args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = string_copy;
+                    g_ecx = entry_bytes;
+
+                    if (stack_range(array_cursor, 4U))
+                        MEM32(array_cursor) = string_copy;
+
+                    _flag_a = string_copy;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_CMP;
+                    if (string_copy == 0U) {
+                        const uint32_t error_code = 9U;
+                        g_eax = hle_call_guest(
+                            SPINWIN_ENVIRONMENT_ERROR, 1, &error_code);
+                        RECOMP_FLAGS_IN();
+                        g_ecx = error_code;
+                    }
+
+                    if (stack_range(array_cursor, 4U)) {
+                        args[0] = string_copy;
+                        args[1] = scan;
+                        g_eax = hle_call_guest(
+                            SPINWIN_ENVIRONMENT_COPY, 2, args);
+                        RECOMP_FLAGS_IN();
+                        g_ecx = scan;
+                    }
+
+                    if (array_cursor <= UINT32_MAX - 4U) {
+                        array_cursor += 4U;
+                        g_esi = array_cursor;
+                    }
+                }
+
+                scan += entry_bytes;
+                g_edi = scan;
+                _flag_a = scan - entry_bytes;
+                _flag_b = entry_bytes;
+                _cf = (uint32_t)(scan < (scan - entry_bytes));
+                _flag_k = FK_ADD;
+            }
+        }
+        g_ebp = saved_ebp;
+    }
+
+    /* Release the original double-NUL-terminated environment block. */
+    {
+        const uint32_t args[1] = {environment};
+        release_result = hle_call_guest(
+            SPINWIN_RESOURCE_SWEEP_RELEASE, 1, args);
+        RECOMP_FLAGS_IN();
+        g_eax = release_result;
+        g_ecx = environment;
+    }
+
+    if (stack_range(SPINWIN_ENVIRONMENT_BLOCK, 4U))
+        MEM32(SPINWIN_ENVIRONMENT_BLOCK) = 0U;
+    if (stack_range(array_cursor, 4U))
+        MEM32(array_cursor) = 0U;
+    if (stack_range(SPINWIN_ENVIRONMENT_READY, 4U))
+        MEM32(SPINWIN_ENVIRONMENT_READY) = 1U;
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 /*
  * sub_00419086: return the command-line tail after the executable name.

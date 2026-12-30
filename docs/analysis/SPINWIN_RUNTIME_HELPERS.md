@@ -1578,11 +1578,15 @@ cleanup.
      DBCS pairs, unterminated quotes, leading/all whitespace, null pointers,
      ESI preservation, and cdecl stack balance.
 
-232. **sub_004190DE — environment assignment parser/setup.** Scans the
-     environment text at 0x009187E4, splits assignment strings, counts and
-     allocates their components, and updates environment globals through
-     several CRT allocation and registration helpers. It remains lifted
-     because those allocations and parser-state updates are coupled.
+232. **sub_004190DE — environment assignment parser/setup.** Lazily
+     initializes CRT parser state, counts environment strings while excluding
+     hidden Windows drive-current-directory entries beginning with '=', then
+     allocates a NULL-terminated pointer array and one NUL-terminated copy per
+     visible assignment. It reports allocation failures with CRT error 9,
+     releases the original environment block through sub_00415203, clears the
+     source pointer, and sets the environment-ready flag. Bounded HLE tests
+     cover copying, hidden entries, lazy initialization, per-string failure,
+     vector-allocation failure, register preservation, and final cleanup.
 
 233. **sub_00419197 — process argument/environment setup.** Initializes
      the command-line buffer, calls the tokenizer twice through
@@ -1603,12 +1607,12 @@ cleanup.
      output pointer and argument counters before joining the tokenizer's
      common epilogue. It remains lifted as a shared-frame continuation.
 
-This section now has ten readable HLE replacements:
+This section now has eleven readable HLE replacements:
 sub_004182D9, sub_00418DD2, sub_00418DD5, sub_00418DE0, sub_00418E38,
-sub_00418EC5, sub_00418F02, sub_00419040, sub_00419043, and sub_00419086.
-The other twenty remain instruction-lifted, including allocator lifecycle
-and page-map operations, indirect stream/descriptor callbacks, process-startup
-parsing, and shared-frame continuations.
+sub_00418EC5, sub_00418F02, sub_00419040, sub_00419043, sub_00419086,
+and sub_004190DE. The other nineteen remain instruction-lifted, including
+allocator lifecycle and page-map operations, indirect stream/descriptor
+callbacks, process-startup tokenization, and shared-frame continuations.
 
 ## CRT allocator lookup, memory-fill, and record lookup tests
 
