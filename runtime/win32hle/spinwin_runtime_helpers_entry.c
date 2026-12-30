@@ -12031,6 +12031,116 @@ void sub_0041A041(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* sub_0041A061: copy a pending DWORD, then scan aligned source words. */
+void sub_0041A061(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_edi = stack_range(entry_esp, 4U)
+        ? MEM32(entry_esp) : g_edi;
+    const uint32_t destination = stack_range(entry_esp, 12U)
+        ? MEM32(entry_esp + 8U) : 0U;
+    uint32_t output = g_edi;
+    uint32_t source = g_ecx;
+    uint32_t word = g_edx;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int frame_valid = stack_range(entry_esp, 16U);
+    int valid = frame_valid && stack_range(output, 4U) &&
+                stack_range(source, 4U);
+    int complete = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041A061));
+    mach_enter();
+
+    while (valid && !complete) {
+        /* Entry and every detector-success path begin by storing EDX. */
+        if (!stack_range(output, 4U)) {
+            valid = 0;
+            break;
+        }
+        MEM32(output) = word;
+        output += 4U;
+
+        if (!stack_range(source, 4U)) {
+            valid = 0;
+            break;
+        }
+
+        word = MEM32(source);
+        source += 4U;
+        g_edx = word;
+        {
+            const uint32_t sum = UINT32_C(0x7EFEFEFF) +
+                                 (uint32_t)word;
+            const uint32_t detector = ((~word) ^ sum) &
+                                      UINT32_C(0x81010100);
+            g_eax = detector;
+
+            if (detector == 0U) {
+                /* The next pass stores this word before reading another. */
+                continue;
+            }
+        }
+
+        if ((word & UINT32_C(0x000000FF)) == 0U) {
+            if (!stack_range(output, 1U)) {
+                valid = 0;
+                break;
+            }
+            MEM8(output) = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+            complete = 1;
+        } else if ((word & UINT32_C(0x0000FF00)) == 0U) {
+            if (!stack_range(output, 2U)) {
+                valid = 0;
+                break;
+            }
+            MEM16(output) = (uint16_t)word;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+            complete = 1;
+        } else if ((word & UINT32_C(0x00FF0000)) == 0U) {
+            if (!stack_range(output, 3U)) {
+                valid = 0;
+                break;
+            }
+            MEM16(output) = (uint16_t)word;
+            MEM8(output + 2U) = 0U;
+            _flag_a = word;
+            _flag_b = UINT32_C(0x00FF0000);
+            _cf = 0U;
+            _flag_k = FK_TEST;
+            complete = 1;
+        } else if ((word & UINT32_C(0xFF000000)) == 0U) {
+            if (!stack_range(output, 4U)) {
+                valid = 0;
+                break;
+            }
+            MEM32(output) = word;
+            _flag_a = word;
+            _flag_b = UINT32_C(0xFF000000);
+            _cf = 0U;
+            _flag_k = FK_TEST;
+            complete = 1;
+        } else {
+            /* False positive from the arithmetic detector; copy and continue. */
+            continue;
+        }
+    }
+
+    g_eax = valid && complete ? destination : 0U;
+    g_ecx = source;
+    g_edx = word;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = frame_valid ? entry_esp + 8U : entry_esp;
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_0041A251: initialize the shared CRT state with mode 2. */
 void sub_0041A251(void)
 {
