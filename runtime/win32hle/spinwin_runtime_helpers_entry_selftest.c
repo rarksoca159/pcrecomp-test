@@ -12783,6 +12783,16 @@ static void test_crt_environment_assignment_parser(void)
         g_ebp = UINT32_C(0x77778888);
 
         sub_004190DE();
+        printf("DBG190DE main: calls=%u allocidx=%u env=%08x ptrs=%08x ready=%u arr=%08x/%08x/%08x/%08x\n",
+               call_count, mock_environment_allocation_index,
+               MEM32(ENVIRONMENT_BLOCK), MEM32(ENVIRONMENT_POINTERS),
+               MEM32(ENVIRONMENT_READY), MEM32(ENVIRONMENT_ARRAY),
+               MEM32(ENVIRONMENT_ARRAY + 4U), MEM32(ENVIRONMENT_ARRAY + 8U),
+               MEM32(ENVIRONMENT_ARRAY + 12U));
+        for (unsigned int debug_i = 0U; debug_i < call_count && debug_i < 32U; ++debug_i)
+            printf("DBG190DE call[%u]=%08x nargs=%u a0=%08x a1=%08x\n",
+                   debug_i, calls[debug_i][0], calls[debug_i][1],
+                   calls[debug_i][2], calls[debug_i][3]);
 
         check("CRT 190DE allocates a NULL-terminated vector for visible environment entries",
               call_count == 16U &&
@@ -12838,6 +12848,15 @@ static void test_crt_environment_assignment_parser(void)
         prepare_stack();
 
         sub_004190DE();
+        printf("DBG190DE failure: calls=%u allocidx=%u init=%u env=%08x ptrs=%08x ready=%u arr=%08x/%08x\n",
+               call_count, mock_environment_allocation_index,
+               MEM32(COMMAND_LINE_INITIALIZED), MEM32(ENVIRONMENT_BLOCK),
+               MEM32(ENVIRONMENT_POINTERS), MEM32(ENVIRONMENT_READY),
+               MEM32(ENVIRONMENT_ARRAY), MEM32(ENVIRONMENT_ARRAY + 4U));
+        for (unsigned int debug_i = 0U; debug_i < call_count && debug_i < 32U; ++debug_i)
+            printf("DBG190DE fail call[%u]=%08x nargs=%u a0=%08x a1=%08x\n",
+                   debug_i, calls[debug_i][0], calls[debug_i][1],
+                   calls[debug_i][2], calls[debug_i][3]);
 
         check("CRT 190DE initializes parser state before processing the environment",
               call_count >= 2U &&
