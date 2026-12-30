@@ -11872,6 +11872,7 @@ void sub_0041A041(void)
     uint32_t source = 0U;
     uint32_t output = g_edi;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int frame_valid = 0;
     int valid = 0;
     int complete = 0;
 
@@ -11882,12 +11883,15 @@ void sub_0041A041(void)
      * This entry starts after the caller has saved EDI. Its stack is:
      * saved EDI, return address, destination, source.
      */
-    if (stack_range(entry_esp, 16U)) {
+    frame_valid = stack_range(entry_esp, 16U);
+    if (frame_valid) {
         saved_edi = MEM32(entry_esp);
         destination = MEM32(entry_esp + 8U);
         source = MEM32(entry_esp + 12U);
         output = g_edi;
         valid = stack_range(source, 1U) && stack_range(output, 1U);
+    } else {
+        saved_edi = g_edi;
     }
 
     _flag_a = source;
@@ -12023,7 +12027,7 @@ void sub_0041A041(void)
     g_ecx = source;
     g_edi = saved_edi;
     mach_leave();
-    g_esp = stack_range(entry_esp, 16U) ? entry_esp + 8U : entry_esp;
+    g_esp = frame_valid ? entry_esp + 8U : entry_esp;
     RECOMP_FLAGS_OUT();
 }
 
