@@ -682,14 +682,6 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     }
     if (target == MOCK_GET_LAST_ERROR_IMPORT && nargs == 0)
         return mock_last_error;
-    if (target == UINT32_C(0x0041A4D5) && nargs == 1 && args != NULL) {
-        if (mock_invoke_errno_mapper)
-            return test_invoke_guest1(sub_0041A4D5, args[0]);
-        MEM32(PAGE_MANAGER_REQUEST) = args[0];
-        MEM32(PAGE_MANAGER_ERROR) = mock_sopen_errno_result;
-        return UINT32_C(0x004255E8);
-    }
-
     if (target == MOCK_LOAD_LIBRARY_A && nargs == 1 && args != NULL)
         return mock_load_library_result;
     if (target == MOCK_GET_PROC_ADDRESS && nargs == 2 && args != NULL) {
@@ -874,6 +866,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return 0U;
     }
     if (target == UINT32_C(0x0041A4D5) && nargs == 1 && args != NULL) {
+        if (mock_invoke_errno_mapper)
+            return test_invoke_guest1(sub_0041A4D5, args[0]);
         MEM32(PAGE_MANAGER_REQUEST) = args[0];
         MEM32(PAGE_MANAGER_ERROR) = mock_sopen_errno_result;
         return UINT32_C(0x004255E8);
