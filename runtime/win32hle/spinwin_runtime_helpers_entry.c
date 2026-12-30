@@ -11594,6 +11594,85 @@ static int spinwin_guest_c_string_length(uint32_t address, uint32_t *byte_count)
     }
 }
 
+/* sub_00419E37: finish the packed bitmap mask in the inherited frame. */
+void sub_00419E37(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame = g_ebp;
+    uint32_t status = 0U;
+    uint32_t saved_edi = 0U, saved_esi = 0U, saved_ebx = 0U;
+    uint32_t region = g_edi;
+    uint32_t width = 0U, output = 0U, count_offset = 0U;
+    uint32_t shift = 0U, sign_mask = 0U, mask = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419E37));
+    mach_enter();
+
+    /*
+     * Entry ESP points at the mode/status pushed by the preceding branch.
+     * POP EAX exposes the saved EDI/ESI/EBX slots, followed by the shared
+     * LEAVE/RET epilogue rooted at EBP.
+     */
+    if (stack_range(entry_esp, 16U) &&
+        frame >= 0x0CU &&
+        stack_range(frame - 0x0CU, 0x18U) &&
+        stack_range(frame, 0x10U)) {
+        status = MEM32(entry_esp);
+        saved_edi = MEM32(entry_esp + 4U);
+        saved_esi = MEM32(entry_esp + 8U);
+        saved_ebx = MEM32(entry_esp + 12U);
+        output = MEM32(frame + 0x0CU);
+
+        if (stack_range(region, 0x14U)) {
+            count_offset = MEM32(region + 0x0CU);
+            width = MEM32(region + 0x10U);
+            shift = (UINT32_C(0x1F) - count_offset) & 31U;
+
+            /* SHL ESI,CL; NEG/SBB converts the saved high flag to bit 31. */
+            mask = g_esi << shift;
+            sign_mask = MEM32(frame + 8U) != 0U
+                ? UINT32_C(0x80000000) : 0U;
+            mask |= sign_mask;
+            mask |= MEM32(frame - 0x0CU);
+
+            if (width == 0x40U) {
+                if (stack_range(output, 8U)) {
+                    MEM32(output + 4U) = mask;
+                    g_edx = MEM32(frame - 8U);
+                    MEM32(output) = g_edx;
+                    g_ecx = output;
+                }
+                _flag_a = width;
+                _flag_b = 0x40U;
+                _cf = (uint32_t)(width < 0x40U);
+                _flag_k = FK_CMP;
+            } else {
+                if (width == 0x20U && stack_range(output, 4U)) {
+                    MEM32(output) = mask;
+                    g_ecx = output;
+                } else {
+                    g_ecx = sign_mask;
+                }
+                _flag_a = width;
+                _flag_b = 0x20U;
+                _cf = (uint32_t)(width < 0x20U);
+                _flag_k = FK_CMP;
+            }
+        }
+
+        g_eax = status;
+        g_edi = saved_edi;
+        g_esi = saved_esi;
+        g_ebx = saved_ebx;
+        g_ebp = MEM32(frame);
+        g_esp = frame + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_00419F37: restore the descriptor converter's saved registers and frame. */
 void sub_00419F37(void)
 {
