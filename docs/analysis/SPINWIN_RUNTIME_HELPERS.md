@@ -1364,6 +1364,13 @@ expansion, the 0x401-byte boundary chunk, repeated chunk writes, the descriptor
 generic errno mapping, zero-byte ENOSPC, the device Ctrl-Z case, inactive
 descriptors, callee-saved register restoration, and cdecl stack cleanup.
 
+## CRT buffered stream-position tests
+
+The sub_004180EC tests cover SEEK_CUR lookup, ordinary unread-byte subtraction,
+negative-count clearing, text-mode LF accounting, the invalid special-buffer
+mode, SEEK_END/EOF detection, CR/LF correction, SEEK_SET restoration, configured
+buffer-size adjustment, descriptor flags, and the 18237 ADD/1823F frame tail.
+
 ## Next CRT allocator, memory, and process-startup helpers: sub_0041804A–sub_004192EA
 
 206. **sub_0041804A — CRT descriptor-writer error epilogue.** Sets EAX
@@ -1391,19 +1398,21 @@ zero-GetLastError success case, Win32 error-to-errno mapping, inactive
 descriptor rejection, nonvolatile register restoration, and cdecl stack
 cleanup.
 
-209. **sub_004180EC — CRT stream flush/close routine.** Uses the stream
-     structure's buffer, cursor, mode, and descriptor fields, dispatches
-     descriptor closure through sub_00418052, and calculates the remaining
-     buffered byte count. It remains lifted because its branches share local
-     buffer state and several common exits.
+209. **sub_004180EC — CRT buffered stream-position calculator.** Queries
+     the physical descriptor position, subtracts unread input, counts
+     consumed LF bytes for text-mode streams, and handles EOF/non-EOF buffer
+     correction by seeking to the end and restoring the original position
+     when needed. This now has a readable HLE with regression coverage for
+     plain buffers, negative counts, text-mode LF accounting, invalid modes,
+     EOF correction, and buffer-size adjustment.
 
-210. **sub_00418237 — stream flush result calculation.** Adds the two
-     accumulated count locals and enters the common register-restoring tail.
-     It remains lifted as the final block of sub_004180EC.
+210. **sub_00418237 — stream-position result calculation.** Adds the buffered
+     count and corrected file position, then enters the common register-
+     restoring tail. Its readable HLE is covered by a direct continuation test.
 
-211. **sub_0041823F — stream flush epilogue continuation.** Restores EDI,
-     ESI, EBX, and EBP and returns the current result. It remains lifted as
-     a parent-frame exit.
+211. **sub_0041823F — stream-position epilogue continuation.** Restores EDI,
+     ESI, EBX, and EBP and returns the current result. Its readable HLE is
+     shared by the stream-position calculator and its direct-entry tests.
 
 212. **sub_00418244 — optional CRT callback predicate.** Invokes the callback
      stored at 0x00918860 with its stack argument when present, and returns

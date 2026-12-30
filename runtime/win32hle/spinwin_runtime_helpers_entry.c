@@ -4623,6 +4623,8 @@ void sub_00417B60(void);
 void sub_00417B63(void);
 void sub_0041804A(void);
 void sub_00418052(void);
+void sub_004180EC(void);
+void sub_00418237(void);
 void sub_0041804D(void);
 void sub_0041823F(void);
 void sub_00418244(void);
@@ -16009,6 +16011,304 @@ void sub_0041C530(void)
  * POP EDI; POP ESI; POP EBX; LEAVE; RET. The checked helper restores those
  * saved values without changing the parent routine's EAX or x87 state.
  */
+
+/*
+ * sub_004180EC: calculate the logical position of a buffered CRT stream.
+ *
+ * Start with the descriptor's physical file position. For ordinary streams,
+ * subtract the unread byte count. The special buffered path accounts for
+ * bytes consumed from the buffer, text-mode LF expansion, the EOF position,
+ * and the descriptor's buffer mode/size. The original uses the seek helper
+ * for SEEK_CUR, SEEK_END, and restoring the original position.
+ */
+void sub_004180EC(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x004180EC));
+    mach_enter();
+
+    if (entry_esp >= 0x1CU &&
+        stack_range(entry_esp - 0x1CU, 0x20U) &&
+        stack_range(entry_esp, 8U)) {
+        const uint32_t stream = MEM32(entry_esp + 4U);
+
+        if (stack_range(stream, 0x1CU)) {
+            const uint32_t descriptor = MEM32(stream + 0x10U);
+            uint32_t stream_count = MEM32(stream + 4U);
+            const uint32_t stream_flags = MEM32(stream + 0x0CU);
+            const uint32_t descriptor_count =
+                MEM32(UINT32_C(0x00919D60));
+            uint32_t record =
+                descriptor < descriptor_count
+                    ? spinwin_allocator_page_record(descriptor) : 0U;
+            uint32_t file_position = 0U;
+            uint32_t buffered_count = 0U;
+            uint32_t adjustment = 0U;
+            int valid = 1;
+
+            MEM32(frame_ebp) = caller_ebp;
+            MEM32(frame_ebp - 0x10U) = saved_ebx;
+            MEM32(frame_ebp - 0x14U) = saved_esi;
+            MEM32(frame_ebp - 0x18U) = saved_edi;
+            MEM32(frame_ebp - 0x0CU) = descriptor;
+            MEM32(frame_ebp - 0x08U) = 0U;
+            MEM32(frame_ebp - 0x04U) = 0U;
+            g_ebp = frame_ebp;
+            g_esp = entry_esp - 0x1CU;
+            g_ebx = 0U;
+            g_esi = descriptor;
+            g_edi = stream;
+
+            if ((int32_t)stream_count < 0) {
+                stream_count = 0U;
+                MEM32(stream + 4U) = 0U;
+            }
+
+            {
+                const uint32_t seek_args[3] = {
+                    descriptor, 0U, 1U
+                };
+                file_position = hle_call_guest(
+                    UINT32_C(0x00418052), 3, seek_args);
+                RECOMP_FLAGS_IN();
+            }
+            MEM32(frame_ebp - 0x04U) = file_position;
+
+            _flag_a = file_position;
+            _flag_b = 0U;
+            _cf = (uint32_t)(file_position < 0U);
+            _flag_k = FK_CMP;
+
+            if ((int32_t)file_position < 0) {
+                result = UINT32_MAX;
+                _flag_a = UINT32_MAX;
+                _flag_b = UINT32_MAX;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else if ((stream_flags & UINT32_C(0x108)) == 0U) {
+                result = file_position - stream_count;
+                _flag_a = file_position;
+                _flag_b = stream_count;
+                _cf = (uint32_t)(file_position < stream_count);
+                _flag_k = FK_CMP;
+            } else {
+                const uint32_t stream_pointer = MEM32(stream);
+                const uint32_t stream_base = MEM32(stream + 8U);
+                uint32_t descriptor_flags = 0U;
+
+                buffered_count = stream_pointer - stream_base;
+                MEM32(frame_ebp - 0x08U) = buffered_count;
+                g_eax = stream_pointer;
+                g_ecx = stream_base;
+                g_ebx = buffered_count;
+                g_edx = stream_flags;
+
+                /*
+                 * For the low stream mode bits, the descriptor's text flag
+                 * controls whether LF bytes already consumed from the buffer
+                 * contribute to the logical file position.
+                 */
+                if ((stream_flags & 3U) != 0U) {
+                    if (record == 0U) {
+                        valid = 0;
+                    } else {
+                        descriptor_flags = MEM8(record + 4U);
+                        if ((descriptor_flags & UINT32_C(0x80)) != 0U &&
+                            stream_pointer > stream_base) {
+                            const uint32_t scan_length =
+                                stream_pointer - stream_base;
+                            if (!stack_range(stream_base, scan_length)) {
+                                valid = 0;
+                            } else {
+                                for (uint32_t i = 0U;
+                                     i < scan_length; ++i) {
+                                    if (MEM8(stream_base + i) ==
+                                        UINT8_C(0x0A)) {
+                                        ++buffered_count;
+                                    }
+                                }
+                                MEM32(frame_ebp - 0x08U) =
+                                    buffered_count;
+                            }
+                        }
+                    }
+                } else if ((stream_flags & UINT32_C(0x80)) == 0U) {
+                    valid = 0;
+                }
+
+                if (!valid) {
+                    MEM32(UINT32_C(0x00918800)) = UINT32_C(0x16);
+                    result = UINT32_MAX;
+                    _flag_a = UINT32_MAX;
+                    _flag_b = UINT32_MAX;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                } else if (file_position == 0U) {
+                    result = buffered_count;
+                    _flag_a = file_position;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_CMP;
+                } else if ((stream_flags & 1U) == 0U) {
+                    result = buffered_count + file_position;
+                    _flag_a = buffered_count;
+                    _flag_b = file_position;
+                    _cf = (uint32_t)(result < buffered_count);
+                    _flag_k = FK_ADD;
+                    g_ecx = file_position;
+                } else if (stream_count == 0U) {
+                    buffered_count = 0U;
+                    MEM32(frame_ebp - 0x08U) = 0U;
+                    result = file_position;
+                    _flag_a = 0U;
+                    _flag_b = file_position;
+                    _cf = 0U;
+                    _flag_k = FK_ADD;
+                    g_ecx = file_position;
+                } else {
+                    adjustment = file_position - stream_base + stream_count;
+                    MEM32(entry_esp + 4U) = adjustment;
+
+                    if (record == 0U)
+                        record = spinwin_allocator_page_record(descriptor);
+                    if (record == 0U) {
+                        valid = 0;
+                    } else {
+                        descriptor_flags = MEM8(record + 4U);
+                    }
+
+                    if (valid &&
+                        (descriptor_flags & UINT32_C(0x80)) != 0U) {
+                        uint32_t end_position;
+                        const uint32_t end_args[3] = {
+                            descriptor, 0U, 2U
+                        };
+                        end_position = hle_call_guest(
+                            UINT32_C(0x00418052), 3, end_args);
+                        RECOMP_FLAGS_IN();
+
+                        _flag_a = end_position;
+                        _flag_b = file_position;
+                        _cf = (uint32_t)(end_position < file_position);
+                        _flag_k = FK_CMP;
+
+                        if (end_position == file_position) {
+                            const uint32_t scan_end =
+                                stream_base + adjustment;
+                            if (scan_end > stream_base) {
+                                const uint32_t scan_length =
+                                    scan_end - stream_base;
+                                if (!stack_range(stream_base, scan_length)) {
+                                    valid = 0;
+                                } else {
+                                    for (uint32_t i = 0U;
+                                         i < scan_length; ++i) {
+                                        if (MEM8(stream_base + i) ==
+                                            UINT8_C(0x0A)) {
+                                            ++adjustment;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (valid &&
+                                (MEM8(stream + 0x0DU) &
+                                 UINT8_C(0x20)) != 0U) {
+                                ++adjustment;
+                            }
+                        } else {
+                            const uint32_t restore_args[3] = {
+                                descriptor, file_position, 0U
+                            };
+                            (void)hle_call_guest(
+                                UINT32_C(0x00418052), 3, restore_args);
+                            RECOMP_FLAGS_IN();
+
+                            adjustment = UINT32_C(0x200);
+                            if ((adjustment <
+                                 file_position - stream_base + stream_count) ||
+                                ((stream_flags & UINT32_C(0x08)) != 0U &&
+                                 (stream_flags & UINT32_C(0x400)) != 0U)) {
+                                adjustment = MEM32(stream + 0x18U);
+                            }
+                            if ((descriptor_flags & UINT32_C(0x04)) != 0U)
+                                ++adjustment;
+                        }
+                    }
+
+                    if (!valid) {
+                        MEM32(UINT32_C(0x00918800)) = UINT32_C(0x16);
+                        result = UINT32_MAX;
+                        _flag_a = UINT32_MAX;
+                        _flag_b = UINT32_MAX;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    } else {
+                        MEM32(entry_esp + 4U) = adjustment;
+                        file_position -= adjustment;
+                        MEM32(frame_ebp - 0x04U) = file_position;
+                        result = buffered_count + file_position;
+                        _flag_a = buffered_count;
+                        _flag_b = file_position;
+                        _cf = (uint32_t)(result < buffered_count);
+                        _flag_k = FK_ADD;
+                        g_ecx = file_position;
+                    }
+                }
+            }
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = caller_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00418237: add the stream-position correction locals, then restore frame. */
+void sub_00418237(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U;
+    uint32_t _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418237));
+    mach_enter();
+
+    if (frame_ebp >= 8U && stack_range(frame_ebp - 8U, 8U)) {
+        const uint32_t buffered_count = MEM32(frame_ebp - 8U);
+        const uint32_t file_position = MEM32(frame_ebp - 4U);
+        g_ecx = file_position;
+        g_eax = buffered_count + file_position;
+        _flag_a = buffered_count;
+        _flag_b = file_position;
+        _cf = (uint32_t)(g_eax < buffered_count);
+        _flag_k = FK_ADD;
+    }
+
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_0041804D(void)
 {
     const uint32_t entry_esp = g_esp;

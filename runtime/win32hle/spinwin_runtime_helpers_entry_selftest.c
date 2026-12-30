@@ -587,6 +587,8 @@ static uint8_t mock_write_file_data[8][0x500U];
 static unsigned int mock_write_file_call_count;
 static uint32_t mock_set_file_pointer_result;
 static uint32_t mock_set_file_pointer_error;
+static uint32_t mock_stream_seek_results[8];
+static unsigned int mock_stream_seek_call_count;
 
 static uint32_t mock_last_error;
 static int mock_invoke_errno_mapper;
@@ -677,6 +679,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 
 
 
+    if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
+        const unsigned int slot = mock_stream_seek_call_count++;
+        if (slot < 8U)
+            return mock_stream_seek_results[slot];
+        return UINT32_MAX;
+    }
     if (target == MOCK_READ_FILE_IMPORT && nargs == 5 && args != NULL) {
         const unsigned int slot = mock_read_file_call_count++;
         if (slot < 8U) {
@@ -1227,6 +1235,8 @@ static void reset_calls(void)
         mock_write_file_bytes_written[i] = UINT32_MAX;
     }
     mock_set_file_pointer_result = UINT32_C(0x4567);
+    mock_stream_seek_call_count = 0U;
+    memset(mock_stream_seek_results, 0, sizeof mock_stream_seek_results);
     mock_set_file_pointer_error = 0U;
     mock_sopen_page_index = 7U;
     mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
@@ -5322,6 +5332,7 @@ static void test_crt_buffered_stream_character_reader(void);
 static void test_crt_descriptor_text_read(void);
 static void test_crt_descriptor_text_write(void);
 static void test_crt_descriptor_seek(void);
+static void test_crt_stream_position(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -6243,6 +6254,212 @@ static void test_crt_descriptor_seek(void)
 }
 
 
+
+static void test_crt_stream_position(void)
+{
+    const uint32_t descriptor = 3U;
+    const uint32_t descriptor_page = UINT32_C(0x0092F200);
+    const uint32_t record = descriptor_page + descriptor * 8U;
+    const uint32_t stream = UINT32_C(0x0092F000);
+    const uint32_t buffer = UINT32_C(0x0092F400);
+    const uint32_t descriptor_table = UINT32_C(0x00919C60);
+    const uint32_t descriptor_count_address = UINT32_C(0x00919D60);
+    const uint32_t old_table = MEM32(descriptor_table);
+    const uint32_t old_count = MEM32(descriptor_count_address);
+    const uint32_t old_errno = MEM32(UINT32_C(0x00918800));
+    const uint32_t old_errno_detail = MEM32(UINT32_C(0x00918804));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_descriptor_page[0x100U];
+    uint8_t saved_stream[0x20U];
+    uint8_t saved_buffer[0x40U];
+    uint8_t saved_stack[0x20U];
+
+    memcpy(saved_descriptor_page, guest_ptr(descriptor_page),
+           sizeof saved_descriptor_page);
+    memcpy(saved_stream, guest_ptr(stream), sizeof saved_stream);
+    memcpy(saved_buffer, guest_ptr(buffer), sizeof saved_buffer);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x1CU), sizeof saved_stack);
+    MEM32(descriptor_table) = descriptor_page;
+    MEM32(descriptor_count_address) = 32U;
+    memset(guest_ptr(descriptor_page), 0, sizeof saved_descriptor_page);
+    MEM32(record) = UINT32_C(0x1234ABCD);
+    MEM8(record + 4U) = 1U;
+
+    /* Ordinary buffered streams subtract unread bytes from the OS position. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    MEM32(stream + 4U) = 10U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = 0U;
+    MEM32(stream + 0x10U) = descriptor;
+    MEM32(stream + 0x18U) = 512U;
+    mock_stream_seek_results[0] = 100U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    sub_004180EC();
+    check("CRT stream position subtracts unread bytes from the current file position",
+          g_eax == 90U && mock_stream_seek_call_count == 1U);
+    check("CRT stream position queries SEEK_CUR with the stream descriptor",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00418052) &&
+          calls[0][1] == 3U && calls[0][2] == descriptor &&
+          calls[0][3] == 0U && calls[0][4] == 1U);
+    check("CRT stream position restores nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A negative buffered count is cleared before the simple position path. */
+    reset_calls();
+    MEM32(stream + 4U) = UINT32_MAX - 6U;
+    mock_stream_seek_results[0] = 77U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_004180EC();
+    check("CRT stream position clears a negative buffered count",
+          g_eax == 77U && MEM32(stream + 4U) == 0U);
+
+    /* Text descriptors add already-consumed LF bytes to the buffer offset. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memcpy(guest_ptr(buffer), "A\nB\n", 4U);
+    MEM32(stream) = buffer + 4U;
+    MEM32(stream + 4U) = 4U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x109);
+    MEM32(stream + 0x10U) = descriptor;
+    MEM32(stream + 0x18U) = 512U;
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_stream_seek_results[0] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_004180EC();
+    check("CRT stream position counts consumed LF bytes in text mode",
+          g_eax == 6U && mock_stream_seek_call_count == 1U);
+
+    /* Unsupported special-buffer mode sets EINVAL and returns -1. */
+    reset_calls();
+    MEM32(stream + 0x0CU) = UINT32_C(0x108);
+    mock_stream_seek_results[0] = 42U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_004180EC();
+    check("CRT stream position rejects the special mode without its 0x80 flag",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918800)) == UINT32_C(0x16) &&
+          mock_stream_seek_call_count == 1U);
+
+    /* At EOF, it scans the remaining text range and applies the CR/LF bias. */
+    reset_calls();
+    memset(guest_ptr(buffer), 'X', sizeof saved_buffer);
+    MEM8(buffer + 1U) = UINT8_C(0x0A);
+    MEM8(buffer + 3U) = UINT8_C(0x0A);
+    MEM8(buffer + 5U) = UINT8_C(0x0A);
+    MEM8(buffer + 7U) = UINT8_C(0x0A);
+    MEM8(buffer + 9U) = UINT8_C(0x0A);
+    MEM8(buffer + 11U) = UINT8_C(0x0A);
+    MEM32(stream) = buffer + 4U;
+    MEM32(stream + 4U) = 4U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x2109);
+    MEM32(stream + 0x10U) = descriptor;
+    MEM32(stream + 0x18U) = 512U;
+    MEM8(record + 4U) = UINT8_C(0x85);
+    {
+        const uint32_t position = buffer + 8U;
+        mock_stream_seek_results[0] = position;
+        mock_stream_seek_results[1] = position;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, stream);
+        sub_004180EC();
+        check("CRT stream position handles text-mode EOF and LF/CR adjustment",
+              g_eax == buffer - 5U &&
+              mock_stream_seek_call_count == 2U);
+        check("CRT stream position tests SEEK_END against the original position",
+              calls[1][0] == UINT32_C(0x00418052) &&
+              calls[1][2] == descriptor && calls[1][3] == 0U &&
+              calls[1][4] == 2U &&
+              MEM32(STACK_VA + 4U) == 19U);
+    }
+
+    /* Away from EOF, it restores SEEK_SET and uses the stream buffer size. */
+    reset_calls();
+    MEM32(stream + 0x0CU) = UINT32_C(0x0509);
+    MEM32(stream + 0x18U) = 1024U;
+    MEM8(record + 4U) = UINT8_C(0x85);
+    {
+        const uint32_t position = buffer + 8U;
+        mock_stream_seek_results[0] = position;
+        mock_stream_seek_results[1] = position + 200U;
+        mock_stream_seek_results[2] = position;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, stream);
+        sub_004180EC();
+        check("CRT stream position restores SEEK_SET after detecting non-EOF",
+              g_eax == buffer - 1011U &&
+              mock_stream_seek_call_count == 3U);
+        check("CRT stream position restores the old descriptor position",
+              calls[2][0] == UINT32_C(0x00418052) &&
+              calls[2][2] == descriptor && calls[2][3] == position &&
+              calls[2][4] == 0U &&
+              MEM32(STACK_VA + 4U) == 1025U);
+    }
+
+    /* The 18237 entry is the ADD-local-count continuation into 1823F. */
+    {
+        const uint32_t frame = STACK_VA - 4U;
+        const uint32_t entry_esp = frame - 0x18U;
+        const uint32_t caller_ebp = UINT32_C(0x0092FE00);
+        reset_calls();
+        write_u32(entry_esp, UINT32_C(0x11112222));
+        write_u32(entry_esp + 4U, UINT32_C(0x33334444));
+        write_u32(entry_esp + 8U, UINT32_C(0x55556666));
+        write_u32(frame - 8U, 7U);
+        write_u32(frame - 4U, 9U);
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x00405678));
+        g_esp = entry_esp;
+        g_ebp = frame;
+        g_eax = 0U;
+        sub_00418237();
+        check("CRT stream-position ADD continuation combines its two locals",
+              g_eax == 16U && g_ecx == 9U);
+        check("CRT stream-position ADD continuation restores the shared frame",
+              g_edi == UINT32_C(0x11112222) &&
+              g_esi == UINT32_C(0x33334444) &&
+              g_ebx == UINT32_C(0x55556666) &&
+              g_ebp == caller_ebp && g_esp == frame + 8U);
+    }
+
+    memcpy(guest_ptr(descriptor_page), saved_descriptor_page,
+           sizeof saved_descriptor_page);
+    memcpy(guest_ptr(stream), saved_stream, sizeof saved_stream);
+    memcpy(guest_ptr(buffer), saved_buffer, sizeof saved_buffer);
+    memcpy(guest_ptr(STACK_VA - 0x1CU), saved_stack, sizeof saved_stack);
+    MEM32(descriptor_table) = old_table;
+    MEM32(descriptor_count_address) = old_count;
+    MEM32(UINT32_C(0x00918800)) = old_errno;
+    MEM32(UINT32_C(0x00918804)) = old_errno_detail;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_user32_message_box_loader(void);
 
 int main(void)
@@ -6366,6 +6583,7 @@ int main(void)
     test_crt_descriptor_text_read();
     test_crt_descriptor_text_write();
     test_crt_descriptor_seek();
+    test_crt_stream_position();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
