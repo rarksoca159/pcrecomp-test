@@ -4616,6 +4616,7 @@ void sub_004176BF(void);
 void sub_004177F8(void);
 void sub_00417899(void);
 void sub_00417972(void);
+void sub_00417EA5(void);
 static uint32_t spinwin_allocator_page_record(uint32_t page_index);
 void sub_0041796D(void);
 void sub_00417B60(void);
@@ -8524,6 +8525,228 @@ void sub_00417B70(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_00417EA5: buffered CRT descriptor writer.
+ *
+ * Binary descriptors pass the caller's buffer directly to WriteFile. Text
+ * descriptors translate LF to CR/LF in a 0x400-byte scratch buffer, flushing
+ * each completed chunk through the descriptor's WriteFile callback. A short
+ * write or a callback error follows the CRT's partial-count/errno rules.
+ */
+void sub_00417EA5(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    const uint32_t scratch = frame_ebp - 0x414U;
+    const uint32_t bytes_written_address = frame_ebp - 0x0CU;
+    uint32_t result = UINT32_MAX;
+    uint32_t descriptor_flags = 0U;
+    uint32_t total_written = 0U;
+    uint32_t inserted_cr_count = 0U;
+    uint32_t error_code = 0U;
+    int result_is_success = 0;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00417EA5));
+    mach_enter();
+
+    if (entry_esp >= 0x424U &&
+        stack_range(entry_esp - 0x424U, 0x428U) &&
+        stack_range(scratch, 0x401U) &&
+        stack_range(bytes_written_address, 4U)) {
+        const uint32_t descriptor = MEM32(entry_esp + 4U);
+        const uint32_t source = MEM32(entry_esp + 8U);
+        const uint32_t requested = MEM32(entry_esp + 0x0CU);
+        const uint32_t descriptor_count =
+            MEM32(UINT32_C(0x00919D60));
+        const uint32_t record =
+            descriptor < descriptor_count
+                ? spinwin_allocator_page_record(descriptor) : 0U;
+
+        MEM32(frame_ebp) = caller_ebp;
+        MEM32(frame_ebp - 0x418U) = saved_ebx;
+        MEM32(frame_ebp - 0x41CU) = saved_esi;
+        MEM32(frame_ebp - 0x420U) = saved_edi;
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 0x424U;
+        g_ecx = descriptor;
+        g_esi = descriptor;
+        g_ebx = UINT32_C(0x00919C60) + (descriptor >> 5U) * 4U;
+        g_edi = 0U;
+
+        if (record == 0U || (MEM8(record + 4U) & 1U) == 0U) {
+            MEM32(UINT32_C(0x00918804)) = 0U;
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        } else if (requested == 0U) {
+            result = 0U;
+            result_is_success = 1;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else if (!stack_range(source, requested)) {
+            MEM32(UINT32_C(0x00918804)) = 0U;
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        } else {
+            const uint32_t handle = MEM32(record);
+            descriptor_flags = MEM8(record + 4U);
+            MEM32(frame_ebp - 8U) = 0U;
+            MEM32(frame_ebp - 0x10U) = 0U;
+
+            if ((descriptor_flags & UINT32_C(0x20)) != 0U) {
+                const uint32_t flush_args[3] = {
+                    descriptor, 0U, 2U
+                };
+                (void)hle_call_guest(
+                    UINT32_C(0x00418052), 3, flush_args);
+                RECOMP_FLAGS_IN();
+                descriptor_flags = MEM8(record + 4U);
+            }
+
+            if ((descriptor_flags & UINT32_C(0x80)) != 0U) {
+                uint32_t source_cursor = source;
+                MEM32(frame_ebp - 4U) = source_cursor;
+                MEM32(entry_esp + 4U) = 0U;
+
+                while (source_cursor - source < requested) {
+                    uint32_t chunk_length = 0U;
+
+                    while (source_cursor - source < requested &&
+                           chunk_length < 0x400U) {
+                        const uint8_t character = MEM8(source_cursor);
+                        ++source_cursor;
+                        MEM32(frame_ebp - 4U) = source_cursor;
+
+                        if (character == UINT8_C(0x0A)) {
+                            MEM8(scratch + chunk_length) = UINT8_C(0x0D);
+                            ++chunk_length;
+                            ++inserted_cr_count;
+                            MEM32(frame_ebp - 0x10U) =
+                                inserted_cr_count;
+                        }
+                        MEM8(scratch + chunk_length) = character;
+                        ++chunk_length;
+                    }
+
+                    if (chunk_length == 0U)
+                        break;
+
+                    MEM32(bytes_written_address) = 0U;
+                    const uint32_t write_args[5] = {
+                        handle, scratch, chunk_length,
+                        bytes_written_address, 0U
+                    };
+                    const uint32_t write_target =
+                        MEM32(UINT32_C(0x0041D098));
+                    const uint32_t write_ok =
+                        write_target != 0U
+                            ? hle_call_guest(write_target, 5, write_args)
+                            : 0U;
+                    RECOMP_FLAGS_IN();
+
+                    if (write_ok == 0U) {
+                        const uint32_t error_target =
+                            MEM32(UINT32_C(0x0041D0A8));
+                        error_code = error_target != 0U
+                            ? hle_call_guest(error_target, 0, NULL) : 0U;
+                        RECOMP_FLAGS_IN();
+                        MEM32(entry_esp + 4U) = error_code;
+                        g_ecx = error_code;
+                        break;
+                    }
+
+                    const uint32_t bytes_written =
+                        MEM32(bytes_written_address);
+                    total_written += bytes_written;
+                    MEM32(frame_ebp - 8U) = total_written;
+
+                    /* The original uses a signed JL for a short write. */
+                    if ((int32_t)bytes_written < (int32_t)chunk_length)
+                        break;
+                }
+            } else {
+                MEM32(bytes_written_address) = 0U;
+                const uint32_t write_args[5] = {
+                    handle, source, requested, bytes_written_address, 0U
+                };
+                const uint32_t write_target =
+                    MEM32(UINT32_C(0x0041D098));
+                const uint32_t write_ok =
+                    write_target != 0U
+                        ? hle_call_guest(write_target, 5, write_args) : 0U;
+                RECOMP_FLAGS_IN();
+
+                if (write_ok != 0U) {
+                    total_written = MEM32(bytes_written_address);
+                    MEM32(frame_ebp - 8U) = total_written;
+                    MEM32(entry_esp + 4U) = 0U;
+                } else {
+                    const uint32_t error_target =
+                        MEM32(UINT32_C(0x0041D0A8));
+                    error_code = error_target != 0U
+                        ? hle_call_guest(error_target, 0, NULL) : 0U;
+                    RECOMP_FLAGS_IN();
+                    MEM32(entry_esp + 4U) = error_code;
+                    g_ecx = error_code;
+                }
+            }
+
+            if (total_written != 0U) {
+                result = total_written - inserted_cr_count;
+                result_is_success = 1;
+                _flag_a = total_written;
+                _flag_b = inserted_cr_count;
+                _cf = (uint32_t)(total_written < inserted_cr_count);
+                _flag_k = FK_CMP;
+            } else if (error_code == 0U) {
+                if ((descriptor_flags & UINT32_C(0x40)) != 0U &&
+                    MEM8(source) == UINT8_C(0x1A)) {
+                    result = 0U;
+                    result_is_success = 1;
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                } else {
+                    MEM32(UINT32_C(0x00918800)) = UINT32_C(0x1C);
+                    MEM32(UINT32_C(0x00918804)) = 0U;
+                }
+            } else if (error_code == 5U) {
+                MEM32(UINT32_C(0x00918800)) = 9U;
+                MEM32(UINT32_C(0x00918804)) = 5U;
+            } else {
+                (void)hle_call_guest(
+                    UINT32_C(0x0041A4D5), 1, &error_code);
+                RECOMP_FLAGS_IN();
+                g_ecx = error_code;
+            }
+        }
+    }
+
+    if (!result_is_success) {
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = caller_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 /* sub_004182D9: find the 1 MiB guest region containing an address. */
 void sub_004182D9(void)

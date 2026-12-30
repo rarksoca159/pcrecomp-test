@@ -1316,15 +1316,19 @@ cases.
 
 205. **sub_00417EA5 — buffered CRT text-mode writer.** Reserves a 0x414-byte
      scratch frame, resolves the destination descriptor through the table
-     at 0x00919C60, processes text-mode control characters and line endings,
-     and dispatches the output through descriptor callbacks. It remains
-     instruction-lifted because it uses a large mutable scratch buffer,
-     callback indirection, and shared CRT error state.
+     at 0x00919C60, and writes binary data directly through the WriteFile
+     callback. Text mode expands LF to CR/LF in 0x400-byte chunks (allowing
+     the original 0x401-byte boundary case), handles short writes and
+     descriptor flush flags, and reproduces the CRT ENOSPC/EBADF/errno paths.
+     It now has a readable HLE replacement with regression coverage for
+     binary writes, text translation, chunking, short writes, flush dispatch,
+     zero-byte device Ctrl-Z, and Win32 error mapping.
 
 For this batch, sub_00417972 joins the already implemented
-sub_00417899, sub_0041796D, and sub_00417B70 as a readable HLE entry. Its
-shared text-translation continuations and the buffered text-mode writer
-remain instruction-lifted.
+sub_00417899, sub_0041796D, and sub_00417B70 as a readable HLE entry. The
+buffered writer sub_00417EA5 is now also a readable HLE. The shared reader
+text-translation continuations remain instruction-lifted because their
+parent-frame state is initialized by sub_00417972.
 
 ## CRT stream memory-move tests
 
@@ -1351,6 +1355,14 @@ rewind, device pushback storage, access-denied and broken-pipe results,
 generic Win32-to-errno mapping, inactive descriptors, and zero-length reads.
 They also verify ReadFile's five-argument ABI, saved nonvolatile registers,
 and cdecl stack cleanup.
+
+## CRT descriptor text-mode writer tests
+
+The sub_00417EA5 regression tests cover binary WriteFile forwarding, LF-to-CR/LF
+expansion, the 0x401-byte boundary chunk, repeated chunk writes, the descriptor
+0x20 flush callback, short-write source-count conversion, access-denied and
+generic errno mapping, zero-byte ENOSPC, the device Ctrl-Z case, inactive
+descriptors, callee-saved register restoration, and cdecl stack cleanup.
 
 ## Next CRT allocator, memory, and process-startup helpers: sub_0041804A–sub_004192EA
 
