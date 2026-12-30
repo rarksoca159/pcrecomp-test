@@ -4615,6 +4615,8 @@ void sub_004176E8(void);
 void sub_004176BF(void);
 void sub_004177F8(void);
 void sub_00417899(void);
+void sub_00417972(void);
+static uint32_t spinwin_allocator_page_record(uint32_t page_index);
 void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
@@ -7730,6 +7732,299 @@ void sub_00417899(void)
         _cf = 0U;
         _flag_k = FK_TEST;
     }
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00417972: CRT descriptor-level text-mode read.
+ *
+ * ReadFile performs the actual transfer. This routine validates the CRT
+ * descriptor, handles the descriptor's one-byte pushback slot, maps Win32
+ * read errors to errno, translates CR/LF and Ctrl-Z in text mode, and
+ * rewinds one byte when a trailing CR requires the next call to see LF.
+ */
+void sub_00417972(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    const uint32_t bytes_read_address = frame_ebp - 0x0CU;
+    const uint32_t local_count_address = frame_ebp - 0x08U;
+    const uint32_t peek_address = frame_ebp - 1U;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00417972));
+    mach_enter();
+
+    if (entry_esp >= 0x1CU &&
+        stack_range(entry_esp - 0x1CU, 0x2CU) &&
+        stack_range(bytes_read_address, 4U) &&
+        stack_range(peek_address, 1U)) {
+        const uint32_t descriptor = MEM32(entry_esp + 4U);
+        const uint32_t destination = MEM32(entry_esp + 8U);
+        const uint32_t requested = MEM32(entry_esp + 0x0CU);
+        const uint32_t descriptor_count =
+            MEM32(UINT32_C(0x00919D60));
+        const uint32_t record =
+            descriptor < descriptor_count
+                ? spinwin_allocator_page_record(descriptor) : 0U;
+
+        MEM32(frame_ebp) = caller_ebp;
+        MEM32(frame_ebp - 0x10U) = saved_ebx;
+        MEM32(frame_ebp - 0x14U) = saved_esi;
+        MEM32(frame_ebp - 0x18U) = saved_edi;
+        MEM32(local_count_address) = 0U;
+        MEM32(bytes_read_address) = 0U;
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 0x1CU;
+
+        if (record == 0U || (MEM8(record + 4U) & 1U) == 0U) {
+            MEM32(UINT32_C(0x00918804)) = 0U;
+            MEM32(UINT32_C(0x00918800)) = 9U;
+            result = UINT32_MAX;
+            _flag_a = result;
+            _flag_b = result;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            uint32_t descriptor_flags = MEM8(record + 4U);
+            const uint32_t handle = MEM32(record);
+            uint32_t read_destination = destination;
+            uint32_t read_length = requested;
+            uint32_t prefix_count = 0U;
+
+            g_esi = descriptor;
+            g_ebx = UINT32_C(0x00919C60) +
+                    (descriptor >> 5U) * 4U;
+            g_edi = destination;
+            g_ecx = destination;
+            g_edx = descriptor_flags;
+
+            if (requested == 0U || (descriptor_flags & 2U) != 0U) {
+                result = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                if ((descriptor_flags & UINT32_C(0x48)) != 0U &&
+                    MEM8(record + 5U) != UINT8_C(0x0A)) {
+                    if (destination == 0U ||
+                        (uint64_t)destination + 1U > UINT32_MAX) {
+                        result = UINT32_MAX;
+                        goto spinwin_read_done;
+                    }
+                    MEM8(destination) = MEM8(record + 5U);
+                    MEM8(record + 5U) = UINT8_C(0x0A);
+                    read_destination = destination + 1U;
+                    read_length = requested - 1U;
+                    prefix_count = 1U;
+                    MEM32(local_count_address) = 1U;
+                    g_ecx = read_destination;
+                }
+
+                MEM32(bytes_read_address) = 0U;
+                {
+                    const uint32_t read_args[5] = {
+                        handle, read_destination, read_length,
+                        bytes_read_address, 0U
+                    };
+                    const uint32_t read_ok = hle_call_guest(
+                        MEM32(UINT32_C(0x0041D09C)), 5, read_args);
+                    RECOMP_FLAGS_IN();
+
+                    if (read_ok == 0U) {
+                        const uint32_t error_code = hle_call_guest(
+                            MEM32(UINT32_C(0x0041D0A8)), 0, NULL);
+                        RECOMP_FLAGS_IN();
+                        g_ecx = error_code;
+
+                        if (error_code == 5U) {
+                            MEM32(UINT32_C(0x00918800)) = 9U;
+                            MEM32(UINT32_C(0x00918804)) = 5U;
+                            result = UINT32_MAX;
+                        } else if (error_code == UINT32_C(0x6D)) {
+                            result = 0U;
+                        } else {
+                            (void)hle_call_guest(
+                                UINT32_C(0x0041A4D5), 1, &error_code);
+                            RECOMP_FLAGS_IN();
+                            result = UINT32_MAX;
+                        }
+                    } else {
+                        uint32_t bytes_read = MEM32(bytes_read_address);
+                        if (bytes_read > read_length)
+                            bytes_read = read_length;
+                        MEM32(local_count_address) =
+                            prefix_count + bytes_read;
+
+                        if ((descriptor_flags & UINT32_C(0x80)) == 0U) {
+                            result = prefix_count + bytes_read;
+                            _flag_a = descriptor_flags;
+                            _flag_b = UINT32_C(0x80);
+                            _cf = 0U;
+                            _flag_k = FK_TEST;
+                        } else {
+                            if (bytes_read != 0U &&
+                                stack_range(read_destination, 1U) &&
+                                MEM8(read_destination) == UINT8_C(0x0A)) {
+                                descriptor_flags |= UINT32_C(0x04);
+                            } else {
+                                descriptor_flags &= ~UINT32_C(0x04);
+                            }
+                            MEM8(record + 4U) = (uint8_t)descriptor_flags;
+
+                            uint64_t input_cursor = destination;
+                            const uint64_t input_end =
+                                (uint64_t)destination +
+                                prefix_count + bytes_read;
+                            uint64_t output_cursor = destination;
+                            g_ecx = (uint32_t)input_end;
+                            g_edx = bytes_read;
+
+                            while (input_cursor < input_end &&
+                                   input_cursor <= UINT32_MAX &&
+                                   output_cursor <= UINT32_MAX) {
+                                const uint32_t input =
+                                    (uint32_t)input_cursor;
+                                const uint32_t output =
+                                    (uint32_t)output_cursor;
+                                if (!stack_range(input, 1U) ||
+                                    !stack_range(output, 1U))
+                                    break;
+
+                                const uint8_t character = MEM8(input);
+                                if (character == UINT8_C(0x1A)) {
+                                    if ((descriptor_flags &
+                                         UINT32_C(0x40)) == 0U) {
+                                        descriptor_flags |= UINT32_C(0x02);
+                                        MEM8(record + 4U) =
+                                            (uint8_t)descriptor_flags;
+                                    }
+                                    break;
+                                }
+
+                                if (character != UINT8_C(0x0D)) {
+                                    MEM8(output) = character;
+                                    ++output_cursor;
+                                    ++input_cursor;
+                                    continue;
+                                }
+
+                                ++input_cursor;
+                                if (input_cursor < input_end) {
+                                    const uint8_t following =
+                                        MEM8((uint32_t)input_cursor);
+                                    if (following == UINT8_C(0x0A)) {
+                                        ++input_cursor;
+                                        MEM8((uint32_t)output_cursor) =
+                                            UINT8_C(0x0A);
+                                    } else {
+                                        MEM8((uint32_t)output_cursor) =
+                                            UINT8_C(0x0D);
+                                    }
+                                    ++output_cursor;
+                                    continue;
+                                }
+
+                                /* A CR at the end of this transfer needs one
+                                 * byte of look-ahead from the same handle. */
+                                MEM32(bytes_read_address) = 0U;
+                                MEM8(peek_address) = 0U;
+                                const uint32_t peek_args[5] = {
+                                    handle, peek_address, 1U,
+                                    bytes_read_address, 0U
+                                };
+                                const uint32_t peek_ok = hle_call_guest(
+                                    MEM32(UINT32_C(0x0041D09C)), 5,
+                                    peek_args);
+                                RECOMP_FLAGS_IN();
+
+                                if (peek_ok == 0U) {
+                                    const uint32_t peek_error = hle_call_guest(
+                                        MEM32(UINT32_C(0x0041D0A8)), 0, NULL);
+                                    RECOMP_FLAGS_IN();
+                                    if (peek_error != 0U) {
+                                        MEM8((uint32_t)output_cursor) =
+                                            UINT8_C(0x0D);
+                                        ++output_cursor;
+                                        break;
+                                    }
+                                }
+
+                                if (MEM32(bytes_read_address) == 0U) {
+                                    MEM8((uint32_t)output_cursor) =
+                                        UINT8_C(0x0D);
+                                    ++output_cursor;
+                                    break;
+                                }
+
+                                const uint8_t following =
+                                    MEM8(peek_address);
+                                descriptor_flags = MEM8(record + 4U);
+                                if ((descriptor_flags &
+                                     UINT32_C(0x48)) != 0U) {
+                                    if (following == UINT8_C(0x0A)) {
+                                        MEM8((uint32_t)output_cursor) =
+                                            UINT8_C(0x0A);
+                                        ++output_cursor;
+                                    } else {
+                                        MEM8((uint32_t)output_cursor) =
+                                            UINT8_C(0x0D);
+                                        ++output_cursor;
+                                        MEM8(record + 5U) = following;
+                                    }
+                                } else if (output_cursor == destination &&
+                                           following == UINT8_C(0x0A)) {
+                                    MEM8((uint32_t)output_cursor) =
+                                        UINT8_C(0x0A);
+                                    ++output_cursor;
+                                } else {
+                                    const uint32_t seek_args[3] = {
+                                        descriptor, UINT32_MAX, 1U
+                                    };
+                                    (void)hle_call_guest(
+                                        UINT32_C(0x00418052), 3, seek_args);
+                                    RECOMP_FLAGS_IN();
+                                    if (following != UINT8_C(0x0A)) {
+                                        MEM8((uint32_t)output_cursor) =
+                                            UINT8_C(0x0D);
+                                        ++output_cursor;
+                                    }
+                                }
+                                break;
+                            }
+
+                            result = (uint32_t)(output_cursor - destination);
+                            _flag_a = (uint32_t)output_cursor;
+                            _flag_b = destination;
+                            _cf = (uint32_t)(output_cursor < destination);
+                            _flag_k = FK_CMP;
+                            g_ecx = (uint32_t)input_end;
+                            g_edx = descriptor_flags;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+spinwin_read_done:
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = caller_ebp;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
