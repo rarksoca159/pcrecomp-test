@@ -12659,13 +12659,12 @@ static void test_crt_runtime_notification_dispatcher(void)
             write_u32(address + 4U, UINT32_C(0x20000000) + slot);
             write_u32(address + 8U, UINT32_C(0x30000000) + slot);
         }
-        write_u32(RUNTIME_RECORD_TABLE, key);
+        write_u32(RUNTIME_RECORD_TABLE, status_cases[i].status);
         write_u32(RUNTIME_RECORD_TABLE + 4U, 8U);
         write_u32(RUNTIME_RECORD_TABLE + 8U, MOCK_NOTIFICATION_CALLBACK);
-        write_u32(RUNTIME_RECORD_TABLE, status_cases[i].status);
 
         prepare_stack();
-        write_u32(STACK_VA + 4U, key);
+        write_u32(STACK_VA + 4U, status_cases[i].status);
         write_u32(STACK_VA + 8U, notification);
         g_esi = UINT32_C(0xAABBCCDD);
         sub_00418F02();
@@ -12715,7 +12714,7 @@ static void test_crt_runtime_notification_dispatcher(void)
     write_u32(RUNTIME_RECORD_TABLE + 8U, MOCK_NOTIFICATION_CALLBACK);
     write_u32(RUNTIME_QUEUE_BASE, UINT32_C(0xFEEDBEEF));
     prepare_stack();
-    write_u32(STACK_VA + 4U, key);
+    write_u32(STACK_VA + 4U, UINT32_C(0xDEADBEEF));
     write_u32(STACK_VA + 8U, notification);
     sub_00418F02();
     check("CRT 18F02 skips a wrapped queue-drain range",
