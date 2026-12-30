@@ -16236,10 +16236,11 @@ void sub_004180EC(void)
                             RECOMP_FLAGS_IN();
 
                             adjustment = UINT32_C(0x200);
-                            if ((adjustment <
-                                 file_position - stream_base + stream_count) ||
-                                ((stream_flags & UINT32_C(0x08)) != 0U &&
-                                 (stream_flags & UINT32_C(0x400)) != 0U)) {
+                            const uint32_t computed_adjustment =
+                                file_position - stream_base + stream_count;
+                            if (computed_adjustment > UINT32_C(0x200) ||
+                                (stream_flags & UINT32_C(0x08)) == 0U ||
+                                (stream_flags & UINT32_C(0x400)) != 0U) {
                                 adjustment = MEM32(stream + 0x18U);
                             }
                             if ((descriptor_flags & UINT32_C(0x04)) != 0U)

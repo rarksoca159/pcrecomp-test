@@ -6417,6 +6417,24 @@ static void test_crt_stream_position(void)
               MEM32(STACK_VA + 4U) == 1025U);
     }
 
+    /* A clear low mode bit also selects stream->bufsiz. */
+    reset_calls();
+    MEM32(stream + 0x0CU) = UINT32_C(0x0101);
+    MEM32(stream + 0x18U) = 1024U;
+    MEM8(record + 4U) = UINT8_C(0x85);
+    {
+        const uint32_t position = buffer + 8U;
+        mock_stream_seek_results[0] = position;
+        mock_stream_seek_results[1] = position + 200U;
+        mock_stream_seek_results[2] = position;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, stream);
+        sub_004180EC();
+        check("CRT stream position selects stream buffer size when the low mode bit is clear",
+              g_eax == buffer - 1011U &&
+              mock_stream_seek_call_count == 3U);
+    }
+
     /* The 18237 entry is the ADD-local-count continuation into 1823F. */
     {
         const uint32_t frame = STACK_VA - 4U;
