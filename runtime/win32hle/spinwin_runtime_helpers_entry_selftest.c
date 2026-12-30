@@ -611,6 +611,7 @@ static uint32_t mock_set_file_pointer_result;
 static uint32_t mock_set_file_pointer_error;
 static uint32_t mock_stream_seek_results[8];
 static unsigned int mock_stream_seek_call_count;
+static int mock_page_seek_enabled;
 
 static uint32_t mock_last_error;
 static int mock_invoke_errno_mapper;
@@ -713,9 +714,23 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x0041829B) && nargs == 0)
         return test_invoke_guest0(sub_0041829B);
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
-        const unsigned int slot = mock_stream_seek_call_count++;
-        if (slot < 8U)
-            return mock_stream_seek_results[slot];
+        if (mock_page_seek_enabled) {
+            if (args[2] == 1U) return mock_page_mode1_result;
+            if (args[2] == 2U) return mock_page_mode2_result;
+            if (args[2] == 0U) {
+                const uint32_t slot = mock_page_mode0_call_count;
+                if (slot < 4U) {
+                    mock_page_mode0_arguments[slot] = args[1];
+                    ++mock_page_mode0_call_count;
+                }
+                return mock_page_mode0_result;
+            }
+        }
+        {
+            const unsigned int slot = mock_stream_seek_call_count++;
+            if (slot < 8U)
+                return mock_stream_seek_results[slot];
+        }
         return UINT32_MAX;
     }
     if (target == MOCK_READ_FILE_IMPORT && nargs == 5 && args != NULL) {
@@ -961,18 +976,6 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x0041BE33) && nargs == 2 && args != NULL)
         return mock_sopen_chsize_result;
 
-    if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
-        if (args[2] == 1U) return mock_page_mode1_result;
-        if (args[2] == 2U) return mock_page_mode2_result;
-        if (args[2] == 0U) {
-            const uint32_t slot = mock_page_mode0_call_count;
-            if (slot < 4U) {
-                mock_page_mode0_arguments[slot] = args[1];
-                ++mock_page_mode0_call_count;
-            }
-            return mock_page_mode0_result;
-        }
-    }
     if (target == MOCK_SET_END_OF_FILE && nargs == 1 && args != NULL)
         return mock_set_end_of_file_result;
     if (target == MOCK_GET_LAST_ERROR && nargs == 0)
@@ -13968,6 +13971,7 @@ static void test_crt_paged_resource_backing_manager(void)
     const uint32_t saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp;
     const uint32_t saved_ecx = g_ecx;
+    const int old_page_seek_enabled = mock_page_seek_enabled;
     const uint32_t old_page_count = MEM32(PAGE_COUNT_GLOBAL);
     const uint32_t old_page_region = MEM32(PAGE_TABLE_GLOBAL);
     const uint32_t old_record_data = MEM32(PAGE_RECORD_VA);
@@ -13977,6 +13981,8 @@ static void test_crt_paged_resource_backing_manager(void)
     const uint32_t old_set_end_slot = MEM32(PAGE_SET_END_OF_FILE_SLOT);
     const uint32_t old_get_error_slot = MEM32(PAGE_GET_LAST_ERROR_SLOT);
     const uint32_t transfer_buffer = STACK_VA - 0x1004U;
+
+    mock_page_seek_enabled = 1;
 
     write_u32(PAGE_COUNT_GLOBAL, 8U);
     write_u32(PAGE_TABLE_GLOBAL, PAGE_REGION_VA);
@@ -14180,6 +14186,7 @@ static void test_crt_paged_resource_backing_manager(void)
     g_edi = saved_edi;
     g_ebp = saved_ebp;
     g_ecx = saved_ecx;
+    mock_page_seek_enabled = old_page_seek_enabled;
 }
 
 
@@ -15885,6 +15892,7 @@ static void test_crt_sopen_entries(void)
     const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
     const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
     const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const int old_page_seek_enabled = mock_page_seek_enabled;
     const uint32_t region = PAGE_REGION_VA;
     const uint32_t handle = UINT32_C(0x1234ABCD);
     const uint32_t record = region + 7U * 8U;
@@ -15896,6 +15904,7 @@ static void test_crt_sopen_entries(void)
     for (uint32_t i = 0U; i < 64U; ++i)
         old_slots[i] = MEM32(PAGE_TABLE_GLOBAL + i * 4U);
     memcpy(old_region, guest_ptr(region), sizeof old_region);
+    mock_page_seek_enabled = 1;
 
     MEM32(SOPEN_CREATE_FILE_SLOT) = MOCK_SOPEN_CREATE_FILE;
     MEM32(SOPEN_GET_FILE_TYPE_SLOT) = MOCK_SOPEN_GET_FILE_TYPE;
@@ -16198,6 +16207,7 @@ static void test_crt_sopen_entries(void)
     g_ebp = saved_ebp; g_esp = saved_esp;
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    mock_page_seek_enabled = old_page_seek_enabled;
     reset_calls();
 }
 
