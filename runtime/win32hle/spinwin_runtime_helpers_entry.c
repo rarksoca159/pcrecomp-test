@@ -11303,7 +11303,14 @@ void sub_00419D43(void)
     g_ebx = saved_ebx;
     g_ebp = saved_ebp;
     g_esi = saved_esi;
-    
+    g_edi = saved_edi;
+    g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* Existing bitmap search continuation follows the shared helper. */
 
 typedef void (*spinwin_bitmap_guest_routine)(void);
 
