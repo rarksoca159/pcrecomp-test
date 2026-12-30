@@ -42,6 +42,10 @@
 #define SPINWIN_RUNTIME_ERROR_CLASS UINT32_C(0x00424F14)
 #define SPINWIN_RUNTIME_NOTIFICATION UINT32_C(0x0091886C)
 #define SPINWIN_RUNTIME_NOTIFICATION_FALLBACK_IAT UINT32_C(0x0041D07C)
+#define SPINWIN_COMMAND_LINE_INITIALIZED UINT32_C(0x00919D84)
+#define SPINWIN_COMMAND_LINE_POINTER UINT32_C(0x00919D90)
+#define SPINWIN_COMMAND_LINE_INIT_HELPER UINT32_C(0x0041AF94)
+#define SPINWIN_COMMAND_LINE_DBCS_HELPER UINT32_C(0x0041AB8E)
 #define SPINWIN_STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
@@ -9316,6 +9320,155 @@ void sub_00419BD6(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+
+/*
+ * sub_00419086: return the command-line tail after the executable name.
+ * Quoted names honour DBCS lead bytes; unquoted names end at whitespace.
+ */
+void sub_00419086(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t cursor = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419086));
+    mach_enter();
+
+    if (stack_range(SPINWIN_COMMAND_LINE_INITIALIZED, 4U) &&
+        MEM32(SPINWIN_COMMAND_LINE_INITIALIZED) == 0U) {
+        (void)hle_call_guest(SPINWIN_COMMAND_LINE_INIT_HELPER, 0, NULL);
+        RECOMP_FLAGS_IN();
+    }
+
+    if (stack_range(SPINWIN_COMMAND_LINE_POINTER, 4U)) {
+        cursor = MEM32(SPINWIN_COMMAND_LINE_POINTER);
+        if (stack_range(cursor, 1U)) {
+            const uint32_t first = MEM8(cursor);
+            g_esi = cursor;
+            _flag_a = first << 24U;
+            _flag_b = UINT32_C(0x22) << 24U;
+            _cf = (uint32_t)(first < UINT32_C(0x22));
+            _flag_k = FK_NARROW(FK_CMP, 24);
+
+            if (first == UINT32_C(0x22)) {
+                /* The initial quote is not part of the returned tail. */
+                for (uint32_t scanned = 0U; scanned < UINT32_C(0x100000);
+                     ++scanned) {
+                    uint32_t character;
+                    uint32_t lead_byte;
+
+                    if (cursor == UINT32_MAX ||
+                        !stack_range(cursor + 1U, 1U)) {
+                        break;
+                    }
+
+                    character = MEM8(cursor + 1U);
+                    ++cursor;
+                    g_esi = cursor;
+                    _flag_a = character << 24U;
+                    _flag_b = UINT32_C(0x22) << 24U;
+                    _cf = (uint32_t)(character < UINT32_C(0x22));
+                    _flag_k = FK_NARROW(FK_CMP, 24);
+
+                    if (character == UINT32_C(0x22))
+                        break;
+
+                    _flag_a = character << 24U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_NARROW(FK_TEST, 24);
+                    if (character == 0U)
+                        break;
+
+                    lead_byte = hle_call_guest(
+                        SPINWIN_COMMAND_LINE_DBCS_HELPER, 1, &character);
+                    RECOMP_FLAGS_IN();
+                    /* POP ECX restores the byte pushed for the helper call. */
+                    g_ecx = character;
+                    _flag_a = lead_byte;
+                    _flag_b = lead_byte;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    if (lead_byte != 0U) {
+                        if (cursor == UINT32_MAX)
+                            break;
+                        ++cursor;
+                        g_esi = cursor;
+                    }
+                }
+
+                if (stack_range(cursor, 1U) &&
+                    MEM8(cursor) == UINT32_C(0x22)) {
+                    ++cursor;
+                    g_esi = cursor;
+                    _flag_a = (cursor - 1U) << 0U;
+                    _flag_b = UINT32_C(0x22);
+                    _cf = 0U;
+                    _flag_k = FK_INC;
+                }
+            } else if (first > UINT32_C(0x20)) {
+                /* Skip the remainder of an unquoted executable token. */
+                ++cursor;
+                g_esi = cursor;
+                for (uint32_t scanned = 0U;
+                     scanned < UINT32_C(0x100000); ++scanned) {
+                    if (!stack_range(cursor, 1U))
+                        break;
+                    const uint32_t character = MEM8(cursor);
+                    _flag_a = character << 24U;
+                    _flag_b = UINT32_C(0x20) << 24U;
+                    _cf = (uint32_t)(character < UINT32_C(0x20));
+                    _flag_k = FK_NARROW(FK_CMP, 24);
+                    if (character <= UINT32_C(0x20))
+                        break;
+                    if (cursor == UINT32_MAX)
+                        break;
+                    ++cursor;
+                    g_esi = cursor;
+                }
+            }
+
+            /* The common tail skips all whitespace bytes (<= ASCII space). */
+            for (uint32_t scanned = 0U;
+                 scanned < UINT32_C(0x100000); ++scanned) {
+                if (!stack_range(cursor, 1U))
+                    break;
+                const uint32_t character = MEM8(cursor);
+                _flag_a = character << 24U;
+                _flag_b = character << 24U;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
+                if (character == 0U)
+                    break;
+
+                _flag_a = character << 24U;
+                _flag_b = UINT32_C(0x20) << 24U;
+                _cf = (uint32_t)(character < UINT32_C(0x20));
+                _flag_k = FK_NARROW(FK_CMP, 24);
+                if (character > UINT32_C(0x20))
+                    break;
+
+                if (cursor == UINT32_MAX)
+                    break;
+                ++cursor;
+                g_esi = cursor;
+            }
+
+            if (stack_range(cursor, 1U))
+                result = cursor;
+        }
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 
 /* sub_00419043: locate a 12-byte CRT record by its first DWORD key. */

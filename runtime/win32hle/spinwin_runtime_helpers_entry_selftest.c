@@ -72,6 +72,7 @@ void sub_00418E38(void);
 void sub_00418EC5(void);
 void sub_00419040(void);
 void sub_00419043(void);
+void sub_00419086(void);
 void sub_00418F02(void);
 void sub_0041950D(void);
 void sub_0041950F(void);
@@ -243,6 +244,11 @@ void sub_004165F7(void);
 #define RUNTIME_ERROR_CLASS UINT32_C(0x00424F14)
 #define RUNTIME_NOTIFICATION UINT32_C(0x0091886C)
 #define RUNTIME_NOTIFICATION_FALLBACK_IAT UINT32_C(0x0041D07C)
+#define COMMAND_LINE_INITIALIZED UINT32_C(0x00919D84)
+#define COMMAND_LINE_POINTER UINT32_C(0x00919D90)
+#define COMMAND_LINE_BUFFER UINT32_C(0x0092E000)
+#define COMMAND_LINE_INIT_HELPER UINT32_C(0x0041AF94)
+#define COMMAND_LINE_DBCS_HELPER UINT32_C(0x0041AB8E)
 #define MOCK_NOTIFICATION_FALLBACK UINT32_C(0x0060AE10)
 #define MOCK_NOTIFICATION_CALLBACK UINT32_C(0x0060AE11)
 #define STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
@@ -744,6 +750,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_NOTIFICATION_CALLBACK &&
         (nargs == 1 || nargs == 2) && args != NULL)
         return mock_notification_callback_result;
+    if (target == COMMAND_LINE_INIT_HELPER && nargs == 0)
+        return test_invoke_guest0(sub_0041AF94);
+    if (target == COMMAND_LINE_DBCS_HELPER && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041AB8E, args[0]);
     if (target == UINT32_C(0x0041A29E) && nargs == 1 && args != NULL)
         return test_invoke_guest1(sub_0041A29E, args[0]);
     if (target == UINT32_C(0x0041829B) && nargs == 0)
@@ -5429,6 +5439,7 @@ static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_allocator_page_map_update(void);
 static void test_crt_allocator_free_and_coalescing(void);
 static void test_crt_allocator_in_place_resize(void);
+static void test_crt_command_line_executable_name_parser(void);
 static void test_crt_runtime_notification_dispatcher(void);
 static void test_crt_stream_close_and_clear(void);
 static void test_crt_stream_object_buffer_initializer(void);
@@ -6851,6 +6862,7 @@ int main(void)
     test_crt_allocator_page_map_update();
     test_crt_allocator_in_place_resize();
     test_crt_allocator_free_and_coalescing();
+    test_crt_command_line_executable_name_parser();
     test_crt_runtime_notification_dispatcher();
     test_crt_stream_close_and_clear();
     test_crt_stream_object_buffer_initializer();
@@ -12502,6 +12514,169 @@ static void test_crt_descriptor_text_read(void)
 
 
 
+
+
+static void test_crt_command_line_executable_name_parser(void)
+{
+    const uint32_t old_initialized = MEM32(COMMAND_LINE_INITIALIZED);
+    const uint32_t old_pointer = MEM32(COMMAND_LINE_POINTER);
+    const uint32_t old_character_class = mock_character_class_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_command_line[128U];
+    uint8_t saved_stack[16U];
+
+    memcpy(saved_command_line, guest_ptr(COMMAND_LINE_BUFFER),
+           sizeof saved_command_line);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* Initialization is lazy and precedes the command-line scan. */
+    reset_calls();
+    write_u32(COMMAND_LINE_INITIALIZED, 0U);
+    write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+    memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+    memcpy(guest_ptr(COMMAND_LINE_BUFFER), "SpinWin.exe   --windowed", 25U);
+    mock_character_class_result = 0U;
+    prepare_stack();
+    g_esi = UINT32_C(0xA1B2C3D4);
+    g_ebx = UINT32_C(0x11223344);
+    g_ebp = UINT32_C(0x55667788);
+    sub_00419086();
+    check("CRT 19086 initializes parser state before reading the command line",
+          call_count >= 2U &&
+          calls[0][0] == COMMAND_LINE_INIT_HELPER &&
+          calls[1][0] == UINT32_C(0x0041ABD0) &&
+          MEM32(COMMAND_LINE_INITIALIZED) == 1U);
+    check("CRT 19086 skips an unquoted executable name and following spaces",
+          g_eax == COMMAND_LINE_BUFFER + 15U);
+    check("CRT 19086 unquoted path preserves ESI, EBX, EBP and cdecl stack",
+          g_esi == UINT32_C(0xA1B2C3D4) &&
+          g_ebx == UINT32_C(0x11223344) &&
+          g_ebp == UINT32_C(0x55667788) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Quoted executable names use the DBCS helper for each interior byte. */
+    {
+        static const uint8_t quoted_ascii[] =
+            {'"', 'S', 'p', 'i', 'n', ' ', 'W', 'i', 'n', '"',
+             '\t', ' ', '/', 's', 'a', 'f', 'e', 0U};
+        const uint32_t expected = COMMAND_LINE_BUFFER + 12U;
+        reset_calls();
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), quoted_ascii,
+               sizeof quoted_ascii);
+        mock_character_class_result = 0U;
+        prepare_stack();
+        sub_00419086();
+        check("CRT 19086 consumes a quoted executable name and control whitespace",
+              g_eax == expected);
+        check("CRT 19086 checks each quoted ASCII byte for DBCS lead status",
+              call_count == 12U &&
+              calls[0][0] == COMMAND_LINE_DBCS_HELPER &&
+              calls[0][2] == (uint32_t)'S' &&
+              calls[1][0] == UINT32_C(0x0041AB9F) &&
+              calls[1][2] == (uint32_t)'S' &&
+              calls[10][0] == COMMAND_LINE_DBCS_HELPER &&
+              calls[10][2] == (uint32_t)'n' &&
+              calls[11][0] == UINT32_C(0x0041AB9F));
+    }
+
+    /* A DBCS lead byte makes the parser skip its trailing byte as one unit. */
+    {
+        static const uint8_t quoted_dbcs[] = {
+            '"', 0x81U, 0x40U, '"', ' ', '-', 'd', 'b', 'c', 's', 0U
+        };
+        reset_calls();
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), quoted_dbcs,
+               sizeof quoted_dbcs);
+        mock_character_class_result = 1U;
+        prepare_stack();
+        sub_00419086();
+        check("CRT 19086 skips a DBCS trail byte before recognizing the closing quote",
+              g_eax == COMMAND_LINE_BUFFER + 5U);
+        check("CRT 19086 DBCS path makes one classifier call for the lead byte",
+              call_count == 2U &&
+              calls[0][0] == COMMAND_LINE_DBCS_HELPER &&
+              calls[0][2] == 0x81U &&
+              calls[1][0] == UINT32_C(0x0041AB9F) &&
+              calls[1][2] == 0x81U);
+    }
+
+    /* An unterminated quote stops safely at the terminating NUL. */
+    {
+        static const uint8_t unterminated[] = {'"', 'a', 'b', 'c', 0U};
+        reset_calls();
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), unterminated,
+               sizeof unterminated);
+        mock_character_class_result = 0U;
+        prepare_stack();
+        sub_00419086();
+        check("CRT 19086 returns the terminator for an unterminated quoted name",
+              g_eax == COMMAND_LINE_BUFFER + 4U);
+        check("CRT 19086 unterminated quote does not run past NUL",
+              call_count == 6U);
+    }
+
+    /* Leading whitespace and an all-whitespace command line are both valid. */
+    {
+        static const uint8_t leading_space[] = {
+            ' ', '\t', ' ', '-', 'x', 0U
+        };
+        static const uint8_t only_space[] = {' ', '\t', '\r', 0U};
+        reset_calls();
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), leading_space,
+               sizeof leading_space);
+        prepare_stack();
+        sub_00419086();
+        check("CRT 19086 skips leading whitespace before an unquoted token",
+              g_eax == COMMAND_LINE_BUFFER + 3U);
+
+        reset_calls();
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), only_space,
+               sizeof only_space);
+        prepare_stack();
+        sub_00419086();
+        check("CRT 19086 returns the NUL pointer for all-whitespace input",
+              g_eax == COMMAND_LINE_BUFFER + 3U);
+    }
+
+    /* Missing command-line storage has a safe zero return. */
+    reset_calls();
+    write_u32(COMMAND_LINE_POINTER, 0U);
+    prepare_stack();
+    sub_00419086();
+    check("CRT 19086 safely rejects a null command-line pointer", g_eax == 0U);
+
+    memcpy(guest_ptr(COMMAND_LINE_BUFFER), saved_command_line,
+           sizeof saved_command_line);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    write_u32(COMMAND_LINE_INITIALIZED, old_initialized);
+    write_u32(COMMAND_LINE_POINTER, old_pointer);
+    mock_character_class_result = old_character_class;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
 
 static void test_crt_runtime_notification_dispatcher(void)
 {

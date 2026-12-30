@@ -1556,9 +1556,10 @@ cleanup.
      all seven status mappings plus the unknown-status default, global
      restoration, register preservation, and cdecl stack balance.
 
-229. **sub_00419040 — notification dispatcher epilogue.** Restores EBX and
-     EBP and returns from the active notification frame. It remains lifted
-     as a shared-frame continuation.
+229. **sub_00419040 — notification dispatcher epilogue.** Its readable
+     HLE restores EBX and EBP from the saved parent frame, consumes the saved
+     return address, and preserves EAX/ECX/EDX/ESI/EDI and the incoming flags.
+     The shared-epilogue regression tests cover the exact stack layout.
 
 230. **sub_00419043 — CRT/runtime record-key lookup.** Searches the
      12-byte records beginning at 0x00424E90, compares the first DWORD of
@@ -1567,12 +1568,15 @@ cleanup.
      count-overflow guards, first/middle/last hit tests, miss and empty-table
      coverage, ESI preservation, and cdecl stack tests.
 
-231. **sub_00419086 — command-line executable-name parser.** Ensures parser
-     state is initialized, scans the executable-name string at 0x00919D90,
-     handles a quoted first token and DBCS lead bytes through sub_0041AB8E,
-     skips trailing whitespace, and returns the remaining command-line
-     pointer. It remains lifted because its DBCS helper and parser globals
-     are shared state.
+231. **sub_00419086 — command-line executable-name parser.** Lazily
+     initializes parser state through sub_0041AF94, then scans the string
+     pointer at 0x00919D90. Unquoted names end at the first ASCII whitespace;
+     quoted names stop at the matching quote and use sub_0041AB8E to skip
+     DBCS trail bytes. The common tail consumes all whitespace bytes through
+     0x20 and returns the pointer to the remaining command line (or NUL).
+     Readable HLE tests cover lazy initialization, quoted/unquoted names,
+     DBCS pairs, unterminated quotes, leading/all whitespace, null pointers,
+     ESI preservation, and cdecl stack balance.
 
 232. **sub_004190DE — environment assignment parser/setup.** Scans the
      environment text at 0x009187E4, splits assignment strings, counts and
@@ -1599,12 +1603,12 @@ cleanup.
      output pointer and argument counters before joining the tokenizer's
      common epilogue. It remains lifted as a shared-frame continuation.
 
-For this batch, eight entries now have readable HLE replacements:
+This section now has ten readable HLE replacements:
 sub_004182D9, sub_00418DD2, sub_00418DD5, sub_00418DE0, sub_00418E38,
-sub_00418EC5, sub_00418F02, and sub_00419043. The other twenty-two remain
-instruction-lifted, including allocator lifecycle and page-map operations,
-indirect stream/descriptor callbacks, process-startup parsing, and shared-frame
-continuations.
+sub_00418EC5, sub_00418F02, sub_00419040, sub_00419043, and sub_00419086.
+The other twenty remain instruction-lifted, including allocator lifecycle
+and page-map operations, indirect stream/descriptor callbacks, process-startup
+parsing, and shared-frame continuations.
 
 ## CRT allocator lookup, memory-fill, and record lookup tests
 
