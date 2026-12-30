@@ -11673,6 +11673,85 @@ void sub_00419E37(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_00419EFE: complete the bitmap mask using the inherited converter frame.
+ * Unlike 0x00419E37, this entry is reached after the status word has already
+ * been popped, so ESP points directly at the saved EDI/ESI/EBX slots.
+ */
+void sub_00419EFE(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame = g_ebp;
+    const uint32_t region = g_edi;
+    uint32_t width = 0U, output = 0U, shift = 0U;
+    uint32_t sign_mask = 0U, mask = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419EFE));
+    mach_enter();
+
+    /*
+     * The preceding bitmap converter left the three saved-register slots at
+     * ESP, and its locals/arguments at fixed offsets from EBP. This block is
+     * a continuation, not a fresh cdecl call with ordinary arguments.
+     */
+    if (stack_range(entry_esp, 12U) &&
+        frame >= 0x0CU &&
+        stack_range(frame - 0x0CU, 8U) &&
+        stack_range(frame, 0x10U) &&
+        stack_range(region, 0x14U)) {
+        const uint32_t saved_edi = MEM32(entry_esp);
+        const uint32_t saved_esi = MEM32(entry_esp + 4U);
+        const uint32_t saved_ebx = MEM32(entry_esp + 8U);
+
+        width = MEM32(region + 0x10U);
+        shift = (UINT32_C(0x1F) - MEM32(region + 0x0CU)) & 31U;
+        output = MEM32(frame + 0x0CU);
+
+        /* SHL ESI,CL; NEG/SBB turns a nonzero high-edge slot into bit 31. */
+        mask = (g_esi << shift);
+        sign_mask = MEM32(frame + 8U) != 0U
+            ? UINT32_C(0x80000000) : 0U;
+        mask |= sign_mask;
+        mask |= MEM32(frame - 0x0CU);
+
+        if (width == 0x40U) {
+            if (stack_range(output, 8U)) {
+                const uint32_t low_word = MEM32(frame - 8U);
+                MEM32(output + 4U) = mask;
+                MEM32(output) = low_word;
+                g_edx = low_word;
+                g_ecx = output;
+            }
+            _flag_a = width;
+            _flag_b = 0x40U;
+            _cf = (uint32_t)(width < 0x40U);
+            _flag_k = FK_CMP;
+        } else {
+            if (width == 0x20U && stack_range(output, 4U)) {
+                MEM32(output) = mask;
+                g_ecx = output;
+            } else {
+                g_ecx = sign_mask;
+            }
+            _flag_a = width;
+            _flag_b = 0x20U;
+            _cf = (uint32_t)(width < 0x20U);
+            _flag_k = FK_CMP;
+        }
+
+        /* The common tail pops the saved registers, then executes LEAVE/RET. */
+        g_edi = saved_edi;
+        g_esi = saved_esi;
+        g_ebx = saved_ebx;
+        g_ebp = MEM32(frame);
+        g_esp = frame + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_00419F37: restore the descriptor converter's saved registers and frame. */
 void sub_00419F37(void)
 {
