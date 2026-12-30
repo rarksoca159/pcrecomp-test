@@ -9,8 +9,6 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Lifted bitmap search helper called by the region converter. */
-void sub_00419C75(void);
 
 #define SPINWIN_CONFIG_OPEN UINT32_C(0x0040FB60)
 #define SPINWIN_CONFIG_READ UINT32_C(0x00415232)
@@ -11345,6 +11343,15 @@ static uint32_t spinwin_bitmap_call1(spinwin_bitmap_guest_routine routine,
     }
 }
 
+static uint32_t spinwin_bitmap_call_lifted2(uint32_t first_argument,
+                                            uint32_t second_argument)
+{
+    const uint32_t arguments[2] = {
+        first_argument, second_argument
+    };
+    return hle_call_guest(UINT32_C(0x00419C75), 2, arguments);
+}
+
 static uint32_t spinwin_bitmap_call2(spinwin_bitmap_guest_routine routine,
                                      uint32_t first_argument,
                                      uint32_t second_argument,
@@ -11466,9 +11473,7 @@ void sub_00419DD0(void)
                 (void)spinwin_bitmap_call2(sub_00419D01, local_copy, bitmap,
                                             UINT32_C(0x00419E4A));
                 first_search_result =
-                    spinwin_bitmap_call2(sub_00419C75, bitmap,
-                                         base_coordinate,
-                                         UINT32_C(0x00419E56));
+                    spinwin_bitmap_call_lifted2(bitmap, base_coordinate);
                 if (first_search_result != 0U)
                     ++coordinate;
 
@@ -11486,9 +11491,7 @@ void sub_00419DD0(void)
                                                 UINT32_C(0x00419E8B));
                     (void)spinwin_bitmap_call2(sub_00419D43, bitmap, shift,
                                                 UINT32_C(0x00419E95));
-                    (void)spinwin_bitmap_call2(sub_00419C75, bitmap,
-                                                base_coordinate,
-                                                UINT32_C(0x00419EA1));
+                    (void)spinwin_bitmap_call_lifted2(bitmap, base_coordinate);
                     (void)spinwin_bitmap_call2(sub_00419D43, bitmap,
                                                 count_offset + 1U,
                                                 UINT32_C(0x00419EAF));
