@@ -1832,9 +1832,9 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
 
 Readable HLE replacements in this group now include sub_0041997B,
 sub_00419A0D, sub_00419A96, sub_00419B0B, sub_00419D01, sub_00419D1C,
-sub_00419D28, sub_00419D43, and sub_00419DD0. The remaining entries retain
-their lifted bodies where behavior is coupled to shared frames, exception
-continuations, or larger bitmap/descriptor operations.
+sub_00419D28, sub_00419D43, sub_00419DD0, and sub_00419E37. The remaining
+entries retain their lifted bodies where behavior is coupled to shared
+frames, exception continuations, or larger bitmap/descriptor operations.
 
 ## CRT floating-point flag and fixed-width memory helper tests
 
@@ -1846,10 +1846,16 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
 
 ## CRT string, locale, and allocator-page helpers: sub_00419E37–sub_0041A756
 
-266. **sub_00419E37 — packed bitmap-mask continuation.** Starts in the
-     active descriptor frame, adjusts the selected edge mask, and joins the
-     common mask-write/restore path. It remains lifted as a continuation of
-     the preceding bitmap-region converter.
+266. **sub_00419E37 — packed bitmap-mask continuation.** Pops the
+     inherited status value, shifts the active ESI mask by the descriptor's
+     residual bit count, merges the saved high-edge marker and local bitmap
+     bits, then writes either one DWORD or a two-DWORD pair according to the
+     inherited 32-/64-bit width. Unsupported widths skip the output write
+     while retaining the sign marker in ECX. The readable HLE preserves the
+     inherited EBP frame, pops saved EDI/ESI/EBX, performs LEAVE/RET, and
+     exposes the final width-comparison flags. Tests cover both supported
+     widths, the unsupported-width path, mask composition, register restore,
+     and stack/frame balance.
 
 267. **sub_00419EFE — packed bitmap-mask builder continuation.** Completes
      the shifted edge mask and writes either one or two DWORDs to the caller's
