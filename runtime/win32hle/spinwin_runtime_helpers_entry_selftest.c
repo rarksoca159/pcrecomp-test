@@ -462,6 +462,7 @@ static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
 #define PROCESS_HEAP_HANDLE UINT32_C(0x00919D7C)
 #define MOCK_READ_FILE_IMPORT UINT32_C(0x0060ABDD)
 #define MOCK_WRITE_FILE_IMPORT UINT32_C(0x0060ABDF)
+#define MOCK_SET_FILE_POINTER_IMPORT UINT32_C(0x0060ABE1)
 #define MOCK_GET_LAST_ERROR_IMPORT UINT32_C(0x0060ABDE)
 #define MOCK_SET_UNHANDLED_FILTER UINT32_C(0x0060ABD0)
 #define MOCK_IS_BAD_READ_PTR UINT32_C(0x0060ABD1)
@@ -583,6 +584,8 @@ static uint32_t mock_write_file_requested[8];
 static uint32_t mock_write_file_handle[8];
 static uint8_t mock_write_file_data[8][0x500U];
 static unsigned int mock_write_file_call_count;
+static uint32_t mock_set_file_pointer_result;
+static uint32_t mock_set_file_pointer_error;
 
 static uint32_t mock_last_error;
 static int mock_invoke_errno_mapper;
@@ -710,6 +713,11 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             return mock_write_file_result[slot];
         }
         return 0U;
+    }
+
+    if (target == MOCK_SET_FILE_POINTER_IMPORT && nargs == 4 && args != NULL) {
+        mock_last_error = mock_set_file_pointer_error;
+        return mock_set_file_pointer_result;
     }
     if (target == MOCK_GET_LAST_ERROR_IMPORT && nargs == 0)
         return mock_last_error;
@@ -1217,6 +1225,8 @@ static void reset_calls(void)
         mock_write_file_result[i] = 1U;
         mock_write_file_bytes_written[i] = UINT32_MAX;
     }
+    mock_set_file_pointer_result = UINT32_C(0x4567);
+    mock_set_file_pointer_error = 0U;
     mock_sopen_page_index = 7U;
     mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
     mock_sopen_file_type_result = 1U;
@@ -5310,6 +5320,7 @@ static void test_crt_float_formatter_epilogues(void);
 static void test_crt_buffered_stream_character_reader(void);
 static void test_crt_descriptor_text_read(void);
 static void test_crt_descriptor_text_write(void);
+static void test_crt_descriptor_seek(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -6084,6 +6095,145 @@ static void test_crt_descriptor_text_write(void)
 }
 
 
+
+static void test_crt_descriptor_seek(void)
+{
+    const uint32_t descriptor = 3U;
+    const uint32_t record_page = UINT32_C(0x0092E000);
+    const uint32_t record = record_page + descriptor * 8U;
+    const uint32_t descriptor_table = UINT32_C(0x00919C60);
+    const uint32_t descriptor_count_address = UINT32_C(0x00919D60);
+    const uint32_t set_pointer_iat = UINT32_C(0x0041D094);
+    const uint32_t error_iat = UINT32_C(0x0041D0A8);
+    const uint32_t handle = UINT32_C(0x1234ABCD);
+    const uint32_t old_table = MEM32(descriptor_table);
+    const uint32_t old_count = MEM32(descriptor_count_address);
+    const uint32_t old_set_pointer_iat = MEM32(set_pointer_iat);
+    const uint32_t old_error_iat = MEM32(error_iat);
+    const uint32_t old_errno = MEM32(UINT32_C(0x00918800));
+    const uint32_t old_error_detail = MEM32(UINT32_C(0x00918804));
+    const uint32_t old_set_result = mock_set_file_pointer_result;
+    const uint32_t old_set_error = mock_set_file_pointer_error;
+    const uint32_t old_last_error = mock_last_error;
+    const int old_errno_mapper = mock_invoke_errno_mapper;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_page[0x100U];
+    uint8_t saved_stack[40U];
+
+    memcpy(saved_page, guest_ptr(record_page), sizeof saved_page);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    MEM32(descriptor_table) = record_page;
+    MEM32(descriptor_count_address) = 32U;
+    MEM32(set_pointer_iat) = MOCK_SET_FILE_POINTER_IMPORT;
+    MEM32(error_iat) = MOCK_GET_LAST_ERROR_IMPORT;
+    memset(guest_ptr(record_page), 0, sizeof saved_page);
+    MEM32(record) = handle;
+    MEM8(record + 4U) = UINT8_C(0x03);
+
+    /* Normal seek passes the handle, signed distance, NULL high part and origin. */
+    reset_calls();
+    mock_set_file_pointer_result = UINT32_C(0x3456789A);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, UINT32_C(0x12345678));
+    write_u32(STACK_VA + 12U, 1U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    sub_00418052();
+    check("CRT descriptor seek returns the SetFilePointer position",
+          g_eax == UINT32_C(0x3456789A));
+    check("CRT descriptor seek calls SetFilePointer with its four exact arguments",
+          call_count == 1U &&
+          calls[0][0] == MOCK_SET_FILE_POINTER_IMPORT &&
+          calls[0][1] == 4U && calls[0][2] == handle &&
+          calls[0][3] == UINT32_C(0x12345678) &&
+          calls[0][4] == 0U && calls[0][5] == 1U);
+    check("CRT descriptor seek clears the descriptor EOF flag after success",
+          MEM8(record + 4U) == UINT8_C(0x01));
+    check("CRT descriptor seek restores nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U);
+
+    /* INVALID_SET_FILE_POINTER is success when GetLastError returns zero. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x03);
+    mock_set_file_pointer_result = UINT32_MAX;
+    mock_set_file_pointer_error = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, UINT32_MAX);
+    write_u32(STACK_VA + 12U, 0U);
+    sub_00418052();
+    check("CRT descriptor seek accepts the -1 position when GetLastError is zero",
+          g_eax == UINT32_MAX && call_count == 2U &&
+          calls[1][0] == MOCK_GET_LAST_ERROR_IMPORT &&
+          MEM8(record + 4U) == UINT8_C(0x01));
+
+    /* A real Win32 failure is passed through the CRT errno mapper. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x03);
+    mock_set_file_pointer_result = UINT32_MAX;
+    mock_set_file_pointer_error = 5U;
+    mock_invoke_errno_mapper = 1;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 2U);
+    sub_00418052();
+    check("CRT descriptor seek maps SetFilePointer errors through the CRT mapper",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918800)) == 13U &&
+          MEM32(UINT32_C(0x00918804)) == 5U &&
+          call_count == 3U &&
+          calls[0][0] == MOCK_SET_FILE_POINTER_IMPORT &&
+          calls[1][0] == MOCK_GET_LAST_ERROR_IMPORT &&
+          calls[2][0] == UINT32_C(0x0041A4D5) &&
+          MEM8(record + 4U) == UINT8_C(0x03));
+
+    /* Inactive descriptors fail with EBADF without calling SetFilePointer. */
+    reset_calls();
+    MEM8(record + 4U) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 0U);
+    sub_00418052();
+    check("CRT descriptor seek rejects inactive descriptors with EBADF",
+          g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918800)) == 9U &&
+          MEM32(UINT32_C(0x00918804)) == 0U &&
+          call_count == 0U);
+
+    memcpy(guest_ptr(record_page), saved_page, sizeof saved_page);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(descriptor_table) = old_table;
+    MEM32(descriptor_count_address) = old_count;
+    MEM32(set_pointer_iat) = old_set_pointer_iat;
+    MEM32(error_iat) = old_error_iat;
+    MEM32(UINT32_C(0x00918800)) = old_errno;
+    MEM32(UINT32_C(0x00918804)) = old_error_detail;
+    mock_set_file_pointer_result = old_set_result;
+    mock_set_file_pointer_error = old_set_error;
+    mock_last_error = old_last_error;
+    mock_invoke_errno_mapper = old_errno_mapper;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_user32_message_box_loader(void);
 
 int main(void)
@@ -6206,6 +6356,7 @@ int main(void)
     test_crt_buffered_stream_character_reader();
     test_crt_descriptor_text_read();
     test_crt_descriptor_text_write();
+    test_crt_descriptor_seek();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();

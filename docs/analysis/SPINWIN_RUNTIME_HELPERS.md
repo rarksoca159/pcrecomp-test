@@ -1368,19 +1368,28 @@ descriptors, callee-saved register restoration, and cdecl stack cleanup.
 
 206. **sub_0041804A — CRT close-error epilogue.** Sets EAX to -1 and
      restores EDI, ESI, EBX, and the parent EBP frame before returning.
-     It remains instruction-lifted as the failure exit of the descriptor
-     close routine.
+     It is already a readable HLE and is covered by the shared epilogue
+     regression test.
 
 207. **sub_0041804D — CRT close common epilogue.** Restores the nonvolatile
-     registers and parent frame without changing the close result. It remains
-     lifted as a shared-frame exit.
+     registers and parent frame without changing EAX. It is already a readable
+     HLE and is covered by the common-tail regression tests.
 
-208. **sub_00418052 — CRT descriptor close dispatcher.** Checks the descriptor
-     index against the descriptor limit at 0x00919D60, resolves its descriptor
-     record through 0x00919C60, invokes the descriptor-close helper and
-     operating-system callbacks at 0x0041D094/0x0041D0A8, and updates CRT
-     error and descriptor state. It remains lifted because the callback
-     behavior and cleanup are coupled to its active frame.
+208. **sub_00418052 — CRT descriptor file-position seek.** Validates the
+     descriptor index and active record, resolves its OS handle, then calls
+     SetFilePointer with the low distance, a NULL high-distance pointer, and
+     the requested origin. It checks GetLastError when SetFilePointer returns
+     INVALID_SET_FILE_POINTER, accepts the -1 position when the error is zero,
+     maps real Win32 errors through the CRT errno mapper, and clears the
+     descriptor EOF bit after a successful seek. It is now a readable HLE.
+
+## CRT descriptor seek regression tests
+
+The sub_00418052 tests cover exact SetFilePointer argument order, successful
+position returns, clearing the descriptor EOF bit, the special -1-position /
+zero-GetLastError success case, Win32 error-to-errno mapping, inactive
+descriptor rejection, nonvolatile register restoration, and cdecl stack
+cleanup.
 
 209. **sub_004180EC — CRT stream flush/close routine.** Uses the stream
      structure's buffer, cursor, mode, and descriptor fields, dispatches

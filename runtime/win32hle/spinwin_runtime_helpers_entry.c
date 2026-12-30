@@ -4622,6 +4622,7 @@ void sub_0041796D(void);
 void sub_00417B60(void);
 void sub_00417B63(void);
 void sub_0041804A(void);
+void sub_00418052(void);
 void sub_0041804D(void);
 void sub_0041823F(void);
 void sub_00418244(void);
@@ -8113,6 +8114,104 @@ void sub_0041804A(void)
 }
 
 
+
+/*
+ * sub_00418052: CRT descriptor file-position seek.
+ *
+ * Resolve the active CRT descriptor, call SetFilePointer(handle, distance,
+ * NULL, origin), and distinguish the valid -1 file position from failure by
+ * consulting GetLastError. A successful seek clears the descriptor EOF bit.
+ */
+void sub_00418052(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = UINT32_MAX;
+    uint32_t _flag_b = UINT32_MAX;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x00418052));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t descriptor = MEM32(entry_esp + 4U);
+        const uint32_t distance = MEM32(entry_esp + 8U);
+        const uint32_t origin = MEM32(entry_esp + 12U);
+        const uint32_t descriptor_count =
+            MEM32(UINT32_C(0x00919D60));
+        const uint32_t record =
+            descriptor < descriptor_count
+                ? spinwin_allocator_page_record(descriptor) : 0U;
+
+        g_esi = descriptor;
+        g_edi = UINT32_C(0x00919C60) +
+                (descriptor >> 5U) * 4U;
+
+        if (record == 0U || (MEM8(record + 4U) & 1U) == 0U) {
+            MEM32(UINT32_C(0x00918804)) = 0U;
+            MEM32(UINT32_C(0x00918800)) = 9U;
+        } else {
+            const uint32_t handle = MEM32(record);
+            const uint32_t seek_args[4] = {
+                handle, distance, 0U, origin
+            };
+            const uint32_t seek_target =
+                MEM32(UINT32_C(0x0041D094));
+            const uint32_t seek_result =
+                hle_call_guest(seek_target, 4, seek_args);
+            RECOMP_FLAGS_IN();
+            g_ebx = seek_result;
+
+            uint32_t error_code = 0U;
+            if (seek_result == UINT32_MAX) {
+                const uint32_t error_target =
+                    MEM32(UINT32_C(0x0041D0A8));
+                error_code =
+                    hle_call_guest(error_target, 0, NULL);
+                RECOMP_FLAGS_IN();
+                g_ecx = error_code;
+
+                if (error_code != 0U) {
+                    (void)hle_call_guest(
+                        UINT32_C(0x0041A4D5), 1, &error_code);
+                    RECOMP_FLAGS_IN();
+                    g_ecx = error_code;
+                }
+            }
+
+            if (error_code == 0U) {
+                const uint8_t updated_flags =
+                    (uint8_t)(MEM8(record + 4U) & UINT8_C(0xFD));
+                MEM8(record + 4U) = updated_flags;
+                result = seek_result;
+                _flag_a = (uint32_t)updated_flags << 24U;
+                _flag_b = UINT32_C(0xFDU) << 24U;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
+            }
+        }
+    }
+
+    if (result == UINT32_MAX &&
+        (_flag_k != FK_NARROW(FK_TEST, 24))) {
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 /*
  * sub_00416FF8: report one CRT floating-point error.
