@@ -8927,6 +8927,22 @@ void sub_00418933(void)
     RECOMP_FLAGS_OUT();
 }
 
+/* sub_00418ADF: restore the saved frame for the region bitmap constructor. */
+void sub_00418ADF(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418ADF));
+    mach_enter();
+
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_00418DD2: return true through the shared CRT frame epilogue. */
 void sub_00418DD2(void)
 {

@@ -5375,14 +5375,15 @@ static void test_crt_shared_epilogue_variants(void)
     /*
      * The first tail executes PUSH 1; POP EAX before the shared
      * POP EDI/ESI/EBX; LEAVE; RET sequence. The second starts at the
-     * POP EDI instruction in the second and third entries; both preserve EAX.
+     * POP EDI instruction in the later entries; they preserve EAX.
      */
     {
-        static void (*const tails[3])(void) = {
-            sub_00418DD2, sub_00418DD5, sub_00418933
+        static void (*const tails[4])(void) = {
+            sub_00418DD2, sub_00418DD5, sub_00418933, sub_00418ADF
         };
-        static const uint32_t expected_eax[3] = {
-            1U, UINT32_C(0x89ABCDEF), UINT32_C(0x89ABCDEF)
+        static const uint32_t expected_eax[4] = {
+            1U, UINT32_C(0x89ABCDEF), UINT32_C(0x89ABCDEF),
+            UINT32_C(0x89ABCDEF)
         };
         const uint32_t frame = UINT32_C(0x00928000);
         const uint32_t caller_ebp = UINT32_C(0x00928100);
@@ -5390,7 +5391,7 @@ static void test_crt_shared_epilogue_variants(void)
         const uint32_t saved_esi = UINT32_C(0x33334444);
         const uint32_t saved_ebx = UINT32_C(0x55556666);
 
-        for (unsigned int i = 0U; i < 3U; ++i) {
+        for (unsigned int i = 0U; i < 4U; ++i) {
             const uint32_t entry_esp = frame - 0x18U;
             reset_calls();
             write_u32(entry_esp, saved_edi);

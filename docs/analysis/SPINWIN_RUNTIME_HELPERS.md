@@ -1455,7 +1455,7 @@ cleanup.
      the per-bucket counts and two bitmap levels. When a segment becomes
      empty it calls the region callback to release that segment; when the
      complete 1 MiB region becomes empty it releases the backing allocation
-     and compacts the 20-byte region table with the overlap-safe memory
+     and compacts the 20-byte region table with the overlap-safe memory helper.
      The complete function remains instruction-lifted: its boundary-tag
      handling, two-level bitmap updates, adjacent-block coalescing, segment
      callback, and whole-region teardown share one register-heavy frame.
@@ -1488,7 +1488,9 @@ cleanup.
      coupled bitmap/list state.
 
 221. **sub_00418ADF — region bitmap constructor epilogue.** Restores EDI,
-     ESI, EBX, and the active EBP frame. It remains lifted as a shared exit.
+     ESI, EBX, and the caller's EBP frame, then returns with EAX unchanged.
+     It now uses the shared CRT frame-restoration HLE and is included in the
+     common epilogue register, frame, and cdecl-stack regression tests.
 
 222. **sub_00418AE4 — allocator page-range bitmap operation.** Applies
      aligned page-range masks to the region bitmap and updates the record's
