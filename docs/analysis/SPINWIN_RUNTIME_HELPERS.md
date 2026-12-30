@@ -1543,11 +1543,18 @@ cleanup.
      behavior. Tests cover both mode branches, close/no-close paths, exact
      helper arguments, field clearing, return values, and flags.
 
-228. **sub_00418F02 — runtime record notification dispatcher.** Resolves a
-     record by key through sub_00419043, examines the record state, and
-     dispatches one of its callback pointers while updating the current
-     notification global at 0x0091886C. It remains lifted because it uses
-     indirect callbacks and shared cleanup.
+228. **sub_00418F02 — runtime record notification dispatcher.** Resolves
+     the 12-byte record through sub_00419043 and branches on its callback
+     state: missing/zero callbacks use the function pointer at 0x0041D07C;
+     state 5 clears the callback slot and returns one; state 1 returns
+     minus one; other states temporarily install the active notification
+     pointer and dispatch the stored callback. Record type 8 drains the
+     queued 12-byte records, maps the seven recognized NTSTATUS values to
+     CRT error classes, invokes the two-argument callback, and restores both
+     global context/error values. A readable HLE has tests for every state,
+     fallback invocation, queue-range wrapping, exact callback arguments,
+     all seven status mappings plus the unknown-status default, global
+     restoration, register preservation, and cdecl stack balance.
 
 229. **sub_00419040 — notification dispatcher epilogue.** Restores EBX and
      EBP and returns from the active notification frame. It remains lifted
@@ -1592,9 +1599,9 @@ cleanup.
      output pointer and argument counters before joining the tokenizer's
      common epilogue. It remains lifted as a shared-frame continuation.
 
-For this batch, seven entries now have readable HLE replacements:
+For this batch, eight entries now have readable HLE replacements:
 sub_004182D9, sub_00418DD2, sub_00418DD5, sub_00418DE0, sub_00418E38,
-sub_00418EC5, and sub_00419043. The other twenty-three remain
+sub_00418EC5, sub_00418F02, and sub_00419043. The other twenty-two remain
 instruction-lifted, including allocator lifecycle and page-map operations,
 indirect stream/descriptor callbacks, process-startup parsing, and shared-frame
 continuations.

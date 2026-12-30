@@ -72,6 +72,7 @@ void sub_00418E38(void);
 void sub_00418EC5(void);
 void sub_00419040(void);
 void sub_00419043(void);
+void sub_00418F02(void);
 void sub_0041950D(void);
 void sub_0041950F(void);
 void sub_0041997B(void);
@@ -234,6 +235,16 @@ void sub_004165F7(void);
 #define STREAM_INIT_COUNT UINT32_C(0x009189B0)
 #define STANDARD_STREAM_0 UINT32_C(0x00425220)
 #define STANDARD_STREAM_1 UINT32_C(0x00425240)
+#define RUNTIME_RECORD_TABLE UINT32_C(0x00424E90)
+#define RUNTIME_RECORD_COUNT UINT32_C(0x00424F10)
+#define RUNTIME_QUEUE_BASE UINT32_C(0x00424E98)
+#define RUNTIME_QUEUE_START UINT32_C(0x00424F08)
+#define RUNTIME_QUEUE_COUNT UINT32_C(0x00424F0C)
+#define RUNTIME_ERROR_CLASS UINT32_C(0x00424F14)
+#define RUNTIME_NOTIFICATION UINT32_C(0x0091886C)
+#define RUNTIME_NOTIFICATION_FALLBACK_IAT UINT32_C(0x0041D07C)
+#define MOCK_NOTIFICATION_FALLBACK UINT32_C(0x0060AE10)
+#define MOCK_NOTIFICATION_CALLBACK UINT32_C(0x0060AE11)
 #define STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
 #define OBJECT_VA UINT32_C(0x00900000)
 #define PIXEL_BUFFER_VA UINT32_C(0x00901000)
@@ -593,6 +604,8 @@ static uint32_t mock_locale_ctype_result = 1U;
 static uint32_t mock_locale_case_map_result = 0x100U;
 static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
+static uint32_t mock_notification_fallback_result = UINT32_C(0x76543210);
+static uint32_t mock_notification_callback_result = UINT32_C(0x89ABCDEF);
 static uint32_t mock_stream_close_result = UINT32_C(0xFACE1234);
 static int32_t mock_stream_status_result = 0;
 static uint32_t mock_resource_cleanup_result;
@@ -724,6 +737,13 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         mock_memory_resource_released_handle = args[0];
         return mock_memory_resource_release_result;
     }
+    if (target == UINT32_C(0x00419043) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_00419043, args[0]);
+    if (target == MOCK_NOTIFICATION_FALLBACK && nargs == 1 && args != NULL)
+        return mock_notification_fallback_result;
+    if (target == MOCK_NOTIFICATION_CALLBACK &&
+        (nargs == 1 || nargs == 2) && args != NULL)
+        return mock_notification_callback_result;
     if (target == UINT32_C(0x0041A29E) && nargs == 1 && args != NULL)
         return test_invoke_guest1(sub_0041A29E, args[0]);
     if (target == UINT32_C(0x0041829B) && nargs == 0)
@@ -6830,6 +6850,7 @@ int main(void)
     test_crt_allocator_page_map_update();
     test_crt_allocator_in_place_resize();
     test_crt_allocator_free_and_coalescing();
+    test_crt_runtime_notification_dispatcher();
     test_crt_stream_close_and_clear();
     test_crt_stream_object_buffer_initializer();
     test_crt_stream_epilogues();
@@ -12479,6 +12500,242 @@ static void test_crt_descriptor_text_read(void)
 }
 
 
+
+
+static void test_crt_runtime_notification_dispatcher(void)
+{
+    static const struct {
+        uint32_t status;
+        uint32_t mapped;
+    } status_cases[] = {
+        {UINT32_C(0xC000008E), 0x83U},
+        {UINT32_C(0xC0000090), 0x81U},
+        {UINT32_C(0xC0000091), 0x84U},
+        {UINT32_C(0xC0000093), 0x85U},
+        {UINT32_C(0xC000008D), 0x82U},
+        {UINT32_C(0xC000008F), 0x86U},
+        {UINT32_C(0xC0000092), 0x8AU},
+        {UINT32_C(0xDEADBEEF), UINT32_C(0x13572468)}
+    };
+    const uint32_t key = UINT32_C(0xA1B2C3D4);
+    const uint32_t notification = UINT32_C(0x0092D123);
+    const uint32_t old_notification = UINT32_C(0x0092D456);
+    const uint32_t old_error_class = UINT32_C(0x13572468);
+    const uint32_t old_iat = MEM32(RUNTIME_NOTIFICATION_FALLBACK_IAT);
+    const uint32_t old_fallback_result = mock_notification_fallback_result;
+    const uint32_t old_callback_result = mock_notification_callback_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_record_region[0x100U];
+    uint8_t saved_stack[20U];
+
+    memcpy(saved_record_region, guest_ptr(RUNTIME_RECORD_TABLE),
+           sizeof saved_record_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    mock_notification_fallback_result = UINT32_C(0x76543210);
+    mock_notification_callback_result = UINT32_C(0x89ABCDEF);
+    write_u32(RUNTIME_NOTIFICATION_FALLBACK_IAT,
+              MOCK_NOTIFICATION_FALLBACK);
+
+    /* Missing record routes to the fallback IAT with the second argument. */
+    reset_calls();
+    memset(guest_ptr(RUNTIME_RECORD_TABLE), 0, sizeof saved_record_region);
+    write_u32(RUNTIME_RECORD_COUNT, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key);
+    write_u32(STACK_VA + 8U, notification);
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    sub_00418F02();
+    check("CRT 18F02 missing record calls the fallback target",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00419043) &&
+          calls[1][0] == MOCK_NOTIFICATION_FALLBACK &&
+          calls[1][1] == 1U && calls[1][2] == notification);
+    check("CRT 18F02 fallback receives the lookup key in ECX",
+          call_ecx[1] == key);
+    check("CRT 18F02 missing-record path returns fallback result",
+          g_eax == mock_notification_fallback_result);
+    check("CRT 18F02 restores saved EBX/EBP/ESI and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) && g_esp == STACK_VA + 4U);
+
+    /* A matching record with zero callback uses the same fallback path. */
+    reset_calls();
+    memset(guest_ptr(RUNTIME_RECORD_TABLE), 0, sizeof saved_record_region);
+    write_u32(RUNTIME_RECORD_COUNT, 1U);
+    write_u32(RUNTIME_RECORD_TABLE, key);
+    write_u32(RUNTIME_RECORD_TABLE + 4U, 4U);
+    write_u32(RUNTIME_RECORD_TABLE + 8U, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key);
+    write_u32(STACK_VA + 8U, notification);
+    sub_00418F02();
+    check("CRT 18F02 zero-state record uses the fallback callback",
+          call_count == 2U &&
+          calls[1][0] == MOCK_NOTIFICATION_FALLBACK &&
+          calls[1][2] == notification &&
+          g_eax == mock_notification_fallback_result);
+
+    /* State five clears the callback slot and returns one. */
+    reset_calls();
+    memset(guest_ptr(RUNTIME_RECORD_TABLE), 0, sizeof saved_record_region);
+    write_u32(RUNTIME_RECORD_COUNT, 1U);
+    write_u32(RUNTIME_RECORD_TABLE, key);
+    write_u32(RUNTIME_RECORD_TABLE + 4U, 4U);
+    write_u32(RUNTIME_RECORD_TABLE + 8U, 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key);
+    write_u32(STACK_VA + 8U, notification);
+    sub_00418F02();
+    check("CRT 18F02 state five clears the record callback and returns one",
+          g_eax == 1U && MEM32(RUNTIME_RECORD_TABLE + 8U) == 0U);
+    check("CRT 18F02 state-five path performs only the record lookup",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00419043));
+
+    /* State one is a terminal notification and returns minus one. */
+    reset_calls();
+    memset(guest_ptr(RUNTIME_RECORD_TABLE), 0, sizeof saved_record_region);
+    write_u32(RUNTIME_RECORD_COUNT, 1U);
+    write_u32(RUNTIME_RECORD_TABLE, key);
+    write_u32(RUNTIME_RECORD_TABLE + 4U, 4U);
+    write_u32(RUNTIME_RECORD_TABLE + 8U, 1U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key);
+    write_u32(STACK_VA + 8U, notification);
+    sub_00418F02();
+    check("CRT 18F02 state one returns minus one without dispatch",
+          g_eax == UINT32_MAX && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00419043));
+    check("CRT 18F02 state one leaves the record callback unchanged",
+          MEM32(RUNTIME_RECORD_TABLE + 8U) == 1U);
+
+    /* Other record types dispatch one argument and restore the context global. */
+    reset_calls();
+    memset(guest_ptr(RUNTIME_RECORD_TABLE), 0, sizeof saved_record_region);
+    write_u32(RUNTIME_RECORD_COUNT, 1U);
+    write_u32(RUNTIME_RECORD_TABLE, key);
+    write_u32(RUNTIME_RECORD_TABLE + 4U, 7U);
+    write_u32(RUNTIME_RECORD_TABLE + 8U, MOCK_NOTIFICATION_CALLBACK);
+    write_u32(RUNTIME_NOTIFICATION, old_notification);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key);
+    write_u32(STACK_VA + 8U, notification);
+    g_esi = UINT32_C(0x55667788);
+    sub_00418F02();
+    check("CRT 18F02 non-type-eight record dispatches its callback",
+          call_count == 2U &&
+          calls[1][0] == MOCK_NOTIFICATION_CALLBACK &&
+          calls[1][1] == 1U && calls[1][2] == 7U &&
+          call_ecx[1] == 7U);
+    check("CRT 18F02 non-type-eight callback slot is cleared",
+          MEM32(RUNTIME_RECORD_TABLE + 8U) == 0U);
+    check("CRT 18F02 restores the previous current-notification global",
+          MEM32(RUNTIME_NOTIFICATION) == old_notification);
+    check("CRT 18F02 non-type-eight callback path returns minus one",
+          g_eax == UINT32_MAX && g_esi == UINT32_C(0x55667788));
+
+    /* Type eight drains the queued entries and maps every recovered status. */
+    for (unsigned int i = 0U;
+         i < sizeof status_cases / sizeof status_cases[0]; ++i) {
+        reset_calls();
+        memset(guest_ptr(RUNTIME_RECORD_TABLE), 0,
+               sizeof saved_record_region);
+        write_u32(RUNTIME_RECORD_COUNT, 1U);
+        write_u32(RUNTIME_QUEUE_START, 2U);
+        write_u32(RUNTIME_QUEUE_COUNT, 3U);
+        write_u32(RUNTIME_ERROR_CLASS, old_error_class);
+        write_u32(RUNTIME_NOTIFICATION, old_notification);
+
+        for (uint32_t slot = 0U; slot < 7U; ++slot) {
+            const uint32_t address = RUNTIME_QUEUE_BASE + slot * 12U;
+            write_u32(address, UINT32_C(0x10000000) + slot);
+            write_u32(address + 4U, UINT32_C(0x20000000) + slot);
+            write_u32(address + 8U, UINT32_C(0x30000000) + slot);
+        }
+        write_u32(RUNTIME_RECORD_TABLE, key);
+        write_u32(RUNTIME_RECORD_TABLE + 4U, 8U);
+        write_u32(RUNTIME_RECORD_TABLE + 8U, MOCK_NOTIFICATION_CALLBACK);
+        write_u32(RUNTIME_RECORD_TABLE, status_cases[i].status);
+
+        prepare_stack();
+        write_u32(STACK_VA + 4U, key);
+        write_u32(STACK_VA + 8U, notification);
+        g_esi = UINT32_C(0xAABBCCDD);
+        sub_00418F02();
+
+        check("CRT 18F02 type-eight callback receives event type and mapped status",
+              call_count == 2U &&
+              calls[1][0] == MOCK_NOTIFICATION_CALLBACK &&
+              calls[1][1] == 2U && calls[1][2] == 8U &&
+              calls[1][3] == status_cases[i].mapped &&
+              call_ecx[1] == 2U);
+        check("CRT 18F02 type-eight queue drain clears exactly the selected entries",
+              MEM32(RUNTIME_QUEUE_BASE + 0U * 12U) ==
+                  MOCK_NOTIFICATION_CALLBACK &&
+              MEM32(RUNTIME_QUEUE_BASE + 1U * 12U) ==
+                  UINT32_C(0x10000001) &&
+              MEM32(RUNTIME_QUEUE_BASE + 2U * 12U) == 0U &&
+              MEM32(RUNTIME_QUEUE_BASE + 3U * 12U) == 0U &&
+              MEM32(RUNTIME_QUEUE_BASE + 4U * 12U) == 0U &&
+              MEM32(RUNTIME_QUEUE_BASE + 5U * 12U) ==
+                  UINT32_C(0x10000005));
+        check("CRT 18F02 queue drain preserves the other record words",
+              MEM32(RUNTIME_QUEUE_BASE + 2U * 12U + 4U) ==
+                  UINT32_C(0x20000002) &&
+              MEM32(RUNTIME_QUEUE_BASE + 2U * 12U + 8U) ==
+                  UINT32_C(0x30000002));
+        check("CRT 18F02 type-eight path restores globals and callback slot",
+              MEM32(RUNTIME_ERROR_CLASS) == old_error_class &&
+              MEM32(RUNTIME_NOTIFICATION) == old_notification &&
+              MEM32(RUNTIME_RECORD_TABLE + 8U) ==
+                  MOCK_NOTIFICATION_CALLBACK);
+        check("CRT 18F02 type-eight path returns minus one and preserves ESI",
+              g_eax == UINT32_MAX &&
+              g_esi == UINT32_C(0xAABBCCDD) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* A wrapping queue range is skipped rather than touching unrelated data. */
+    reset_calls();
+    memset(guest_ptr(RUNTIME_RECORD_TABLE), 0, sizeof saved_record_region);
+    write_u32(RUNTIME_RECORD_COUNT, 1U);
+    write_u32(RUNTIME_QUEUE_START, UINT32_MAX - 1U);
+    write_u32(RUNTIME_QUEUE_COUNT, 4U);
+    write_u32(RUNTIME_ERROR_CLASS, old_error_class);
+    write_u32(RUNTIME_NOTIFICATION, old_notification);
+    write_u32(RUNTIME_RECORD_TABLE, UINT32_C(0xDEADBEEF));
+    write_u32(RUNTIME_RECORD_TABLE + 4U, 8U);
+    write_u32(RUNTIME_RECORD_TABLE + 8U, MOCK_NOTIFICATION_CALLBACK);
+    write_u32(RUNTIME_QUEUE_BASE, UINT32_C(0xFEEDBEEF));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, key);
+    write_u32(STACK_VA + 8U, notification);
+    sub_00418F02();
+    check("CRT 18F02 skips a wrapped queue-drain range",
+          MEM32(RUNTIME_QUEUE_BASE) == UINT32_C(0xFEEDBEEF) &&
+          g_eax == UINT32_MAX);
+
+    memcpy(guest_ptr(RUNTIME_RECORD_TABLE), saved_record_region,
+           sizeof saved_record_region);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    write_u32(RUNTIME_NOTIFICATION_FALLBACK_IAT, old_iat);
+    mock_notification_fallback_result = old_fallback_result;
+    mock_notification_callback_result = old_callback_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
 
 static void test_crt_stream_close_and_clear(void)
 {

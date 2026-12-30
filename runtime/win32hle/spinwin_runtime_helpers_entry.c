@@ -34,6 +34,14 @@
 #define SPINWIN_STREAM_INIT_COUNT UINT32_C(0x009189B0)
 #define SPINWIN_STANDARD_STREAM_0 UINT32_C(0x00425220)
 #define SPINWIN_STANDARD_STREAM_1 UINT32_C(0x00425240)
+#define SPINWIN_RUNTIME_RECORD_TABLE UINT32_C(0x00424E90)
+#define SPINWIN_RUNTIME_RECORD_COUNT UINT32_C(0x00424F10)
+#define SPINWIN_RUNTIME_QUEUE_BASE UINT32_C(0x00424E98)
+#define SPINWIN_RUNTIME_QUEUE_START UINT32_C(0x00424F08)
+#define SPINWIN_RUNTIME_QUEUE_COUNT UINT32_C(0x00424F0C)
+#define SPINWIN_RUNTIME_ERROR_CLASS UINT32_C(0x00424F14)
+#define SPINWIN_RUNTIME_NOTIFICATION UINT32_C(0x0091886C)
+#define SPINWIN_RUNTIME_NOTIFICATION_FALLBACK_IAT UINT32_C(0x0041D07C)
 #define SPINWIN_STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
@@ -9359,6 +9367,151 @@ void sub_00419043(void)
         _flag_k = FK_TEST;
     }
     g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/* sub_00418F02: dispatch a pending runtime notification by record key. */
+void sub_00418F02(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418F02));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t key = MEM32(entry_esp + 4U);
+        const uint32_t notification = MEM32(entry_esp + 8U);
+        const uint32_t lookup_result =
+            hle_call_guest(UINT32_C(0x00419043), 1, &key);
+        RECOMP_FLAGS_IN();
+        /* The lifted call site pops its key argument into ECX. */
+        g_ecx = key;
+
+        if (lookup_result == 0U ||
+            !stack_range(lookup_result, 12U)) {
+            const uint32_t fallback =
+                MEM32(SPINWIN_RUNTIME_NOTIFICATION_FALLBACK_IAT);
+            if (fallback != 0U) {
+                result = hle_call_guest(fallback, 1, &notification);
+                RECOMP_FLAGS_IN();
+            }
+        } else {
+            const uint32_t callback = MEM32(lookup_result + 8U);
+            const uint32_t record_type = MEM32(lookup_result + 4U);
+            g_ebx = callback;
+
+            if (callback == 0U) {
+                const uint32_t fallback =
+                    MEM32(SPINWIN_RUNTIME_NOTIFICATION_FALLBACK_IAT);
+                if (fallback != 0U) {
+                    result = hle_call_guest(fallback, 1, &notification);
+                    RECOMP_FLAGS_IN();
+                }
+            } else if (callback == 5U) {
+                MEM32(lookup_result + 8U) = 0U;
+                result = 1U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else if (callback == 1U) {
+                result = UINT32_MAX;
+                _flag_a = UINT32_MAX;
+                _flag_b = UINT32_MAX;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                const uint32_t previous_notification =
+                    MEM32(SPINWIN_RUNTIME_NOTIFICATION);
+                MEM32(SPINWIN_RUNTIME_NOTIFICATION) = notification;
+
+                if (record_type != 8U) {
+                    const uint32_t callback_args[1] = {record_type};
+                    MEM32(lookup_result + 8U) = 0U;
+                    g_ecx = record_type;
+                    (void)hle_call_guest(callback, 1, callback_args);
+                    RECOMP_FLAGS_IN();
+                    /* The original POP ECX restores the pushed record type. */
+                    g_ecx = record_type;
+                } else {
+                    const uint32_t queue_start =
+                        MEM32(SPINWIN_RUNTIME_QUEUE_START);
+                    const uint32_t queue_count =
+                        MEM32(SPINWIN_RUNTIME_QUEUE_COUNT);
+                    const uint32_t queue_end = queue_start + queue_count;
+                    const uint32_t status = MEM32(lookup_result);
+                    const uint32_t previous_error_class =
+                        MEM32(SPINWIN_RUNTIME_ERROR_CLASS);
+                    uint32_t error_class = previous_error_class;
+                    uint32_t callback_args[2];
+
+                    /*
+                     * The original compare skips the drain when the
+                     * 32-bit end calculation wraps or the count is zero.
+                     */
+                    if (queue_start < queue_end) {
+                        for (uint32_t i = 0U; i < queue_count; ++i) {
+                            const uint64_t slot =
+                                (uint64_t)SPINWIN_RUNTIME_QUEUE_BASE +
+                                ((uint64_t)queue_start + i) * 12U;
+                            if (slot > UINT32_MAX ||
+                                !stack_range((uint32_t)slot, 4U)) {
+                                break;
+                            }
+                            MEM32((uint32_t)slot) = 0U;
+                        }
+                    }
+
+                    switch (status) {
+                    case UINT32_C(0xC000008E): error_class = 0x83U; break;
+                    case UINT32_C(0xC0000090): error_class = 0x81U; break;
+                    case UINT32_C(0xC0000091): error_class = 0x84U; break;
+                    case UINT32_C(0xC0000093): error_class = 0x85U; break;
+                    case UINT32_C(0xC000008D): error_class = 0x82U; break;
+                    case UINT32_C(0xC000008F): error_class = 0x86U; break;
+                    case UINT32_C(0xC0000092): error_class = 0x8AU; break;
+                    default: break;
+                    }
+
+                    MEM32(SPINWIN_RUNTIME_ERROR_CLASS) = error_class;
+                    callback_args[0] = 8U;
+                    callback_args[1] = error_class;
+                    g_ecx = queue_start;
+                    (void)hle_call_guest(callback, 2, callback_args);
+                    RECOMP_FLAGS_IN();
+                    MEM32(SPINWIN_RUNTIME_ERROR_CLASS) =
+                        previous_error_class;
+                }
+
+                MEM32(SPINWIN_RUNTIME_NOTIFICATION) =
+                    previous_notification;
+                result = UINT32_MAX;
+                _flag_a = UINT32_MAX;
+                _flag_b = UINT32_MAX;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
     g_esi = saved_esi;
     mach_leave();
     g_esp = entry_esp + 4U;
