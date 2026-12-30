@@ -6039,6 +6039,7 @@ static void test_crt_descriptor_text_write(void)
     reset_calls();
     MEM8(record + 4U) = UINT8_C(0x41);
     MEM8(source) = UINT8_C(0x1A);
+    mock_write_file_bytes_written[0] = 0U;
     MEM32(UINT32_C(0x00918800)) = UINT32_C(0x77777777);
     prepare_stack();
     write_u32(STACK_VA + 4U, descriptor);
