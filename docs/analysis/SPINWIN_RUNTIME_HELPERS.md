@@ -1254,11 +1254,13 @@ cases.
      and focused POP-ESI/RET tests are already in place.
 
 193. **sub_00417972 — low-level CRT text-mode reader.** Resolves the
-     descriptor's callback record through the table at 0x00919C60, invokes
-     the descriptor read callbacks, and translates text-mode input including
-     carriage returns, line feeds, and the DOS end-of-file marker. It remains
-     lifted because its processing loop uses shared stack locals and indirect
-     callbacks.
+     descriptor's backing record, reads through the `ReadFile` import,
+     maps access-denied, broken-pipe, and generic Win32 failures, and performs
+     text-mode CR/LF and Ctrl-Z translation. It handles descriptor pushback
+     and the one-byte trailing-CR look-ahead, including either the descriptor
+     stash slot or a one-byte file-pointer rewind. This now has a readable
+     HLE replacement with regression coverage for binary reads, text reads,
+     EOF, pushback, CR/LF boundaries, and Win32 error mapping.
 
 194. **sub_00417A79 — text-mode character translation loop.** Handles the
      current input byte, the CR/LF look-ahead, and the end-of-file marker,
@@ -1319,10 +1321,10 @@ cases.
      instruction-lifted because it uses a large mutable scratch buffer,
      callback indirection, and shared CRT error state.
 
-For this batch, sub_00417899 joins the already implemented
-sub_0041796D and sub_00417B70 as a readable HLE entry. The lower-level
-sub_00417972 reader, its shared text-translation continuations, and the
-buffered text-mode writer remain instruction-lifted.
+For this batch, sub_00417972 joins the already implemented
+sub_00417899, sub_0041796D, and sub_00417B70 as a readable HLE entry. Its
+shared text-translation continuations and the buffered text-mode writer
+remain instruction-lifted.
 
 ## CRT stream memory-move tests
 
@@ -1340,6 +1342,15 @@ byte, cursor/count updates, EOF versus read-error flags, invalid stream
 modes, buffer-initialization dispatch, descriptor text-mode metadata, and
 the 512-byte to 4096-byte buffer-size transition. They also verify the
 callee-saved ESI and cdecl stack behavior.
+
+## CRT descriptor text-mode reader tests
+
+The sub_00417972 regression tests cover binary transfer, text-mode CR/LF
+collapse, Ctrl-Z EOF, descriptor pushback, trailing-CR look-ahead and file
+rewind, device pushback storage, access-denied and broken-pipe results,
+generic Win32-to-errno mapping, inactive descriptors, and zero-length reads.
+They also verify ReadFile's five-argument ABI, saved nonvolatile registers,
+and cdecl stack cleanup.
 
 ## Next CRT allocator, memory, and process-startup helpers: sub_0041804A–sub_004192EA
 
