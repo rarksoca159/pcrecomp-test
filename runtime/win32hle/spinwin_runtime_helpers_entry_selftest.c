@@ -19651,12 +19651,12 @@ static void test_crt_bitmap_bit_range_merge(void)
 
         sub_00419D43();
 
-        check("CRT 19D43 handles negative word offsets using signed division",
-              MEM32(bitmap) == UINT32_C(0x20202020) &&
-              MEM32(bitmap + 4U) == UINT32_C(0x30303030) &&
+        check("CRT 19D43 preserves descending in-place copies for negative word offsets",
+              MEM32(bitmap) == UINT32_C(0x40404040) &&
+              MEM32(bitmap + 4U) == UINT32_C(0x40404040) &&
               MEM32(bitmap + 8U) == UINT32_C(0x40404040));
-        check("CRT 19D43 returns the final negative-offset source word",
-              g_eax == UINT32_C(0x20202020) && g_edx == bitmap);
+        check("CRT 19D43 returns the final value read after overlapping negative-offset copies",
+              g_eax == UINT32_C(0x40404040) && g_edx == bitmap);
     }
 
     memcpy(guest_ptr(bitmap - 8U), saved_bitmap, sizeof saved_bitmap);
