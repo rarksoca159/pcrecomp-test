@@ -6116,6 +6116,10 @@ static void test_crt_descriptor_seek(void)
     const uint32_t old_set_result = mock_set_file_pointer_result;
     const uint32_t old_set_error = mock_set_file_pointer_error;
     const uint32_t old_last_error = mock_last_error;
+    const uint32_t errno_access_denied_key = UINT32_C(0x004254A0);
+    const uint32_t errno_access_denied_value = UINT32_C(0x004254A4);
+    const uint32_t old_errno_access_denied_key = MEM32(errno_access_denied_key);
+    const uint32_t old_errno_access_denied_value = MEM32(errno_access_denied_value);
     const int old_errno_mapper = mock_invoke_errno_mapper;
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
     const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
@@ -6184,6 +6188,8 @@ static void test_crt_descriptor_seek(void)
     mock_set_file_pointer_result = UINT32_MAX;
     mock_set_file_pointer_error = 5U;
     mock_invoke_errno_mapper = 1;
+    MEM32(errno_access_denied_key) = 5U;
+    MEM32(errno_access_denied_value) = 13U;
     prepare_stack();
     write_u32(STACK_VA + 4U, descriptor);
     write_u32(STACK_VA + 8U, 0U);
@@ -6224,6 +6230,8 @@ static void test_crt_descriptor_seek(void)
     mock_set_file_pointer_result = old_set_result;
     mock_set_file_pointer_error = old_set_error;
     mock_last_error = old_last_error;
+    MEM32(errno_access_denied_key) = old_errno_access_denied_key;
+    MEM32(errno_access_denied_value) = old_errno_access_denied_value;
     mock_invoke_errno_mapper = old_errno_mapper;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
