@@ -1617,10 +1617,10 @@ cleanup.
      output pointer and argument counters before joining the tokenizer's
      common epilogue. It remains lifted as a shared-frame continuation.
 
-This section now has thirteen readable HLE replacements:
+This section now has fourteen readable HLE replacements:
 sub_004182D9, sub_00418DD2, sub_00418DD5, sub_00418DE0, sub_00418E38,
 sub_00418EC5, sub_00418F02, sub_00419040, sub_00419043, sub_00419086,
-sub_004190DE, sub_00419197, and sub_00419230. The other seventeen remain instruction-lifted,
+sub_004190DE, sub_00419197, sub_00419230, and sub_004193E4. The other sixteen remain instruction-lifted,
 including allocator lifecycle and page-map operations, indirect
 stream/descriptor callbacks, process-startup tokenization, and shared-frame
 continuations.
@@ -1657,12 +1657,19 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      argument pointer/count update and reaches the tokenizer's shared
      register-restoring epilogue. It remains lifted.
 
-241. **sub_004193E4 — environment block and CRT startup initializer.**
-     Acquires the process environment block, counts its UTF-16 strings,
-     allocates CRT environment storage, creates the descriptor/variable
-     entries, and initializes the three standard descriptors through
-     indirect runtime callbacks. It remains lifted because it spans several
-     allocation/rollback paths and callback-owned state.
+241. **sub_004193E4 — process environment-block acquisition.** Reads the
+     saved environment representation mode at 0x00918974. On first use it
+     prefers GetEnvironmentStringsW and falls back to GetEnvironmentStringsA
+     only when the wide acquisition fails, recording mode 1 or 2 respectively.
+     The wide path scans through the complete double-NUL-terminated UTF-16
+     block, queries WideCharToMultiByte for the required size, allocates one
+     private buffer, performs the conversion, and frees that allocation if
+     conversion fails. The ANSI path scans the complete multi-string block,
+     allocates its exact byte length, and copies it with sub_00417B70. Both
+     paths release the OS-owned source with the matching FreeEnvironmentStrings
+     API. The original wide path also returns the converted WCHAR count in ECX.
+     Focused tests cover wide success, first-use ANSI fallback, sticky ANSI
+     mode, failed conversion cleanup, source release, and register/stack state.
 
 242. **sub_004194C1 — environment setup secondary branch.** Continues the
      parent environment initializer when the second startup mode is active,

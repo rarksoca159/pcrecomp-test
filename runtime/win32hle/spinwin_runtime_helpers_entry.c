@@ -9911,6 +9911,281 @@ void sub_00419230(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+#define SPINWIN_ENVIRONMENT_MODE UINT32_C(0x00918974)
+#define SPINWIN_GET_ENVIRONMENT_STRINGS_W_IAT UINT32_C(0x0041D068)
+#define SPINWIN_GET_ENVIRONMENT_STRINGS_A_IAT UINT32_C(0x0041D06C)
+#define SPINWIN_FREE_ENVIRONMENT_STRINGS_W_IAT UINT32_C(0x0041D074)
+#define SPINWIN_FREE_ENVIRONMENT_STRINGS_A_IAT UINT32_C(0x0041D078)
+#define SPINWIN_WIDE_CHAR_TO_MULTI_BYTE_IAT UINT32_C(0x0041D0D0)
+#define SPINWIN_ENVIRONMENT_BLOCK_FREE UINT32_C(0x00415203)
+#define SPINWIN_ENVIRONMENT_MEMORY_MOVE UINT32_C(0x00417B70)
+
+static int spinwin_environment_wide_length(uint32_t source,
+                                           uint32_t *character_count)
+{
+    if (character_count == NULL || !stack_range(source, 2U))
+        return 0;
+
+    /* The empty block takes the original one-WCHAR fast path. */
+    if (MEM16(source) == 0U) {
+        *character_count = 1U;
+        return 1;
+    }
+
+    for (uint32_t index = 0U; index < UINT32_C(0x100000); ++index) {
+        const uint64_t current = (uint64_t)source + (uint64_t)index * 2U;
+        const uint64_t next = current + 2U;
+        if (current > UINT32_MAX || next > UINT32_MAX ||
+            !stack_range((uint32_t)current, 2U) ||
+            !stack_range((uint32_t)next, 2U))
+            return 0;
+
+        if (MEM16((uint32_t)current) == 0U &&
+            MEM16((uint32_t)next) == 0U) {
+            *character_count = index + 2U;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+static int spinwin_environment_ansi_length(uint32_t source,
+                                           uint32_t *byte_count)
+{
+    if (byte_count == NULL || !stack_range(source, 1U))
+        return 0;
+
+    /* The ANSI empty-block branch copies one NUL byte. */
+    if (MEM8(source) == 0U) {
+        *byte_count = 1U;
+        return 1;
+    }
+
+    for (uint32_t index = 0U; index < UINT32_C(0x100000); ++index) {
+        const uint64_t current = (uint64_t)source + index;
+        const uint64_t next = current + 1U;
+        if (current > UINT32_MAX || next > UINT32_MAX ||
+            !stack_range((uint32_t)current, 1U) ||
+            !stack_range((uint32_t)next, 1U))
+            return 0;
+
+        if (MEM8((uint32_t)current) == 0U &&
+            MEM8((uint32_t)next) == 0U) {
+            *byte_count = index + 2U;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/*
+ * sub_004193E4: acquire the process environment block and return a private
+ * CRT-owned copy. Wide acquisition is preferred on first use; a failed first
+ * attempt falls back to the ANSI API and records the selected representation.
+ */
+void sub_004193E4(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ecx = g_ecx;
+    uint32_t result = 0U;
+    uint32_t source = 0U;
+    uint32_t mode = 0U;
+    uint32_t wide_characters = 0U;
+    uint32_t byte_count = 0U;
+    uint32_t environment_target = 0U;
+    uint32_t free_target = 0U;
+    uint32_t converter_target = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004193E4));
+    mach_enter();
+
+    if (!stack_range(entry_esp, 4U)) {
+        g_eax = 0U;
+        g_ebx = saved_ebx; g_ebp = saved_ebp;
+        g_esi = saved_esi; g_edi = saved_edi; g_ecx = saved_ecx;
+        g_esp = entry_esp + 4U;
+        mach_leave();
+        RECOMP_FLAGS_OUT();
+        return;
+    }
+
+    g_ebx = 0U;
+    g_esi = 0U;
+    g_edi = 0U;
+    mode = stack_range(SPINWIN_ENVIRONMENT_MODE, 4U)
+        ? MEM32(SPINWIN_ENVIRONMENT_MODE) : 0U;
+    g_eax = mode;
+
+    if (mode == 0U || mode == 1U) {
+        environment_target =
+            stack_range(SPINWIN_GET_ENVIRONMENT_STRINGS_W_IAT, 4U)
+                ? MEM32(SPINWIN_GET_ENVIRONMENT_STRINGS_W_IAT) : 0U;
+        if (environment_target != 0U) {
+            source = hle_call_guest(environment_target, 0, NULL);
+            RECOMP_FLAGS_IN();
+        }
+        g_esi = source;
+
+        if (source == 0U && mode == 0U) {
+            environment_target =
+                stack_range(SPINWIN_GET_ENVIRONMENT_STRINGS_A_IAT, 4U)
+                    ? MEM32(SPINWIN_GET_ENVIRONMENT_STRINGS_A_IAT) : 0U;
+            if (environment_target != 0U) {
+                source = hle_call_guest(environment_target, 0, NULL);
+                RECOMP_FLAGS_IN();
+            }
+            g_edi = source;
+            if (source != 0U) {
+                mode = 2U;
+                if (stack_range(SPINWIN_ENVIRONMENT_MODE, 4U))
+                    MEM32(SPINWIN_ENVIRONMENT_MODE) = mode;
+            }
+        } else if (source != 0U) {
+            mode = 1U;
+            if (stack_range(SPINWIN_ENVIRONMENT_MODE, 4U))
+                MEM32(SPINWIN_ENVIRONMENT_MODE) = mode;
+        }
+    } else if (mode == 2U) {
+        environment_target =
+            stack_range(SPINWIN_GET_ENVIRONMENT_STRINGS_A_IAT, 4U)
+                ? MEM32(SPINWIN_GET_ENVIRONMENT_STRINGS_A_IAT) : 0U;
+        if (environment_target != 0U) {
+            source = hle_call_guest(environment_target, 0, NULL);
+            RECOMP_FLAGS_IN();
+        }
+        g_edi = source;
+    }
+
+    if (source == 0U || (mode != 1U && mode != 2U))
+        goto environment_done;
+
+    if (mode == 1U) {
+        uint32_t converter_args[8];
+        uint32_t conversion_bytes = 0U;
+        uint32_t allocation_args[1];
+
+        if (!spinwin_environment_wide_length(source, &wide_characters))
+            goto environment_release_wide;
+
+        /* The native frame leaves the WCHAR count in ECX at function exit. */
+        g_ecx = wide_characters;
+        if (wide_characters > UINT32_MAX / 2U)
+            goto environment_release_wide;
+
+        converter_target =
+            stack_range(SPINWIN_WIDE_CHAR_TO_MULTI_BYTE_IAT, 4U)
+                ? MEM32(SPINWIN_WIDE_CHAR_TO_MULTI_BYTE_IAT) : 0U;
+        converter_args[0] = 0U;                 /* CP_ACP */
+        converter_args[1] = 0U;                 /* dwFlags */
+        converter_args[2] = source;
+        converter_args[3] = wide_characters;
+        converter_args[4] = 0U;                 /* sizing pass */
+        converter_args[5] = 0U;
+        converter_args[6] = 0U;                 /* default char */
+        converter_args[7] = 0U;                 /* used-default flag */
+        if (converter_target != 0U) {
+            conversion_bytes =
+                hle_call_guest(converter_target, 8, converter_args);
+            RECOMP_FLAGS_IN();
+        }
+        g_ebp = conversion_bytes;
+        if (conversion_bytes == 0U)
+            goto environment_release_wide;
+
+        allocation_args[0] = conversion_bytes;
+        result = hle_call_guest(
+            SPINWIN_ENVIRONMENT_ALLOC, 1, allocation_args);
+        RECOMP_FLAGS_IN();
+        g_esi = result;
+        if (result != 0U) {
+            converter_args[4] = result;
+            converter_args[5] = conversion_bytes;
+            if (converter_target != 0U) {
+                const uint32_t converted =
+                    hle_call_guest(converter_target, 8, converter_args);
+                RECOMP_FLAGS_IN();
+                if (converted == 0U) {
+                    const uint32_t release_args[1] = {result};
+                    (void)hle_call_guest(
+                        SPINWIN_ENVIRONMENT_BLOCK_FREE, 1, release_args);
+                    RECOMP_FLAGS_IN();
+                    result = 0U;
+                }
+            } else {
+                const uint32_t release_args[1] = {result};
+                (void)hle_call_guest(
+                    SPINWIN_ENVIRONMENT_BLOCK_FREE, 1, release_args);
+                RECOMP_FLAGS_IN();
+                result = 0U;
+            }
+        }
+
+environment_release_wide:
+        free_target =
+            stack_range(SPINWIN_FREE_ENVIRONMENT_STRINGS_W_IAT, 4U)
+                ? MEM32(SPINWIN_FREE_ENVIRONMENT_STRINGS_W_IAT) : 0U;
+        if (free_target != 0U && source != 0U) {
+            const uint32_t release_environment[1] = {source};
+            (void)hle_call_guest(free_target, 1, release_environment);
+            RECOMP_FLAGS_IN();
+        }
+    } else {
+        uint32_t allocation_args[1];
+        if (!spinwin_environment_ansi_length(source, &byte_count))
+            goto environment_release_ansi;
+
+        allocation_args[0] = byte_count;
+        result = hle_call_guest(
+            SPINWIN_ENVIRONMENT_ALLOC, 1, allocation_args);
+        RECOMP_FLAGS_IN();
+        g_esi = result;
+
+        if (result != 0U) {
+            const uint32_t move_args[3] = {
+                result, source, byte_count
+            };
+            (void)hle_call_guest(
+                SPINWIN_ENVIRONMENT_MEMORY_MOVE, 3, move_args);
+            RECOMP_FLAGS_IN();
+        }
+
+environment_release_ansi:
+        free_target =
+            stack_range(SPINWIN_FREE_ENVIRONMENT_STRINGS_A_IAT, 4U)
+                ? MEM32(SPINWIN_FREE_ENVIRONMENT_STRINGS_A_IAT) : 0U;
+        if (free_target != 0U && source != 0U) {
+            const uint32_t release_environment[1] = {source};
+            (void)hle_call_guest(free_target, 1, release_environment);
+            RECOMP_FLAGS_IN();
+        }
+    }
+
+environment_done:
+    _flag_a = result;
+    _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    if (mode != 1U || wide_characters == 0U)
+        g_ecx = saved_ecx;
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 /*
  * sub_00419197: build the CRT argv vector with a count pass followed by a
  * population pass. The single allocation contains argc pointers and the

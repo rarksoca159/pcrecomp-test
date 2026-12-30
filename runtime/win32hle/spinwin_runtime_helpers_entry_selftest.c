@@ -76,6 +76,10 @@ void sub_00419086(void);
 void sub_004190DE(void);
 void sub_00419197(void);
 void sub_00419230(void);
+void sub_004193E4(void);
+static void test_crt_environment_block_initializer(void);
+void sub_004193E4(void);
+static void test_crt_environment_block_initializer(void);
 static void test_crt_command_line_tokenizer(void);
 void sub_00418F02(void);
 void sub_0041950D(void);
@@ -260,6 +264,22 @@ void sub_004165F7(void);
 #define PROCESS_TOKENIZER UINT32_C(0x00419230)
 #define PROCESS_GET_MODULE_FILENAME UINT32_C(0x0060AE12)
 #define PROCESS_ARGV_ARRAY UINT32_C(0x0092D800)
+
+#define ENVIRONMENT_MODE UINT32_C(0x00918974)
+#define ENVIRONMENT_GET_W_IAT UINT32_C(0x0041D068)
+#define ENVIRONMENT_GET_A_IAT UINT32_C(0x0041D06C)
+#define ENVIRONMENT_FREE_W_IAT UINT32_C(0x0041D074)
+#define ENVIRONMENT_FREE_A_IAT UINT32_C(0x0041D078)
+#define ENVIRONMENT_WCTMB_IAT UINT32_C(0x0041D0D0)
+#define ENVIRONMENT_WIDE_BUFFER UINT32_C(0x0092F000)
+#define ENVIRONMENT_ANSI_BUFFER UINT32_C(0x0092F100)
+#define ENVIRONMENT_OUTPUT_BUFFER UINT32_C(0x0092F200)
+#define MOCK_GET_ENVIRONMENT_W UINT32_C(0x0060AE20)
+#define MOCK_GET_ENVIRONMENT_A UINT32_C(0x0060AE21)
+#define MOCK_FREE_ENVIRONMENT_W UINT32_C(0x0060AE22)
+#define MOCK_FREE_ENVIRONMENT_A UINT32_C(0x0060AE23)
+#define MOCK_WIDE_CHAR_TO_MULTI_BYTE UINT32_C(0x0060AE24)
+
 #define COMMAND_LINE_DBCS_HELPER UINT32_C(0x0041AB8E)
 #define ENVIRONMENT_BLOCK UINT32_C(0x009187E4)
 #define ENVIRONMENT_POINTERS UINT32_C(0x00918828)
@@ -702,6 +722,18 @@ static int mock_process_startup_mode;
 static uint32_t mock_process_argc;
 static uint32_t mock_process_string_bytes;
 static unsigned int mock_process_tokenizer_call_count;
+
+static uint32_t mock_environment_w_result;
+static uint32_t mock_environment_a_result;
+static uint32_t mock_environment_w_free_count;
+static uint32_t mock_environment_a_free_count;
+static uint32_t mock_environment_w_freed_pointer;
+static uint32_t mock_environment_a_freed_pointer;
+static uint32_t mock_environment_wctmb_query_result;
+static uint32_t mock_environment_wctmb_output_result;
+static uint32_t mock_environment_wctmb_args[2][8];
+static unsigned int mock_environment_wctmb_call_count;
+
 static uint32_t mock_process_tokenizer_args[2][5];
 static uint32_t mock_string_move_result;
 static uint32_t mock_stream_character_result;
@@ -764,6 +796,26 @@ static uint32_t test_invoke_guest2(void (*entry)(void),
     return result;
 }
 
+
+static uint32_t test_invoke_guest3(void (*entry)(void),
+                                   uint32_t argument0,
+                                   uint32_t argument1,
+                                   uint32_t argument2)
+{
+    const uint32_t saved_esp = g_esp;
+    if (saved_esp < 16U || !hle_vm_accessible(saved_esp - 16U, 16U))
+        return 0U;
+    g_esp = saved_esp - 16U;
+    MEM32(g_esp) = UINT32_C(0xDEADBEEF);
+    MEM32(g_esp + 4U) = argument0;
+    MEM32(g_esp + 8U) = argument1;
+    MEM32(g_esp + 12U) = argument2;
+    entry();
+    const uint32_t result = g_eax;
+    g_esp = saved_esp;
+    return result;
+}
+
 uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 {
     if (call_count < 256U) {
@@ -780,8 +832,45 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
-
-
+    if (target == MOCK_GET_ENVIRONMENT_W && nargs == 0)
+        return mock_environment_w_result;
+    if (target == MOCK_GET_ENVIRONMENT_A && nargs == 0)
+        return mock_environment_a_result;
+    if (target == MOCK_FREE_ENVIRONMENT_W && nargs == 1 && args != NULL) {
+        ++mock_environment_w_free_count;
+        mock_environment_w_freed_pointer = args[0];
+        return 1U;
+    }
+    if (target == MOCK_FREE_ENVIRONMENT_A && nargs == 1 && args != NULL) {
+        ++mock_environment_a_free_count;
+        mock_environment_a_freed_pointer = args[0];
+        return 1U;
+    }
+    if (target == MOCK_WIDE_CHAR_TO_MULTI_BYTE &&
+        nargs == 8 && args != NULL) {
+        const unsigned int slot = mock_environment_wctmb_call_count++;
+        if (slot < 2U)
+            memcpy(mock_environment_wctmb_args[slot], args,
+                   sizeof mock_environment_wctmb_args[slot]);
+        if (args[4] == 0U)
+            return mock_environment_wctmb_query_result;
+        if (mock_environment_wctmb_output_result != 0U &&
+            args[2] != 0U && args[4] != 0U &&
+            args[3] <= UINT32_MAX / 2U &&
+            hle_vm_accessible(args[2], args[3] * 2U) &&
+            hle_vm_accessible(args[4], args[5])) {
+            for (uint32_t i = 0U; i < args[3]; ++i) {
+                const uint16_t ch = MEM16(args[2] + i * 2U);
+                MEM8(args[4] + i) = ch <= UINT8_MAX
+                    ? (uint8_t)ch : (uint8_t)'?';
+            }
+        }
+        return mock_environment_wctmb_output_result;
+    }
+    if (target == UINT32_C(0x00417B70) &&
+        nargs == 3 && args != NULL)
+        return test_invoke_guest3(
+            sub_00417B70, args[0], args[1], args[2]);
 
     if (target == MOCK_MEMORY_RESOURCE_CREATE_IMPORT &&
         nargs == 3 && args != NULL)
@@ -6992,6 +7081,8 @@ int main(void)
     test_crt_allocator_free_and_coalescing();
     test_crt_environment_assignment_parser();
     test_crt_process_argument_environment_setup();
+    test_crt_environment_block_initializer();
+    test_crt_environment_block_initializer();
     test_crt_command_line_tokenizer();
     test_crt_command_line_executable_name_parser();
     test_crt_runtime_notification_dispatcher();
@@ -12829,6 +12920,248 @@ static void test_crt_command_line_tokenizer(void)
     memcpy(guest_ptr(text_va), saved_text, sizeof saved_text);
     memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
     MEM8(lead_class_va) = saved_lead_class;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_environment_block_initializer(void)
+{
+    const uint32_t saved_mode = MEM32(ENVIRONMENT_MODE);
+    const uint32_t saved_get_w = MEM32(ENVIRONMENT_GET_W_IAT);
+    const uint32_t saved_get_a = MEM32(ENVIRONMENT_GET_A_IAT);
+    const uint32_t saved_free_w = MEM32(ENVIRONMENT_FREE_W_IAT);
+    const uint32_t saved_free_a = MEM32(ENVIRONMENT_FREE_A_IAT);
+    const uint32_t saved_wctmb = MEM32(ENVIRONMENT_WCTMB_IAT);
+    const uint32_t saved_alloc = mock_callback_alloc_result;
+    const uint32_t saved_w_result = mock_environment_w_result;
+    const uint32_t saved_a_result = mock_environment_a_result;
+    const uint32_t saved_query = mock_environment_wctmb_query_result;
+    const uint32_t saved_output = mock_environment_wctmb_output_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_wide[96U], saved_ansi[96U], saved_output_buffer[128U];
+    uint8_t saved_stack[40U];
+    const uint8_t ansi_text[] = {'A','=','1',0U,'B','=','2',0U,0U};
+    const uint16_t wide_text[] = {
+        'A','=','1',0U,'B','=','2',0U,0U
+    };
+
+    memcpy(saved_wide, guest_ptr(ENVIRONMENT_WIDE_BUFFER), sizeof saved_wide);
+    memcpy(saved_ansi, guest_ptr(ENVIRONMENT_ANSI_BUFFER), sizeof saved_ansi);
+    memcpy(saved_output_buffer, guest_ptr(ENVIRONMENT_OUTPUT_BUFFER),
+           sizeof saved_output_buffer);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    write_u32(ENVIRONMENT_GET_W_IAT, MOCK_GET_ENVIRONMENT_W);
+    write_u32(ENVIRONMENT_GET_A_IAT, MOCK_GET_ENVIRONMENT_A);
+    write_u32(ENVIRONMENT_FREE_W_IAT, MOCK_FREE_ENVIRONMENT_W);
+    write_u32(ENVIRONMENT_FREE_A_IAT, MOCK_FREE_ENVIRONMENT_A);
+    write_u32(ENVIRONMENT_WCTMB_IAT, MOCK_WIDE_CHAR_TO_MULTI_BYTE);
+    mock_environment_parser_mode = 0;
+    mock_process_startup_mode = 0;
+
+    /* Preferred wide path: measure, allocate, convert, and release source. */
+    {
+        reset_calls();
+        memcpy(guest_ptr(ENVIRONMENT_WIDE_BUFFER), wide_text,
+               sizeof wide_text);
+        memset(guest_ptr(ENVIRONMENT_OUTPUT_BUFFER), 0xCC,
+               sizeof saved_output_buffer);
+        write_u32(ENVIRONMENT_MODE, 0U);
+        mock_environment_w_result = ENVIRONMENT_WIDE_BUFFER;
+        mock_environment_a_result = 0U;
+        mock_environment_wctmb_query_result = 9U;
+        mock_environment_wctmb_output_result = 9U;
+        mock_callback_alloc_result = ENVIRONMENT_OUTPUT_BUFFER;
+        mock_environment_w_free_count = 0U;
+        mock_environment_a_free_count = 0U;
+        mock_environment_wctmb_call_count = 0U;
+        prepare_stack();
+        g_ebx = UINT32_C(0x11112222);
+        g_ebp = UINT32_C(0x33334444);
+        g_esi = UINT32_C(0x55556666);
+        g_edi = UINT32_C(0x77778888);
+        g_ecx = UINT32_C(0x9999AAAA);
+
+        sub_004193E4();
+
+        check("CRT 193E4 prefers GetEnvironmentStringsW on first use",
+              call_count == 5U &&
+              calls[0][0] == MOCK_GET_ENVIRONMENT_W &&
+              calls[1][0] == MOCK_WIDE_CHAR_TO_MULTI_BYTE &&
+              calls[2][0] == UINT32_C(0x00414FF2) &&
+              calls[3][0] == MOCK_WIDE_CHAR_TO_MULTI_BYTE &&
+              calls[4][0] == MOCK_FREE_ENVIRONMENT_W);
+        check("CRT 193E4 sizes WideCharToMultiByte with the full double-NUL block",
+              mock_environment_wctmb_call_count == 2U &&
+              mock_environment_wctmb_args[0][0] == 0U &&
+              mock_environment_wctmb_args[0][1] == 0U &&
+              mock_environment_wctmb_args[0][2] == ENVIRONMENT_WIDE_BUFFER &&
+              mock_environment_wctmb_args[0][3] == 9U &&
+              mock_environment_wctmb_args[0][4] == 0U &&
+              mock_environment_wctmb_args[0][5] == 0U &&
+              mock_environment_wctmb_args[1][4] == ENVIRONMENT_OUTPUT_BUFFER &&
+              mock_environment_wctmb_args[1][5] == 9U);
+        check("CRT 193E4 stores the selected wide mode and releases the original block",
+              MEM32(ENVIRONMENT_MODE) == 1U &&
+              mock_environment_w_free_count == 1U &&
+              mock_environment_w_freed_pointer == ENVIRONMENT_WIDE_BUFFER &&
+              mock_environment_a_free_count == 0U);
+        check("CRT 193E4 returns the converted environment and preserves its wide ECX result",
+              g_eax == ENVIRONMENT_OUTPUT_BUFFER && g_ecx == 9U &&
+              memcmp(guest_ptr(ENVIRONMENT_OUTPUT_BUFFER), ansi_text,
+                     sizeof ansi_text) == 0);
+        check("CRT 193E4 restores EBX/EBP/ESI/EDI and the caller stack",
+              g_ebx == UINT32_C(0x11112222) &&
+              g_ebp == UINT32_C(0x33334444) &&
+              g_esi == UINT32_C(0x55556666) &&
+              g_edi == UINT32_C(0x77778888) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* First-use fallback to ANSI copies the raw double-NUL block. */
+    {
+        reset_calls();
+        memcpy(guest_ptr(ENVIRONMENT_ANSI_BUFFER), ansi_text,
+               sizeof ansi_text);
+        memset(guest_ptr(ENVIRONMENT_OUTPUT_BUFFER), 0xCC,
+               sizeof saved_output_buffer);
+        write_u32(ENVIRONMENT_MODE, 0U);
+        mock_environment_w_result = 0U;
+        mock_environment_a_result = ENVIRONMENT_ANSI_BUFFER;
+        mock_callback_alloc_result = ENVIRONMENT_OUTPUT_BUFFER;
+        mock_environment_w_free_count = 0U;
+        mock_environment_a_free_count = 0U;
+        mock_environment_wctmb_call_count = 0U;
+        prepare_stack();
+        g_ecx = UINT32_C(0x12345678);
+
+        sub_004193E4();
+
+        check("CRT 193E4 falls back from unavailable wide environment to ANSI",
+              call_count == 5U &&
+              calls[0][0] == MOCK_GET_ENVIRONMENT_W &&
+              calls[1][0] == MOCK_GET_ENVIRONMENT_A &&
+              calls[2][0] == UINT32_C(0x00414FF2) &&
+              calls[3][0] == UINT32_C(0x00417B70) &&
+              calls[4][0] == MOCK_FREE_ENVIRONMENT_A);
+        check("CRT 193E4 allocates and copies the complete ANSI multi-string",
+              calls[2][2] == sizeof ansi_text &&
+              MEM32(ENVIRONMENT_MODE) == 2U &&
+              memcmp(guest_ptr(ENVIRONMENT_OUTPUT_BUFFER), ansi_text,
+                     sizeof ansi_text) == 0);
+        check("CRT 193E4 releases the ANSI source and preserves ECX",
+              mock_environment_a_free_count == 1U &&
+              mock_environment_a_freed_pointer == ENVIRONMENT_ANSI_BUFFER &&
+              mock_environment_w_free_count == 0U &&
+              g_ecx == UINT32_C(0x12345678) &&
+              g_eax == ENVIRONMENT_OUTPUT_BUFFER);
+    }
+
+    /* An already-selected ANSI mode does not retry the wide API. */
+    {
+        reset_calls();
+        memcpy(guest_ptr(ENVIRONMENT_ANSI_BUFFER), ansi_text,
+               sizeof ansi_text);
+        memset(guest_ptr(ENVIRONMENT_OUTPUT_BUFFER), 0,
+               sizeof saved_output_buffer);
+        write_u32(ENVIRONMENT_MODE, 2U);
+        mock_environment_w_result = ENVIRONMENT_WIDE_BUFFER;
+        mock_environment_a_result = ENVIRONMENT_ANSI_BUFFER;
+        mock_callback_alloc_result = ENVIRONMENT_OUTPUT_BUFFER;
+        mock_environment_w_free_count = 0U;
+        mock_environment_a_free_count = 0U;
+        prepare_stack();
+
+        sub_004193E4();
+
+        check("CRT 193E4 reuses the recorded ANSI mode without querying wide strings",
+              calls[0][0] == MOCK_GET_ENVIRONMENT_A &&
+              call_count == 4U &&
+              MEM32(ENVIRONMENT_MODE) == 2U);
+    }
+
+    /* Failed conversion releases the private allocation and source block. */
+    {
+        reset_calls();
+        memcpy(guest_ptr(ENVIRONMENT_WIDE_BUFFER), wide_text,
+               sizeof wide_text);
+        write_u32(ENVIRONMENT_MODE, 1U);
+        mock_environment_w_result = ENVIRONMENT_WIDE_BUFFER;
+        mock_environment_wctmb_query_result = 9U;
+        mock_environment_wctmb_output_result = 0U;
+        mock_callback_alloc_result = ENVIRONMENT_OUTPUT_BUFFER;
+        mock_environment_w_free_count = 0U;
+        mock_environment_wctmb_call_count = 0U;
+        prepare_stack();
+
+        sub_004193E4();
+
+        check("CRT 193E4 frees the allocation when the second wide conversion fails",
+              call_count == 5U &&
+              calls[0][0] == MOCK_GET_ENVIRONMENT_W &&
+              calls[1][0] == MOCK_WIDE_CHAR_TO_MULTI_BYTE &&
+              calls[2][0] == UINT32_C(0x00414FF2) &&
+              calls[3][0] == MOCK_WIDE_CHAR_TO_MULTI_BYTE &&
+              calls[4][0] == UINT32_C(0x00415203) &&
+              calls[4][2] == ENVIRONMENT_OUTPUT_BUFFER &&
+              g_eax == 0U);
+        check("CRT 193E4 still releases the wide OS environment after conversion failure",
+              mock_environment_w_free_count == 1U &&
+              mock_environment_w_freed_pointer == ENVIRONMENT_WIDE_BUFFER);
+    }
+
+    /* A mode-1 acquisition failure returns zero without ANSI fallback. */
+    {
+        reset_calls();
+        write_u32(ENVIRONMENT_MODE, 1U);
+        mock_environment_w_result = 0U;
+        mock_environment_a_result = ENVIRONMENT_ANSI_BUFFER;
+        mock_environment_w_free_count = 0U;
+        mock_environment_a_free_count = 0U;
+        prepare_stack();
+
+        sub_004193E4();
+
+        check("CRT 193E4 does not switch modes after a selected wide source disappears",
+              call_count == 1U &&
+              calls[0][0] == MOCK_GET_ENVIRONMENT_W &&
+              g_eax == 0U &&
+              MEM32(ENVIRONMENT_MODE) == 1U &&
+              mock_environment_a_free_count == 0U);
+    }
+
+    memcpy(guest_ptr(ENVIRONMENT_WIDE_BUFFER), saved_wide, sizeof saved_wide);
+    memcpy(guest_ptr(ENVIRONMENT_ANSI_BUFFER), saved_ansi, sizeof saved_ansi);
+    memcpy(guest_ptr(ENVIRONMENT_OUTPUT_BUFFER), saved_output_buffer,
+           sizeof saved_output_buffer);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    write_u32(ENVIRONMENT_MODE, saved_mode);
+    write_u32(ENVIRONMENT_GET_W_IAT, saved_get_w);
+    write_u32(ENVIRONMENT_GET_A_IAT, saved_get_a);
+    write_u32(ENVIRONMENT_FREE_W_IAT, saved_free_w);
+    write_u32(ENVIRONMENT_FREE_A_IAT, saved_free_a);
+    write_u32(ENVIRONMENT_WCTMB_IAT, saved_wctmb);
+    mock_callback_alloc_result = saved_alloc;
+    mock_environment_w_result = saved_w_result;
+    mock_environment_a_result = saved_a_result;
+    mock_environment_wctmb_query_result = saved_query;
+    mock_environment_wctmb_output_result = saved_output;
+    mock_environment_wctmb_call_count = 0U;
+    mock_environment_w_free_count = 0U;
+    mock_environment_a_free_count = 0U;
+    mock_environment_w_freed_pointer = 0U;
+    mock_environment_a_freed_pointer = 0U;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
