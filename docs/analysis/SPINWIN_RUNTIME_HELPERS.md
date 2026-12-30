@@ -1832,9 +1832,10 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
 
 Readable HLE replacements in this group now include sub_0041997B,
 sub_00419A0D, sub_00419A96, sub_00419B0B, sub_00419D01, sub_00419D1C,
-sub_00419D28, sub_00419D43, sub_00419DD0, and sub_00419E37. The remaining
-entries retain their lifted bodies where behavior is coupled to shared
-frames, exception continuations, or larger bitmap/descriptor operations.
+sub_00419D28, sub_00419D43, sub_00419DD0, sub_00419E37, and
+sub_00419F37. The remaining entries retain their lifted bodies where
+behavior is coupled to shared frames, exception continuations, or larger
+bitmap/descriptor operations.
 
 ## CRT floating-point flag and fixed-width memory helper tests
 
@@ -1863,8 +1864,8 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      because it shares the descriptor frame and local mask state.
 
 268. **sub_00419F37 — bitmap-mask common epilogue.** Restores EDI, ESI, EBX,
-     and EBP, then returns through the parent descriptor frame. It remains
-     lifted as a shared epilogue.
+     and EBP, then returns through the parent descriptor frame. Its readable
+     HLE and frame/register regression coverage are already in place.
 
 269. **sub_00419F3C — fixed bitmap-descriptor wrapper.** Calls
      sub_00419DD0 with descriptor 0x004251C8 and forwards its two input
