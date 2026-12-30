@@ -1814,11 +1814,17 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      cdecl stack. Tests cover cross-DWORD carries, whole-word movement,
      negative-offset overlap, the clear branch, and nonvolatile registers.
 
-264. **sub_00419DD0 — packed pixel/bitmap region converter.** Examines the
-     descriptor's format flags, validates its three-DWORD state, computes
-     bitmap extents, and dispatches the edge and interior operations through
-     sub_00419C75 and related helpers. It remains lifted because the
-     operation coordinates multiple bitmap transformations in one frame.
+264. **sub_00419DD0 — packed pixel/bitmap region converter.** Builds a
+     three-DWORD working bitmap from the packed descriptor, decodes the
+     signed coordinate and high-edge flag, and searches the active bitmap
+     through the still-lifted sub_00419C75. It handles the zero-format empty
+     and clear paths, the out-of-range path, and the leading/trailing region
+     boundaries using the readable three-DWORD copy/clear/shift helpers.
+     Returns status 0, 1, or 2 and writes either a 32-bit mask or a 64-bit
+     pair according to the region descriptor. The readable HLE preserves
+     the nonvolatile register and cdecl stack behavior; tests cover the
+     zero-format paths, both output widths, boundary directions, and sign
+     marker behavior.
 
 265. **sub_00419E35 — bitmap row-mask continuation.** Builds the final
      row mask from the active range and writes the accumulated bits through
@@ -1826,9 +1832,9 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
 
 Readable HLE replacements in this group now include sub_0041997B,
 sub_00419A0D, sub_00419A96, sub_00419B0B, sub_00419D01, sub_00419D1C,
-sub_00419D28, and sub_00419D43. The remaining entries retain their lifted
-bodies where behavior is coupled to shared frames, exception continuations,
-or larger bitmap/descriptor operations.
+sub_00419D28, sub_00419D43, and sub_00419DD0. The remaining entries retain
+their lifted bodies where behavior is coupled to shared frames, exception
+continuations, or larger bitmap/descriptor operations.
 
 ## CRT floating-point flag and fixed-width memory helper tests
 
