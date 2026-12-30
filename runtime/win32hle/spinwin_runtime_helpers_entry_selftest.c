@@ -821,17 +821,33 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             if (hle_vm_accessible(args[4], 4U))
                 MEM32(args[4]) = mock_process_string_bytes;
         } else if (args[1] != 0U && args[2] != 0U &&
-                   hle_vm_accessible(args[1], 12U) &&
-                   hle_vm_accessible(args[2], 15U)) {
-            static const char argument_text[15] = {
-                'g','a','m','e','.','e','x','e',0,
-                '-','f','a','s','t',0
-            };
-            MEM32(args[1]) = args[2];
-            MEM32(args[1] + 4U) = args[2] + 9U;
-            MEM32(args[1] + 8U) = 0U;
-            memcpy(guest_ptr(args[2]), argument_text,
-                   sizeof argument_text);
+                   hle_vm_accessible(args[1], mock_process_argc * 4U)) {
+            if (mock_process_argc >= 3U &&
+                hle_vm_accessible(args[2], 15U)) {
+                static const char argument_text[15] = {
+                    'g','a','m','e','.','e','x','e',0,
+                    '-','f','a','s','t',0
+                };
+                MEM32(args[1]) = args[2];
+                MEM32(args[1] + 4U) = args[2] + 9U;
+                MEM32(args[1] + 8U) = 0U;
+                memcpy(guest_ptr(args[2]), argument_text,
+                       sizeof argument_text);
+            } else if (mock_process_argc == 2U &&
+                       hle_vm_accessible(args[0], 1U)) {
+                uint32_t length = 0U;
+                while (length < 0x100U &&
+                       hle_vm_accessible(args[0] + length, 1U) &&
+                       MEM8(args[0] + length) != 0U)
+                    ++length;
+                if (length < 0x100U &&
+                    hle_vm_accessible(args[2], length + 1U)) {
+                    MEM32(args[1]) = args[2];
+                    MEM32(args[1] + 4U) = 0U;
+                    memcpy(guest_ptr(args[2]), guest_ptr(args[0]),
+                           length + 1U);
+                }
+            }
         }
         return args[3];
     }
@@ -12997,7 +13013,7 @@ static void test_crt_process_argument_environment_setup(void)
         static const char command_line[] = "game.exe -fast";
         reset_calls();
         mock_process_startup_mode = 1;
-        mock_process_argc = 2U;
+        mock_process_argc = 3U;
         mock_process_string_bytes = 15U;
         mock_callback_alloc_result = PROCESS_ARGV_ARRAY;
         write_u32(PROCESS_MODULE_NAME_IAT, PROCESS_GET_MODULE_FILENAME);
@@ -13035,33 +13051,19 @@ static void test_crt_process_argument_environment_setup(void)
               mock_process_tokenizer_args[0][4] != 0U);
         check("CRT 19197 allocates pointer slots plus the packed argument text",
               calls[2][0] == UINT32_C(0x00414FF2) &&
-              calls[2][2] == 23U &&
+              calls[2][2] == 27U &&
               MEM32(PROCESS_ARGV_POINTER) == PROCESS_ARGV_ARRAY &&
-              MEM32(PROCESS_ARGC) == 1U);
-        printf("DBG19197 vector: calls=%u tokens=%u argc=%u argv=%08x second=(%08x,%08x,%08x,%08x,%08x) vec=(%08x,%08x,%08x) str=%.15s bytes=%02x/%02x/%02x\n",
-               call_count, mock_process_tokenizer_call_count,
-               MEM32(PROCESS_ARGC), MEM32(PROCESS_ARGV_POINTER),
-               mock_process_tokenizer_args[1][0],
-               mock_process_tokenizer_args[1][1],
-               mock_process_tokenizer_args[1][2],
-               mock_process_tokenizer_args[1][3],
-               mock_process_tokenizer_args[1][4],
-               MEM32(PROCESS_ARGV_ARRAY), MEM32(PROCESS_ARGV_ARRAY + 4U),
-               MEM32(PROCESS_ARGV_ARRAY + 8U),
-               (const char *)guest_ptr(PROCESS_ARGV_ARRAY + 8U),
-               MEM8(PROCESS_ARGV_ARRAY + 8U),
-               MEM8(PROCESS_ARGV_ARRAY + 17U),
-               MEM8(PROCESS_ARGV_ARRAY + 22U));
+              MEM32(PROCESS_ARGC) == 2U);
         check("CRT 19197 populates argv pointers and NUL-terminated argument text",
               mock_process_tokenizer_args[1][0] == COMMAND_LINE_BUFFER &&
               mock_process_tokenizer_args[1][1] == PROCESS_ARGV_ARRAY &&
-              mock_process_tokenizer_args[1][2] == PROCESS_ARGV_ARRAY + 8U &&
-              MEM32(PROCESS_ARGV_ARRAY) == PROCESS_ARGV_ARRAY + 8U &&
-              MEM32(PROCESS_ARGV_ARRAY + 4U) == PROCESS_ARGV_ARRAY + 17U &&
+              mock_process_tokenizer_args[1][2] == PROCESS_ARGV_ARRAY + 12U &&
+              MEM32(PROCESS_ARGV_ARRAY) == PROCESS_ARGV_ARRAY + 12U &&
+              MEM32(PROCESS_ARGV_ARRAY + 4U) == PROCESS_ARGV_ARRAY + 21U &&
               MEM32(PROCESS_ARGV_ARRAY + 8U) == 0U &&
-              strcmp((const char *)guest_ptr(PROCESS_ARGV_ARRAY + 8U),
+              strcmp((const char *)guest_ptr(PROCESS_ARGV_ARRAY + 12U),
                      "game.exe") == 0 &&
-              strcmp((const char *)guest_ptr(PROCESS_ARGV_ARRAY + 17U),
+              strcmp((const char *)guest_ptr(PROCESS_ARGV_ARRAY + 21U),
                      "-fast") == 0);
         check("CRT 19197 restores callee-saved registers and returns from its frame",
               g_eax == 1U &&
@@ -13076,8 +13078,8 @@ static void test_crt_process_argument_environment_setup(void)
     {
         reset_calls();
         mock_process_startup_mode = 1;
-        mock_process_argc = 1U;
-        mock_process_string_bytes = 15U;
+        mock_process_argc = 2U;
+        mock_process_string_bytes = 17U;
         mock_callback_alloc_result = PROCESS_ARGV_ARRAY;
         write_u32(PROCESS_MODULE_NAME_IAT, PROCESS_GET_MODULE_FILENAME);
         write_u32(COMMAND_LINE_INITIALIZED, 0U);
@@ -13101,7 +13103,7 @@ static void test_crt_process_argument_environment_setup(void)
               mock_process_tokenizer_args[1][0] ==
                   PROCESS_MODULE_NAME_BUFFER &&
               MEM32(PROCESS_ARGV_POINTER) == PROCESS_ARGV_ARRAY &&
-              MEM32(PROCESS_ARGC) == 0U);
+              MEM32(PROCESS_ARGC) == 1U);
     }
 
     /* Allocation failure reports CRT error 8 and retains a safe NULL argv. */
@@ -13126,7 +13128,7 @@ static void test_crt_process_argument_environment_setup(void)
         check("CRT 19197 still completes the tokenizer pass and publishes a NULL vector",
               mock_process_tokenizer_call_count == 2U &&
               MEM32(PROCESS_ARGV_POINTER) == 0U &&
-              MEM32(PROCESS_ARGC) == 1U);
+              MEM32(PROCESS_ARGC) == 2U);
     }
 
     memcpy(guest_ptr(PROCESS_MODULE_NAME_BUFFER), saved_filename,
