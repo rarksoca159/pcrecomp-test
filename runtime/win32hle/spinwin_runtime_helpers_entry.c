@@ -11560,12 +11560,6 @@ void sub_00419DD0(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
-g_edi = saved_edi;
-    g_esp = entry_esp + 4U;
-
-    mach_leave();
-    RECOMP_FLAGS_OUT();
-}
 
 
 /* Return the byte count, including NUL, for a bounded guest C string. */
