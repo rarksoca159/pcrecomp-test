@@ -16776,7 +16776,7 @@ static void test_crt_allocator_region_bitmap_constructor(void)
           MEM32(head + 4U) == head && MEM32(head + 8U) == head &&
           MEM32(head + 63U * 8U + 4U) == segment + 0x0CU &&
           MEM32(head + 63U * 8U + 8U) == segment + 0x700CU &&
-          MEM32(segment + 0x14U) == segment + 0x100CU &&
+          MEM32(segment + 0x10U) == segment + 0x100CU &&
           MEM32(segment + 0x7010U) == segment + 0x800CU);
     check("CRT 189E9 initializes first and last page boundary tags",
           MEM32(segment + 0x08U) == UINT32_MAX &&
