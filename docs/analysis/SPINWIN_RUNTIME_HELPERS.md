@@ -1371,6 +1371,13 @@ negative-count clearing, text-mode LF accounting, the invalid special-buffer
 mode, SEEK_END/EOF detection, CR/LF correction, SEEK_SET restoration, configured
 buffer-size adjustment, descriptor flags, and the 18237 ADD/1823F frame tail.
 
+## CRT process memory-manager initialization tests
+
+The sub_0041825F and sub_0041829B tests cover the 4 KiB resource request,
+its mode argument, HeapAlloc with the 0x140-byte bookkeeping size,
+counter/global initialization, resource release after allocator failure,
+success/failure return values, and cdecl stack cleanup.
+
 ## Next CRT allocator, memory, and process-startup helpers: sub_0041804A–sub_004192EA
 
 206. **sub_0041804A — CRT descriptor-writer error epilogue.** Sets EAX
@@ -1424,15 +1431,15 @@ cleanup.
      Requests the initial 0x1000-byte memory/section resource through the
      callback at 0x0041D08C, stores its handle at 0x00919D7C, then invokes
      sub_0041829B to initialize allocator bookkeeping. It calls the release
-     callback at 0x0041D090 if initialization fails and remains lifted due
-     to the indirect API lifecycle.
+     callback at 0x0041D090 if initialization fails. This now has a readable
+     HLE with regression coverage for both mode values, resource failure,
+     allocator failure/handle release, and complete initialization.
 
 214. **sub_0041829B — allocator bookkeeping initializer.** Allocates a
      0x140-byte structure through the runtime allocation callback, records
      its address and handle in the 0x00919D6C–0x00919D7C globals, and resets
-     the active region and page counters. It remains instruction-lifted
-     because allocation failure and global allocator setup form one stateful
-     sequence.
+     the active region and page counters. This now has a readable HLE with
+     allocation success/failure coverage and exact HeapAlloc argument checks.
 
 215. **sub_004182D9 — guest address-to-region lookup.** Searches the
      allocator's 20-byte records at the table in 0x00919D78. Each record's

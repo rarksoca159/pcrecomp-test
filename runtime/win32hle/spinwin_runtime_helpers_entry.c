@@ -4628,6 +4628,8 @@ void sub_00418237(void);
 void sub_0041804D(void);
 void sub_0041823F(void);
 void sub_00418244(void);
+void sub_0041825F(void);
+void sub_0041829B(void);
 void sub_00418933(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
@@ -16360,6 +16362,139 @@ void sub_00418244(void)
             _cf = 0U;
             _flag_k = FK_TEST;
         } else {
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_0041825F: initialize the process memory-manager resource.
+ *
+ * Request the initial 4 KiB resource through the callback at 0x0041D08C,
+ * publish its handle, and create the allocator's bookkeeping block. If the
+ * allocator cannot be initialized, release the resource through 0x0041D090.
+ */
+void sub_0041825F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U;
+    uint32_t _flag_b = 0U;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041825F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U) &&
+        stack_range(UINT32_C(0x0041D08C), 4U) &&
+        stack_range(UINT32_C(0x00919D7C), 4U)) {
+        const uint32_t mode =
+            MEM32(entry_esp + 4U) == 0U ? 1U : 0U;
+        const uint32_t create_args[3] = {
+            mode, UINT32_C(0x1000), 0U
+        };
+        const uint32_t create_target =
+            MEM32(UINT32_C(0x0041D08C));
+        const uint32_t resource_handle =
+            create_target != 0U
+                ? hle_call_guest(create_target, 3, create_args) : 0U;
+        RECOMP_FLAGS_IN();
+
+        MEM32(UINT32_C(0x00919D7C)) = resource_handle;
+        _flag_a = resource_handle;
+        _flag_b = resource_handle;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+
+        if (resource_handle != 0U) {
+            const uint32_t initialized =
+                hle_call_guest(UINT32_C(0x0041829B), 0, NULL);
+            RECOMP_FLAGS_IN();
+
+            if (initialized != 0U) {
+                result = 1U;
+                _flag_a = initialized;
+                _flag_b = initialized;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                const uint32_t release_target =
+                    MEM32(UINT32_C(0x0041D090));
+                if (release_target != 0U) {
+                    (void)hle_call_guest(
+                        release_target, 1, &resource_handle);
+                    RECOMP_FLAGS_IN();
+                }
+                result = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        } else {
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041829B: allocate and initialize the allocator's bookkeeping block. */
+void sub_0041829B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U;
+    uint32_t _flag_b = 0U;
+    uint32_t _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041829B));
+    mach_enter();
+
+    if (stack_range(entry_esp, 4U) &&
+        stack_range(UINT32_C(0x0041D108), 4U) &&
+        stack_range(UINT32_C(0x00919D64), 28U)) {
+        const uint32_t heap_handle =
+            MEM32(UINT32_C(0x00919D7C));
+        const uint32_t alloc_args[3] = {
+            heap_handle, 0U, UINT32_C(0x140)
+        };
+        const uint32_t alloc_target =
+            MEM32(UINT32_C(0x0041D108));
+        const uint32_t allocation =
+            alloc_target != 0U
+                ? hle_call_guest(alloc_target, 3, alloc_args) : 0U;
+
+        MEM32(UINT32_C(0x00919D78)) = allocation;
+        _flag_a = allocation;
+        _flag_b = allocation;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+
+        if (allocation != 0U) {
+            MEM32(UINT32_C(0x00919D70)) = 0U;
+            MEM32(UINT32_C(0x00919D74)) = 0U;
+            MEM32(UINT32_C(0x00919D6C)) = allocation;
+            MEM32(UINT32_C(0x00919D64)) = UINT32_C(0x10);
+            result = 1U;
             _flag_a = 0U;
             _flag_b = 0U;
             _cf = 0U;

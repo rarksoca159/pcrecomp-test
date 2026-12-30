@@ -460,7 +460,14 @@ static uint32_t mock_timer_value = UINT32_C(0x87650001);
 static uint32_t mock_heap_capacity = 0x100U;
 static uint32_t mock_heap_block_lookup_result;
 static uint32_t mock_heap_alloc_result = UINT32_C(0x00920A00);
+static uint32_t mock_memory_resource_create_result;
+static uint32_t mock_memory_resource_release_result;
+static uint32_t mock_memory_resource_release_count;
+static uint32_t mock_memory_resource_released_handle;
+
 #define MOCK_HEAP_ALLOC_IMPORT UINT32_C(0x0060ACCE)
+#define MOCK_MEMORY_RESOURCE_CREATE_IMPORT UINT32_C(0x0060ACE4)
+#define MOCK_MEMORY_RESOURCE_RELEASE_IMPORT UINT32_C(0x0060ACE5)
 #define HEAP_ALLOC_IAT UINT32_C(0x0041D108)
 #define PROCESS_HEAP_HANDLE UINT32_C(0x00919D7C)
 #define MOCK_READ_FILE_IMPORT UINT32_C(0x0060ABDD)
@@ -681,6 +688,17 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 
 
 
+    if (target == MOCK_MEMORY_RESOURCE_CREATE_IMPORT &&
+        nargs == 3 && args != NULL)
+        return mock_memory_resource_create_result;
+    if (target == MOCK_MEMORY_RESOURCE_RELEASE_IMPORT &&
+        nargs == 1 && args != NULL) {
+        ++mock_memory_resource_release_count;
+        mock_memory_resource_released_handle = args[0];
+        return mock_memory_resource_release_result;
+    }
+    if (target == UINT32_C(0x0041829B) && nargs == 0)
+        return test_invoke_guest0(sub_0041829B);
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         const unsigned int slot = mock_stream_seek_call_count++;
         if (slot < 8U)
@@ -1212,6 +1230,11 @@ static void reset_calls(void)
     float_index = 0U;
     allocation_size = 0U;
     mock_heap_capacity = 0x100U;
+    mock_memory_resource_create_result = 0U;
+    mock_memory_resource_release_result = 1U;
+    mock_memory_resource_release_count = 0U;
+    mock_memory_resource_released_handle = 0U;
+
     mock_heap_realloc_result = UINT32_C(0x00920100);
     mock_callback_alloc_result = UINT32_C(0x00920500);
     mock_callback_fallback_result = UINT32_C(0x00920600);
@@ -5335,6 +5358,7 @@ static void test_crt_descriptor_text_read(void);
 static void test_crt_descriptor_text_write(void);
 static void test_crt_descriptor_seek(void);
 static void test_crt_stream_position(void);
+static void test_crt_memory_manager_initialization(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -6480,6 +6504,149 @@ static void test_crt_stream_position(void)
 }
 
 
+
+static void test_crt_memory_manager_initialization(void)
+{
+    const uint32_t create_iat = UINT32_C(0x0041D08C);
+    const uint32_t release_iat = UINT32_C(0x0041D090);
+    const uint32_t heap_iat = UINT32_C(0x0041D108);
+    const uint32_t region_handle = UINT32_C(0x1234ABCD);
+    const uint32_t allocation = UINT32_C(0x00920C00);
+    const uint32_t old_create_iat = MEM32(create_iat);
+    const uint32_t old_release_iat = MEM32(release_iat);
+    const uint32_t old_heap_iat = MEM32(heap_iat);
+    const uint32_t globals[] = {
+        UINT32_C(0x00919D64), UINT32_C(0x00919D6C),
+        UINT32_C(0x00919D70), UINT32_C(0x00919D74),
+        UINT32_C(0x00919D78), UINT32_C(0x00919D7C)
+    };
+    uint32_t old_globals[sizeof globals / sizeof globals[0]];
+    for (unsigned int i = 0U; i < sizeof globals / sizeof globals[0]; ++i)
+        old_globals[i] = MEM32(globals[i]);
+
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t old_heap_alloc = mock_heap_alloc_result;
+    uint8_t saved_stack[40U];
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    MEM32(create_iat) = MOCK_MEMORY_RESOURCE_CREATE_IMPORT;
+    MEM32(release_iat) = MOCK_MEMORY_RESOURCE_RELEASE_IMPORT;
+    MEM32(heap_iat) = MOCK_HEAP_ALLOC_IMPORT;
+
+    /* The standalone bookkeeping allocator returns zero on allocation failure. */
+    reset_calls();
+    MEM32(UINT32_C(0x00919D7C)) = region_handle;
+    MEM32(UINT32_C(0x00919D6C)) = UINT32_C(0x11111111);
+    MEM32(UINT32_C(0x00919D70)) = UINT32_C(0x22222222);
+    MEM32(UINT32_C(0x00919D74)) = UINT32_C(0x33333333);
+    MEM32(UINT32_C(0x00919D64)) = UINT32_C(0x44444444);
+    MEM32(UINT32_C(0x00919D78)) = UINT32_C(0x55555555);
+    mock_heap_alloc_result = 0U;
+    prepare_stack();
+    sub_0041829B();
+    check("CRT allocator bookkeeping returns zero when its 0x140-byte allocation fails",
+          g_eax == 0U && MEM32(UINT32_C(0x00919D78)) == 0U);
+    check("CRT allocator bookkeeping calls HeapAlloc with the resource handle and exact size",
+          call_count == 1U && calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[0][1] == 3U && calls[0][2] == region_handle &&
+          calls[0][3] == 0U && calls[0][4] == UINT32_C(0x140));
+    check("CRT allocator bookkeeping leaves counters unchanged after allocation failure",
+          MEM32(UINT32_C(0x00919D6C)) == UINT32_C(0x11111111) &&
+          MEM32(UINT32_C(0x00919D70)) == UINT32_C(0x22222222) &&
+          MEM32(UINT32_C(0x00919D74)) == UINT32_C(0x33333333) &&
+          MEM32(UINT32_C(0x00919D64)) == UINT32_C(0x44444444));
+
+    /* A successful allocation installs the initial manager state. */
+    reset_calls();
+    MEM32(UINT32_C(0x00919D7C)) = region_handle;
+    MEM32(UINT32_C(0x00919D6C)) = UINT32_C(0x11111111);
+    MEM32(UINT32_C(0x00919D70)) = UINT32_C(0x22222222);
+    MEM32(UINT32_C(0x00919D74)) = UINT32_C(0x33333333);
+    MEM32(UINT32_C(0x00919D64)) = UINT32_C(0x44444444);
+    mock_heap_alloc_result = allocation;
+    prepare_stack();
+    sub_0041829B();
+    check("CRT allocator bookkeeping returns one after successful allocation",
+          g_eax == 1U && MEM32(UINT32_C(0x00919D78)) == allocation);
+    check("CRT allocator bookkeeping resets the page and region counters",
+          MEM32(UINT32_C(0x00919D6C)) == allocation &&
+          MEM32(UINT32_C(0x00919D70)) == 0U &&
+          MEM32(UINT32_C(0x00919D74)) == 0U &&
+          MEM32(UINT32_C(0x00919D64)) == UINT32_C(0x10));
+    check("CRT allocator bookkeeping restores its cdecl stack",
+          g_esp == STACK_VA + 4U);
+
+    /* The resource request failure skips both heap allocation and release. */
+    reset_calls();
+    mock_memory_resource_create_result = 0U;
+    mock_heap_alloc_result = allocation;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041825F();
+    check("CRT memory-manager setup returns zero when the resource request fails",
+          g_eax == 0U && MEM32(UINT32_C(0x00919D7C)) == 0U &&
+          mock_memory_resource_release_count == 0U && call_count == 1U);
+    check("CRT memory-manager setup requests a 4 KiB resource with zero-mode flag set",
+          calls[0][0] == MOCK_MEMORY_RESOURCE_CREATE_IMPORT &&
+          calls[0][1] == 3U && calls[0][2] == 1U &&
+          calls[0][3] == UINT32_C(0x1000) && calls[0][4] == 0U);
+
+    /* Release the resource when the bookkeeping allocation fails. */
+    reset_calls();
+    mock_memory_resource_create_result = region_handle;
+    mock_heap_alloc_result = 0U;
+    mock_memory_resource_release_result = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    sub_0041825F();
+    check("CRT memory-manager setup releases the resource when bookkeeping fails",
+          g_eax == 0U && mock_memory_resource_release_count == 1U &&
+          mock_memory_resource_released_handle == region_handle);
+    check("CRT memory-manager setup dispatches create, initializer, HeapAlloc, then release",
+          call_count == 4U &&
+          calls[0][0] == MOCK_MEMORY_RESOURCE_CREATE_IMPORT &&
+          calls[1][0] == UINT32_C(0x0041829B) &&
+          calls[2][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[3][0] == MOCK_MEMORY_RESOURCE_RELEASE_IMPORT &&
+          calls[0][2] == 0U &&
+          calls[0][3] == UINT32_C(0x1000));
+
+    /* Successful resource and bookkeeping setup returns one. */
+    reset_calls();
+    mock_memory_resource_create_result = region_handle;
+    mock_heap_alloc_result = allocation;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041825F();
+    check("CRT memory-manager setup returns one after resource and bookkeeping initialization",
+          g_eax == 1U && MEM32(UINT32_C(0x00919D7C)) == region_handle &&
+          MEM32(UINT32_C(0x00919D78)) == allocation &&
+          MEM32(UINT32_C(0x00919D6C)) == allocation);
+    check("CRT memory-manager setup does not release a successfully initialized resource",
+          mock_memory_resource_release_count == 0U);
+
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    for (unsigned int i = 0U; i < sizeof globals / sizeof globals[0]; ++i)
+        MEM32(globals[i]) = old_globals[i];
+    MEM32(create_iat) = old_create_iat;
+    MEM32(release_iat) = old_release_iat;
+    MEM32(heap_iat) = old_heap_iat;
+    mock_heap_alloc_result = old_heap_alloc;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_user32_message_box_loader(void);
 
 int main(void)
@@ -6604,6 +6771,7 @@ int main(void)
     test_crt_descriptor_text_write();
     test_crt_descriptor_seek();
     test_crt_stream_position();
+    test_crt_memory_manager_initialization();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
