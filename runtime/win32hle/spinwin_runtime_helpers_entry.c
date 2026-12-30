@@ -53,6 +53,12 @@
 #define SPINWIN_ENVIRONMENT_ALLOC UINT32_C(0x00414FF2)
 #define SPINWIN_ENVIRONMENT_ERROR UINT32_C(0x0041535A)
 #define SPINWIN_ENVIRONMENT_COPY UINT32_C(0x00419FD0)
+#define SPINWIN_PROCESS_MODULE_NAME_IAT UINT32_C(0x0041D0EC)
+#define SPINWIN_PROCESS_MODULE_NAME_BUFFER UINT32_C(0x00918870)
+#define SPINWIN_PROCESS_MODULE_NAME_POINTER UINT32_C(0x00918838)
+#define SPINWIN_PROCESS_ARGV_POINTER UINT32_C(0x00918820)
+#define SPINWIN_PROCESS_ARGC UINT32_C(0x0091881C)
+#define SPINWIN_PROCESS_TOKENIZER UINT32_C(0x00419230)
 #define SPINWIN_STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
@@ -9553,6 +9559,165 @@ void sub_004190DE(void)
     g_esi = saved_esi;
     g_edi = saved_edi;
     g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00419197: build the CRT argv vector with a count pass followed by a
+ * population pass. The single allocation contains argc pointers and the
+ * packed NUL-terminated argument strings.
+ */
+void sub_00419197(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t frame_ebp = 0U;
+    uint32_t command_line = 0U;
+    uint32_t module_name = SPINWIN_PROCESS_MODULE_NAME_BUFFER;
+    uint32_t argument_count = 1U;
+    uint32_t string_bytes = 0U;
+    uint32_t argument_array = 0U;
+    uint32_t allocation_bytes = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419197));
+    mach_enter();
+
+    /* PUSH EBP; MOV EBP,ESP; reserve two local DWORDs and save EBX/ESI/EDI. */
+    if (entry_esp < 24U ||
+        !stack_range(entry_esp - 24U, 28U)) {
+        g_eax = 0U;
+        mach_leave();
+        g_esp = entry_esp + 4U;
+        RECOMP_FLAGS_OUT();
+        return;
+    }
+    frame_ebp = entry_esp - 4U;
+    g_ebp = frame_ebp;
+    g_esp = frame_ebp - 20U;
+    MEM32(frame_ebp - 4U) = argument_count;
+    MEM32(frame_ebp - 8U) = string_bytes;
+    g_ebx = 0U;
+
+    if (stack_range(SPINWIN_COMMAND_LINE_INITIALIZED, 4U)) {
+        const uint32_t initialized = MEM32(SPINWIN_COMMAND_LINE_INITIALIZED);
+        _flag_a = initialized;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+        if (initialized == 0U) {
+            g_eax = hle_call_guest(SPINWIN_COMMAND_LINE_INIT_HELPER, 0, NULL);
+            RECOMP_FLAGS_IN();
+        }
+    }
+
+    /* GetModuleFileNameA(NULL, 0x918870, 0x104). */
+    {
+        const uint32_t filename_args[3] = {
+            0U, module_name, UINT32_C(0x104)
+        };
+        const uint32_t import_target = stack_range(
+            SPINWIN_PROCESS_MODULE_NAME_IAT, 4U)
+            ? MEM32(SPINWIN_PROCESS_MODULE_NAME_IAT) : 0U;
+        g_esi = module_name;
+        g_eax = hle_call_guest(import_target, 3, filename_args);
+        RECOMP_FLAGS_IN();
+    }
+    if (stack_range(SPINWIN_PROCESS_MODULE_NAME_POINTER, 4U))
+        MEM32(SPINWIN_PROCESS_MODULE_NAME_POINTER) = module_name;
+
+    command_line = stack_range(SPINWIN_COMMAND_LINE_POINTER, 4U)
+        ? MEM32(SPINWIN_COMMAND_LINE_POINTER) : 0U;
+    _flag_a = command_line;
+    _flag_b = command_line;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    if (!stack_range(command_line, 1U) || MEM8(command_line) == 0U)
+        command_line = module_name;
+    g_edi = command_line;
+
+    /* First tokenizer pass: argv and text destinations are both NULL. */
+    {
+        const uint32_t measure_args[5] = {
+            command_line,
+            0U,
+            0U,
+            frame_ebp - 4U,
+            frame_ebp - 8U
+        };
+        g_eax = hle_call_guest(
+            SPINWIN_PROCESS_TOKENIZER, 5, measure_args);
+        RECOMP_FLAGS_IN();
+    }
+    argument_count = stack_range(frame_ebp - 4U, 4U)
+        ? MEM32(frame_ebp - 4U) : 1U;
+    string_bytes = stack_range(frame_ebp - 8U, 4U)
+        ? MEM32(frame_ebp - 8U) : 0U;
+    _flag_a = string_bytes;
+    _flag_b = argument_count * 4U;
+    _cf = (uint32_t)((uint64_t)string_bytes +
+                     (uint64_t)argument_count * 4U > UINT32_MAX);
+    _flag_k = FK_ADD;
+    allocation_bytes = string_bytes + argument_count * 4U;
+
+    {
+        const uint32_t allocation_args[1] = {allocation_bytes};
+        argument_array = hle_call_guest(
+            SPINWIN_ENVIRONMENT_ALLOC, 1, allocation_args);
+        RECOMP_FLAGS_IN();
+    }
+    g_esi = argument_array;
+    _flag_a = argument_array;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_CMP;
+    if (argument_array == 0U) {
+        const uint32_t error_code = 8U;
+        g_eax = hle_call_guest(
+            SPINWIN_ENVIRONMENT_ERROR, 1, &error_code);
+        RECOMP_FLAGS_IN();
+        g_ecx = error_code;
+    }
+
+    /* Second pass: write argv pointers and copy argument strings. */
+    {
+        const uint32_t string_destination =
+            argument_array + argument_count * 4U;
+        const uint32_t populate_args[5] = {
+            command_line,
+            argument_array,
+            string_destination,
+            frame_ebp - 4U,
+            frame_ebp - 8U
+        };
+        g_eax = hle_call_guest(
+            SPINWIN_PROCESS_TOKENIZER, 5, populate_args);
+        RECOMP_FLAGS_IN();
+    }
+
+    argument_count = stack_range(frame_ebp - 4U, 4U)
+        ? MEM32(frame_ebp - 4U) : 1U;
+    _flag_a = argument_count;
+    _flag_b = 1U;
+    argument_count -= 1U;
+    _flag_k = FK_DEC;
+
+    if (stack_range(SPINWIN_PROCESS_ARGV_POINTER, 4U))
+        MEM32(SPINWIN_PROCESS_ARGV_POINTER) = argument_array;
+    if (stack_range(SPINWIN_PROCESS_ARGC, 4U))
+        MEM32(SPINWIN_PROCESS_ARGC) = argument_count;
+
+    g_eax = argument_count;
+    g_edi = saved_edi;
+    g_esi = saved_esi;
+    g_ebx = saved_ebx;
+    g_ebp = caller_ebp;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

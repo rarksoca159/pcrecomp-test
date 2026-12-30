@@ -74,6 +74,7 @@ void sub_00419040(void);
 void sub_00419043(void);
 void sub_00419086(void);
 void sub_004190DE(void);
+void sub_00419197(void);
 void sub_00418F02(void);
 void sub_0041950D(void);
 void sub_0041950F(void);
@@ -249,6 +250,14 @@ void sub_004165F7(void);
 #define COMMAND_LINE_POINTER UINT32_C(0x00919D90)
 #define COMMAND_LINE_BUFFER UINT32_C(0x0092E000)
 #define COMMAND_LINE_INIT_HELPER UINT32_C(0x0041AF94)
+#define PROCESS_MODULE_NAME_IAT UINT32_C(0x0041D0EC)
+#define PROCESS_MODULE_NAME_BUFFER UINT32_C(0x00918870)
+#define PROCESS_MODULE_NAME_POINTER UINT32_C(0x00918838)
+#define PROCESS_ARGV_POINTER UINT32_C(0x00918820)
+#define PROCESS_ARGC UINT32_C(0x0091881C)
+#define PROCESS_TOKENIZER UINT32_C(0x00419230)
+#define PROCESS_GET_MODULE_FILENAME UINT32_C(0x0060AE12)
+#define PROCESS_ARGV_ARRAY UINT32_C(0x0092D800)
 #define COMMAND_LINE_DBCS_HELPER UINT32_C(0x0041AB8E)
 #define ENVIRONMENT_BLOCK UINT32_C(0x009187E4)
 #define ENVIRONMENT_POINTERS UINT32_C(0x00918828)
@@ -687,6 +696,11 @@ static int mock_environment_parser_mode;
 static uint32_t mock_environment_allocation_results[8];
 static unsigned int mock_environment_allocation_count;
 static unsigned int mock_environment_allocation_index;
+static int mock_process_startup_mode;
+static uint32_t mock_process_argc;
+static uint32_t mock_process_string_bytes;
+static unsigned int mock_process_tokenizer_call_count;
+static uint32_t mock_process_tokenizer_args[2][5];
 static uint32_t mock_string_move_result;
 static uint32_t mock_stream_character_result;
 static uint32_t mock_stream_buffer_write_result;
@@ -783,6 +797,45 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_NOTIFICATION_CALLBACK &&
         (nargs == 1 || nargs == 2) && args != NULL)
         return mock_notification_callback_result;
+
+    if (target == PROCESS_GET_MODULE_FILENAME && nargs == 3 &&
+        args != NULL && mock_process_startup_mode) {
+        static const char module_path[] = "C:\\Spin\\game.exe";
+        if (args[0] == 0U && args[1] == PROCESS_MODULE_NAME_BUFFER &&
+            args[2] == UINT32_C(0x104) &&
+            hle_vm_accessible(args[1], sizeof module_path)) {
+            memset(guest_ptr(args[1]), 0, args[2]);
+            memcpy(guest_ptr(args[1]), module_path, sizeof module_path);
+        }
+        return (uint32_t)(sizeof module_path - 1U);
+    }
+    if (target == PROCESS_TOKENIZER && nargs == 5 &&
+        args != NULL && mock_process_startup_mode) {
+        const unsigned int slot = mock_process_tokenizer_call_count++;
+        if (slot < 2U)
+            memcpy(mock_process_tokenizer_args[slot], args,
+                   sizeof mock_process_tokenizer_args[slot]);
+        if (slot == 0U) {
+            if (hle_vm_accessible(args[3], 4U))
+                MEM32(args[3]) = mock_process_argc;
+            if (hle_vm_accessible(args[4], 4U))
+                MEM32(args[4]) = mock_process_string_bytes;
+        } else if (args[1] != 0U && args[2] != 0U &&
+                   hle_vm_accessible(args[1], 12U) &&
+                   hle_vm_accessible(args[2], 15U)) {
+            static const char argument_text[15] = {
+                'g','a','m','e','.','e','x','e',0,
+                '-','f','a','s','t',0
+            };
+            MEM32(args[1]) = args[2];
+            MEM32(args[1] + 4U) = args[2] + 9U;
+            MEM32(args[1] + 8U) = 0U;
+            memcpy(guest_ptr(args[2]), argument_text,
+                   sizeof argument_text);
+        }
+        return args[3];
+    }
+
     if (target == COMMAND_LINE_INIT_HELPER && nargs == 0)
         return test_invoke_guest0(sub_0041AF94);
     if (target == COMMAND_LINE_DBCS_HELPER && nargs == 1 && args != NULL)
@@ -1339,6 +1392,12 @@ static void reset_calls(void)
     mock_environment_parser_mode = 0;
     mock_environment_allocation_count = 0U;
     mock_environment_allocation_index = 0U;
+    mock_process_startup_mode = 0;
+    mock_process_argc = 2U;
+    mock_process_string_bytes = 15U;
+    mock_process_tokenizer_call_count = 0U;
+    memset(mock_process_tokenizer_args, 0,
+           sizeof mock_process_tokenizer_args);
     memset(calls, 0, sizeof calls);
     memset(call_ecx, 0, sizeof call_ecx);
     call_count = 0U;
@@ -5488,6 +5547,7 @@ static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_allocator_page_map_update(void);
 static void test_crt_allocator_free_and_coalescing(void);
 static void test_crt_allocator_in_place_resize(void);
+static void test_crt_process_argument_environment_setup(void);
 static void test_crt_environment_assignment_parser(void);
 static void test_crt_command_line_executable_name_parser(void);
 static void test_crt_runtime_notification_dispatcher(void);
@@ -6913,6 +6973,7 @@ int main(void)
     test_crt_allocator_in_place_resize();
     test_crt_allocator_free_and_coalescing();
     test_crt_environment_assignment_parser();
+    test_crt_process_argument_environment_setup();
     test_crt_command_line_executable_name_parser();
     test_crt_runtime_notification_dispatcher();
     test_crt_stream_close_and_clear();
@@ -12893,6 +12954,181 @@ static void test_crt_environment_assignment_parser(void)
     write_u32(ENVIRONMENT_POINTERS, saved_array);
     write_u32(ENVIRONMENT_READY, saved_ready);
     write_u32(COMMAND_LINE_INITIALIZED, saved_command_line_ready);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_process_argument_environment_setup(void)
+{
+    const uint32_t saved_iat = MEM32(PROCESS_MODULE_NAME_IAT);
+    const uint32_t saved_filename_pointer = MEM32(PROCESS_MODULE_NAME_POINTER);
+    const uint32_t saved_argv = MEM32(PROCESS_ARGV_POINTER);
+    const uint32_t saved_argc = MEM32(PROCESS_ARGC);
+    const uint32_t saved_command_line_ready = MEM32(COMMAND_LINE_INITIALIZED);
+    const uint32_t saved_command_line_pointer = MEM32(COMMAND_LINE_POINTER);
+    const uint32_t saved_allocator_result = mock_callback_alloc_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_filename[0x104U];
+    uint8_t saved_command_line[64U];
+    uint8_t saved_allocation[64U];
+    uint8_t saved_stack[32U];
+
+    memcpy(saved_filename, guest_ptr(PROCESS_MODULE_NAME_BUFFER),
+           sizeof saved_filename);
+    memcpy(saved_command_line, guest_ptr(COMMAND_LINE_BUFFER),
+           sizeof saved_command_line);
+    memcpy(saved_allocation, guest_ptr(PROCESS_ARGV_ARRAY),
+           sizeof saved_allocation);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 24U), sizeof saved_stack);
+
+    /* Non-empty command line: measure, allocate, and populate argv. */
+    {
+        static const char command_line[] = "game.exe -fast";
+        reset_calls();
+        mock_process_startup_mode = 1;
+        mock_process_argc = 2U;
+        mock_process_string_bytes = 15U;
+        mock_callback_alloc_result = PROCESS_ARGV_ARRAY;
+        write_u32(PROCESS_MODULE_NAME_IAT, PROCESS_GET_MODULE_FILENAME);
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), command_line,
+               sizeof command_line);
+        memset(guest_ptr(PROCESS_ARGV_ARRAY), 0xCC,
+               sizeof saved_allocation);
+        prepare_stack();
+        g_ebx = UINT32_C(0x11112222);
+        g_esi = UINT32_C(0x33334444);
+        g_edi = UINT32_C(0x55556666);
+        g_ebp = UINT32_C(0x77778888);
+
+        sub_00419197();
+
+        check("CRT 19197 calls GetModuleFileNameA with the fixed 0x104-byte module buffer",
+              calls[0][0] == PROCESS_GET_MODULE_FILENAME &&
+              calls[0][1] == 3U &&
+              calls[0][2] == 0U &&
+              calls[0][3] == PROCESS_MODULE_NAME_BUFFER &&
+              calls[0][4] == UINT32_C(0x104) &&
+              strcmp((const char *)guest_ptr(PROCESS_MODULE_NAME_BUFFER),
+                     "C:\\Spin\\game.exe") == 0 &&
+              MEM32(PROCESS_MODULE_NAME_POINTER) ==
+                  PROCESS_MODULE_NAME_BUFFER);
+        check("CRT 19197 performs a count-only tokenizer pass using the actual command line",
+              mock_process_tokenizer_call_count == 2U &&
+              mock_process_tokenizer_args[0][0] == COMMAND_LINE_BUFFER &&
+              mock_process_tokenizer_args[0][1] == 0U &&
+              mock_process_tokenizer_args[0][2] == 0U &&
+              mock_process_tokenizer_args[0][3] != 0U &&
+              mock_process_tokenizer_args[0][4] != 0U);
+        check("CRT 19197 allocates pointer slots plus the packed argument text",
+              calls[2][0] == UINT32_C(0x00414FF2) &&
+              calls[2][2] == 23U &&
+              MEM32(PROCESS_ARGV_POINTER) == PROCESS_ARGV_ARRAY &&
+              MEM32(PROCESS_ARGC) == 1U);
+        check("CRT 19197 populates argv pointers and NUL-terminated argument text",
+              mock_process_tokenizer_args[1][0] == COMMAND_LINE_BUFFER &&
+              mock_process_tokenizer_args[1][1] == PROCESS_ARGV_ARRAY &&
+              mock_process_tokenizer_args[1][2] == PROCESS_ARGV_ARRAY + 8U &&
+              MEM32(PROCESS_ARGV_ARRAY) == PROCESS_ARGV_ARRAY + 8U &&
+              MEM32(PROCESS_ARGV_ARRAY + 4U) == PROCESS_ARGV_ARRAY + 17U &&
+              MEM32(PROCESS_ARGV_ARRAY + 8U) == 0U &&
+              strcmp((const char *)guest_ptr(PROCESS_ARGV_ARRAY + 8U),
+                     "game.exe") == 0 &&
+              strcmp((const char *)guest_ptr(PROCESS_ARGV_ARRAY + 17U),
+                     "-fast") == 0);
+        check("CRT 19197 restores callee-saved registers and returns from its frame",
+              g_eax == 1U &&
+              g_ebx == UINT32_C(0x11112222) &&
+              g_esi == UINT32_C(0x33334444) &&
+              g_edi == UINT32_C(0x55556666) &&
+              g_ebp == UINT32_C(0x77778888) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    /* Empty command line: initialize CRT state and parse the module filename. */
+    {
+        reset_calls();
+        mock_process_startup_mode = 1;
+        mock_process_argc = 1U;
+        mock_process_string_bytes = 15U;
+        mock_callback_alloc_result = PROCESS_ARGV_ARRAY;
+        write_u32(PROCESS_MODULE_NAME_IAT, PROCESS_GET_MODULE_FILENAME);
+        write_u32(COMMAND_LINE_INITIALIZED, 0U);
+        write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+        memset(guest_ptr(COMMAND_LINE_BUFFER), 0, sizeof saved_command_line);
+        memset(guest_ptr(PROCESS_ARGV_ARRAY), 0,
+               sizeof saved_allocation);
+        prepare_stack();
+
+        sub_00419197();
+
+        check("CRT 19197 lazily initializes CRT parser state before module-name fallback",
+              calls[0][0] == COMMAND_LINE_INIT_HELPER &&
+              calls[1][0] == UINT32_C(0x0041ABD0) &&
+              calls[2][0] == PROCESS_GET_MODULE_FILENAME &&
+              MEM32(COMMAND_LINE_INITIALIZED) == 1U);
+        check("CRT 19197 falls back to the fetched module name when the command line is empty",
+              mock_process_tokenizer_call_count == 2U &&
+              mock_process_tokenizer_args[0][0] ==
+                  PROCESS_MODULE_NAME_BUFFER &&
+              mock_process_tokenizer_args[1][0] ==
+                  PROCESS_MODULE_NAME_BUFFER &&
+              MEM32(PROCESS_ARGV_POINTER) == PROCESS_ARGV_ARRAY &&
+              MEM32(PROCESS_ARGC) == 0U);
+    }
+
+    /* Allocation failure reports CRT error 8 and retains a safe NULL argv. */
+    {
+        reset_calls();
+        mock_process_startup_mode = 1;
+        mock_process_argc = 2U;
+        mock_process_string_bytes = 15U;
+        mock_callback_alloc_result = 0U;
+        write_u32(PROCESS_MODULE_NAME_IAT, PROCESS_GET_MODULE_FILENAME);
+        write_u32(COMMAND_LINE_INITIALIZED, 1U);
+        write_u32(COMMAND_LINE_POINTER, COMMAND_LINE_BUFFER);
+        memcpy(guest_ptr(COMMAND_LINE_BUFFER), "game.exe -fast", 15U);
+        prepare_stack();
+
+        sub_00419197();
+
+        check("CRT 19197 reports allocation failure with CRT error 8",
+              calls[2][0] == UINT32_C(0x00414FF2) &&
+              calls[3][0] == UINT32_C(0x0041535A) &&
+              calls[3][2] == 8U);
+        check("CRT 19197 still completes the tokenizer pass and publishes a NULL vector",
+              mock_process_tokenizer_call_count == 2U &&
+              MEM32(PROCESS_ARGV_POINTER) == 0U &&
+              MEM32(PROCESS_ARGC) == 1U);
+    }
+
+    memcpy(guest_ptr(PROCESS_MODULE_NAME_BUFFER), saved_filename,
+           sizeof saved_filename);
+    memcpy(guest_ptr(COMMAND_LINE_BUFFER), saved_command_line,
+           sizeof saved_command_line);
+    memcpy(guest_ptr(PROCESS_ARGV_ARRAY), saved_allocation,
+           sizeof saved_allocation);
+    memcpy(guest_ptr(STACK_VA - 24U), saved_stack, sizeof saved_stack);
+    write_u32(PROCESS_MODULE_NAME_IAT, saved_iat);
+    write_u32(PROCESS_MODULE_NAME_POINTER, saved_filename_pointer);
+    write_u32(PROCESS_ARGV_POINTER, saved_argv);
+    write_u32(PROCESS_ARGC, saved_argc);
+    write_u32(COMMAND_LINE_INITIALIZED, saved_command_line_ready);
+    write_u32(COMMAND_LINE_POINTER, saved_command_line_pointer);
+    mock_callback_alloc_result = saved_allocator_result;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
