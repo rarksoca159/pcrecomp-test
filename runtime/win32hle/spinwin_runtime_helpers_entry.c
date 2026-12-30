@@ -34,6 +34,7 @@
 #define SPINWIN_STREAM_INIT_COUNT UINT32_C(0x009189B0)
 #define SPINWIN_STANDARD_STREAM_0 UINT32_C(0x00425220)
 #define SPINWIN_STANDARD_STREAM_1 UINT32_C(0x00425240)
+#define SPINWIN_STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
 #define SPINWIN_DUPLICATE_STRING UINT32_C(0x004101F0)
@@ -9099,6 +9100,81 @@ void sub_00418E38(void)
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/* sub_00418EC5: close a stream and optionally clear its FILE object. */
+void sub_00418EC5(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t mode = 0U;
+    uint32_t stream = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418EC5));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        mode = MEM32(entry_esp + 4U);
+        stream = MEM32(entry_esp + 8U);
+
+        _flag_a = mode;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+
+        if (stack_range(stream, 0x1CU)) {
+            const uint8_t stream_flags = MEM8(stream + 0x0DU);
+            const uint32_t close_requested =
+                (uint32_t)(stream_flags & 0x10U);
+
+            if (mode == 0U) {
+                g_eax = stream;
+            } else {
+                g_esi = stream;
+            }
+
+            _flag_a = close_requested << 24U;
+            _flag_b = UINT32_C(0x10) << 24U;
+            _cf = 0U;
+            _flag_k = FK_NARROW(FK_TEST, 24);
+
+            if (close_requested != 0U) {
+                const uint32_t close_args[1] = {stream};
+                g_eax = hle_call_guest(
+                    SPINWIN_STREAM_CLOSE_HELPER, 1, close_args);
+                RECOMP_FLAGS_IN();
+
+                /* The lifted caller pops the explicit helper argument. */
+                g_ecx = stream;
+
+                if (mode != 0U) {
+                    MEM8(stream + 0x0DU) =
+                        (uint8_t)(stream_flags & 0xEEU);
+                    MEM32(stream + 0x18U) = 0U;
+                    MEM32(stream) = 0U;
+                    MEM32(stream + 8U) = 0U;
+
+                    /* The last original AND is AND [stream + 8], 0. */
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                }
+            }
+        } else if (mode == 0U) {
+            g_eax = 0U;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_esi = saved_esi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

@@ -1534,10 +1534,14 @@ cleanup.
      initialization guards, cached-buffer reuse, allocation success/failure,
      saved-register preservation, and cdecl stack balance.
 
-227. **sub_00418EC5 — CRT stream close/clear helper.** Checks the stream's
-     close flag, dispatches the close helper when required, and clears the
-     stream's handle and buffer fields. It remains lifted because it is an
-     entry into shared saved-register and argument state.
+227. **sub_00418EC5 — CRT stream close/clear helper.** Accepts a mode
+     and stream object. If stream flag bit 0x10 is set, it dispatches
+     sub_004163BA with the stream pointer. Mode zero leaves the stream object
+     intact; nonzero mode additionally clears flag bits 0x00 and 0x10 and
+     zeros the fields at offsets +0, +8, and +0x18 (the +4 size field is
+     retained). A readable HLE preserves ESI and the original cdecl stack
+     behavior. Tests cover both mode branches, close/no-close paths, exact
+     helper arguments, field clearing, return values, and flags.
 
 228. **sub_00418F02 — runtime record notification dispatcher.** Resolves a
      record by key through sub_00419043, examines the record state, and
@@ -1588,11 +1592,12 @@ cleanup.
      output pointer and argument counters before joining the tokenizer's
      common epilogue. It remains lifted as a shared-frame continuation.
 
-For this batch, six entries now have readable HLE replacements:
+For this batch, seven entries now have readable HLE replacements:
 sub_004182D9, sub_00418DD2, sub_00418DD5, sub_00418DE0, sub_00418E38,
-and sub_00419043. The other twenty-four remain instruction-lifted, including
-allocator lifecycle and page-map operations, indirect stream/descriptor
-callbacks, process-startup parsing, and shared-frame continuations.
+sub_00418EC5, and sub_00419043. The other twenty-three remain
+instruction-lifted, including allocator lifecycle and page-map operations,
+indirect stream/descriptor callbacks, process-startup parsing, and shared-frame
+continuations.
 
 ## CRT allocator lookup, memory-fill, and record lookup tests
 

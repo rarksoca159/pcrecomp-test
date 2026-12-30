@@ -27,74 +27,7 @@ void sub_00418DE0(void) { /* HLE replacement */ }
 
 void sub_00418E38(void) { /* HLE replacement */ }
 
-void sub_00418EC5(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00418EC5u);
-
-L_00418EC5:
-    /* cmp MEM32(esp + 0x4), 0 */ /* 0x00418EC5: cmp dword ptr [esp + 4], 0 */
-    _flag_a = (uint32_t)(MEM32(esp + 0x4)); _flag_b = (uint32_t)(0);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    PUSH32(esp, esi); /* 0x00418ECA: push esi */
-    if (CMP_EQ(_flag_a, _flag_b)) goto L_00418EEF; /* 0x00418ECB: je 0x418eef */
-
-L_00418ECD:
-    esi = MEM32(esp + 0xC); /* 0x00418ECD: mov esi, dword ptr [esp + 0xc] */
-    /* test MEM8(esi + 0xD), 0x10u */ /* 0x00418ED1: test byte ptr [esi + 0xd], 0x10 */
-    _flag_a = (uint32_t)(MEM8(esi + 0xD)) << 24; _flag_b = (uint32_t)(0x10u) << 24;
-    _cf = 0;
-    _flag_k = FK_NARROW(FK_TEST, 24);
-    if (TEST_Z(_flag_a, _flag_b)) goto L_00418F00; /* 0x00418ED5: je 0x418f00 */
-
-L_00418ED7:
-    PUSH32(esp, esi); /* 0x00418ED7: push esi */
-    RECOMP_CALL(sub_004163BA); /* 0x00418ED8: call 0x4163ba */
-    RECOMP_FLAGS_IN();
-    _flag_a = (uint32_t)(MEM8(esi + 0xD)) << 24; _flag_b = (uint32_t)(0xEEu) << 24;
-    MEM8(esi + 0xD) = (uint8_t)(MEM8(esi + 0xD) & 0xEEu); /* 0x00418EDD: and byte ptr [esi + 0xd], 0xee */
-    _cf = 0;
-    _flag_k = FK_NARROW(FK_TEST, 24);
-    _flag_a = (uint32_t)(MEM32(esi + 0x18)); _flag_b = (uint32_t)(0);
-    MEM32(esi + 0x18) = MEM32(esi + 0x18) & 0; /* 0x00418EE1: and dword ptr [esi + 0x18], 0 */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    _flag_a = (uint32_t)(MEM32(esi)); _flag_b = (uint32_t)(0);
-    MEM32(esi) = MEM32(esi) & 0; /* 0x00418EE5: and dword ptr [esi], 0 */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    _flag_a = (uint32_t)(MEM32(esi + 0x8)); _flag_b = (uint32_t)(0);
-    MEM32(esi + 0x8) = MEM32(esi + 0x8) & 0; /* 0x00418EE8: and dword ptr [esi + 8], 0 */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    ecx = POP32_VAL(esp); /* 0x00418EEC: pop ecx */
-    esi = POP32_VAL(esp); /* 0x00418EED: pop esi */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00418EEE: ret  */
-
-L_00418EEF:
-    eax = MEM32(esp + 0xC); /* 0x00418EEF: mov eax, dword ptr [esp + 0xc] */
-    /* test MEM8(eax + 0xD), 0x10u */ /* 0x00418EF3: test byte ptr [eax + 0xd], 0x10 */
-    _flag_a = (uint32_t)(MEM8(eax + 0xD)) << 24; _flag_b = (uint32_t)(0x10u) << 24;
-    _cf = 0;
-    _flag_k = FK_NARROW(FK_TEST, 24);
-    if (TEST_Z(_flag_a, _flag_b)) goto L_00418F00; /* 0x00418EF7: je 0x418f00 */
-
-L_00418EF9:
-    PUSH32(esp, eax); /* 0x00418EF9: push eax */
-    RECOMP_CALL(sub_004163BA); /* 0x00418EFA: call 0x4163ba */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x00418EFF: pop ecx */
-
-L_00418F00:
-    esi = POP32_VAL(esp); /* 0x00418F00: pop esi */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00418F01: ret  */
-
-}
+void sub_00418EC5(void) { /* HLE replacement */ }
 
 void sub_00418F02(void) {
     int _fpu_cmp = 0;

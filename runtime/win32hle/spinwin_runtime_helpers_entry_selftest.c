@@ -69,6 +69,7 @@ void sub_00418DD2(void);
 void sub_00418DD5(void);
 void sub_00418DE0(void);
 void sub_00418E38(void);
+void sub_00418EC5(void);
 void sub_00419040(void);
 void sub_00419043(void);
 void sub_0041950D(void);
@@ -233,6 +234,7 @@ void sub_004165F7(void);
 #define STREAM_INIT_COUNT UINT32_C(0x009189B0)
 #define STANDARD_STREAM_0 UINT32_C(0x00425220)
 #define STANDARD_STREAM_1 UINT32_C(0x00425240)
+#define STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
 #define OBJECT_VA UINT32_C(0x00900000)
 #define PIXEL_BUFFER_VA UINT32_C(0x00901000)
 #define OLD_PIXELS_VA UINT32_C(0x00901100)
@@ -591,6 +593,7 @@ static uint32_t mock_locale_ctype_result = 1U;
 static uint32_t mock_locale_case_map_result = 0x100U;
 static uint32_t mock_string_convert_result = UINT32_C(0x00920700);
 static uint32_t mock_stream_acquire_result = UINT32_C(0x00920800);
+static uint32_t mock_stream_close_result = UINT32_C(0xFACE1234);
 static int32_t mock_stream_status_result = 0;
 static uint32_t mock_resource_cleanup_result;
 static uint32_t mock_page_mode1_result;
@@ -1082,6 +1085,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return value;
     }
     if (target == UINT32_C(0x00415A97)) return mock_string_convert_result;
+    if (target == STREAM_CLOSE_HELPER && nargs == 1 && args != NULL)
+        return mock_stream_close_result;
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
     if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
     if (target == UINT32_C(0x0041648C)) return mock_stream_transfer_result;
@@ -6824,6 +6829,7 @@ int main(void)
     test_crt_allocator_page_map_update();
     test_crt_allocator_in_place_resize();
     test_crt_allocator_free_and_coalescing();
+    test_crt_stream_close_and_clear();
     test_crt_stream_object_buffer_initializer();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
@@ -12471,6 +12477,141 @@ static void test_crt_descriptor_text_read(void)
     reset_calls();
 }
 
+
+
+static void test_crt_stream_close_and_clear(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t saved_close_result = mock_stream_close_result;
+    const uint32_t stream = OBJECT_VA;
+    uint8_t saved_stream[0x1CU];
+    uint8_t saved_stack[16U];
+
+    memcpy(saved_stream, guest_ptr(stream), sizeof saved_stream);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    mock_stream_close_result = UINT32_C(0xFACE1234);
+
+    /* Mode zero is non-destructive when the close flag is absent. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, 0x1CU);
+    MEM8(stream + 0x0DU) = 0x03U;
+    MEM32(stream) = UINT32_C(0x00921100);
+    MEM32(stream + 4U) = 0x1000U;
+    MEM32(stream + 8U) = UINT32_C(0x00921100);
+    MEM32(stream + 0x18U) = 0x1000U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, stream);
+    g_eax = UINT32_C(0x11223344);
+    g_ecx = UINT32_C(0x55667788);
+    g_esi = UINT32_C(0x99AABBCC);
+    sub_00418EC5();
+    check("CRT 18EC5 mode-zero path returns the stream without a close request",
+          g_eax == stream && call_count == 0U);
+    check("CRT 18EC5 leaves a non-closing stream untouched",
+          MEM8(stream + 0x0DU) == 0x03U &&
+          MEM32(stream) == UINT32_C(0x00921100) &&
+          MEM32(stream + 8U) == UINT32_C(0x00921100) &&
+          MEM32(stream + 0x18U) == 0x1000U);
+    check("CRT 18EC5 no-call path preserves ESI/ECX and cdecl stack",
+          g_esi == UINT32_C(0x99AABBCC) &&
+          g_ecx == UINT32_C(0x55667788) && g_esp == STACK_VA + 4U);
+
+    /* Mode zero dispatches close but never clears the stream fields. */
+    reset_calls();
+    MEM8(stream + 0x0DU) = 0x30U;
+    MEM32(stream) = UINT32_C(0x00921200);
+    MEM32(stream + 8U) = UINT32_C(0x00921200);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, stream);
+    g_ecx = 0U;
+    g_esi = UINT32_C(0x13572468);
+    sub_00418EC5();
+    check("CRT 18EC5 mode-zero close calls the helper with one stream argument",
+          call_count == 1U && calls[0][0] == STREAM_CLOSE_HELPER &&
+          calls[0][1] == 1U && calls[0][2] == stream);
+    check("CRT 18EC5 mode-zero close returns the helper result",
+          g_eax == mock_stream_close_result);
+    check("CRT 18EC5 mode-zero close leaves the stream object intact",
+          MEM8(stream + 0x0DU) == 0x30U &&
+          MEM32(stream) == UINT32_C(0x00921200) &&
+          MEM32(stream + 8U) == UINT32_C(0x00921200));
+    check("CRT 18EC5 close call restores ECX, ESI and stack",
+          g_ecx == stream && g_esi == UINT32_C(0x13572468) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Nonzero mode without bit 0x10 preserves the incoming EAX value. */
+    reset_calls();
+    MEM8(stream + 0x0DU) = 0x21U;
+    MEM32(stream) = UINT32_C(0x00921300);
+    MEM32(stream + 8U) = UINT32_C(0x00921300);
+    MEM32(stream + 0x18U) = 0x80U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, stream);
+    g_eax = UINT32_C(0xCAFEBABE);
+    g_ecx = UINT32_C(0x10203040);
+    g_esi = UINT32_C(0x24681357);
+    sub_00418EC5();
+    check("CRT 18EC5 nonzero mode without close flag preserves EAX",
+          g_eax == UINT32_C(0xCAFEBABE) && call_count == 0U);
+    check("CRT 18EC5 nonzero no-close path does not clear stream storage",
+          MEM8(stream + 0x0DU) == 0x21U &&
+          MEM32(stream) == UINT32_C(0x00921300) &&
+          MEM32(stream + 8U) == UINT32_C(0x00921300) &&
+          MEM32(stream + 0x18U) == 0x80U);
+    check("CRT 18EC5 nonzero no-close path preserves ESI/ECX and stack",
+          g_esi == UINT32_C(0x24681357) &&
+          g_ecx == UINT32_C(0x10203040) && g_esp == STACK_VA + 4U);
+
+    /* Nonzero mode dispatches close then clears the recovered fields. */
+    reset_calls();
+    MEM8(stream + 0x0DU) = 0x31U;
+    MEM32(stream) = UINT32_C(0x00921400);
+    MEM32(stream + 4U) = 0x1000U;
+    MEM32(stream + 8U) = UINT32_C(0x00921400);
+    MEM32(stream + 0x18U) = 0x1000U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, stream);
+    g_eax = 0U;
+    g_esi = UINT32_C(0xABCDEF01);
+    g_edi = UINT32_C(0x87654321);
+    sub_00418EC5();
+    check("CRT 18EC5 destructive close invokes the helper once",
+          call_count == 1U && calls[0][0] == STREAM_CLOSE_HELPER &&
+          calls[0][2] == stream);
+    check("CRT 18EC5 destructive close clears only the selected fields",
+          MEM8(stream + 0x0DU) == 0x20U &&
+          MEM32(stream) == 0U && MEM32(stream + 8U) == 0U &&
+          MEM32(stream + 0x18U) == 0U &&
+          MEM32(stream + 4U) == 0x1000U);
+    check("CRT 18EC5 destructive close returns result and restores registers",
+          g_eax == mock_stream_close_result &&
+          g_esi == UINT32_C(0xABCDEF01) &&
+          g_edi == UINT32_C(0x87654321) &&
+          g_ecx == stream && g_esp == STACK_VA + 4U);
+    check("CRT 18EC5 final clear operation leaves zero-test flags",
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    memcpy(guest_ptr(stream), saved_stream, sizeof saved_stream);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    mock_stream_close_result = saved_close_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
 
 static void test_crt_stream_object_buffer_initializer(void)
 {
