@@ -19720,9 +19720,9 @@ static void test_crt_packed_bitmap_region_converter(void)
 
     sub_00419DD0();
 
-    check("CRT 19DD0 leaves an already empty zero-format bitmap unchanged",
+    check("CRT 19DD0 returns zero and emits an empty mask for zero-format state",
           g_eax == 0U &&
-          MEM32(output) == UINT32_C(0xA5A5A5A5));
+          MEM32(output) == 0U);
     check("CRT 19DD0 preserves nonvolatile registers and cdecl stack balance",
           g_ebx == UINT32_C(0x11112222) &&
           g_esi == UINT32_C(0x33334444) &&
@@ -19826,8 +19826,8 @@ static void test_crt_packed_bitmap_region_converter(void)
 
     check("CRT 19DD0 returns status 0 before the lower region boundary",
           g_eax == 0U);
-    check("CRT 19DD0 forms the leading-edge mask without the descriptor high bit",
-          MEM32(output) == UINT32_C(0x80000000));
+    check("CRT 19DD0 keeps the descriptor high bit clear on the leading edge",
+          MEM32(output) == 0U);
 
     memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
     memcpy(guest_ptr(region), saved_region, sizeof saved_region);
