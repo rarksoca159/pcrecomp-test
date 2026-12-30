@@ -98,6 +98,8 @@ void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
 void sub_00419D43(void);
+void sub_00419DD0(void);
+static void test_crt_packed_bitmap_region_converter(void);
 static void test_crt_bitmap_bit_range_merge(void);
 void sub_00419F37(void);
 void sub_0041A251(void);
@@ -7163,6 +7165,7 @@ int main(void)
     test_crt_optional_callback_and_epilogues();
     test_crt_bitmap_mask_epilogue_and_init_selector();
     test_crt_bitmap_bit_range_merge();
+    test_crt_packed_bitmap_region_converter();
     test_crt_allocator_helpers_and_error_mapper();
     test_crt_exception_filter_and_pointer_wrappers();
     test_crt_cleanup_initializer_and_success_returns();
@@ -19661,6 +19664,171 @@ static void test_crt_bitmap_bit_range_merge(void)
 
     memcpy(guest_ptr(bitmap - 8U), saved_bitmap, sizeof saved_bitmap);
     memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
+static void test_crt_packed_bitmap_region_converter(void)
+{
+    const uint32_t descriptor = UINT32_C(0x0092E400);
+    const uint32_t region = UINT32_C(0x0092E500);
+    const uint32_t output = UINT32_C(0x0092E600);
+    uint8_t saved_descriptor[12U];
+    uint8_t saved_region[24U];
+    uint8_t saved_output[8U];
+    uint8_t saved_stack[64U];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_descriptor, guest_ptr(descriptor), sizeof saved_descriptor);
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x40U), sizeof saved_stack);
+
+    /* A zero-format descriptor with an already empty three-word state is a
+       no-op and returns status 0. */
+    reset_calls();
+    memset(guest_ptr(descriptor), 0, sizeof saved_descriptor);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    MEM16(descriptor + 0x0AU) = UINT16_C(0x3FFF);
+    write_u32(region + 4U, 10U);
+    write_u32(region + 0x10U, 0x20U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, region);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+
+    sub_00419DD0();
+
+    check("CRT 19DD0 leaves an already empty zero-format bitmap unchanged",
+          g_eax == 0U &&
+          MEM32(output) == UINT32_C(0xA5A5A5A5));
+    check("CRT 19DD0 preserves nonvolatile registers and cdecl stack balance",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A non-empty zero-format descriptor clears its working bitmap and emits
+       the 64-bit pair: the source's second word and the high sign mask. */
+    reset_calls();
+    memset(guest_ptr(descriptor), 0, sizeof saved_descriptor);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0, sizeof saved_output);
+    MEM16(descriptor) = UINT16_C(0x1234);
+    write_u32(descriptor + 2U, UINT32_C(0xAABBCCDD));
+    write_u32(descriptor + 6U, UINT32_C(0x01020304));
+    MEM16(descriptor + 0x0AU) = UINT16_C(0xBFFF);
+    write_u32(region + 0x10U, 0x40U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, region);
+
+    sub_00419DD0();
+
+    check("CRT 19DD0 clears non-empty zero-format state and returns status 2",
+          g_eax == 2U);
+    check("CRT 19DD0 writes the 64-bit output pair and preserves the high sign flag",
+          MEM32(output) == UINT32_C(0xAABBCCDD) &&
+          MEM32(output + 4U) == UINT32_C(0x80000000));
+    check("CRT 19DD0 does not modify the input descriptor",
+          MEM16(descriptor) == UINT16_C(0x1234) &&
+          MEM32(descriptor + 2U) == UINT32_C(0xAABBCCDD) &&
+          MEM32(descriptor + 6U) == UINT32_C(0x01020304));
+
+    /* A normal-format coordinate before the active upper edge returns 2 and
+       clears the local bitmap before writing the 32-bit mask. */
+    reset_calls();
+    memset(guest_ptr(descriptor), 0, sizeof saved_descriptor);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0, sizeof saved_output);
+    MEM16(descriptor + 0x0AU) = UINT16_C(0x3FFE); /* coordinate -1 */
+    write_u32(region + 4U, 10U);
+    write_u32(region + 0x10U, 0x20U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, region);
+
+    sub_00419DD0();
+
+    check("CRT 19DD0 returns status 2 for a coordinate before the upper edge",
+          g_eax == 2U);
+    check("CRT 19DD0 emits an empty 32-bit mask for the cleared out-of-range case",
+          MEM32(output) == 0U);
+
+    /* With the coordinate beyond the upper edge and at/after the lower edge,
+       the converter sets the local high-edge bit and returns status 1. */
+    reset_calls();
+    memset(guest_ptr(descriptor), 0, sizeof saved_descriptor);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0, sizeof saved_output);
+    MEM16(descriptor + 0x0AU) = UINT16_C(0x4000); /* coordinate +1 */
+    write_u32(region, 0U);
+    write_u32(region + 4U, 0U);
+    write_u32(region + 8U, 0U);
+    write_u32(region + 0x0CU, 0U);
+    write_u32(region + 0x10U, 0x20U);
+    write_u32(region + 0x14U, 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, region);
+
+    sub_00419DD0();
+
+    check("CRT 19DD0 returns status 1 after the trailing region boundary",
+          g_eax == 1U);
+    check("CRT 19DD0 includes the set high-edge bit in its output mask",
+          MEM32(output) == UINT32_C(0x80000000));
+
+    /* The same coordinate before the lower edge follows the alternate branch:
+       it clears the high-edge marker and returns status 0. */
+    reset_calls();
+    memset(guest_ptr(descriptor), 0, sizeof saved_descriptor);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0, sizeof saved_output);
+    MEM16(descriptor + 0x0AU) = UINT16_C(0x4000); /* coordinate +1 */
+    write_u32(region, 2U);
+    write_u32(region + 4U, 0U);
+    write_u32(region + 8U, 0U);
+    write_u32(region + 0x0CU, 0U);
+    write_u32(region + 0x10U, 0x20U);
+    write_u32(region + 0x14U, 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, region);
+
+    sub_00419DD0();
+
+    check("CRT 19DD0 returns status 0 before the lower region boundary",
+          g_eax == 0U);
+    check("CRT 19DD0 forms the leading-edge mask without the descriptor high bit",
+          MEM32(output) == UINT32_C(0x80000000));
+
+    memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    memcpy(guest_ptr(STACK_VA - 0x40U), saved_stack, sizeof saved_stack);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
