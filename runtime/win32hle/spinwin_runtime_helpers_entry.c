@@ -16087,7 +16087,7 @@ void sub_004180EC(void)
 
             _flag_a = file_position;
             _flag_b = 0U;
-            _cf = (uint32_t)(file_position < 0U);
+            _cf = 0U; /* CMP file_position, 0 is unsigned no-borrow. */
             _flag_k = FK_CMP;
 
             if ((int32_t)file_position < 0) {
