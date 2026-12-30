@@ -5429,6 +5429,7 @@ static void test_crt_allocator_region_bitmap_constructor(void);
 static void test_crt_allocator_page_map_update(void);
 static void test_crt_allocator_free_and_coalescing(void);
 static void test_crt_allocator_in_place_resize(void);
+static void test_crt_runtime_notification_dispatcher(void);
 static void test_crt_stream_close_and_clear(void);
 static void test_crt_stream_object_buffer_initializer(void);
 static void test_crt_stream_epilogues(void);
