@@ -12639,7 +12639,7 @@ static void test_crt_stream_object_buffer_initializer(void)
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
-}    mock_callback_alloc_result = old_alloc_result;
+    mock_callback_alloc_result = old_alloc_result;
 }
 
 static void test_crt_stream_epilogues(void)
