@@ -1917,9 +1917,17 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      regression coverage for the unaligned prefix, every DWORD terminator
      position, multi-DWORD loops, flags, registers, and stack cleanup.
 
-276. **sub_0041A061 — aligned string-copy word continuation.** Writes a
-     four-byte word and advances the destination before the next scan. It
-     remains lifted as a shared copy-loop block.
+276. **sub_0041A061 — aligned string-copy word continuation.**
+     Begins with the pending source DWORD in EDX and the next aligned source
+     address in ECX. It writes that DWORD to [EDI], advances the destination,
+     scans the next DWORD with the 0x7EFEFEFF/0x81010100 detector, and repeats
+     for complete words. When the detector reports a candidate terminator,
+     it tests the four bytes in order and performs the original byte-, word-,
+     three-byte-, or DWORD-sized terminal write. The continuation returns the
+     original destination in EAX, leaves ECX past the scanned terminal DWORD,
+     restores saved EDI, and consumes the saved-register/return stack slots.
+     Direct tests cover all four NUL positions, multiple complete DWORDs,
+     terminal flags, inherited EDX/ECX, register preservation, and stack cleanup.
 
 277. **sub_0041A066 — word-at-a-time NUL-byte detector.** Uses the
      0x7EFEFEFF/0x81010100 test to locate a zero byte within a DWORD and
@@ -3099,7 +3107,8 @@ The next 15 entries were checked against the Library `SpinWin.exe` disassembly:
 - **735–736 — `sub_00419F68` / `sub_00419F95`:** parser-backed temporary-record wrappers. Both now have readable HLEs that call `sub_0041B677`, preserve the parser end-pointer write-back, and pass the generated 12-byte record through their descriptor-specific wrapper.
 - **737–738 — `sub_00419FD0` / `sub_00419FE0`:** the existing readable `strcpy` and `strcat` HLEs. Their bounded guest-memory, terminator, register, and cdecl-stack tests remain in place; no duplicate definitions were added.
 - **739 — `sub_0041A041`:** now has a readable HLE for the saved-EDI string-copy entry. It handles the unaligned byte prefix, DWORD scan/copy loop, arithmetic NUL detector, and exact byte/word/DWORD terminator store. The independently enterable following blocks remain available in generated form.
-- **740–741 — `sub_0041A061` / `sub_0041A066`:** aligned DWORD-copy and DWORD NUL-byte-detection continuations. They remain instruction-lifted as their own entry points.
+- **740 — `sub_0041A061`:** now has a readable HLE for the pending-DWORD copy and aligned scan continuation, including the arithmetic NUL detector and exact terminal store widths.
+- **741 — `sub_0041A066`:** the initial DWORD NUL-byte detector and its shared tail dispatch. It remains instruction-lifted as its own entry point.
 - **742 — `sub_0041A0C0`:** decimal digit copy and rounding helper. It now has readable HLE reproducing guard-zero removal, rounding at five, carry propagation through nines, decimal-scale increment, and cdecl register/stack effects. Tests cover ordinary rounding, scale carry, and the below-five path.
 - **743 — `sub_0041A137`:** numeric-information initializer that coordinates the extended-float converter and numeric-information builder; remains instruction-lifted.
 - **744 — `sub_0041A19B`:** 80-bit extended-float record conversion and significand normalization; remains instruction-lifted.
