@@ -79,7 +79,9 @@ void sub_00419230(void);
 void sub_004193E4(void);
 static void test_crt_environment_block_initializer(void);
 void sub_004193E4(void);
+void sub_00419516(void);
 static void test_crt_environment_block_initializer(void);
+static void test_crt_descriptor_table_initializer(void);
 static void test_crt_command_line_tokenizer(void);
 void sub_00418F02(void);
 void sub_0041950D(void);
@@ -274,6 +276,19 @@ void sub_004165F7(void);
 #define ENVIRONMENT_WIDE_BUFFER UINT32_C(0x0092F000)
 #define ENVIRONMENT_ANSI_BUFFER UINT32_C(0x0092F100)
 #define ENVIRONMENT_OUTPUT_BUFFER UINT32_C(0x0092F200)
+#define FD_TABLE_POINTERS UINT32_C(0x00919C60)
+#define FD_TABLE_CAPACITY UINT32_C(0x00919D60)
+#define FD_GET_FILE_TYPE_IAT UINT32_C(0x0041D05C)
+#define FD_GET_STD_HANDLE_IAT UINT32_C(0x0041D060)
+#define FD_SET_HANDLE_COUNT_IAT UINT32_C(0x0041D064)
+#define FD_GET_STARTUP_INFO_A_IAT UINT32_C(0x0041D0F8)
+#define FD_FIRST_PAGE UINT32_C(0x0092D000)
+#define FD_SECOND_PAGE UINT32_C(0x0092D100)
+#define FD_RESERVED2 UINT32_C(0x0092D300)
+#define MOCK_FD_GET_FILE_TYPE UINT32_C(0x0060ACF0)
+#define MOCK_FD_GET_STD_HANDLE UINT32_C(0x0060ACF1)
+#define MOCK_FD_SET_HANDLE_COUNT UINT32_C(0x0060ACF2)
+#define MOCK_FD_GET_STARTUP_INFO_A UINT32_C(0x0060ACF3)
 #define MOCK_GET_ENVIRONMENT_W UINT32_C(0x0060AE20)
 #define MOCK_GET_ENVIRONMENT_A UINT32_C(0x0060AE21)
 #define MOCK_FREE_ENVIRONMENT_W UINT32_C(0x0060AE22)
@@ -734,6 +749,19 @@ static uint32_t mock_environment_wctmb_output_result;
 static uint32_t mock_environment_wctmb_args[2][8];
 static unsigned int mock_environment_wctmb_call_count;
 
+static uint16_t mock_fd_reserved2_size;
+static uint32_t mock_fd_reserved2_pointer;
+static unsigned int mock_fd_startup_info_call_count;
+static uint32_t mock_fd_file_type_results[32];
+static uint32_t mock_fd_file_type_handles[32];
+static unsigned int mock_fd_file_type_call_count;
+static uint32_t mock_fd_standard_handles[3];
+static uint32_t mock_fd_standard_handle_args[3];
+static unsigned int mock_fd_standard_handle_call_count;
+static uint32_t mock_fd_set_handle_count_argument;
+static uint32_t mock_fd_set_handle_count_result;
+static unsigned int mock_fd_set_handle_count_call_count;
+
 static uint32_t mock_process_tokenizer_args[2][5];
 static uint32_t mock_string_move_result;
 static uint32_t mock_stream_character_result;
@@ -831,6 +859,45 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_a = target;
     g_flag_b = target;
     g_flag_cf = 0U;
+
+    if (target == MOCK_FD_GET_STARTUP_INFO_A && nargs == 1 &&
+        args != NULL) {
+        ++mock_fd_startup_info_call_count;
+        if (hle_vm_accessible(args[0], 0x44U)) {
+            memset(guest_ptr(args[0]), 0, 0x44U);
+            MEM8(args[0] + 0x32U) =
+                (uint8_t)(mock_fd_reserved2_size & 0xFFU);
+            MEM8(args[0] + 0x33U) =
+                (uint8_t)(mock_fd_reserved2_size >> 8U);
+            write_u32(args[0] + 0x34U, mock_fd_reserved2_pointer);
+        }
+        return 0U;
+    }
+    if (target == MOCK_FD_GET_STD_HANDLE && nargs == 1 && args != NULL) {
+        const unsigned int slot = mock_fd_standard_handle_call_count++;
+        if (slot < 3U)
+            mock_fd_standard_handle_args[slot] = args[0];
+        if (args[0] == UINT32_C(0xFFFFFFF6))
+            return mock_fd_standard_handles[0];
+        if (args[0] == UINT32_C(0xFFFFFFF5))
+            return mock_fd_standard_handles[1];
+        if (args[0] == UINT32_C(0xFFFFFFF4))
+            return mock_fd_standard_handles[2];
+        return UINT32_MAX;
+    }
+    if (target == MOCK_FD_GET_FILE_TYPE && nargs == 1 && args != NULL) {
+        const unsigned int slot = mock_fd_file_type_call_count++;
+        if (slot < 32U) {
+            mock_fd_file_type_handles[slot] = args[0];
+            return mock_fd_file_type_results[slot];
+        }
+        return 0U;
+    }
+    if (target == MOCK_FD_SET_HANDLE_COUNT && nargs == 1 && args != NULL) {
+        ++mock_fd_set_handle_count_call_count;
+        mock_fd_set_handle_count_argument = args[0];
+        return mock_fd_set_handle_count_result;
+    }
 
     if (target == MOCK_GET_ENVIRONMENT_W && nargs == 0)
         return mock_environment_w_result;
@@ -7082,6 +7149,7 @@ int main(void)
     test_crt_environment_assignment_parser();
     test_crt_process_argument_environment_setup();
     test_crt_environment_block_initializer();
+    test_crt_descriptor_table_initializer();
     test_crt_command_line_tokenizer();
     test_crt_command_line_executable_name_parser();
     test_crt_runtime_notification_dispatcher();
@@ -13163,6 +13231,278 @@ static void test_crt_environment_block_initializer(void)
     mock_environment_a_free_count = 0U;
     mock_environment_w_freed_pointer = 0U;
     mock_environment_a_freed_pointer = 0U;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
+static void test_crt_descriptor_table_initializer(void)
+{
+    const uint32_t saved_capacity = MEM32(FD_TABLE_CAPACITY);
+    const uint32_t saved_startup_iat = MEM32(FD_GET_STARTUP_INFO_A_IAT);
+    const uint32_t saved_file_type_iat = MEM32(FD_GET_FILE_TYPE_IAT);
+    const uint32_t saved_std_handle_iat = MEM32(FD_GET_STD_HANDLE_IAT);
+    const uint32_t saved_set_count_iat = MEM32(FD_SET_HANDLE_COUNT_IAT);
+    const uint32_t saved_parser_mode = (uint32_t)mock_environment_parser_mode;
+    const uint32_t saved_allocation_count = mock_environment_allocation_count;
+    const uint32_t saved_allocation_index = mock_environment_allocation_index;
+    const uint32_t saved_allocation_results[8] = {
+        mock_environment_allocation_results[0],
+        mock_environment_allocation_results[1],
+        mock_environment_allocation_results[2],
+        mock_environment_allocation_results[3],
+        mock_environment_allocation_results[4],
+        mock_environment_allocation_results[5],
+        mock_environment_allocation_results[6],
+        mock_environment_allocation_results[7]
+    };
+    const uint32_t saved_callback_alloc = mock_callback_alloc_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_pointer_table[0x100U];
+    uint8_t saved_pages[0x200U];
+    uint8_t saved_reserved2[0x100U];
+    uint8_t saved_startup_info[0x44U];
+    uint8_t saved_stack[40U];
+
+    memcpy(saved_pointer_table, guest_ptr(FD_TABLE_POINTERS),
+           sizeof saved_pointer_table);
+    memcpy(saved_pages, guest_ptr(FD_FIRST_PAGE), sizeof saved_pages);
+    memcpy(saved_reserved2, guest_ptr(FD_RESERVED2), sizeof saved_reserved2);
+    memcpy(saved_startup_info, guest_ptr(STACK_VA - 0x44U),
+           sizeof saved_startup_info);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    write_u32(FD_GET_STARTUP_INFO_A_IAT, MOCK_FD_GET_STARTUP_INFO_A);
+    write_u32(FD_GET_FILE_TYPE_IAT, MOCK_FD_GET_FILE_TYPE);
+    write_u32(FD_GET_STD_HANDLE_IAT, MOCK_FD_GET_STD_HANDLE);
+    write_u32(FD_SET_HANDLE_COUNT_IAT, MOCK_FD_SET_HANDLE_COUNT);
+
+    /* A fresh process with three valid OS standard handles. */
+    reset_calls();
+    mock_environment_parser_mode = 1;
+    mock_environment_allocation_count = 1U;
+    mock_environment_allocation_results[0] = FD_FIRST_PAGE;
+    mock_fd_reserved2_size = 0U;
+    mock_fd_reserved2_pointer = 0U;
+    mock_fd_startup_info_call_count = 0U;
+    mock_fd_file_type_call_count = 0U;
+    mock_fd_standard_handle_call_count = 0U;
+    mock_fd_set_handle_count_call_count = 0U;
+    mock_fd_standard_handles[0] = UINT32_C(0x11110001);
+    mock_fd_standard_handles[1] = UINT32_C(0x22220002);
+    mock_fd_standard_handles[2] = UINT32_C(0x33330003);
+    memset(mock_fd_file_type_results, 0, sizeof mock_fd_file_type_results);
+    mock_fd_file_type_results[0] = 1U;
+    mock_fd_file_type_results[1] = 2U;
+    mock_fd_file_type_results[2] = 3U;
+    mock_fd_set_handle_count_result = UINT32_C(0xFACE1951);
+    prepare_stack();
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+
+    sub_00419516();
+
+    check("CRT 19516 allocates and initializes the first 32-entry descriptor page",
+          MEM32(FD_TABLE_POINTERS) == FD_FIRST_PAGE &&
+          MEM32(FD_TABLE_CAPACITY) == 32U &&
+          MEM32(FD_FIRST_PAGE) == UINT32_C(0x11110001) &&
+          MEM32(FD_FIRST_PAGE + 8U) == UINT32_C(0x22220002) &&
+          MEM32(FD_FIRST_PAGE + 16U) == UINT32_C(0x33330003) &&
+          MEM32(FD_FIRST_PAGE + 31U * 8U) == UINT32_MAX &&
+          MEM8(FD_FIRST_PAGE + 31U * 8U + 5U) == 0x0AU);
+    check("CRT 19516 applies pipe and character-device flags to standard handles",
+          MEM8(FD_FIRST_PAGE + 4U) == 0x81U &&
+          MEM8(FD_FIRST_PAGE + 12U) == 0xC1U &&
+          MEM8(FD_FIRST_PAGE + 20U) == 0x89U);
+    check("CRT 19516 calls GetStartupInfoA and each standard-handle API in order",
+          call_count == 9U &&
+          calls[0][0] == UINT32_C(0x00414FF2) &&
+          calls[0][2] == 0x100U &&
+          calls[1][0] == MOCK_FD_GET_STARTUP_INFO_A &&
+          calls[1][2] == STACK_VA - 0x44U &&
+          calls[2][0] == MOCK_FD_GET_STD_HANDLE &&
+          calls[2][2] == UINT32_C(0xFFFFFFF6) &&
+          calls[3][0] == MOCK_FD_GET_FILE_TYPE &&
+          calls[4][0] == MOCK_FD_GET_STD_HANDLE &&
+          calls[4][2] == UINT32_C(0xFFFFFFF5) &&
+          calls[5][0] == MOCK_FD_GET_FILE_TYPE &&
+          calls[6][0] == MOCK_FD_GET_STD_HANDLE &&
+          calls[6][2] == UINT32_C(0xFFFFFFF4) &&
+          calls[7][0] == MOCK_FD_GET_FILE_TYPE &&
+          calls[8][0] == MOCK_FD_SET_HANDLE_COUNT &&
+          calls[8][2] == 32U);
+    check("CRT 19516 returns SetHandleCount and preserves its nonvolatile frame",
+          g_eax == UINT32_C(0xFACE1951) &&
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Reserved2 contains one prevalidated handle, one checked handle, and
+       entries that must be ignored. Standard input/output are inherited. */
+    reset_calls();
+    mock_environment_parser_mode = 1;
+    mock_environment_allocation_count = 1U;
+    mock_environment_allocation_results[0] = FD_FIRST_PAGE;
+    memset(guest_ptr(FD_RESERVED2), 0, 0x100U);
+    write_u32(FD_RESERVED2, 5U);
+    MEM8(FD_RESERVED2 + 4U) = 1U;
+    MEM8(FD_RESERVED2 + 5U) = 9U;
+    MEM8(FD_RESERVED2 + 6U) = 0U;
+    MEM8(FD_RESERVED2 + 7U) = 1U;
+    MEM8(FD_RESERVED2 + 8U) = 1U;
+    write_u32(FD_RESERVED2 + 9U, UINT32_C(0xA1));
+    write_u32(FD_RESERVED2 + 13U, UINT32_C(0xB2));
+    write_u32(FD_RESERVED2 + 17U, UINT32_C(0xC3));
+    write_u32(FD_RESERVED2 + 21U, UINT32_C(0xD4));
+    write_u32(FD_RESERVED2 + 25U, UINT32_MAX);
+    mock_fd_reserved2_size = 29U;
+    mock_fd_reserved2_pointer = FD_RESERVED2;
+    mock_fd_startup_info_call_count = 0U;
+    mock_fd_file_type_call_count = 0U;
+    mock_fd_standard_handle_call_count = 0U;
+    mock_fd_set_handle_count_call_count = 0U;
+    memset(mock_fd_file_type_results, 0, sizeof mock_fd_file_type_results);
+    mock_fd_file_type_results[0] = 1U;
+    mock_fd_file_type_results[1] = 3U;
+    mock_fd_file_type_results[2] = 2U;
+    mock_fd_standard_handles[0] = UINT32_MAX;
+    mock_fd_standard_handles[1] = UINT32_MAX;
+    mock_fd_standard_handles[2] = UINT32_C(0x33330003);
+    mock_fd_set_handle_count_result = UINT32_C(0xFACE1952);
+    prepare_stack();
+
+    sub_00419516();
+
+    check("CRT 19516 imports only eligible inherited handles and validates their types",
+          MEM32(FD_FIRST_PAGE) == UINT32_C(0xA1) &&
+          MEM8(FD_FIRST_PAGE + 4U) == 0x81U &&
+          MEM32(FD_FIRST_PAGE + 8U) == UINT32_C(0xB2) &&
+          MEM8(FD_FIRST_PAGE + 12U) == 0x89U &&
+          MEM32(FD_FIRST_PAGE + 24U) == UINT32_C(0xD4) &&
+          MEM8(FD_FIRST_PAGE + 28U) == 1U &&
+          MEM32(FD_FIRST_PAGE + 32U) == UINT32_MAX);
+    check("CRT 19516 fills the missing third standard descriptor with a pipe handle",
+          MEM32(FD_FIRST_PAGE + 16U) == UINT32_C(0x33330003) &&
+          MEM8(FD_FIRST_PAGE + 20U) == 0xC1U &&
+          mock_fd_standard_handle_call_count == 1U &&
+          mock_fd_standard_handle_args[0] == UINT32_C(0xFFFFFFF4));
+    check("CRT 19516 skips validation for the inherited prevalidated flag",
+          mock_fd_file_type_call_count == 3U &&
+          mock_fd_file_type_handles[0] == UINT32_C(0xA1) &&
+          mock_fd_file_type_handles[1] == UINT32_C(0xD4) &&
+          mock_fd_file_type_handles[2] == UINT32_C(0x33330003) &&
+          call_count == 7U &&
+          calls[6][0] == MOCK_FD_SET_HANDLE_COUNT &&
+          calls[6][2] == 32U);
+
+    /* The descriptor table grows by one 256-byte page at descriptor 32. */
+    reset_calls();
+    mock_environment_parser_mode = 1;
+    mock_environment_allocation_count = 2U;
+    mock_environment_allocation_results[0] = FD_FIRST_PAGE;
+    mock_environment_allocation_results[1] = FD_SECOND_PAGE;
+    memset(guest_ptr(FD_RESERVED2), 0, 0x100U);
+    write_u32(FD_RESERVED2, 33U);
+    for (uint32_t index = 0U; index < 33U; ++index) {
+        MEM8(FD_RESERVED2 + 4U + index) = 0U;
+        write_u32(FD_RESERVED2 + 4U + 33U + index * 4U, UINT32_MAX);
+    }
+    mock_fd_reserved2_size = 169U;
+    mock_fd_reserved2_pointer = FD_RESERVED2;
+    mock_fd_file_type_call_count = 0U;
+    mock_fd_standard_handle_call_count = 0U;
+    mock_fd_set_handle_count_call_count = 0U;
+    mock_fd_standard_handles[0] = UINT32_MAX;
+    mock_fd_standard_handles[1] = UINT32_MAX;
+    mock_fd_standard_handles[2] = UINT32_MAX;
+    mock_fd_set_handle_count_result = UINT32_C(0xFACE1953);
+    prepare_stack();
+
+    sub_00419516();
+
+    check("CRT 19516 expands the descriptor table in 32-entry pages",
+          MEM32(FD_TABLE_CAPACITY) == 64U &&
+          MEM32(FD_TABLE_POINTERS) == FD_FIRST_PAGE &&
+          MEM32(FD_TABLE_POINTERS + 4U) == FD_SECOND_PAGE &&
+          calls[2][0] == UINT32_C(0x00414FF2) &&
+          calls[2][2] == 0x100U &&
+          calls[6][0] == MOCK_FD_SET_HANDLE_COUNT &&
+          calls[6][2] == 64U);
+    check("CRT 19516 initializes the newly allocated descriptor page",
+          MEM32(FD_SECOND_PAGE) == UINT32_MAX &&
+          MEM8(FD_SECOND_PAGE + 4U) == 0U &&
+          MEM8(FD_SECOND_PAGE + 5U) == 0x0AU &&
+          MEM32(FD_SECOND_PAGE + 8U) == UINT32_MAX &&
+          g_eax == UINT32_C(0xFACE1953));
+
+    /* If a later page allocation fails, the advertised count stays at the
+       last fully allocated capacity instead of exposing absent descriptors. */
+    reset_calls();
+    mock_environment_parser_mode = 1;
+    mock_environment_allocation_count = 2U;
+    mock_environment_allocation_results[0] = FD_FIRST_PAGE;
+    mock_environment_allocation_results[1] = 0U;
+    memset(guest_ptr(FD_RESERVED2), 0, 0x100U);
+    write_u32(FD_RESERVED2, 33U);
+    for (uint32_t index = 0U; index < 33U; ++index) {
+        MEM8(FD_RESERVED2 + 4U + index) = 0U;
+        write_u32(FD_RESERVED2 + 4U + 33U + index * 4U, UINT32_MAX);
+    }
+    mock_fd_reserved2_size = 169U;
+    mock_fd_reserved2_pointer = FD_RESERVED2;
+    mock_fd_file_type_call_count = 0U;
+    mock_fd_standard_handle_call_count = 0U;
+    mock_fd_set_handle_count_call_count = 0U;
+    mock_fd_standard_handles[0] = UINT32_MAX;
+    mock_fd_standard_handles[1] = UINT32_MAX;
+    mock_fd_standard_handles[2] = UINT32_MAX;
+    mock_fd_set_handle_count_result = UINT32_C(0xFACE1954);
+    prepare_stack();
+
+    sub_00419516();
+
+    check("CRT 19516 truncates inherited descriptors when page growth fails",
+          MEM32(FD_TABLE_CAPACITY) == 32U &&
+          mock_environment_allocation_index == 2U &&
+          mock_fd_set_handle_count_call_count == 1U &&
+          mock_fd_set_handle_count_argument == 32U &&
+          calls[2][0] == UINT32_C(0x00414FF2) &&
+          calls[6][0] == MOCK_FD_SET_HANDLE_COUNT &&
+          calls[6][2] == 32U);
+
+    memcpy(guest_ptr(FD_TABLE_POINTERS), saved_pointer_table,
+           sizeof saved_pointer_table);
+    memcpy(guest_ptr(FD_FIRST_PAGE), saved_pages, sizeof saved_pages);
+    memcpy(guest_ptr(FD_RESERVED2), saved_reserved2, sizeof saved_reserved2);
+    memcpy(guest_ptr(STACK_VA - 0x44U), saved_startup_info,
+           sizeof saved_startup_info);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    write_u32(FD_TABLE_CAPACITY, saved_capacity);
+    write_u32(FD_GET_STARTUP_INFO_A_IAT, saved_startup_iat);
+    write_u32(FD_GET_FILE_TYPE_IAT, saved_file_type_iat);
+    write_u32(FD_GET_STD_HANDLE_IAT, saved_std_handle_iat);
+    write_u32(FD_SET_HANDLE_COUNT_IAT, saved_set_count_iat);
+    mock_environment_parser_mode = (int)saved_parser_mode;
+    mock_environment_allocation_count = saved_allocation_count;
+    mock_environment_allocation_index = saved_allocation_index;
+    memcpy(mock_environment_allocation_results, saved_allocation_results,
+           sizeof saved_allocation_results);
+    mock_callback_alloc_result = saved_callback_alloc;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
