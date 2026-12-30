@@ -1449,12 +1449,18 @@ cleanup.
      exact upper-bound tests, below-base rejection, empty-table handling,
      and cdecl stack tests.
 
-216. **sub_00418304 — packed page/region descriptor mapper.** Decodes page
-     metadata into 0x204-byte indexed records, processes packed bit fields,
-     invokes per-page callbacks, and copies selected blocks through the
-     overlap-safe memory helper. It updates allocator globals at 0x00919D6C,
-     0x00919D68, and 0x00919D70. It remains lifted because the bit-level
-     decoding, callbacks, and cleanup share a large frame.
+216. **sub_00418304 — small-block free/coalescing and region teardown.**
+     Uses the 32 KiB segment index to find per-segment size-class lists,
+     merges adjacent free extents using their boundary tags, and maintains
+     the per-bucket counts and two bitmap levels. When a segment becomes
+     empty it calls the region callback to release that segment; when the
+     complete 1 MiB region becomes empty it releases the backing allocation
+     and compacts the 20-byte region table with the overlap-safe memory
+     helper. A direct regression test now covers insertion into an empty
+     size-class list, its bitmap/count update, the boundary tag, and the
+     non-empty-segment path. The function remains instruction-lifted while
+     the adjacent-block coalescing and whole-region teardown paths receive
+     dedicated coverage.
 
 217. **sub_0041862F — allocator page-map update routine.** Computes masks
      from the requested size, scans the active region records and bitmap,
