@@ -4631,6 +4631,7 @@ void sub_00418244(void);
 void sub_0041825F(void);
 void sub_0041829B(void);
 void sub_00418933(void);
+void sub_00418933(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
@@ -8909,6 +8910,22 @@ void sub_004182D9(void)
 }
 
 
+
+/* sub_00418933: restore the saved frame for allocator page-map updates. */
+void sub_00418933(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00418933));
+    mach_enter();
+
+    spinwin_crt_restore_saved_frame(entry_esp, frame_ebp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
 
 /* sub_00418DD2: return true through the shared CRT frame epilogue. */
 void sub_00418DD2(void)

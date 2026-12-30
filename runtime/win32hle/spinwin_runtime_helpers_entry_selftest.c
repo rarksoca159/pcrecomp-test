@@ -5375,14 +5375,14 @@ static void test_crt_shared_epilogue_variants(void)
     /*
      * The first tail executes PUSH 1; POP EAX before the shared
      * POP EDI/ESI/EBX; LEAVE; RET sequence. The second starts at the
-     * POP EDI instruction and must preserve EAX.
+     * POP EDI instruction in the second and third entries; both preserve EAX.
      */
     {
-        static void (*const tails[2])(void) = {
-            sub_00418DD2, sub_00418DD5
+        static void (*const tails[3])(void) = {
+            sub_00418DD2, sub_00418DD5, sub_00418933
         };
-        static const uint32_t expected_eax[2] = {
-            1U, UINT32_C(0x89ABCDEF)
+        static const uint32_t expected_eax[3] = {
+            1U, UINT32_C(0x89ABCDEF), UINT32_C(0x89ABCDEF)
         };
         const uint32_t frame = UINT32_C(0x00928000);
         const uint32_t caller_ebp = UINT32_C(0x00928100);
@@ -5390,7 +5390,7 @@ static void test_crt_shared_epilogue_variants(void)
         const uint32_t saved_esi = UINT32_C(0x33334444);
         const uint32_t saved_ebx = UINT32_C(0x55556666);
 
-        for (unsigned int i = 0U; i < 2U; ++i) {
+        for (unsigned int i = 0U; i < 3U; ++i) {
             const uint32_t entry_esp = frame - 0x18U;
             reset_calls();
             write_u32(entry_esp, saved_edi);
@@ -5405,14 +5405,14 @@ static void test_crt_shared_epilogue_variants(void)
 
             tails[i]();
 
-            check("CRT 18DDx tail restores saved EDI/ESI/EBX",
+            check("CRT shared epilogue restores saved EDI/ESI/EBX",
                   g_edi == saved_edi && g_esi == saved_esi &&
                   g_ebx == saved_ebx);
-            check("CRT 18DDx tail restores caller EBP and RET stack",
+            check("CRT shared epilogue restores caller EBP and RET stack",
                   g_ebp == caller_ebp && g_esp == frame + 8U);
-            check("CRT 18DDx tail has the correct EAX result",
+            check("CRT shared epilogue preserves or sets EAX",
                   g_eax == expected_eax[i]);
-            check("CRT 18DDx tail makes no helper calls", call_count == 0U);
+            check("CRT shared epilogue makes no helper calls", call_count == 0U);
         }
     }
 

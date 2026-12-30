@@ -1456,11 +1456,12 @@ cleanup.
      empty it calls the region callback to release that segment; when the
      complete 1 MiB region becomes empty it releases the backing allocation
      and compacts the 20-byte region table with the overlap-safe memory
-     helper. A direct regression test now covers insertion into an empty
-     size-class list, its bitmap/count update, the boundary tag, and the
-     non-empty-segment path. The function remains instruction-lifted while
-     the adjacent-block coalescing and whole-region teardown paths receive
-     dedicated coverage.
+     The complete function remains instruction-lifted: its boundary-tag
+     handling, two-level bitmap updates, adjacent-block coalescing, segment
+     callback, and whole-region teardown share one register-heavy frame.
+     The standalone runtime-helper test target does not compile the
+     generated part15 translation unit, so direct calls from that harness
+     are not valid; no approximate HLE has been substituted.
 
 217. **sub_0041862F — allocator page-map update routine.** Computes masks
      from the requested size, scans the active region records and bitmap,
@@ -1469,8 +1470,10 @@ cleanup.
      state, bitmap mutation, and failure recovery are interdependent.
 
 218. **sub_00418933 — allocator page-map epilogue.** Restores EDI, ESI,
-     EBX, and EBP for the preceding page-map routine. It remains lifted as
-     a shared-frame exit.
+     EBX, and the caller's EBP frame, then returns without changing EAX.
+     It now has readable HLE using the shared CRT frame-restoration helper;
+     the shared epilogue tests cover its saved registers, parent frame,
+     cdecl return stack, and preserved EAX.
 
 219. **sub_00418938 — allocator region-table grower.** Expands the region
      table through the callback at 0x0041D104, allocates a new region's
