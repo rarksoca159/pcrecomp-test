@@ -8093,7 +8093,7 @@ void sub_00417B63(void)
     RECOMP_FLAGS_OUT();
 }
 
-/* sub_0041804A: stream-flush error return and shared frame cleanup. */
+/* sub_0041804A: descriptor-writer error return and shared frame cleanup. */
 void sub_0041804A(void)
 {
     const uint32_t entry_esp = g_esp;

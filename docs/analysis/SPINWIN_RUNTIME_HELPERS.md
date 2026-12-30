@@ -1366,14 +1366,14 @@ descriptors, callee-saved register restoration, and cdecl stack cleanup.
 
 ## Next CRT allocator, memory, and process-startup helpers: sub_0041804A–sub_004192EA
 
-206. **sub_0041804A — CRT close-error epilogue.** Sets EAX to -1 and
-     restores EDI, ESI, EBX, and the parent EBP frame before returning.
-     It is already a readable HLE and is covered by the shared epilogue
-     regression test.
+206. **sub_0041804A — CRT descriptor-writer error epilogue.** Sets EAX
+     to -1 and restores EDI, ESI, EBX, and the parent EBP frame before
+     returning. It is already a readable HLE and is covered by the shared
+     epilogue regression test.
 
-207. **sub_0041804D — CRT close common epilogue.** Restores the nonvolatile
-     registers and parent frame without changing EAX. It is already a readable
-     HLE and is covered by the common-tail regression tests.
+207. **sub_0041804D — CRT descriptor-writer common epilogue.** Restores
+     the nonvolatile registers and parent frame without changing EAX. It is
+     already a readable HLE and is covered by the common-tail regression tests.
 
 208. **sub_00418052 — CRT descriptor file-position seek.** Validates the
      descriptor index and active record, resolves its OS handle, then calls
