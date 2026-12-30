@@ -4631,6 +4631,7 @@ void sub_00418244(void);
 void sub_0041825F(void);
 void sub_0041829B(void);
 void sub_00418933(void);
+void sub_00418938(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
@@ -16503,6 +16504,155 @@ void sub_0041829B(void)
     }
 
     g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_00418938: grow the region descriptor table and allocate a 1 MiB region. */
+void sub_00418938(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t count_va = UINT32_C(0x00919D74);
+    const uint32_t capacity_va = UINT32_C(0x00919D64);
+    const uint32_t table_va = UINT32_C(0x00919D78);
+    const uint32_t heap_va = UINT32_C(0x00919D7C);
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00418938));
+    mach_enter();
+
+    if (stack_range(entry_esp, 4U) &&
+        stack_range(count_va, 4U) &&
+        stack_range(capacity_va, 4U) &&
+        stack_range(table_va, 4U) &&
+        stack_range(heap_va, 4U)) {
+        uint32_t count = MEM32(count_va);
+        uint32_t capacity = MEM32(capacity_va);
+        uint32_t table = MEM32(table_va);
+        const uint32_t heap = MEM32(heap_va);
+
+        if (count == capacity) {
+            const uint64_t new_capacity = (uint64_t)capacity + 16U;
+            const uint64_t new_bytes = new_capacity * 20U;
+            if (new_capacity <= UINT32_MAX && new_bytes <= UINT32_MAX) {
+                const uint32_t args[4] = {
+                    heap, 0U, table, (uint32_t)new_bytes
+                };
+                const uint32_t target = MEM32(UINT32_C(0x0041D104));
+                const uint32_t allocation =
+                    target != 0U ? hle_call_guest(target, 4, args) : 0U;
+                RECOMP_FLAGS_IN();
+
+                _flag_a = allocation;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+                if (allocation != 0U) {
+                    capacity = (uint32_t)new_capacity;
+                    table = allocation;
+                    MEM32(capacity_va) = capacity;
+                    MEM32(table_va) = table;
+                }
+            }
+        }
+
+        if (count < capacity || count != capacity) {
+            const uint64_t record_va =
+                (uint64_t)table + (uint64_t)count * 20U;
+            if (table != 0U && record_va <= UINT32_MAX &&
+                stack_range((uint32_t)record_va, 20U)) {
+                const uint32_t record = (uint32_t)record_va;
+                const uint32_t alloc_args[3] = {
+                    heap, UINT32_C(0x08), UINT32_C(0x41C4)
+                };
+                const uint32_t alloc_target =
+                    MEM32(UINT32_C(0x0041D108));
+                const uint32_t metadata =
+                    alloc_target != 0U ?
+                        hle_call_guest(alloc_target, 3, alloc_args) : 0U;
+                RECOMP_FLAGS_IN();
+
+                MEM32(record + 0x10U) = metadata;
+                _flag_a = metadata;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+
+                if (metadata != 0U && stack_range(metadata, 4U)) {
+                    const uint32_t reserve_args[4] = {
+                        0U, UINT32_C(0x00100000),
+                        UINT32_C(0x00002000), 4U
+                    };
+                    const uint32_t reserve_target =
+                        MEM32(UINT32_C(0x0041D084));
+                    const uint32_t backing =
+                        reserve_target != 0U ?
+                            hle_call_guest(reserve_target, 4, reserve_args) : 0U;
+                    RECOMP_FLAGS_IN();
+
+                    MEM32(record + 0x0CU) = backing;
+                    _flag_a = backing;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_CMP;
+
+                    if (backing != 0U) {
+                        MEM32(record + 0x08U) = UINT32_MAX;
+                        MEM32(record) = 0U;
+                        MEM32(record + 4U) = 0U;
+                        MEM32(count_va) = count + 1U;
+                        MEM32(metadata) = UINT32_MAX;
+                        result = record;
+                        _flag_a = UINT32_MAX;
+                        _flag_b = 0U;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    } else {
+                        const uint32_t free_args[3] = {
+                            heap, 0U, metadata
+                        };
+                        const uint32_t free_target =
+                            MEM32(UINT32_C(0x0041D100));
+                        if (free_target != 0U)
+                            (void)hle_call_guest(free_target, 3, free_args);
+                        RECOMP_FLAGS_IN();
+                        _flag_a = 0U;
+                        _flag_b = 0U;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    }
+                } else {
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                }
+            } else {
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        } else {
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();

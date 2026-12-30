@@ -54,6 +54,7 @@ void sub_00418244(void);
 void sub_0041825F(void);
 void sub_0041829B(void);
 void sub_00418933(void);
+void sub_00418938(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
@@ -468,6 +469,12 @@ static uint32_t mock_memory_resource_release_count;
 static uint32_t mock_memory_resource_released_handle;
 
 #define MOCK_HEAP_ALLOC_IMPORT UINT32_C(0x0060ACCE)
+#define MOCK_REGION_HEAP_REALLOC_IMPORT UINT32_C(0x0060ACE6)
+#define MOCK_REGION_VIRTUAL_ALLOC_IMPORT UINT32_C(0x0060ACE7)
+#define MOCK_REGION_HEAP_FREE_IMPORT UINT32_C(0x0060ACE8)
+#define REGION_HEAP_REALLOC_IAT UINT32_C(0x0041D104)
+#define REGION_VIRTUAL_ALLOC_IAT UINT32_C(0x0041D084)
+#define REGION_HEAP_FREE_IAT UINT32_C(0x0041D100)
 #define MOCK_MEMORY_RESOURCE_CREATE_IMPORT UINT32_C(0x0060ACE4)
 #define MOCK_MEMORY_RESOURCE_RELEASE_IMPORT UINT32_C(0x0060ACE5)
 #define HEAP_ALLOC_IAT UINT32_C(0x0041D108)
@@ -503,6 +510,9 @@ static uint32_t mock_memory_resource_released_handle;
 #define MOCK_LOCALE_GET_STRING_TYPE_A UINT32_C(0x0060ABDB)
 #define MOCK_LOCALE_GET_STRING_TYPE_W UINT32_C(0x0060ABDC)
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
+static uint32_t mock_region_heap_realloc_result = UINT32_C(0x0092C000);
+static uint32_t mock_region_virtual_alloc_result = UINT32_C(0x0092B000);
+static uint32_t mock_region_heap_free_result = 1U;
 static uint32_t mock_callback_alloc_result = UINT32_C(0x00920500);
 static uint32_t mock_callback_fallback_result = UINT32_C(0x00920600);
 static uint32_t mock_page_table_alloc_results[2] = {
@@ -1013,6 +1023,15 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x00415959)) return mock_heap_capacity;
     if (target == UINT32_C(0x0041862F) && nargs == 1 && args != NULL)
         return mock_heap_block_lookup_result;
+    if (target == MOCK_REGION_HEAP_REALLOC_IMPORT &&
+        nargs == 4 && args != NULL)
+        return mock_region_heap_realloc_result;
+    if (target == MOCK_REGION_VIRTUAL_ALLOC_IMPORT &&
+        nargs == 4 && args != NULL)
+        return mock_region_virtual_alloc_result;
+    if (target == MOCK_REGION_HEAP_FREE_IMPORT &&
+        nargs == 3 && args != NULL)
+        return mock_region_heap_free_result;
     if (target == MOCK_HEAP_ALLOC_IMPORT && nargs == 3 && args != NULL)
         return mock_heap_alloc_result;
     if (target == UINT32_C(0x004150E3)) return mock_heap_realloc_result;
@@ -5361,6 +5380,7 @@ static void test_crt_descriptor_text_write(void);
 static void test_crt_descriptor_seek(void);
 static void test_crt_stream_position(void);
 static void test_crt_memory_manager_initialization(void);
+static void test_crt_allocator_region_table_grower(void);
 static void test_crt_stream_epilogues(void);
 
 static void test_crt_shared_epilogue_variants(void)
@@ -6775,6 +6795,7 @@ int main(void)
     test_crt_descriptor_seek();
     test_crt_stream_position();
     test_crt_memory_manager_initialization();
+    test_crt_allocator_region_table_grower();
     test_crt_stream_epilogues();
     test_crt_shared_epilogue_variants();
     test_crt_fpu_flag_converters_and_bitmap_primitives();
@@ -16493,6 +16514,197 @@ static void test_crt_allocator_region_and_page_management_entries(void)
     MEM32(UINT32_C(0x0041D058)) = old_iat_update;
     MEM32(UINT32_C(0x0041D054)) = old_iat_activate;
     MEM32(UINT32_C(0x0041D0A8)) = old_iat_fallback;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+static void test_crt_allocator_region_table_grower(void)
+{
+    const uint32_t count_va = UINT32_C(0x00919D74);
+    const uint32_t capacity_va = UINT32_C(0x00919D64);
+    const uint32_t table_va = UINT32_C(0x00919D78);
+    const uint32_t heap_va = UINT32_C(0x00919D7C);
+    const uint32_t table = UINT32_C(0x00928000);
+    const uint32_t grown_table = UINT32_C(0x00929000);
+    const uint32_t metadata = UINT32_C(0x0092A000);
+    const uint32_t backing = UINT32_C(0x0092B000);
+    const uint32_t heap = UINT32_C(0x00ABCDEF);
+    const uint32_t old_count = MEM32(count_va);
+    const uint32_t old_capacity = MEM32(capacity_va);
+    const uint32_t old_table = MEM32(table_va);
+    const uint32_t old_heap = MEM32(heap_va);
+    const uint32_t old_realloc_iat = MEM32(REGION_HEAP_REALLOC_IAT);
+    const uint32_t old_virtual_iat = MEM32(REGION_VIRTUAL_ALLOC_IAT);
+    const uint32_t old_free_iat = MEM32(REGION_HEAP_FREE_IAT);
+    const uint32_t old_heap_alloc_iat = MEM32(HEAP_ALLOC_IAT);
+    const uint32_t old_heap_alloc_result = mock_heap_alloc_result;
+    const uint32_t old_realloc_result = mock_region_heap_realloc_result;
+    const uint32_t old_virtual_result = mock_region_virtual_alloc_result;
+    const uint32_t old_free_result = mock_region_heap_free_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_table[0x200U];
+    uint8_t saved_grown_table[0x200U];
+    uint8_t saved_metadata[4U];
+
+    memcpy(saved_table, guest_ptr(table), sizeof saved_table);
+    memcpy(saved_grown_table, guest_ptr(grown_table), sizeof saved_grown_table);
+    memcpy(saved_metadata, guest_ptr(metadata), sizeof saved_metadata);
+
+    write_u32(REGION_HEAP_REALLOC_IAT, MOCK_REGION_HEAP_REALLOC_IMPORT);
+    write_u32(REGION_VIRTUAL_ALLOC_IAT, MOCK_REGION_VIRTUAL_ALLOC_IMPORT);
+    write_u32(REGION_HEAP_FREE_IAT, MOCK_REGION_HEAP_FREE_IMPORT);
+    write_u32(HEAP_ALLOC_IAT, MOCK_HEAP_ALLOC_IMPORT);
+    write_u32(heap_va, heap);
+    mock_heap_alloc_result = metadata;
+    mock_region_heap_realloc_result = grown_table;
+    mock_region_virtual_alloc_result = backing;
+    mock_region_heap_free_result = 1U;
+
+    /* Existing table capacity: allocate metadata and reserve the backing region. */
+    memset(guest_ptr(table), 0, sizeof saved_table);
+    memset(guest_ptr(metadata), 0, sizeof saved_metadata);
+    write_u32(count_va, 2U);
+    write_u32(capacity_va, 4U);
+    write_u32(table_va, table);
+    reset_calls();
+    prepare_stack();
+    g_esi = UINT32_C(0x13572468);
+    g_edi = UINT32_C(0x24681357);
+    sub_00418938();
+
+    check("CRT 18938 allocates metadata then reserves a 1 MiB backing region",
+          call_count == 2U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[0][1] == 3U &&
+          calls[0][2] == heap &&
+          calls[0][3] == 8U &&
+          calls[0][4] == UINT32_C(0x41C4) &&
+          calls[1][0] == MOCK_REGION_VIRTUAL_ALLOC_IMPORT &&
+          calls[1][1] == 4U &&
+          calls[1][2] == 0U &&
+          calls[1][3] == UINT32_C(0x00100000) &&
+          calls[1][4] == UINT32_C(0x00002000) &&
+          calls[1][5] == 4U);
+    check("CRT 18938 initializes the region descriptor and page bitmap",
+          g_eax == table + 40U &&
+          MEM32(table + 40U) == 0U &&
+          MEM32(table + 44U) == 0U &&
+          MEM32(table + 48U) == UINT32_MAX &&
+          MEM32(table + 52U) == backing &&
+          MEM32(table + 56U) == metadata &&
+          MEM32(metadata) == UINT32_MAX &&
+          MEM32(count_va) == 3U &&
+          MEM32(capacity_va) == 4U &&
+          MEM32(table_va) == table);
+    check("CRT 18938 preserves ESI/EDI and returns with cdecl stack balanced",
+          g_esi == UINT32_C(0x13572468) &&
+          g_edi == UINT32_C(0x24681357) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A full table grows by sixteen 20-byte descriptors before allocation. */
+    memset(guest_ptr(grown_table), 0, sizeof saved_grown_table);
+    memset(guest_ptr(metadata), 0, sizeof saved_metadata);
+    write_u32(count_va, 4U);
+    write_u32(capacity_va, 4U);
+    write_u32(table_va, table);
+    reset_calls();
+    mock_heap_alloc_result = metadata;
+    mock_region_heap_realloc_result = grown_table;
+    mock_region_virtual_alloc_result = backing;
+    prepare_stack();
+    sub_00418938();
+
+    check("CRT 18938 grows a full region table by sixteen descriptors",
+          call_count == 3U &&
+          calls[0][0] == MOCK_REGION_HEAP_REALLOC_IMPORT &&
+          calls[0][1] == 4U &&
+          calls[0][2] == heap &&
+          calls[0][3] == 0U &&
+          calls[0][4] == table &&
+          calls[0][5] == 400U &&
+          MEM32(capacity_va) == 20U &&
+          MEM32(table_va) == grown_table);
+    check("CRT 18938 appends the new region to the reallocated table",
+          g_eax == grown_table + 80U &&
+          MEM32(grown_table + 80U + 8U) == UINT32_MAX &&
+          MEM32(grown_table + 80U + 12U) == backing &&
+          MEM32(grown_table + 80U + 16U) == metadata &&
+          MEM32(count_va) == 5U);
+
+    /* HeapReAlloc failure aborts before either per-region allocation. */
+    write_u32(count_va, 1U);
+    write_u32(capacity_va, 1U);
+    write_u32(table_va, table);
+    mock_region_heap_realloc_result = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_00418938();
+    check("CRT 18938 returns zero immediately when table growth fails",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_REGION_HEAP_REALLOC_IMPORT &&
+          MEM32(count_va) == 1U &&
+          MEM32(capacity_va) == 1U &&
+          MEM32(table_va) == table);
+
+    /* HeapAlloc failure leaves the region count untouched. */
+    write_u32(count_va, 1U);
+    write_u32(capacity_va, 4U);
+    write_u32(table_va, table);
+    mock_heap_alloc_result = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_00418938();
+    check("CRT 18938 stops when descriptor metadata allocation fails",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          MEM32(count_va) == 1U &&
+          MEM32(table + 20U + 16U) == 0U);
+
+    /* VirtualAlloc failure frees the already-created metadata. */
+    mock_heap_alloc_result = metadata;
+    mock_region_virtual_alloc_result = 0U;
+    mock_region_heap_free_result = 1U;
+    reset_calls();
+    prepare_stack();
+    sub_00418938();
+    check("CRT 18938 frees metadata when the 1 MiB reservation fails",
+          g_eax == 0U && call_count == 3U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[1][0] == MOCK_REGION_VIRTUAL_ALLOC_IMPORT &&
+          calls[2][0] == MOCK_REGION_HEAP_FREE_IMPORT &&
+          calls[2][1] == 3U &&
+          calls[2][2] == heap &&
+          calls[2][3] == 0U &&
+          calls[2][4] == metadata &&
+          MEM32(count_va) == 1U &&
+          MEM32(table + 20U + 12U) == 0U &&
+          MEM32(table + 20U + 16U) == metadata);
+
+    memcpy(guest_ptr(table), saved_table, sizeof saved_table);
+    memcpy(guest_ptr(grown_table), saved_grown_table, sizeof saved_grown_table);
+    memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
+    write_u32(count_va, old_count);
+    write_u32(capacity_va, old_capacity);
+    write_u32(table_va, old_table);
+    write_u32(heap_va, old_heap);
+    write_u32(REGION_HEAP_REALLOC_IAT, old_realloc_iat);
+    write_u32(REGION_VIRTUAL_ALLOC_IAT, old_virtual_iat);
+    write_u32(REGION_HEAP_FREE_IAT, old_free_iat);
+    write_u32(HEAP_ALLOC_IAT, old_heap_alloc_iat);
+    mock_heap_alloc_result = old_heap_alloc_result;
+    mock_region_heap_realloc_result = old_realloc_result;
+    mock_region_virtual_alloc_result = old_virtual_result;
+    mock_region_heap_free_result = old_free_result;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;

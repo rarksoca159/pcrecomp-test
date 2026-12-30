@@ -1475,11 +1475,13 @@ cleanup.
      the shared epilogue tests cover its saved registers, parent frame,
      cdecl return stack, and preserved EAX.
 
-219. **sub_00418938 — allocator region-table grower.** Expands the region
-     table through the callback at 0x0041D104, allocates a new region's
-     1 MiB backing and 0x2000-byte metadata, initializes its record, and
-     increments the global region count. It remains lifted because the
-     indirect allocation and rollback callbacks are essential to the routine.
+219. **sub_00418938 — allocator region-table grower.** Expands the
+     20-byte descriptor table in 16-entry increments through HeapReAlloc,
+     allocates a 0x41C4-byte metadata block and reserves a 1 MiB backing
+     range. It initializes the region descriptor and bitmap, increments
+     the region count, and frees the metadata block if VirtualAlloc fails.
+     It now has readable HLE and tests for table growth, exact allocation
+     arguments, success initialization, and both allocation rollback paths.
 
 220. **sub_004189E9 — allocator region bitmap constructor.** Derives the
      region page count, initializes each 0x204-byte page record, allocates
