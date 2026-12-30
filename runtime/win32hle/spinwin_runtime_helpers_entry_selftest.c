@@ -16823,6 +16823,9 @@ static void test_crt_allocator_region_bitmap_constructor(void)
           MEM32(metadata + 0xC4U) == 0U &&
           MEM32(descriptor + 4U) == 0x20U &&
           MEM32(descriptor + 8U) == UINT32_C(0x80000000));
+    check("CRT 189E9 leaves the unlinked bucket-63 head untouched on failure",
+          MEM32(metadata + 0x144U + 63U * 8U + 4U) == 0U &&
+          MEM32(metadata + 0x144U + 63U * 8U + 8U) == 0U);
 
     memcpy(guest_ptr(descriptor), saved_descriptor, sizeof saved_descriptor);
     memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
