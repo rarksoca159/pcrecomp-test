@@ -9082,6 +9082,7 @@ static void test_crt_stream_table_dispatcher(void)
     MEM32(streams[0] + 0x0CU) = UINT32_C(0x01);
     MEM32(streams[1] + 0x0CU) = 0U;
     MEM32(streams[2] + 0x0CU) = 0U;
+    MEM32(streams[3] + 0x0CU) = 0U;
     mock_stream_table_result_count = 1U;
     mock_stream_table_result_index = 0U;
     mock_stream_table_results[0] = 0U;
