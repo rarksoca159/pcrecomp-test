@@ -3358,7 +3358,7 @@ The new HLE is deliberately **not** inserted into the generated `functions.json`
 
 ### Standalone x87 multiply-back tolerance check
 
-`sub_004153B5` now has a readable HLE in `spinwin_runtime_helpers_entry.c`, and its generated split-function body in `recomp_0000_part10.c` is routed to that replacement. The catalogued dispatcher entry already existed, so no dispatch-table edit was needed.
+`sub_004153B5` now has a readable HLE in `spinwin_runtime_helpers_entry.c`, and its generated split-function body in `recomp_0000_part10.c` is routed to that replacement. The `sub_004153F3` failure tail-jump now uses `RECOMP_TAIL_CALL(sub_004153B5)` too, so its fallback path no longer carries a duplicate lifted copy of the check. The catalogued dispatcher entry already existed, so no dispatch-table edit was needed.
 
 The routine loads the executable's three binary64 constants: denominator `3,145,727.0`, numerator `4,195,835.0`, and tolerance `1.0`. It computes the multiply-back residual `numerator - (numerator / denominator) * denominator`, then uses `FCOMP` / `FNSTSW` / `SAHF` and `JBE` to return one only when the residual is strictly greater than the tolerance. The stock constants produce a zero residual and return `EAX = 0`.
 
