@@ -13401,6 +13401,7 @@ void sub_0041AA10(void)
     uint32_t _flag_k = FK_EFLAGS;
 
     RECOMP_ENTER(UINT32_C(0x0041AA10));
+    _flag_k = FK_EFLAGS;
     mach_enter();
 
     if (count < UINT8_C(0x20)) {
