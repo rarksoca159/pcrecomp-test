@@ -492,10 +492,12 @@ balance.
     follows the original false-result path. This is now readable HLE with
     below-boundary, exact-boundary, and NaN tests.
 
-74. **sub_004154DC — CRT numeric decomposition wrapper.** For a nonzero mode,
-    calls `0x00419F68` to produce a two-DWORD decomposition and copies both
-    words to the caller's output structure. For mode zero it calls
-    `0x00419F95` and copies one DWORD. It remains instruction lifted.
+74. **sub_004154DC — CRT numeric decomposition wrapper.** This now has a
+    readable HLE. Nonzero mode calls `sub_00419F68` with the wrapper-local
+    two-DWORD record and copies both words to the caller's output. Zero mode
+    calls `sub_00419F95` with the address of the caller's end-pointer slot
+    and copies the parser-updated pointer to output[0]. Both paths return the
+    output pointer and preserve the converter's flags and cdecl stack contract.
 
 75. **sub_0041551A — scientific numeric formatter.** Converts the input double
     through the CRT decimal conversion helper at `0x0041A137`, reserves
@@ -552,14 +554,18 @@ balance.
     stream cases. It remains instruction lifted because it mutates the CRT
     stream object and performs indirect I/O calls.
 
-For this batch, eight functions now have readable HLE implementations:
-`sub_00415476`, `sub_004154C4`, `sub_00415797`, `sub_004157BE`,
-`sub_004157E1`, `sub_00415832`, `sub_00415884`, and
-`sub_00415895`. The remaining seven retain instruction-lifted code,
-including the locale table transform, both full numeric conversion engines,
-the shared decomposition and preparer routines, startup callback execution,
-and the CRT stream character writer.
+For this batch, nine functions now have readable HLE implementations:
+`sub_00415476`, `sub_004154C4`, `sub_004154DC`, `sub_00415797`,
+`sub_004157BE`, `sub_004157E1`, `sub_00415832`, `sub_00415884`, and
+`sub_00415895`. The remaining six retain instruction-lifted code, including
+the locale table transform, both full numeric conversion engines, the shared
+decomposition and preparer routines, startup callback execution, and the CRT
+stream character writer.
 
+The `sub_004154DC` tests check both descriptor modes, the exact parser call
+arguments, the local two-DWORD record copy, the alternate parser's end-pointer
+write-back, the output pointer/ECX results, and preservation of parser flags
+and caller stack balance.
 ## Locale-formatting and stream-wrapper tests
 
 The new tests verify decimal-zero trimming and exponent preservation, the
