@@ -22649,3 +22649,160 @@ void sub_00415004(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_00415066: allocate and initialize a size-product heap block.
+ *
+ * The raw 32-bit product is retained for the registry lookup and zeroing;
+ * the HeapAlloc size is rounded to sixteen bytes (with zero promoted to one
+ * before rounding). A failed allocation can trigger one runtime reclamation
+ * callback and retry while the current-stream global is nonzero.
+ */
+void sub_00415066(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t product = 0U, allocation_size = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00415066));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t count = MEM32(entry_esp + 4U);
+        const uint32_t element_size = MEM32(entry_esp + 8U);
+        product = (uint32_t)((uint64_t)count * (uint64_t)element_size);
+        allocation_size = product;
+        valid = 1;
+    }
+
+    if (valid) {
+        if (allocation_size <= UINT32_C(0xFFFFFFE0)) {
+            if (allocation_size == 0U)
+                allocation_size = 1U;
+            allocation_size =
+                (allocation_size + UINT32_C(0x0F)) & UINT32_C(0xFFFFFFF0);
+        }
+
+        for (;;) {
+            /* XOR EDI,EDI; CMP ESI,0FFFFFFE0h. */
+            g_edi = 0U;
+            _flag_a = allocation_size;
+            _flag_b = UINT32_C(0xFFFFFFE0);
+            _cf = allocation_size < UINT32_C(0xFFFFFFE0);
+            _flag_k = FK_CMP;
+
+            if (allocation_size <= UINT32_C(0xFFFFFFE0)) {
+                if (product <= MEM32(UINT32_C(0x00424E84))) {
+                    const uint32_t lookup_args[1] = {product};
+                    const uint32_t cached_block = hle_call_guest(
+                        UINT32_C(0x0041862F), 1, lookup_args);
+                    RECOMP_FLAGS_IN();
+
+                    /* The native POP ECX consumes the lookup size argument. */
+                    g_ecx = product;
+                    g_edi = cached_block;
+                    _flag_a = cached_block;
+                    _flag_b = cached_block;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+
+                    if (cached_block != 0U) {
+                        const uint32_t zero_args[3] = {
+                            cached_block, 0U, product
+                        };
+                        (void)hle_call_guest(
+                            UINT32_C(0x00418DE0), 3, zero_args);
+                        RECOMP_FLAGS_IN();
+
+                        /* ADD ESP,0Ch follows the cdecl memset-style helper. */
+                        _flag_a = entry_esp - UINT32_C(0x18);
+                        _flag_b = UINT32_C(0x0C);
+                        _cf = (_flag_a + _flag_b) < _flag_a;
+                        _flag_k = FK_ADD;
+                        result = cached_block;
+                        break;
+                    }
+                }
+
+                {
+                    const uint32_t heap_args[3] = {
+                        MEM32(UINT32_C(0x00919D7C)),
+                        8U,
+                        allocation_size
+                    };
+                    const uint32_t allocated = hle_call_guest(
+                        MEM32(UINT32_C(0x0041D108)), 3, heap_args);
+                    RECOMP_FLAGS_IN();
+
+                    g_edi = allocated;
+                    _flag_a = allocated;
+                    _flag_b = allocated;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    if (allocated != 0U) {
+                        result = allocated;
+                        break;
+                    }
+                }
+            }
+
+            /* A failed allocation (or oversized request) can reclaim/retry
+               only while the executable's current-stream global is nonzero. */
+            {
+                const uint32_t current_stream =
+                    MEM32(UINT32_C(0x0091885C));
+                _flag_a = current_stream;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+                if (current_stream == 0U) {
+                    result = 0U;
+                    break;
+                }
+            }
+
+            {
+                const uint32_t reclaim_args[1] = {allocation_size};
+                const uint32_t reclaimed = hle_call_guest(
+                    UINT32_C(0x00418244), 1, reclaim_args);
+                RECOMP_FLAGS_IN();
+
+                /* Native POP ECX leaves the aligned request size in ECX. */
+                g_ecx = allocation_size;
+                _flag_a = reclaimed;
+                _flag_b = reclaimed;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+
+                if (reclaimed == 0U) {
+                    /* XOR EAX,EAX on the failed-reclamation exit. */
+                    result = 0U;
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    break;
+                }
+            }
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
