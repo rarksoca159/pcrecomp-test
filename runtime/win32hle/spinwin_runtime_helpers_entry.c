@@ -6703,6 +6703,7 @@ void sub_00415A97(void)
             char spec[64];
             uint32_t cursor = format;
             uint32_t format_bytes = 0U;
+            size_t text_length = 0U;
             int failed = 0;
 
             g_ebp = frame_ebp;
