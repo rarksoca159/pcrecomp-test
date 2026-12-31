@@ -2358,6 +2358,18 @@ fallback, and first-call versus initialized-fast-path behavior.
      restores FS:[0], pops saved EDI/ESI/EBX, performs LEAVE and returns
      through the owning SEH frame. It makes no helper calls.
 
+Generated routing for manifest entries 316–320 is now complete where the
+split source emits a lifted body. `sub_0041B13E`, `sub_0041B237`, and
+`sub_0041B23B` now use their readable HLE replacements;
+`sub_0041B040` was already routed. `sub_0041AFB0` remains its standalone
+runtime HLE with lazy module/export caching and focused invocation tests;
+no corresponding lifted function body is emitted in the generated split
+files, so no duplicate generated stub was introduced. Existing tests cover
+the AFB0 first-use and cached paths, B040 bounded copy/padding, B13E ANSI
+and wide character classification, B237 success-leaf register/flag/stack
+preservation, and B23B inherited SEH-frame and FS-chain restoration.
+
+
 321. **sub_0041B242 — locale character-type conversion tail.** This now
      has a readable HLE. It marks the local cleanup word, compares ESI with
      EBX, and for a nonzero UTF-16 buffer calls MultiByteToWideChar using the
