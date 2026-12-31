@@ -2262,6 +2262,18 @@ and cdecl stack behavior of `sub_0041AAF0`.
      and locale globals, and invokes the existing locale case-map builder.
      This now has readable HLE and focused selector, CPINFO, and fallback tests.
 
+Generated routing for manifest entries 306–310 is now complete in
+`recomp_0000_part17.c`. The CRT exception-reporting sequence
+(`sub_0041AB74`), zero-return continuation (`sub_0041AB8B`), fixed
+character-class wrapper (`sub_0041AB8E`), and locale/codepage initializer
+(`sub_0041ABD0`) now use their readable HLE replacements. The
+character-class predicate `sub_0041AB9F` was already routed and remains
+unchanged. Existing regression tests exercise nested report-call order and
+arguments, stack cleanup, classifier forwarding and flags, byte/locale table
+matches, codepage selectors, CPINFO records, fallback handling, and locale
+global updates.
+
+
 311. **sub_0041AD69 — CRT codepage selector.** Resolves selector -2 through
      GetOEMCP, -3 through GetACP, and -4 through the cached default-codepage
      global. Explicit codepage values pass through unchanged. This now has
