@@ -9336,6 +9336,154 @@ void sub_00419BD6(void)
 
 
 
+/*
+ * sub_00419C1F: add the coordinate's MSB-first bit to a DWORD bitmap.
+ * A wrapped addition carries toward the preceding word; each carry adds one
+ * to that word, matching the native three-argument sub_0041B4D6 calls.
+ */
+void sub_00419C1F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t table = 0U, eax = 0U, esi = 0U, edi = 0U;
+    int32_t coordinate = 0, word_index = 0, remainder = 0;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00419C1F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) && entry_esp >= 24U &&
+        stack_range(entry_esp - 24U, 24U)) {
+        table = MEM32(entry_esp + 4U);
+        coordinate = (int32_t)MEM32(entry_esp + 8U);
+        word_index = coordinate / 32;
+        remainder = coordinate % 32;
+
+        MEM32(entry_esp - 4U) = saved_ebx;
+        MEM32(entry_esp - 8U) = saved_esi;
+        MEM32(entry_esp - 12U) = saved_edi;
+        g_esp = entry_esp - 12U;
+
+        g_ebx = table;
+        esi = (uint32_t)word_index;
+        g_esi = esi;
+        edi = table + (esi << 2U);
+        g_edi = edi;
+
+        if (stack_range(edi, 4U)) {
+            const uint32_t shift = (uint32_t)(31 - remainder) & 31U;
+            const uint32_t mask = UINT32_C(1) << shift;
+            g_ecx = shift;
+            eax = mask;
+            g_eax = eax;
+
+            MEM32(entry_esp - 16U) = edi;
+            MEM32(entry_esp - 20U) = mask;
+            MEM32(entry_esp - 24U) = MEM32(edi);
+            g_esp = entry_esp - 24U;
+            {
+                const uint32_t args[3] = {
+                    MEM32(entry_esp - 24U),
+                    MEM32(entry_esp - 20U),
+                    edi
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x0041B4D6), 3, args);
+                RECOMP_FLAGS_IN();
+            }
+
+            _flag_a = g_esp;
+            _flag_b = 0x0CU;
+            _cf = (uint32_t)((uint32_t)(_flag_a + 0x0CU) < _flag_a);
+            g_esp += 0x0CU;
+            _flag_k = FK_ADD;
+
+            _flag_a = esi;
+            _flag_b = 1U;
+            esi -= 1U;
+            g_esi = esi;
+            _flag_k = FK_DEC;
+
+            if ((int32_t)esi >= 0) {
+                edi = table + (esi << 2U);
+                g_edi = edi;
+
+                for (;;) {
+                    _flag_a = g_eax;
+                    _flag_b = g_eax;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    if (g_eax == 0U || !stack_range(edi, 4U))
+                        break;
+
+                    MEM32(entry_esp - 16U) = edi;
+                    MEM32(entry_esp - 20U) = 1U;
+                    MEM32(entry_esp - 24U) = MEM32(edi);
+                    g_esp = entry_esp - 24U;
+                    {
+                        const uint32_t args[3] = {
+                            MEM32(entry_esp - 24U),
+                            1U,
+                            edi
+                        };
+                        g_eax = hle_call_guest(
+                            UINT32_C(0x0041B4D6), 3, args);
+                        RECOMP_FLAGS_IN();
+                    }
+
+                    _flag_a = g_esp;
+                    _flag_b = 0x0CU;
+                    _cf = (uint32_t)((uint32_t)(_flag_a + 0x0CU) <
+                                     _flag_a);
+                    g_esp += 0x0CU;
+                    _flag_k = FK_ADD;
+
+                    _flag_a = esi;
+                    _flag_b = 1U;
+                    esi -= 1U;
+                    g_esi = esi;
+                    _flag_k = FK_DEC;
+
+                    _flag_a = edi;
+                    _flag_b = 4U;
+                    _cf = (uint32_t)(edi < 4U);
+                    edi -= 4U;
+                    g_edi = edi;
+                    _flag_k = FK_CMP;
+
+                    _flag_a = esi;
+                    _flag_b = esi;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    if ((int32_t)esi < 0)
+                        break;
+                }
+            }
+            valid = 1;
+        }
+    }
+
+    if (!valid) {
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
 
 
 /*
