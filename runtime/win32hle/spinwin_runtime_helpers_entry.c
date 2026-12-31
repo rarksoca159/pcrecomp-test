@@ -23246,3 +23246,239 @@ void sub_0041541C(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_0041551A: render a CRT scientific-format value into the caller's buffer.
+ *
+ * With the CRT recursion flag clear, convert the binary64 argument into the
+ * active decimal record and round precision+1 significant digits. With the
+ * flag set, reuse the record in 0x009187F0 and insert the locale separator
+ * into the already-built digit string. Both paths append the executable's
+ * "e+000" template, optionally capitalize E, and encode scale-1 as a signed
+ * three-digit exponent.
+ */
+void sub_0041551A(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t output = 0U;
+    uint32_t record = 0U;
+    uint32_t digit_string = 0U;
+    uint32_t precision = 0U;
+    uint32_t uppercase = 0U;
+    uint32_t state = 0U;
+    uint32_t cursor = 0U;
+    uint32_t format_destination = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int negative = 0;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041551A));
+    mach_enter();
+
+    if (stack_range(entry_esp, 24U) &&
+        stack_range(UINT32_C(0x009187F4), 1U) &&
+        stack_range(UINT32_C(0x00424FB4), 1U)) {
+        const uint32_t number[2] = {
+            MEM32(entry_esp + 4U), MEM32(entry_esp + 8U)
+        };
+        output = MEM32(entry_esp + 12U);
+        precision = MEM32(entry_esp + 16U);
+        uppercase = MEM32(entry_esp + 20U);
+        state = MEM8(UINT32_C(0x009187F4));
+
+        if ((int32_t)precision >= 0 &&
+            precision <= UINT32_C(0x10000) &&
+            stack_range(output, 1U)) {
+            if (state == 0U) {
+                /* The native caller pushes the binary64 argument by value. */
+                record = hle_call_guest(
+                    UINT32_C(0x0041A137), 2, number);
+                RECOMP_FLAGS_IN();
+            } else if (stack_range(UINT32_C(0x009187F0), 4U)) {
+                record = MEM32(UINT32_C(0x009187F0));
+            }
+
+            if (record != 0U && stack_range(record, 16U)) {
+                negative = MEM32(record) == (uint32_t)'-';
+                digit_string = MEM32(record + 0x0CU);
+
+                if (stack_range(digit_string, 1U)) {
+                    if (state == 0U) {
+                        const uint64_t destination64 =
+                            (uint64_t)output +
+                            (negative ? 1U : 0U) +
+                            (precision != 0U ? 1U : 0U);
+                        const uint32_t count = precision + 1U;
+
+                        if (destination64 <= UINT32_MAX &&
+                            stack_range((uint32_t)destination64,
+                                        count + 2U)) {
+                            const uint32_t convert_args[3] = {
+                                (uint32_t)destination64, count, record
+                            };
+                            const uint32_t converted = hle_call_guest(
+                                UINT32_C(0x0041A0C0), 3, convert_args);
+                            RECOMP_FLAGS_IN();
+                            valid = converted == (uint32_t)destination64;
+                            g_ebx = precision;
+                            g_esi = record;
+                            g_edx = record;
+                        }
+                    } else {
+                        valid = 1;
+                        if (precision != 0U) {
+                            const uint64_t prefix64 =
+                                (uint64_t)output + (negative ? 1U : 0U);
+                            if (prefix64 > UINT32_MAX ||
+                                !stack_range((uint32_t)prefix64, 1U)) {
+                                valid = 0;
+                            } else {
+                                const uint32_t prefix = (uint32_t)prefix64;
+                                uint32_t length = 0U;
+                                while (length < UINT32_C(0x10000) &&
+                                       prefix <= UINT32_MAX - length &&
+                                       stack_range(prefix + length, 1U) &&
+                                       MEM8(prefix + length) != 0U) {
+                                    ++length;
+                                }
+                                if (length == UINT32_C(0x10000) ||
+                                    !stack_range(prefix, length + 1U) ||
+                                    !stack_range(prefix + 1U, length + 1U)) {
+                                    valid = 0;
+                                } else {
+                                    memmove(hle_ptr(prefix + 1U),
+                                            hle_ptr(prefix),
+                                            (size_t)length + 1U);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (valid) {
+        cursor = output;
+        if (negative) {
+            MEM8(cursor) = (uint8_t)'-';
+            ++cursor;
+        }
+
+        if (precision != 0U) {
+            const uint64_t first_digit64 = (uint64_t)cursor + 1U;
+            if (first_digit64 > UINT32_MAX ||
+                !stack_range(cursor, 2U) ||
+                !stack_range((uint32_t)first_digit64, 1U)) {
+                valid = 0;
+            } else {
+                const uint8_t first_digit = MEM8((uint32_t)first_digit64);
+                MEM8(cursor) = first_digit;
+                MEM8((uint32_t)first_digit64) =
+                    MEM8(UINT32_C(0x00424FB4));
+                cursor = (uint32_t)first_digit64;
+            }
+        }
+
+        if (valid) {
+            const uint64_t format_destination64 =
+                (uint64_t)cursor +
+                (state == 0U ? 1U : 0U) +
+                (uint64_t)precision;
+            if (format_destination64 > UINT32_MAX ||
+                !stack_range((uint32_t)format_destination64, 6U)) {
+                valid = 0;
+            } else {
+                format_destination = (uint32_t)format_destination64;
+                const uint32_t copy_args[2] = {
+                    format_destination, UINT32_C(0x0041D4B0)
+                };
+                const uint32_t copied = hle_call_guest(
+                    UINT32_C(0x00419FD0), 2, copy_args);
+                RECOMP_FLAGS_IN();
+                valid = copied == format_destination;
+            }
+        }
+    }
+
+    if (valid) {
+        _flag_a = uppercase;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_CMP;
+
+        if (uppercase != 0U)
+            MEM8(format_destination) = (uint8_t)'E';
+
+        cursor = format_destination + 1U;
+        _flag_a = (uint32_t)MEM8(digit_string) << 24U;
+        _flag_b = (uint32_t)'0' << 24U;
+        _cf = (uint32_t)(MEM8(digit_string) < (uint8_t)'0');
+        _flag_k = FK_NARROW(FK_CMP, 24);
+
+        if (MEM8(digit_string) != (uint8_t)'0') {
+            uint32_t exponent = MEM32(record + 4U) - 1U;
+            if ((int32_t)exponent < 0) {
+                MEM8(cursor) = (uint8_t)'-';
+                exponent = 0U - exponent;
+            }
+            ++cursor;
+
+            if (exponent >= 100U) {
+                const uint32_t hundreds = exponent / 100U;
+                const uint8_t old_digit = MEM8(cursor);
+                MEM8(cursor) = (uint8_t)(old_digit + (uint8_t)hundreds);
+                _flag_a = (uint32_t)old_digit << 24U;
+                _flag_b = (hundreds & 0xFFU) << 24U;
+                _cf = (uint32_t)((uint32_t)old_digit + hundreds > 0xFFU);
+                _flag_k = FK_NARROW(FK_ADD, 24);
+                exponent %= 100U;
+            }
+            ++cursor;
+
+            if (exponent >= 10U) {
+                const uint32_t tens = exponent / 10U;
+                const uint8_t old_digit = MEM8(cursor);
+                MEM8(cursor) = (uint8_t)(old_digit + (uint8_t)tens);
+                _flag_a = (uint32_t)old_digit << 24U;
+                _flag_b = (tens & 0xFFU) << 24U;
+                _cf = (uint32_t)((uint32_t)old_digit + tens > 0xFFU);
+                _flag_k = FK_NARROW(FK_ADD, 24);
+                exponent %= 10U;
+            }
+
+            {
+                const uint8_t old_digit = MEM8(cursor + 1U);
+                MEM8(cursor + 1U) =
+                    (uint8_t)(old_digit + (uint8_t)exponent);
+                _flag_a = (uint32_t)old_digit << 24U;
+                _flag_b = (exponent & 0xFFU) << 24U;
+                _cf = (uint32_t)((uint32_t)old_digit + exponent > 0xFFU);
+                _flag_k = FK_NARROW(FK_ADD, 24);
+            }
+            g_ecx = cursor;
+        } else {
+            g_ecx = cursor;
+        }
+    } else {
+        output = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = output;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
