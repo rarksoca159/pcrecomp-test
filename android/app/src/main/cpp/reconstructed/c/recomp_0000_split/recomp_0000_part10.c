@@ -2381,55 +2381,8 @@ L_0041538D:
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_004153A3(void) { /* HLE replacement */ }
 
-void sub_004153B5(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004153B5u);
-
-L_004153B5:
-    PUSH32(esp, ebp); /* 0x004153B5: push ebp */
-    ebp = esp; /* 0x004153B6: mov ebp, esp */
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x18u);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    esp = esp - 0x18u; /* 0x004153B8: sub esp, 0x18 */
-    _flag_k = FK_CMP;
-    fp_push(*(double*)ADDR(0x41D480)); /* 0x004153BB: fld qword ptr [0x41d480] */
-    { double _v = fp_pop(); *(double*)ADDR(ebp + (-0x8)) = _v; } /* 0x004153C1: fstp qword ptr [ebp - 8] */
-    fp_push(*(double*)ADDR(0x41D478)); /* 0x004153C4: fld qword ptr [0x41d478] */
-    { double _v = fp_pop(); *(double*)ADDR(ebp + (-0x10)) = _v; } /* 0x004153CA: fstp qword ptr [ebp - 0x10] */
-    fp_push(*(double*)ADDR(ebp + (-0x10))); /* 0x004153CD: fld qword ptr [ebp - 0x10] */
-    _st[0] /= *(double*)ADDR(ebp + (-0x8)); /* 0x004153D0: fdiv qword ptr [ebp - 8] */
-    _st[0] *= *(double*)ADDR(ebp + (-0x8)); /* 0x004153D3: fmul qword ptr [ebp - 8] */
-    _st[0] = *(double*)ADDR(ebp + (-0x10)) - _st[0]; /* 0x004153D6: fsubr qword ptr [ebp - 0x10] */
-    { double _v = fp_pop(); *(double*)ADDR(ebp + (-0x18)) = _v; } /* 0x004153D9: fstp qword ptr [ebp - 0x18] */
-    fp_push(*(double*)ADDR(ebp + (-0x18))); /* 0x004153DC: fld qword ptr [ebp - 0x18] */
-    _fpu_cmp = FPU_CMP(_st[0], *(double*)ADDR(0x41D448)); /* 0x004153DF: fcomp qword ptr [0x41d448] */
-    fp_pop();
-    eax = (eax & 0xFFFF0000u) | ((_fpu_cmp >= 0x10000) ? (uint32_t)(_fpu_cmp & 0x4700) : _fpu_cmp == 2 ? 0x4500u : _fpu_cmp < 0 ? 0x0100u : _fpu_cmp == 0 ? 0x4000u : 0x0000u); /* 0x004153E5: fnstsw ax */
-    _flag_a = (eax >> 8) & 0xD5u; _flag_b = 0; _cf = _flag_a & 1u; _flag_k = FK_EFLAGS; /* 0x004153E7: sahf  */
-    _flag_k = FK_EFLAGS;
-    if (recomp_cond(FK_EFLAGS, _flag_a, 0, CC_BE)) goto L_004153EF; /* 0x004153E8: jbe 0x4153ef */
-
-L_004153EA:
-    PUSH32(esp, 1); /* 0x004153EA: push 1 */
-    eax = POP32_VAL(esp); /* 0x004153EC: pop eax */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x004153ED: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004153EE: ret  */
-
-L_004153EF:
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x004153EF: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x004153F1: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004153F2: ret  */
-
-}
-
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_004153B5(void) { /* HLE replacement */ }
 void sub_004153F3(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
