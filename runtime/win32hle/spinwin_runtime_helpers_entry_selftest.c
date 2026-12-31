@@ -168,6 +168,7 @@ void sub_0041A648(void);
 void sub_0041A6FF(void);
 void sub_0041A756(void);
 void sub_0041648C(void);
+void sub_004165FC(void);
 void sub_0041A7B2(void);
 void sub_0041AFB0(void);
 void sub_0041AA2F(void);
@@ -807,6 +808,10 @@ static uint32_t mock_crt_mode_open_result = 7U;
 static uint32_t mock_crt_mode_open_arguments[4];
 static unsigned int mock_crt_mode_open_call_count;
 static uint32_t mock_crt_mode_open_edx;
+static int mock_crt_file_slot_acquire_active;
+static uint32_t mock_crt_file_slot_alloc_result;
+static uint32_t mock_crt_file_slot_alloc_size;
+static unsigned int mock_crt_file_slot_alloc_calls;
 static uint32_t mock_stream_close_flush_result;
 static uint32_t mock_stream_close_descriptor_result;
 static uint32_t mock_stream_close_all_result;
@@ -1746,6 +1751,11 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_PAGE_RECORD_CALLBACK && nargs == 2 && args != NULL)
         return 0U;
     if (target == UINT32_C(0x00414FF2)) {
+        if (mock_crt_file_slot_acquire_active && nargs == 1 && args != NULL) {
+            mock_crt_file_slot_alloc_size = args[0];
+            ++mock_crt_file_slot_alloc_calls;
+            return mock_crt_file_slot_alloc_result;
+        }
         if (mock_environment_parser_mode && nargs == 1 && args != NULL) {
             const unsigned int index = mock_environment_allocation_index++;
             return index < mock_environment_allocation_count
@@ -7377,6 +7387,7 @@ static void test_crt_descriptor_close(void);
 static void test_crt_stream_close_wrapper(void);
 static void test_crt_stream_table_dispatcher(void);
 static void test_crt_fopen_mode_parser(void);
+static void test_crt_file_slot_acquisition(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -8990,6 +9001,172 @@ static void prepare_crt_fopen_mode_call(uint32_t filename,
     write_u32(STACK_VA + 16U, file_record);
 }
 
+
+static void test_crt_file_slot_acquisition(void)
+{
+    const uint32_t table = UINT32_C(0x00923F00);
+    const uint32_t active0 = UINT32_C(0x00923F80);
+    const uint32_t active1 = UINT32_C(0x00923FA0);
+    const uint32_t candidate = UINT32_C(0x00923FC0);
+    const uint32_t allocated = UINT32_C(0x00923FE0);
+    const uint32_t table_global = UINT32_C(0x00918C28);
+    const uint32_t capacity_global = UINT32_C(0x00919C40);
+    const uint32_t old_table = MEM32(table_global);
+    const uint32_t old_capacity = MEM32(capacity_global);
+    const int old_active = mock_crt_file_slot_acquire_active;
+    const uint32_t old_alloc_result = mock_crt_file_slot_alloc_result;
+    const uint32_t old_alloc_size = mock_crt_file_slot_alloc_size;
+    const unsigned int old_alloc_calls = mock_crt_file_slot_alloc_calls;
+    uint8_t saved_table[16];
+    uint8_t saved_records[4][0x20];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_table, guest_ptr(table), sizeof saved_table);
+    memcpy(saved_records[0], guest_ptr(active0), 0x20U);
+    memcpy(saved_records[1], guest_ptr(active1), 0x20U);
+    memcpy(saved_records[2], guest_ptr(candidate), 0x20U);
+    memcpy(saved_records[3], guest_ptr(allocated), 0x20U);
+
+    mock_crt_file_slot_acquire_active = 1;
+    mock_crt_file_slot_alloc_result = allocated;
+    mock_crt_file_slot_alloc_calls = 0U;
+
+    /* Skip occupied streams, then reuse the first pointer without 0x83 flags. */
+    MEM32(table_global) = table;
+    MEM32(capacity_global) = 4U;
+    MEM32(table) = active0;
+    MEM32(table + 4U) = active1;
+    MEM32(table + 8U) = candidate;
+    MEM32(table + 12U) = 0U;
+    memset(guest_ptr(active0), 0x11, 0x20U);
+    memset(guest_ptr(active1), 0x22, 0x20U);
+    memset(guest_ptr(candidate), 0xA5, 0x20U);
+    MEM8(active0 + 0x0CU) = 0x81U;
+    MEM8(active1 + 0x0CU) = 0x02U;
+    MEM8(candidate + 0x0CU) = 0x04U;
+    reset_calls();
+    prepare_stack();
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    sub_004165FC();
+    check("CRT FILE-slot acquisition skips 0x83-flagged streams and reuses first free record",
+          g_eax == candidate && g_ecx == candidate &&
+          mock_crt_file_slot_alloc_calls == 0U &&
+          MEM32(table + 8U) == candidate);
+    check("CRT FILE-slot acquisition resets exactly the native FILE fields",
+          MEM32(candidate + 0x00U) == 0U &&
+          MEM32(candidate + 0x04U) == 0U &&
+          MEM32(candidate + 0x08U) == 0U &&
+          MEM32(candidate + 0x0CU) == 0U &&
+          MEM32(candidate + 0x10U) == UINT32_MAX &&
+          MEM32(candidate + 0x1CU) == 0U &&
+          MEM32(candidate + 0x14U) == UINT32_C(0xA5A5A5A5) &&
+          MEM32(candidate + 0x18U) == UINT32_C(0xA5A5A5A5));
+    check("CRT FILE-slot acquisition preserves EBX/EBP/ESI/EDI and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U &&
+          g_edx == 4U);
+
+    /* A null slot is allocated as one 0x20-byte FILE record and registered. */
+    MEM32(capacity_global) = 3U;
+    MEM32(table) = active0;
+    MEM32(table + 4U) = 0U;
+    MEM32(table + 8U) = active1;
+    MEM8(active0 + 0x0CU) = 0x01U;
+    memset(guest_ptr(allocated), 0x6B, 0x20U);
+    mock_crt_file_slot_alloc_result = allocated;
+    mock_crt_file_slot_alloc_calls = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_004165FC();
+    check("CRT FILE-slot acquisition allocates exactly 0x20 bytes at the first null slot",
+          g_eax == allocated && MEM32(table + 4U) == allocated &&
+          mock_crt_file_slot_alloc_calls == 1U &&
+          mock_crt_file_slot_alloc_size == 0x20U &&
+          call_count == 1U && calls[0][0] == UINT32_C(0x00414FF2) &&
+          calls[0][1] == 1U && calls[0][2] == 0x20U);
+    check("CRT FILE-slot acquisition initializes a newly allocated record",
+          MEM32(allocated) == 0U &&
+          MEM32(allocated + 4U) == 0U &&
+          MEM32(allocated + 8U) == 0U &&
+          MEM32(allocated + 0x0CU) == 0U &&
+          MEM32(allocated + 0x10U) == UINT32_MAX &&
+          MEM32(allocated + 0x1CU) == 0U);
+
+    /* A failed 32-byte allocation writes NULL into the table slot and returns NULL. */
+    MEM32(table + 4U) = 0U;
+    mock_crt_file_slot_alloc_result = 0U;
+    mock_crt_file_slot_alloc_calls = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_004165FC();
+    check("CRT FILE-slot acquisition returns NULL when allocation fails",
+          g_eax == 0U && MEM32(table + 4U) == 0U &&
+          mock_crt_file_slot_alloc_calls == 1U &&
+          mock_crt_file_slot_alloc_size == 0x20U &&
+          call_count == 1U);
+
+    /* Every entry is occupied: scan to capacity and do not allocate. */
+    MEM32(table) = active0;
+    MEM32(table + 4U) = active1;
+    MEM32(table + 8U) = candidate;
+    MEM32(capacity_global) = 3U;
+    MEM8(active0 + 0x0CU) = 0x01U;
+    MEM8(active1 + 0x0CU) = 0x02U;
+    MEM8(candidate + 0x0CU) = 0x80U;
+    mock_crt_file_slot_alloc_calls = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_004165FC();
+    check("CRT FILE-slot acquisition returns NULL for a full table without allocation",
+          g_eax == 0U && mock_crt_file_slot_alloc_calls == 0U &&
+          call_count == 0U &&
+          g_flag_k == FK_CMP && g_flag_a == 3U &&
+          g_flag_b == 3U && g_flag_cf == 0U);
+
+    /* A zero-capacity table returns immediately without dereferencing its pointer. */
+    MEM32(capacity_global) = 0U;
+    MEM32(table_global) = UINT32_C(0xFFFFFFFC);
+    mock_crt_file_slot_alloc_calls = 0U;
+    reset_calls();
+    prepare_stack();
+    sub_004165FC();
+    check("CRT FILE-slot acquisition handles zero capacity without touching the table",
+          g_eax == 0U && g_edx == 0U &&
+          mock_crt_file_slot_alloc_calls == 0U &&
+          g_flag_k == FK_CMP && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
+
+    mock_crt_file_slot_acquire_active = old_active;
+    mock_crt_file_slot_alloc_result = old_alloc_result;
+    mock_crt_file_slot_alloc_size = old_alloc_size;
+    mock_crt_file_slot_alloc_calls = old_alloc_calls;
+    MEM32(table_global) = old_table;
+    MEM32(capacity_global) = old_capacity;
+    memcpy(guest_ptr(table), saved_table, sizeof saved_table);
+    memcpy(guest_ptr(active0), saved_records[0], 0x20U);
+    memcpy(guest_ptr(active1), saved_records[1], 0x20U);
+    memcpy(guest_ptr(candidate), saved_records[2], 0x20U);
+    memcpy(guest_ptr(allocated), saved_records[3], 0x20U);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 static void test_crt_fopen_mode_parser(void)
 {
     const uint32_t filename = UINT32_C(0x00923E00);
@@ -9741,6 +9918,7 @@ int main(void)
     test_crt_stream_close_wrapper();
     test_crt_stream_table_dispatcher();
     test_crt_fopen_mode_parser();
+    test_crt_file_slot_acquisition();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();

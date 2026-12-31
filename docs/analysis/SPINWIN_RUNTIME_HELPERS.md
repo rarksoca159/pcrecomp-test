@@ -793,22 +793,31 @@ registers, and caller stack balance.
      epilogue; tests verify register restoration, EAX preservation, stack
      position, and that it makes no helper calls.
 
-129. **sub_004165FC — CRT FILE-slot acquisition.** Searches the global
-     stream table for an unused slot, allocates a 32-byte FILE record when
-     the next table slot is empty, initializes the stream fields, and
-     returns the record. It remains lifted because the table growth path
-     and allocation helper share global stream-table state.
+129. **sub_004165FC — CRT FILE-slot acquisition.** Scans the global
+     FILE pointer table for the first null or unused record. It skips records
+     whose flag byte intersects 0x83, allocates 0x20 bytes at the first null
+     slot, and initializes the six native fields before returning the record.
+     A full table or failed allocation returns NULL. This is now a readable
+     HLE; tests cover occupied/free entries, allocation success/failure,
+     exact field initialization, callee-saved registers, and stack balance.
 
 130. **sub_00416680 — optimized strlen.** Uses an alignment prologue and
      word-at-a-time zero-byte detection to return the byte length of a
      NUL-terminated string. This is now readable HLE; tests cover empty and
      unaligned strings spanning multiple words.
 
-For this section, thirteen entries have readable HLE replacements:
+For this section, fourteen entries have readable HLE replacements:
 sub_0041623E, sub_00416276, sub_00416283, sub_00416293, sub_004162A1,
 sub_00416354, sub_0041637F, sub_004163BA, sub_00416416, sub_0041641F,
-sub_0041648C, sub_004165F7, and sub_00416680. Only the independent
-FILE-slot acquisition routine `sub_004165FC` remains instruction-lifted.
+sub_0041648C, sub_004165FC, sub_004165F7, and sub_00416680. All
+standalone entries in this subsection now have readable HLE replacements.
+
+## FILE-slot acquisition tests
+
+The FILE-slot tests cover skipping active flag combinations, reusing a free
+record, allocating and registering a 0x20-byte record, allocation failure,
+a full table, zero capacity, exact FILE-field initialization, preserved
+uninitialized fields, callee-saved registers, and cdecl stack balance.
 
 ## Stream-open mode parser tests
 

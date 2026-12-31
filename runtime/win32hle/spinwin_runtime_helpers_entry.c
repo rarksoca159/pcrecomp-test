@@ -4620,6 +4620,7 @@ void sub_00416283(void);
 void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
+void sub_004165FC(void);
 void sub_0041648C(void);
 void sub_00416416(void);
 void sub_004165F7(void);
@@ -7402,6 +7403,157 @@ void sub_0041641F(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+
+/*
+ * sub_004165FC: acquire and initialize one CRT FILE record.
+ *
+ * Walk the FILE pointer table from index zero. Entries whose flag byte has
+ * any of bits 0, 1, or 7 set are already occupied. A null table slot is
+ * filled by allocating one 0x20-byte record; that new record is then
+ * initialized through the same field-reset path as a reused free record.
+ */
+void sub_004165FC(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t capacity = 0U;
+    uint32_t table = 0U;
+    uint32_t selected = 0U;
+    uint32_t index = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int stack_ready = entry_esp >= 16U &&
+                      stack_range(entry_esp - 16U, 20U);
+
+    RECOMP_ENTER(UINT32_C(0x004165FC));
+    mach_enter();
+
+    if (stack_ready) {
+        /* Native push order: EBX, EBP, ESI, EDI. */
+        MEM32(entry_esp - 4U) = saved_ebx;
+        MEM32(entry_esp - 8U) = saved_ebp;
+        MEM32(entry_esp - 12U) = saved_esi;
+        MEM32(entry_esp - 16U) = saved_edi;
+        g_esp = entry_esp - 16U;
+    }
+
+    capacity = MEM32(UINT32_C(0x00919C40));
+    table = MEM32(UINT32_C(0x00918C28));
+    g_edx = capacity;
+    g_ebp = 0U;
+    g_esi = 0U;
+    g_eax = 0U;
+
+    /* Native CMP EDX,0 / JLE: an empty or negative signed capacity returns. */
+    _flag_a = capacity;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_CMP;
+
+    if ((int32_t)capacity > 0 && table != 0U) {
+        for (index = 0U; (int32_t)index < (int32_t)capacity; ++index) {
+            const uint64_t slot64 =
+                (uint64_t)table + (uint64_t)index * 4U;
+            uint32_t stream;
+
+            if (slot64 > UINT32_MAX ||
+                !stack_range((uint32_t)slot64, 4U)) {
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                break;
+            }
+
+            g_edi = (uint32_t)slot64;
+            stream = MEM32((uint32_t)slot64);
+            g_ecx = stream;
+            _flag_a = stream;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+
+            if (stream == 0U) {
+                const uint32_t allocation_size = 0x20U;
+                const uint32_t allocated =
+                    hle_call_guest(UINT32_C(0x00414FF2), 1,
+                                   &allocation_size);
+                RECOMP_FLAGS_IN();
+
+                /* Store the allocator result into the first null slot. */
+                MEM32((uint32_t)slot64) = allocated;
+                g_ecx = table;
+                g_edi = allocated;
+                selected = allocated;
+                _flag_a = allocated;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+                break;
+            }
+
+            if (!stack_range(stream + 0x0CU, 1U)) {
+                _flag_a = stream;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                break;
+            }
+
+            if ((MEM8(stream + 0x0CU) & 0x83U) == 0U) {
+                selected = stream;
+                g_esi = stream;
+                _flag_a = stream;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+                break;
+            }
+
+            /* Native INC EAX; ADD EDI,4; CMP EAX,EDX; JL loop. */
+            _flag_a = index + 1U;
+            _flag_b = capacity;
+            _cf = (uint32_t)((index + 1U) < capacity);
+            _flag_k = FK_CMP;
+        }
+
+        if (selected == 0U && index >= capacity) {
+            /* The loop exhausted every table slot; preserve its final CMP. */
+            _flag_a = index;
+            _flag_b = capacity;
+            _cf = (uint32_t)(index < capacity);
+            _flag_k = FK_CMP;
+        }
+    }
+
+    if (selected != 0U && stack_range(selected, 0x20U)) {
+        /* Exact native FILE initialization stores. */
+        MEM32(selected + 0x10U) = UINT32_MAX;
+        MEM32(selected + 0x04U) = 0U;
+        MEM32(selected + 0x0CU) = 0U;
+        MEM32(selected + 0x08U) = 0U;
+        MEM32(selected + 0x00U) = 0U;
+        MEM32(selected + 0x1CU) = 0U;
+    } else if (selected == 0U && capacity > 0U && table != 0U &&
+               index < capacity && _flag_k == FK_CMP &&
+               _flag_a == 0U && _flag_b == 0U) {
+        /* Allocation returned NULL (native CMP EDI,EBP). */
+        selected = 0U;
+    }
+
+    g_eax = selected;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
 
 /*
  * sub_0041648C: parse an fopen mode and initialize a CRT FILE record.
