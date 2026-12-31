@@ -308,19 +308,25 @@ stack balance.
     successful seek and minus one for failure; invalid state/origins publish
     CRT error `0x16`.
 
-55. **sub_00414FF2 — current-stream wrapper.** Pushes the current stream
-    pointer at `0x0091885C` and forwards it with the caller's first argument
-    to the shared stream setup helper at `0x00415004`. It remains lifted as
-    a small ABI-preserving wrapper.
+55. **sub_00414FF2 — current-stream setup wrapper.** This now has a
+    readable HLE. It forwards the caller's first argument followed by the
+    global current-stream pointer at `0x0091885C` to `sub_00415004`, returns
+    the helper's EAX value and flags, and reproduces the two POP ECX results:
+    the final ECX is the current-stream pointer. The wrapper retains its plain
+    RET stack cleanup.
 
-Three functions in this range now have readable HLE implementations
-(`sub_00414AE4`, `sub_00414D40`, and `sub_00414F66`). The remaining
-twelve stay instruction-lifted where their behavior depends on the live
-FS:[0] chain, indirect exception funclets, x86 divide-fault semantics, or
-shared stream frames and helper-owned buffer transitions.
+Four functions in this range now have readable HLE implementations
+(`sub_00414AE4`, `sub_00414D40`, `sub_00414F66`, and `sub_00414FF2`).
+The remaining eleven stay instruction-lifted where their behavior depends
+on the live FS:[0] chain, indirect exception funclets, x86 divide-fault
+semantics, or shared stream frames and helper-owned buffer transitions.
 
 ## CRT exception and arithmetic tests
 
+The `sub_00414FF2` wrapper test verifies the exact two-argument order to
+`sub_00415004`, the incoming ECX at call time, the final current-stream ECX,
+EAX and flag propagation, nonvolatile-register preservation, and plain-RET
+stack balance.
 The new `sub_00414F66` stream test checks the commit/flush/seek call order,
 the committed-byte offset update for origin 1, origin 2 forwarding, stream
 status and buffer-size conditions, invalid-state error publication, the
