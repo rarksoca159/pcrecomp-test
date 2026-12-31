@@ -2099,6 +2099,20 @@ callee-saved registers, surrounding-byte integrity, and cdecl stack cleanup.
      the file. It now has readable HLE with flag, failure, metadata, text-mode,
      saved-register, and stack tests.
 
+### Generated-code routing for existing CRT HLEs
+
+The generated instruction bodies for five already-tested entries are now routed
+through their readable HLE replacements: `sub_0041A251` (initialization
+selector), `sub_0041A25A` (stream descriptor initializer), `sub_0041A369`
+(allocator cleanup dispatcher), `sub_0041A4D5` (errno mapper), and
+`sub_0041A756` (`_sopen` worker). The allocator cleanup HLE dispatches the
+optional resource sweep through the existing `sub_0041BDDB` HLE. The separately
+enterable `sub_0041A7B2` invalid-argument continuation remains in generated
+form and retains its existing HLE implementation and tests. Existing focused
+self-tests exercise the callback order, descriptor writes, errno table and
+fallback categories, allocator-sweep branch, `_sopen` flag translations,
+Win32 failure paths, descriptor metadata and text-mode handling.
+
 Across manifest entries 731–760, twenty-six entries now have readable
 HLE replacements: sub_00419F37, sub_00419F3C, sub_00419F52, sub_00419F68,
 sub_00419F95, sub_00419FD0, sub_00419FE0, sub_0041A0C0, sub_0041A137,
