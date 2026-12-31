@@ -22806,3 +22806,85 @@ void sub_00415066(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_00415232: acquire a stream conversion buffer, convert text, then release.
+ *
+ * The third converter argument is the address of the caller's third argument
+ * slot, not the value stored in that slot. The result from sub_00415A97 is
+ * retained across the release helper and returned to the caller.
+ */
+void sub_00415232(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t stream = 0U, input = 0U;
+    uint32_t buffer_context = 0U, result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415232));
+    mach_enter();
+
+    if (entry_esp >= 0x24U && stack_range(entry_esp, 16U) &&
+        stack_range(entry_esp - 0x24U, 0x24U)) {
+        stream = MEM32(entry_esp + 4U);
+        input = MEM32(entry_esp + 8U);
+        g_ebp = frame_ebp;
+
+        /* PUSH stream; CALL sub_00418E38. */
+        g_esp = entry_esp - 0x10U;
+        {
+            const uint32_t acquire_args[1] = {stream};
+            buffer_context = hle_call_guest(
+                UINT32_C(0x00418E38), 1, acquire_args);
+            RECOMP_FLAGS_IN();
+        }
+        g_esi = buffer_context;
+
+        /* PUSH &arg2, PUSH arg1, PUSH arg0; CALL sub_00415A97. */
+        g_esp = entry_esp - 0x1CU;
+        {
+            const uint32_t convert_args[3] = {
+                stream, input, entry_esp + 12U
+            };
+            result = hle_call_guest(
+                UINT32_C(0x00415A97), 3, convert_args);
+            RECOMP_FLAGS_IN();
+        }
+        g_edi = result;
+
+        /* PUSH stream, PUSH buffer_context; CALL sub_00418EC5. */
+        g_esp = entry_esp - 0x24U;
+        {
+            const uint32_t release_args[2] = {
+                buffer_context, stream
+            };
+            (void)hle_call_guest(
+                UINT32_C(0x00418EC5), 2, release_args);
+            RECOMP_FLAGS_IN();
+        }
+
+        /* ADD ESP,18h removes all six pushed arguments. */
+        _flag_a = entry_esp - UINT32_C(0x24);
+        _flag_b = UINT32_C(0x18);
+        _cf = (_flag_a + _flag_b) < _flag_a;
+        _flag_k = FK_ADD;
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
