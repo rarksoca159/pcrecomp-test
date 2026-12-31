@@ -109,6 +109,7 @@ void sub_00419DD0(void);
 void sub_00419E35(void);
 void sub_00419E37(void);
 void sub_00419EFE(void);
+static void test_crt_packed_bitmap_status_entry(void);
 static void test_crt_packed_bitmap_mask_builder(void);
 static void test_crt_packed_bitmap_mask_continuation(void);
 static void test_crt_packed_bitmap_region_converter(void);
