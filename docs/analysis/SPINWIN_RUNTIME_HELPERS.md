@@ -632,70 +632,22 @@ callee-saved register and stack preservation.
     %n, UTF-16 strings, %Z descriptors, floating output, writer failure,
     register preservation, va_list advancement, and stack balance.
 
-90. **sub_00415AC3 — formatted-output parser loop continuation.** Reloads
-    the current conversion state, validates the remaining precision/count
-    state, classifies the next format character, and dispatches through the
-    conversion-state jump table. It remains lifted as an entry into the
-    parent's active parser frame.
+90–100. **Internal continuation labels within sub_00415A97.** These
+    addresses are basic-block targets inside the single variadic formatter,
+    not independent functions with their own call/return boundaries. They
+    share the parser's 0x248-byte frame, conversion state, va_list cursor,
+    and scratch buffer. Their behavior is covered by the sub_00415A97 HLE:
+    format-table dispatch, width/precision parsing, narrow/wide string and
+    character conversion, floating conversion, null-string fallback, and
+    integer prefix/output preparation. In particular, sub_00415AC3 is the
+    short continuation reached by the parser's jump from 0x00415AC1; it
+    reloads live frame values before entering the common dispatch loop.
+    These labels are not separate outstanding HLE targets.
 
-91. **sub_00415AEE — conversion-character dispatch continuation.** Uses
-    the CRT conversion table at 0x0041D4B8 and the character mapping at
-    0x0041D498 to select the relevant format parser branch. It remains
-    lifted because its state is held in the shared formatter frame.
-
-92. **sub_00415B93 — field-width digit continuation.** Continues parsing
-    a numeric width/precision field and handles the negative result from
-    a *-supplied width by setting the left-adjust flag and taking its
-    magnitude. It remains lifted because it updates the parser's shared
-    format flags and vararg position.
-
-93. **sub_00415CC4 — string/character conversion setup.** Normalizes an
-    unspecified precision, obtains the next variadic argument, and selects
-    the narrow/wide string or character conversion path. It remains lifted
-    as a shared-frame conversion entry.
-
-94. **sub_00415D02 — bounded wide-string scan.** Walks UTF-16 code units
-    until a NUL is found or the precision limit is exhausted, then returns
-    the measured character count to the formatter. It remains lifted
-    because it resumes the common formatter's local state.
-
-95. **sub_00415DAC — converted-character scratch-buffer setup.** Points
-    the formatter at its local conversion buffer, records the converted
-    byte count, and rejoins the common output path. It remains lifted as a
-    frame-sharing continuation.
-
-96. **sub_00415E17 — floating-point conversion dispatch.** Extracts the
-    variadic double and passes the conversion character, precision, width
-    flags, and scratch buffer to the configured floating formatter at
-    0x00424D18. It remains lifted because this call uses the active
-    va_list, shared formatting locals, and imported formatter state.
-
-97. **sub_00415E97 — formatted-string output continuation.** Sends the
-    prepared output buffer through the CRT string writer at 0x00416680
-    and rejoins the common width/padding path. It remains lifted because
-    output length and padding state live in the parent frame.
-
-98. **sub_00415EEA — null-string fallback continuation.** Selects the CRT
-    default null-string text at 0x00424D30 when a string argument is
-    null, then proceeds into the bounded length/output logic. It remains
-    lifted as a continuation sharing the formatter's argument cursor.
-
-99. **sub_00415EF9 — bounded narrow-string scan.** Measures a NUL-terminated
-    byte string up to the available precision, returning the measured
-    length for the formatting path. It remains lifted because the precision
-    and destination state belong to the active formatter frame.
-
-100. **sub_00415F1D — integer-prefix and field-format continuation.**
-     Prepares the numeric output width and prefix state, including the
-     alternate-form prefix handling used by integer conversions. It remains
-     lifted because it rejoins the formatter's common scratch-buffer and
-     padding path.
-
-For this slice, four entries now have readable HLE replacements:
-sub_0041593F, sub_00415959, sub_00415982, and sub_00415A97. The other eleven
-entries remain instruction-lifted continuations that enter the formatted
-output routine's active frame and share its parser state, variadic cursor,
-conversion buffer, and output count.
+For this slice, four standalone entries have readable HLE replacements:
+sub_0041593F, sub_00415959, sub_00415982, and sub_00415A97. The internal
+formatter labels 90–100 are subsumed by sub_00415A97 and should not be counted
+as independently lifted routines.
 
 ## Callback-table, stream-output, and formatted-output tests
 
@@ -709,66 +661,15 @@ callee-saved register preservation, and caller stack balance.
 
 ## Next CRT integer-formatting and output helpers: sub_00415F70–sub_0041620D
 
-101. **sub_00415F70 — integer-format state entry.** Sets the formatter's
-     integer-conversion state and rejoins the shared conversion loop. It
-     remains instruction-lifted because its local state belongs to the
-     active formatted-output frame.
-
-102. **sub_00415F87 — integer argument conversion.** Retrieves the variadic
-     integer value in 32-bit, 16-bit, or 64-bit form according to the
-     length flags, applies signed-magnitude handling, and prepares the
-     digit-generation state. It remains lifted because it uses the parent's
-     variadic argument cursor and shared format locals.
-
-103. **sub_00415FB2 — signed 16-bit argument continuation.** Continues the
-     integer conversion after fetching a narrow signed argument. It remains
-     lifted as an entry into the same formatter frame.
-
-104. **sub_00415FDA — unsigned 16-bit argument continuation.** Continues
-     integer conversion with the zero-extended 16-bit argument. It remains
-     lifted because it shares the active format-state registers and locals.
-
-105. **sub_00415FFF — integer sign/magnitude continuation.** Normalizes the
-     integer magnitude and sign flags before digit generation. It remains
-     lifted as a shared-frame conversion entry.
-
-106. **sub_0041601B — precision and zero-value normalization.** Applies the
-     default precision and special zero-value rules before integer digits
-     are generated. It remains lifted because these rules update the parser's
-     shared format fields.
-
-107. **sub_0041602B — integer digit-generation loop.** Repeatedly divides
-     the magnitude by the requested base and stores the generated digits in
-     the local conversion buffer. It remains lifted because the divide
-     helpers and scratch-buffer cursor are part of the parent frame.
-
-108. **sub_0041609E — alternate-form prefix continuation.** Handles the
-     extra leading zero required by the alternate octal representation.
-     It remains lifted as a local-buffer continuation.
-
-109. **sub_004160A1 — formatted integer output preparation.** Computes
-     precision, sign/prefix length, and field padding before writing the
-     converted digits. It remains lifted because it uses the formatter's
-     live local buffers and stream cursor.
-
-110. **sub_004160D2 — width, sign, and digit emission continuation.**
-     Emits leading spaces or zeroes, the sign/prefix, converted digits,
-     and any trailing padding through the shared output helpers. It remains
-     lifted because it rejoins the active formatting frame.
-
-111. **sub_00416187 — converted-output tail continuation.** Completes the
-     final output/padding branches and returns to the next-format-character
-     loop. It remains lifted as a shared-frame continuation.
-
-112. **sub_0041619F — next-format-character loop.** Reads the next byte from
-     the format string and dispatches the following conversion. It remains
-     lifted because the current string, output count, and parser locals all
-     reside in the active frame.
-
-113. **sub_004161B0 — formatted-output shared epilogue.** Restores the
-     parent formatter's saved registers and local stack frame, returning its
-     accumulated output count. It remains instruction-lifted because it
-     cannot be entered independently of that frame.
+101–113. **Internal integer-format and epilogue blocks within
+     sub_00415A97.** These labels continue the same formatter body through
+     integer argument retrieval, signed/unsigned normalization, precision
+     handling, digit generation, alternate-form prefixes, field padding,
+     output emission, next-character dispatch, and the shared epilogue.
+     They use the parent routine's live va_list cursor and local conversion
+     buffer and do not have independent function prologues. Their behavior
+     is covered by the sub_00415A97 HLE, so these labels are not separate
+     outstanding targets.
 
 114. **sub_004161D8 — buffered stream character writer.** Decrements the
      stream's remaining buffer count and writes the character directly when
@@ -784,11 +685,10 @@ callee-saved register preservation, and caller stack balance.
      with repetition-count, early-error, register-preservation, and
      stack-balance tests.
 
-For this batch, two functions now have readable HLE replacements:
-sub_004161D8 and sub_0041620D. The other thirteen remain
-instruction-lifted because they enter and leave the common integer-formatting
-frame, which owns the variadic argument cursor, conversion buffer, and
-output state.
+The standalone HLE replacements in this section are sub_004161D8 and
+sub_0041620D. Labels 101–113 are internal blocks of sub_00415A97 and are
+covered by its formatted-output parser HLE rather than being independently
+lifted functions.
 
 ## Buffered character and repeated-output tests
 
@@ -820,10 +720,15 @@ registers, and caller stack balance.
      readable HLE with the original partial-register behavior tested.
 
 120. **sub_004162A1 — CRT descriptor close.** Validates the descriptor
-     against the CRT descriptor table, obtains its OS handle, handles the
-     standard-input/output handle-alias case, calls the Win32 close path,
-     maps errors, and releases the CRT descriptor slot. It remains lifted
-     because the OS-handle and errno paths depend on imported runtime state.
+     against the CRT page table and its live flag, obtains the backing OS
+     handle, and avoids closing a shared stdout/stderr handle when both
+     standard descriptors refer to the same handle. Otherwise it calls the
+     imported CloseHandle path; on failure it retrieves GetLastError and
+     maps the result through the CRT errno table. It releases the page record
+     and clears its descriptor flags on the close path. This is now a
+     readable HLE implementation. Tests cover successful close, error
+     retrieval/mapping, standard-handle aliasing, invalid bounds, page
+     release, callee-saved registers, and cdecl stack balance.
 
 121. **sub_00416354 — stream-buffer release/reset helper.** For a stream
      with active buffered-write state, calls sub_00415203 with the buffer,
@@ -880,20 +785,22 @@ registers, and caller stack balance.
      NUL-terminated string. This is now readable HLE; tests cover empty and
      unaligned strings spanning multiple words.
 
-For this batch, seven functions now have readable HLE replacements:
-sub_0041623E, sub_00416276, sub_00416283, sub_00416293,
-sub_00416354, sub_004163BA, and sub_00416680. The other eight retain
-their instruction-lifted translations, including descriptor close, stream
-close, stream-table traversal, the open-mode parser continuations, and
-FILE-slot allocation.
+For this batch, eight standalone functions now have readable HLE
+replacements: sub_0041623E, sub_00416276, sub_00416283, sub_00416293,
+sub_004162A1, sub_00416354, sub_004163BA, and sub_00416680. The other seven
+remain instruction-lifted: stream close, stream-table traversal, the file-open
+mode parser and its continuations, and FILE-slot acquisition.
 
-## Byte-stream, va_list, and stream-flush tests
+## Byte-stream, va_list, stream-flush, and descriptor-close tests
 
 The new tests verify embedded-NUL byte forwarding, EOF early termination,
 signed byte-count handling, DWORD/QWORD/WORD va_list cursor movement,
 partial-register behavior for WORD fetches, stream-buffer release/reset,
 low-level descriptor-write arguments, short-write error publication,
-buffer cursor reset, and strlen results for empty and unaligned strings.
+buffer cursor reset, descriptor-page validation and release, CloseHandle and
+GetLastError argument/order behavior, errno mapping, standard-handle alias
+avoidance, callee-saved register preservation, stack balance, and strlen
+results for empty and unaligned strings.
 
 
 ## Next CRT C++ exception-dispatch helpers: sub_004166FB–sub_00416B71
