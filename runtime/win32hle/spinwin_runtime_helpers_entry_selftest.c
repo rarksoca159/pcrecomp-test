@@ -89,6 +89,7 @@ static void test_crt_command_line_tokenizer(void);
 void sub_00418F02(void);
 void sub_0041950D(void);
 void sub_0041950F(void);
+void sub_00419930(void);
 void sub_0041997B(void);
 void sub_00419A0D(void);
 void sub_00419A96(void);
@@ -890,6 +891,13 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_a = target;
     g_flag_b = target;
     g_flag_cf = 0U;
+
+    if (target == UINT32_C(0x0041997B) &&
+        nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041997B, args[0]);
+    if (target == UINT32_C(0x00419A0D) &&
+        nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_00419A0D, args[0]);
 
     /*
      * These diagnostic helpers have earlier generic mocks in this harness.
@@ -4135,6 +4143,7 @@ static void test_crt_region_table_lookup(void);
 static void test_crt_memory_fill(void);
 static void test_crt_runtime_key_lookup(void);
 static void test_crt_status_flag_converters(void);
+static void test_crt_control_word_mask_wrapper(void);
 static void test_crt_three_dword_memory_helpers(void);
 static void test_crt_runtime_cache_record_lookup(void);
 static void test_crt_string_copy_and_allocator_page_helpers(void);
@@ -7314,6 +7323,7 @@ int main(void)
     test_crt_runtime_cache_record_lookup();
     test_crt_locale_table_byte_transform();
     test_crt_status_flag_converters();
+    test_crt_control_word_mask_wrapper();
     test_crt_three_dword_memory_helpers();
     test_crt_string_copy_and_allocator_page_helpers();
     test_crt_string_copy_alignment_continuation();
@@ -10217,6 +10227,103 @@ static void test_crt_status_flag_converters(void)
         check("0x419A0D converts Win32 floating-point flags to CRT mask",
               g_eax == to_crt[i].expected && g_esp == STACK_VA + 4U);
     }
+}
+
+
+static void test_crt_control_word_mask_wrapper(void)
+{
+    static const struct {
+        uint16_t control;
+        uint32_t ecx;
+        uint32_t mask;
+        uint32_t requested;
+    } cases[] = {
+        {UINT16_C(0x037F), UINT32_C(0x00001234),
+         UINT32_C(0x0000FFFF), UINT32_C(0x00000800)},
+        {UINT16_C(0x0B7F), UINT32_C(0x00080055),
+         UINT32_C(0x000F0F0F), UINT32_C(0x00040505)},
+        {UINT16_C(0x027F), UINT32_C(0x12340000),
+         UINT32_C(0x00000300), UINT32_C(0x00000100)}
+    };
+    const uint16_t old_control = g_fpu_cw;
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx;
+    const uint32_t old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    int all_cases_passed = 1;
+
+    for (size_t i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+        const uint32_t fpu_input =
+            (cases[i].ecx & UINT32_C(0xFFFF0000)) | cases[i].control;
+        const uint32_t previous_mask =
+            expected_fpu_status_to_control(fpu_input);
+        const uint32_t merged =
+            (previous_mask & ~cases[i].mask) |
+            (cases[i].requested & cases[i].mask);
+        const uint32_t expected_control =
+            expected_fpu_control_to_status(merged);
+        uint32_t expected_flag_a, expected_flag_b;
+        uint32_t expected_flag_cf, expected_flag_k;
+
+        /* Capture the exact lazy flags left by the second converter. */
+        prepare_stack();
+        write_u32(STACK_VA + 4U, merged);
+        sub_00419A0D();
+        expected_flag_a = g_flag_a;
+        expected_flag_b = g_flag_b;
+        expected_flag_cf = g_flag_cf;
+        expected_flag_k = g_flag_k;
+
+        g_fpu_cw = cases[i].control;
+        g_ebx = UINT32_C(0xA1B2C3D4);
+        g_ecx = cases[i].ecx;
+        g_edx = UINT32_C(0x55667788);
+        g_esi = UINT32_C(0x13572468);
+        g_edi = UINT32_C(0x24681357);
+        g_ebp = UINT32_C(0x31415926);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, cases[i].requested);
+        write_u32(STACK_VA + 8U, cases[i].mask);
+        reset_calls();
+        sub_00419930();
+
+        if (call_count != 2U ||
+            calls[0][0] != UINT32_C(0x0041997B) ||
+            calls[0][1] != 1U || calls[0][2] != fpu_input ||
+            calls[1][0] != UINT32_C(0x00419A0D) ||
+            calls[1][1] != 1U || calls[1][2] != merged ||
+            g_eax != merged ||
+            MEM32(STACK_VA + 8U) != expected_control ||
+            g_fpu_cw != (uint16_t)expected_control ||
+            g_ecx != UINT32_C(0x13572468) ||
+            g_esi != fpu_input ||
+            g_edx != UINT32_C(0x00000300) ||
+            g_ebx != UINT32_C(0xA1B2C3D4) ||
+            g_edi != UINT32_C(0x24681357) ||
+            g_ebp != UINT32_C(0x31415926) ||
+            g_esp != STACK_VA + 4U ||
+            g_flag_a != expected_flag_a ||
+            g_flag_b != expected_flag_b ||
+            g_flag_cf != expected_flag_cf ||
+            g_flag_k != expected_flag_k) {
+            all_cases_passed = 0;
+            break;
+        }
+    }
+
+    check("CRT 19930 merges masked status bits, installs the translated control word, and preserves the original register/flag effects",
+          all_cases_passed);
+
+    g_fpu_cw = old_control;
+    g_eax = old_eax; g_ebx = old_ebx;
+    g_ecx = old_ecx; g_edx = old_edx;
+    g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
 }
 
 
