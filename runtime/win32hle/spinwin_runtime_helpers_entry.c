@@ -6854,14 +6854,10 @@ void sub_00415A97(void)
                 if (failed)
                     break;
 
-                char host_length[3] = "";
                 if (conversion == 'h') {
                     is_short = 1;
-                    host_length[0] = 'h';
-                    host_length[1] = '\0';
                     if (stack_range(cursor, 1U) && MEM8(cursor) == 'h') {
-                        host_length[1] = 'h';
-                        host_length[2] = '\0';
+                        is_short = 1;
                         ++cursor;
                         ++format_bytes;
                     }
@@ -6875,9 +6871,6 @@ void sub_00415A97(void)
                     is_long = 1;
                     if (stack_range(cursor, 1U) && MEM8(cursor) == 'l') {
                         is_i64 = 1;
-                        host_length[0] = 'l';
-                        host_length[1] = 'l';
-                        host_length[2] = '\0';
                         ++cursor;
                         ++format_bytes;
                     }
@@ -6892,9 +6885,6 @@ void sub_00415A97(void)
                         MEM8(cursor) == '6' && MEM8(cursor + 1U) == '4') {
                         is_i64 = 1;
                         is_long = 1;
-                        host_length[0] = 'l';
-                        host_length[1] = 'l';
-                        host_length[2] = '\0';
                         cursor += 2U;
                         format_bytes += 2U;
                     } else {
