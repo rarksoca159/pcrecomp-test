@@ -22888,3 +22888,81 @@ void sub_00415232(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_004154DC: select the decimal descriptor parser and publish its output.
+ *
+ * Nonzero mode parses into the wrapper's eight-byte local record and copies
+ * both DWORDs to the caller's output. Zero mode passes the address of the
+ * caller's end-pointer slot to the alternate parser and copies the updated
+ * end pointer to the output's first DWORD.
+ */
+void sub_004154DC(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    const uint32_t local_record = frame_ebp - 8U;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t output = 0U;
+    uint32_t mode = 0U;
+    uint32_t input = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004154DC));
+    mach_enter();
+
+    if (entry_esp >= 0x14U && stack_range(entry_esp, 16U) &&
+        stack_range(entry_esp - 0x14U, 0x14U)) {
+        mode = MEM32(entry_esp + 4U);
+        output = MEM32(entry_esp + 8U);
+        input = MEM32(entry_esp + 12U);
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 0x0CU;
+
+        if (mode != 0U) {
+            const uint32_t parse_args[2] = {local_record, input};
+            g_esp = entry_esp - 0x14U;
+            (void)hle_call_guest(
+                UINT32_C(0x00419F68), 2, parse_args);
+            RECOMP_FLAGS_IN();
+
+            /* POP ECX / POP ECX removes the local-record and input pushes. */
+            g_esp = entry_esp - 0x0CU;
+            if (stack_range(output, 8U) &&
+                stack_range(local_record, 8U)) {
+                const uint32_t low = MEM32(local_record);
+                const uint32_t high = MEM32(local_record + 4U);
+                MEM32(output) = low;
+                MEM32(output + 4U) = high;
+                g_ecx = high;
+            }
+        } else {
+            const uint32_t parse_args[2] = {entry_esp + 12U, input};
+            g_esp = entry_esp - 0x14U;
+            (void)hle_call_guest(
+                UINT32_C(0x00419F95), 2, parse_args);
+            RECOMP_FLAGS_IN();
+
+            /* The alternate parser writes its updated end pointer in arg2. */
+            g_esp = entry_esp - 0x0CU;
+            if (stack_range(output, 4U) &&
+                stack_range(entry_esp + 12U, 4U)) {
+                const uint32_t end_pointer = MEM32(entry_esp + 12U);
+                MEM32(output) = end_pointer;
+                g_ecx = end_pointer;
+            }
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = output;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
