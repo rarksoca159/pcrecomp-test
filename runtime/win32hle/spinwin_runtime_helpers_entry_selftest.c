@@ -4774,16 +4774,16 @@ static void test_crt_fixed_numeric_formatter(void)
     mock_scientific_record_scale = 2U;
     write_u32(UINT32_C(0x009187F8), 2U);
     memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    memcpy(guest_ptr(output), "12", 3U);
     reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, number);
     write_u32(STACK_VA + 8U, output);
     write_u32(STACK_VA + 12U, 2U);
     sub_0041561E();
-    check("fixed formatter recursive equal-precision path writes the zero terminator shortcut",
+    check("fixed formatter recursive equal-precision path keeps its existing integer prefix and appends the zero fraction",
           g_eax == output &&
-          MEM8(output + 2U) == (uint8_t)'0' &&
-          MEM8(output + 3U) == 0U &&
+          strcmp((const char *)guest_ptr(output), "12.0") == 0 &&
           call_count == 0U);
 
     /* Invalid pointers must fail before either conversion helper runs. */
