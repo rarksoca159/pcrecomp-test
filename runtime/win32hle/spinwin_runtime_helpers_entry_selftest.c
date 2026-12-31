@@ -8966,7 +8966,7 @@ static void test_crt_stream_close_wrapper(void)
     write_u32(STACK_VA + 4U, 0U);
     sub_0041637F();
     check("CRT stream close forwards a null FILE pointer to close-all mode zero",
-          g_eax == 0U && call_count == 1U &&
+          g_eax == UINT32_C(0x13572468) && call_count == 1U &&
           calls[0][0] == UINT32_C(0x0041641F) &&
           calls[0][1] == 1U && calls[0][2] == 0U);
     check("CRT null-stream close preserves ESI and the cdecl return stack",
