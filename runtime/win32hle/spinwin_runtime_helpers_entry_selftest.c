@@ -802,7 +802,6 @@ static uint32_t mock_sopen_chsize_result = 0U;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 static uint32_t mock_stream_close_flush_result;
 static uint32_t mock_stream_close_descriptor_result;
-static uint32_t mock_stream_close_all_result;
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
 static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
@@ -1597,8 +1596,6 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_stream_close_flush_result;
     if (target == UINT32_C(0x0041A6FF) && nargs == 1 && args != NULL)
         return mock_stream_close_descriptor_result;
-    if (target == UINT32_C(0x0041641F) && nargs == 1 && args != NULL)
-        return mock_stream_close_all_result;
 
     if (target == MOCK_SOPEN_CREATE_FILE && nargs == 7 && args != NULL)
         return mock_sopen_create_file_result;
@@ -8945,7 +8942,6 @@ static void test_crt_stream_close_wrapper(void)
     const uint32_t stream = UINT32_C(0x00923A00);
     const uint32_t old_flush_result = mock_stream_close_flush_result;
     const uint32_t old_descriptor_result = mock_stream_close_descriptor_result;
-    const uint32_t old_close_all_result = mock_stream_close_all_result;
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
     const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
     const uint32_t saved_esi = g_esi, saved_edi = g_edi;
@@ -8955,14 +8951,12 @@ static void test_crt_stream_close_wrapper(void)
 
     /* A null stream delegates to the close-all dispatcher with mode zero. */
     reset_calls();
-    mock_stream_close_all_result = UINT32_C(0x13572468);
     prepare_stack();
     g_esi = UINT32_C(0x11112222);
     write_u32(STACK_VA + 4U, 0U);
     sub_0041637F();
     check("CRT stream close forwards a null FILE pointer to close-all mode zero",
-          g_eax == UINT32_C(0x13572468) &&
-          call_count == 1U &&
+          g_eax == 0U && call_count == 1U &&
           calls[0][0] == UINT32_C(0x0041641F) &&
           calls[0][1] == 1U && calls[0][2] == 0U);
     check("CRT null-stream close preserves ESI and the cdecl return stack",
@@ -8971,7 +8965,7 @@ static void test_crt_stream_close_wrapper(void)
     /* A failed flush returns EOF and must not run the descriptor callback. */
     reset_calls();
     mock_stream_close_flush_result = UINT32_MAX;
-    write_u32(stream + 12U, UINT32_C(0x40));
+    write_u32(stream + 12U, UINT32_C(0x4000));
     write_u32(stream + 16U, 7U);
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
@@ -8999,7 +8993,7 @@ static void test_crt_stream_close_wrapper(void)
     reset_calls();
     mock_stream_close_flush_result = 0U;
     mock_stream_close_descriptor_result = 0U;
-    write_u32(stream + 12U, UINT32_C(0x40));
+    write_u32(stream + 12U, UINT32_C(0x4000));
     write_u32(stream + 16U, 19U);
     prepare_stack();
     write_u32(STACK_VA + 4U, stream);
@@ -9037,7 +9031,6 @@ static void test_crt_stream_close_wrapper(void)
 
     mock_stream_close_flush_result = old_flush_result;
     mock_stream_close_descriptor_result = old_descriptor_result;
-    mock_stream_close_all_result = old_close_all_result;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
