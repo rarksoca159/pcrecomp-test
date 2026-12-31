@@ -389,11 +389,13 @@ EDX:EAX return placement, nonvolatile-register preservation, and the original
     no-op and preserves the incoming EAX. This is now readable HLE with tests
     for all three branches and register/stack behavior.
 
-63. **sub_00415232 — string-conversion wrapper.** Obtains the temporary
-    conversion context from `0x00418E38`, calls `sub_00415A97` with the
-    input object, caller value, and a local output slot, then releases the
-    temporary context through `0x00418EC5`. It returns the converter's result
-    and preserves the callee-saved registers.
+63. **sub_00415232 — string-conversion wrapper.** This now has a readable
+    HLE. It acquires the stream conversion context through `sub_00418E38`,
+    calls the still instruction-lifted `sub_00415A97` with the stream, input
+    value, and the address of the caller's third-argument slot, then releases
+    the context through `sub_00418EC5`. It preserves the converter's EAX
+    result across release and restores ESI/EDI/EBP with the original cdecl
+    stack cleanup.
 
 64. **sub_00415264 — runtime/device initialization entry.** Installs an
     FS:[0] exception frame and builds device information from the imported
@@ -439,11 +441,11 @@ EDX:EAX return placement, nonvolatile-register preservation, and the original
     `sub_004153B5`. It remains lifted because it contains the fallback
     tail-jump into another entry and uses imported callback slots.
 
-Five entries in this range now have readable HLE replacements:
-`sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_00415203`, and
-`sub_004153A3`. The other ten stay instruction-lifted, including the
-resize-loop shared continuations, the startup SEH frame, the interface-driven
-initializer, and the x87 tolerance check.
+Six entries in this range now have readable HLE replacements:
+`sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_00415203`,
+`sub_00415232`, and `sub_004153A3`. The other nine stay instruction-lifted,
+including the resize-loop shared continuations, the startup SEH frame, the
+interface-driven initializer, and the x87 tolerance check.
 
 The `sub_00415066` tests cover cached-block lookup and exact-length zeroing,
 aligned `HEAP_ZERO_MEMORY` allocation, zero-product promotion, allocation
@@ -455,6 +457,10 @@ no-retry behavior, successful reclamation followed by an allocation retry,
 failed reclamation, and the inclusive `0xFFFFFFE0` size boundary. They also
 check helper argument order, ECX restoration, result flags, and plain-RET
 stack behavior.
+The `sub_00415232` wrapper test checks context acquisition, the exact
+three-argument converter call (including the address of the third argument
+slot), release ordering and stream cleanup, converter-result preservation,
+nonvolatile-register restoration, and cdecl stack balance.
 ## CRT heap-release and startup-wrapper tests
 
 The heap-release tests cover null-pointer no-op behavior, registered-block
