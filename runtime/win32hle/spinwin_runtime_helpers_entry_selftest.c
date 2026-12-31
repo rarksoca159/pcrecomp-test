@@ -9012,7 +9012,9 @@ static void test_crt_stream_close_wrapper(void)
           g_eax == 0U && call_count == 2U &&
           calls[0][0] == UINT32_C(0x004163BA) &&
           calls[1][0] == UINT32_C(0x0041A6FF) &&
-          calls[1][1] == 1U && calls[1][2] == 19U);
+          calls[1][1] == 1U && calls[1][2] == 19U &&
+          g_flag_k == FK_CMP && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
     check("CRT stream close preserves callee-saved registers and stack",
           g_esi == UINT32_C(0x33334444) &&
           g_ebx == UINT32_C(0x55556666) &&
@@ -9029,7 +9031,9 @@ static void test_crt_stream_close_wrapper(void)
     check("CRT stream close maps a non-zero descriptor callback result to EOF",
           g_eax == UINT32_MAX && call_count == 2U &&
           calls[0][0] == UINT32_C(0x004163BA) &&
-          calls[1][0] == UINT32_C(0x0041A6FF));
+          calls[1][0] == UINT32_C(0x0041A6FF) &&
+          g_flag_k == FK_CMP && g_flag_a == 0U &&
+          g_flag_b == 1U && g_flag_cf == 1U);
 
     mock_stream_close_flush_result = old_flush_result;
     mock_stream_close_descriptor_result = old_descriptor_result;
