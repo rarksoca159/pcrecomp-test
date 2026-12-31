@@ -13394,6 +13394,7 @@ static uint32_t spinwin_allshl_cmp_flags8(uint8_t left, uint8_t right)
  */
 void sub_0041AA10(void)
 {
+    const uint32_t entry_esp = g_esp;
     const uint8_t count = LO8(g_ecx);
     uint32_t flags = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
@@ -13446,6 +13447,7 @@ void sub_0041AA10(void)
     _flag_a = flags;
     _flag_b = 0U;
     _cf = flags & 1U;
+    g_esp = entry_esp + 4U; /* The helper ends with a plain RET. */
     mach_leave();
     RECOMP_FLAGS_OUT();
 }
