@@ -22563,3 +22563,89 @@ void sub_00414FF2(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_00415004: acquire a bounded heap buffer, reclaiming capacity if needed.
+ *
+ * The second argument is the retry/reclamation context. A null context
+ * suppresses reclamation. The size ceiling is the native unsigned
+ * 0xFFFFFFE0 guard; a successful reclaim restarts the aligned allocator.
+ */
+void sub_00415004(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00415004));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t requested = MEM32(entry_esp + 4U);
+        const uint32_t reclaim_context = MEM32(entry_esp + 8U);
+
+        if (requested <= UINT32_C(0xFFFFFFE0)) {
+            for (;;) {
+                const uint32_t allocation_args[1] = {requested};
+                result = hle_call_guest(
+                    UINT32_C(0x00415030), 1, allocation_args);
+                RECOMP_FLAGS_IN();
+
+                /* POP ECX consumes the temporary size argument after CALL. */
+                g_ecx = requested;
+                if (result != 0U) {
+                    _flag_a = result;
+                    _flag_b = result;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    break;
+                }
+
+                if (reclaim_context == 0U) {
+                    /* CMP [ESP+8],EAX is equal here because EAX is zero. */
+                    _flag_a = reclaim_context;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_CMP;
+                    break;
+                }
+
+                {
+                    const uint32_t reclaim_args[1] = {requested};
+                    const uint32_t reclaimed = hle_call_guest(
+                        UINT32_C(0x00418244), 1, reclaim_args);
+                    RECOMP_FLAGS_IN();
+                    g_ecx = requested;
+
+                    if (reclaimed != 0U)
+                        continue;
+                }
+
+                /* Failed reclamation falls through to XOR EAX,EAX. */
+                result = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                break;
+            }
+        } else {
+            /* The unsigned JA guard returns through XOR EAX,EAX. */
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
