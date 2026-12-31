@@ -4272,6 +4272,7 @@ static void test_palette_graphics_initialization(void);
 static void test_resource_shutdown_and_frame_timing(void);
 static void test_crt_fp_initialization_and_conversion(void);
 static void test_crt_fp_tolerance_check(void);
+static void test_crt_processor_feature_probe(void);
 static void test_overlap_safe_memory_move(void);
 static void test_crt_stream_memory_move(void);
 static void test_crt_region_table_lookup(void);
