@@ -82,6 +82,7 @@ void sub_004193E4(void);
 void sub_00419516(void);
 void sub_004196CC(void);
 void sub_004197A4(void);
+void sub_004197DD(void);
 static void test_crt_environment_block_initializer(void);
 static void test_crt_descriptor_table_initializer(void);
 static void test_crt_command_line_tokenizer(void);
@@ -385,6 +386,7 @@ void sub_004165F7(void);
 #define MOCK_CRT_SECONDARY_CALLBACK UINT32_C(0x0060ACE6)
 #define MOCK_CRT_SCOPE_FILTER UINT32_C(0x0060ACF4)
 #define MOCK_CRT_SCOPE_UNWIND UINT32_C(0x0060ACF5)
+#define MOCK_GET_MODULE_FILE_NAME_A UINT32_C(0x0060ACF6)
 #define CRT_SEH_TIB_VA UINT32_C(0x0092B600)
 #define CRT_SEH_PREVIOUS_HEAD UINT32_C(0x0092B700)
 
@@ -796,6 +798,9 @@ static uint32_t mock_stream_write_result;
 static uint32_t mock_exception_type_compare_result;
 static int mock_stream_emit_failure;
 static unsigned int mock_invalid_parameter_count;
+static int mock_crt_diagnostic_helpers_enabled;
+static uint32_t mock_crt_module_filename_result;
+static char mock_crt_module_filename[260];
 
 int hle_vm_accessible(uint32_t address, uint32_t size)
 {
@@ -1574,6 +1579,99 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         ++float_index;
         return 1U;
     }
+    if (mock_crt_diagnostic_helpers_enabled) {
+        if (target == MOCK_GET_MODULE_FILE_NAME_A &&
+            nargs == 3 && args != NULL) {
+            if (mock_crt_module_filename_result != 0U &&
+                args[1] != 0U && args[2] != 0U &&
+                hle_vm_accessible(args[1], args[2])) {
+                size_t length = strlen(mock_crt_module_filename);
+                size_t copied = length;
+                if (copied >= args[2])
+                    copied = args[2] - 1U;
+                for (size_t i = 0U; i < copied; ++i)
+                    MEM8(args[1] + (uint32_t)i) =
+                        (uint8_t)mock_crt_module_filename[i];
+                MEM8(args[1] + (uint32_t)copied) = 0U;
+            }
+            return mock_crt_module_filename_result;
+        }
+        if (target == UINT32_C(0x00416680) &&
+            nargs == 1 && args != NULL) {
+            uint32_t length = 0U;
+            while (length < UINT32_C(0x10000) &&
+                   args[0] <= UINT32_MAX - length &&
+                   hle_vm_accessible(args[0] + length, 1U) &&
+                   MEM8(args[0] + length) != 0U)
+                ++length;
+            return length;
+        }
+        if (target == UINT32_C(0x00419FD0) &&
+            nargs == 2 && args != NULL) {
+            uint32_t offset = 0U;
+            if (args[0] == 0U || args[1] == 0U)
+                return 0U;
+            while (offset < UINT32_C(0x10000) &&
+                   args[1] <= UINT32_MAX - offset &&
+                   args[0] <= UINT32_MAX - offset &&
+                   hle_vm_accessible(args[1] + offset, 1U) &&
+                   hle_vm_accessible(args[0] + offset, 1U)) {
+                const uint8_t value = MEM8(args[1] + offset);
+                MEM8(args[0] + offset) = value;
+                ++offset;
+                if (value == 0U)
+                    return args[0];
+            }
+            return 0U;
+        }
+        if (target == UINT32_C(0x00419FE0) &&
+            nargs == 2 && args != NULL) {
+            uint32_t destination_length = 0U;
+            uint32_t source_length = 0U;
+            if (args[0] == 0U || args[1] == 0U)
+                return 0U;
+            while (destination_length < UINT32_C(0x10000) &&
+                   args[0] <= UINT32_MAX - destination_length &&
+                   hle_vm_accessible(args[0] + destination_length, 1U) &&
+                   MEM8(args[0] + destination_length) != 0U)
+                ++destination_length;
+            while (source_length < UINT32_C(0x10000) &&
+                   args[1] <= UINT32_MAX - source_length &&
+                   hle_vm_accessible(args[1] + source_length, 1U) &&
+                   MEM8(args[1] + source_length) != 0U)
+                ++source_length;
+            if (destination_length == UINT32_C(0x10000) ||
+                source_length == UINT32_C(0x10000) ||
+                args[0] > UINT32_MAX - destination_length ||
+                !hle_vm_accessible(args[0] + destination_length,
+                                   source_length + 1U))
+                return 0U;
+            for (uint32_t i = 0U; i <= source_length; ++i)
+                MEM8(args[0] + destination_length + i) = MEM8(args[1] + i);
+            return args[0];
+        }
+        if (target == UINT32_C(0x0041B040) &&
+            nargs == 3 && args != NULL) {
+            int terminated = 0;
+            for (uint32_t i = 0U; i < args[2]; ++i) {
+                uint8_t value = 0U;
+                if (!terminated) {
+                    if (args[1] > UINT32_MAX - i ||
+                        !hle_vm_accessible(args[1] + i, 1U))
+                        return 0U;
+                    value = MEM8(args[1] + i);
+                    if (value == 0U)
+                        terminated = 1;
+                }
+                if (args[0] > UINT32_MAX - i ||
+                    !hle_vm_accessible(args[0] + i, 1U))
+                    return 0U;
+                MEM8(args[0] + i) = value;
+            }
+            return args[0];
+        }
+    }
+
     return UINT32_C(0xA5A5A5A5);
 }
 
@@ -6192,6 +6290,7 @@ static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
 static void test_crt_invalid_parameter_termination_dispatcher(void);
+static void test_crt_diagnostic_formatter(void);
 static void test_crt_cpp_exception_filter_hle(void);
 static void test_crt_seh_cleanup_dispatcher(void);
 static void test_crt_seh_secondary_dispatcher(void);
@@ -7144,6 +7243,7 @@ int main(void)
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
     test_crt_invalid_parameter_termination_dispatcher();
+    test_crt_diagnostic_formatter();
     test_crt_cpp_exception_filter_hle();
     test_crt_seh_cleanup_dispatcher();
     test_crt_seh_secondary_dispatcher();
@@ -18217,6 +18317,195 @@ static void test_crt_invalid_parameter_termination_dispatcher(void)
     MEM32(error_state) = old_error_state;
     MEM32(mode) = old_mode;
     MEM32(callback_slot) = old_callback;
+    g_eax = old_eax; g_ebx = old_ebx;
+    g_ecx = old_ecx; g_edx = old_edx;
+    g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
+}
+
+static void write_crt_diagnostic_test_string(uint32_t address,
+                                            const char *value)
+{
+    size_t i;
+    for (i = 0U; value[i] != '\0'; ++i) {
+        if (address > UINT32_MAX - (uint32_t)i ||
+            !hle_vm_accessible(address + (uint32_t)i, 1U))
+            return;
+        MEM8(address + (uint32_t)i) = (uint8_t)value[i];
+    }
+    if (address <= UINT32_MAX - (uint32_t)i &&
+        hle_vm_accessible(address + (uint32_t)i, 1U))
+        MEM8(address + (uint32_t)i) = 0U;
+}
+
+static void test_crt_diagnostic_formatter(void)
+{
+    const uint32_t table = UINT32_C(0x00424F20);
+    const uint32_t error_state = UINT32_C(0x009187EC);
+    const uint32_t get_module_slot = UINT32_C(0x0041D0EC);
+    const uint32_t write_slot = UINT32_C(0x0041D060);
+    const uint32_t notify_slot = UINT32_C(0x0041D098);
+    const uint32_t data_strings = UINT32_C(0x0041D8E8);
+    const uint32_t message = UINT32_C(0x00425100);
+    const uint32_t old_state = MEM32(error_state);
+    const uint32_t old_get_module = MEM32(get_module_slot);
+    const uint32_t old_write = MEM32(write_slot);
+    const uint32_t old_notify = MEM32(notify_slot);
+    const int old_helpers_enabled = mock_crt_diagnostic_helpers_enabled;
+    const uint32_t old_module_result = mock_crt_module_filename_result;
+    char old_module_filename[sizeof mock_crt_module_filename];
+    uint8_t old_table[0x98];
+    uint8_t old_data_strings[0x50];
+    uint8_t old_message[64];
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx;
+    const uint32_t old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    const uint32_t message_buffer = STACK_VA - UINT32_C(0xA4);
+    char expected[220];
+
+    memcpy(old_table, guest_ptr(table), sizeof old_table);
+    memcpy(old_data_strings, guest_ptr(data_strings), sizeof old_data_strings);
+    memcpy(old_message, guest_ptr(message), sizeof old_message);
+    memcpy(old_module_filename, mock_crt_module_filename,
+           sizeof old_module_filename);
+
+    mock_crt_diagnostic_helpers_enabled = 1;
+    memset(guest_ptr(table), 0xFF, sizeof old_table);
+    write_crt_diagnostic_test_string(message, "invalid parameter");
+    MEM32(table) = UINT32_C(0xFC);
+    MEM32(table + 4U) = message;
+    MEM32(error_state) = 1U;
+    MEM32(write_slot) = UINT32_C(0x0060ADF0);
+    MEM32(notify_slot) = UINT32_C(0x0060ADF1);
+
+    reset_calls();
+    prepare_stack();
+    MEM32(STACK_VA + 4U) = UINT32_C(0xFC);
+    g_esi = UINT32_C(0x11223344);
+    g_edi = UINT32_C(0x55667788);
+    g_ebp = UINT32_C(0x99AABBCC);
+    sub_004197DD();
+    check("CRT 197DD writes a matched fatal-category message to descriptor -12",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00416680) &&
+          calls[0][2] == message &&
+          calls[1][0] == UINT32_C(0x0060ADF0) &&
+          calls[1][1] == 3U &&
+          calls[1][2] == UINT32_C(0xFFFFFFF4) &&
+          calls[1][3] == message &&
+          calls[1][4] == strlen("invalid parameter") &&
+          calls[2][0] == UINT32_C(0x0060ADF1) &&
+          calls[2][1] == 1U);
+    check("CRT 197DD restores its saved frame and nonvolatile registers",
+          g_esp == STACK_VA + 4U &&
+          g_ebp == UINT32_C(0x99AABBCC) &&
+          g_esi == UINT32_C(0x11223344) &&
+          g_edi == UINT32_C(0x55667788));
+
+    reset_calls();
+    prepare_stack();
+    MEM32(STACK_VA + 4U) = UINT32_C(0xFC);
+    MEM32(error_state) = 2U;
+    sub_004197DD();
+    check("CRT 197DD suppresses category FC for nonfatal process states",
+          call_count == 0U && g_esp == STACK_VA + 4U);
+
+    memset(guest_ptr(table), 0xFF, sizeof old_table);
+    MEM32(table) = UINT32_C(0xFF);
+    MEM32(table + 4U) = message;
+    MEM32(error_state) = 3U;
+    MEM32(get_module_slot) = MOCK_GET_MODULE_FILE_NAME_A;
+    MEM32(write_slot) = 0U;
+    MEM32(notify_slot) = 0U;
+    write_crt_diagnostic_test_string(UINT32_C(0x0041D8E8), "Spin & Win");
+    write_crt_diagnostic_test_string(UINT32_C(0x0041D910), ": ");
+    write_crt_diagnostic_test_string(UINT32_C(0x0041D914), "Application: ");
+    write_crt_diagnostic_test_string(UINT32_C(0x0041D930), "...");
+    write_crt_diagnostic_test_string(UINT32_C(0x0041D934), "SpinWin.exe");
+    write_crt_diagnostic_test_string(message, "configuration error");
+    strcpy(mock_crt_module_filename, "C:\\Games\\SpinWin.exe");
+    mock_crt_module_filename_result =
+        (uint32_t)strlen(mock_crt_module_filename);
+
+    reset_calls();
+    prepare_stack();
+    MEM32(STACK_VA + 4U) = UINT32_C(0xFF);
+    g_esi = UINT32_C(0xA1A2A3A4);
+    g_edi = UINT32_C(0xB1B2B3B4);
+    g_ebp = UINT32_C(0xC1C2C3C4);
+    sub_004197DD();
+    strcpy(expected, "Application: C:\\Games\\SpinWin.exe: configuration error");
+    check("CRT 197DD combines module path, separator and category text",
+          call_count == 7U &&
+          calls[0][0] == MOCK_GET_MODULE_FILE_NAME_A &&
+          calls[0][1] == 3U && calls[0][2] == 0U &&
+          calls[0][4] == UINT32_C(0x104) &&
+          calls[6][0] == UINT32_C(0x0041AFB0) &&
+          calls[6][1] == 3U &&
+          calls[6][2] == message_buffer &&
+          calls[6][3] == UINT32_C(0x0041D8E8) &&
+          calls[6][4] == UINT32_C(0x00012010) &&
+          strcmp((const char *)guest_ptr(message_buffer), expected) == 0);
+    check("CRT 197DD balances the diagnostic frame after MessageBox dispatch",
+          g_esp == STACK_VA + 4U &&
+          g_ebp == UINT32_C(0xC1C2C3C4) &&
+          g_esi == UINT32_C(0xA1A2A3A4) &&
+          g_edi == UINT32_C(0xB1B2B3B4));
+
+    {
+        size_t length;
+        strcpy(mock_crt_module_filename, "C:\\");
+        for (length = 3U; length < 78U; ++length)
+            mock_crt_module_filename[length] =
+                (char)('a' + (int)(length % 26U));
+        memcpy(mock_crt_module_filename + 78U, ".exe", 5U);
+        mock_crt_module_filename_result =
+            (uint32_t)strlen(mock_crt_module_filename);
+        reset_calls();
+        prepare_stack();
+        MEM32(STACK_VA + 4U) = UINT32_C(0xFF);
+        sub_004197DD();
+
+        expected[0] = '\0';
+        strcat(expected, "Application: ...");
+        strcat(expected, mock_crt_module_filename +
+                         strlen(mock_crt_module_filename) - 56U);
+        strcat(expected, ": configuration error");
+        check("CRT 197DD truncates long module paths with a three-dot prefix",
+              call_count == 9U &&
+              calls[3][0] == UINT32_C(0x0041B040) &&
+              calls[3][1] == 3U &&
+              strcmp((const char *)guest_ptr(message_buffer), expected) == 0);
+    }
+
+    mock_crt_module_filename_result = 0U;
+    reset_calls();
+    prepare_stack();
+    MEM32(STACK_VA + 4U) = UINT32_C(0xFF);
+    sub_004197DD();
+    check("CRT 197DD falls back to its built-in executable name",
+          call_count == 8U &&
+          calls[1][0] == UINT32_C(0x00419FD0) &&
+          strcmp((const char *)guest_ptr(message_buffer),
+                 "Application: SpinWin.exe: configuration error") == 0);
+
+    MEM32(error_state) = old_state;
+    MEM32(get_module_slot) = old_get_module;
+    MEM32(write_slot) = old_write;
+    MEM32(notify_slot) = old_notify;
+    memcpy(guest_ptr(table), old_table, sizeof old_table);
+    memcpy(guest_ptr(data_strings), old_data_strings, sizeof old_data_strings);
+    memcpy(guest_ptr(message), old_message, sizeof old_message);
+    memcpy(mock_crt_module_filename, old_module_filename,
+           sizeof old_module_filename);
+    mock_crt_module_filename_result = old_module_result;
+    mock_crt_diagnostic_helpers_enabled = old_helpers_enabled;
     g_eax = old_eax; g_ebx = old_ebx;
     g_ecx = old_ecx; g_edx = old_edx;
     g_esi = old_esi; g_edi = old_edi;
