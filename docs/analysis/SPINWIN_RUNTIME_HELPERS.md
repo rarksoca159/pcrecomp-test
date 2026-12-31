@@ -499,11 +499,13 @@ balance.
     and copies the parser-updated pointer to output[0]. Both paths return the
     output pointer and preserve the converter's flags and cdecl stack contract.
 
-75. **sub_0041551A — scientific numeric formatter.** Converts the input double
-    through the CRT decimal conversion helper at `0x0041A137`, reserves
-    output space, applies the configured sign and decimal separator, and
-    writes the exponent digits. It remains lifted because its conversion
-    helpers share global formatting state and x87-sensitive values.
+75. **sub_0041551A — scientific numeric formatter.** Converts the
+    pointed-to binary64 value through `0x0041A137`, rounds the requested
+    significant digits, and writes the sign, locale decimal separator, and
+    signed three-digit exponent. It reuses the shared decimal record during
+    recursive formatting and supports uppercase `E`. This is now a readable
+    HLE; tests cover the pointer argument ABI, rounding carry, zero, recursive
+    reuse, exponent case, and register/stack preservation.
 
 76. **sub_0041561E — fixed numeric formatter.** Converts the pointed-to
     binary64 value into the CRT decimal record, rounds scale plus precision
@@ -544,9 +546,13 @@ balance.
     cdecl stack behavior tested.
 
 82. **sub_00415857 — startup callback and cleanup-table runner.** Invokes the
-    optional callback at `0x00424CDC` and walks two static callback ranges
-    through `sub_0041593F`. It remains lifted because it executes indirect
-    callbacks from executable-owned tables.
+    optional callback at `0x00424CDC`, then walks the static ranges
+    [`0x0041F034`, `0x0041F048`) and [`0x0041F000`, `0x0041F030`)
+    through `sub_0041593F`. This is now a readable HLE. Tests verify the
+    optional callback runs first, both table ranges are forwarded in native
+    order, a null optional callback is skipped, and the caller stack is
+    balanced. The callback-table helper has separate tests for null table
+    slots and ESI preservation.
 
 83. **sub_00415884 — stream-character mode-zero wrapper.** Forwards
     `(stream, 0, 0)` to `sub_004158A6`. This is now a readable HLE wrapper.
@@ -560,13 +566,14 @@ balance.
     stream cases. It remains instruction lifted because it mutates the CRT
     stream object and performs indirect I/O calls.
 
-For this batch, nine functions now have readable HLE implementations:
-`sub_00415476`, `sub_004154C4`, `sub_004154DC`, `sub_00415797`,
-`sub_004157BE`, `sub_004157E1`, `sub_00415832`, `sub_00415884`, and
-`sub_00415895`. The remaining six retain instruction-lifted code, including
-the locale table transform, both full numeric conversion engines, the shared
-decomposition and preparer routines, startup callback execution, and the CRT
-stream character writer.
+The entries in this numeric-formatting and startup slice with readable HLE
+implementations are `sub_00415476`, `sub_004154C4`, `sub_004154DC`,
+`sub_0041551A`, `sub_0041561E`, `sub_004156FC`, `sub_00415797`,
+`sub_004157BE`, `sub_004157E1`, `sub_00415832`, `sub_00415857`,
+`sub_00415884`, and `sub_00415895`. The remaining instruction-lifted entry
+in this slice is `sub_004158A6`, the CRT stream character writer; it shares
+stream-object state and several indirect I/O paths with the surrounding CRT
+stream routines.
 
 The `sub_004154DC` tests check both descriptor modes, the exact parser call
 arguments, the local two-DWORD record copy, the alternate parser's end-pointer
@@ -574,10 +581,11 @@ write-back, the output pointer/ECX results, and preservation of parser flags
 and caller stack balance.
 ## Locale-formatting and stream-wrapper tests
 
-The new tests verify decimal-zero trimming and exponent preservation, the
-`2^33` double threshold including unordered values, scientific/fixed/general
-format dispatch and argument ordering, the guarded formatter flag reset,
-overlap-safe string-shift arguments, and both stream-character wrapper modes.
+The tests verify decimal-zero trimming and exponent preservation, the `2^33`
+double threshold including unordered values, scientific/fixed/general format
+dispatch and argument ordering, the guarded formatter flag reset, overlap-safe
+string-shift arguments, optional startup callback ordering and null handling,
+and both stream-character wrapper modes.
 
 
 ## Next CRT callback-table, heap-size, and formatted-output helpers: sub_0041593F–sub_00415F1D
