@@ -13630,6 +13630,7 @@ void sub_004197DD(void)
                 break;
         }
 
+        g_ecx = table_index;
         if (table_index == 18U) {
             table_entry = UINT32_C(0x00424FB0);
         }
