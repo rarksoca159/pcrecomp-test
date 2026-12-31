@@ -616,15 +616,21 @@ callee-saved register and stack preservation.
 88. **sub_00415982 — CRT stream-buffer character output.** Validates stream
     state and write mode, prepares or clears the buffer as required, updates
     the stream's error flags, and forwards buffered or direct output through
-    CRT write helpers. It remains instruction-lifted because its stream
-    object mutations and multiple flush paths share state with the CRT I/O
-    implementation.
+    the CRT low-level writer. This is now a readable HLE implementation.
+    Tests cover rejected stream modes, unbuffered writes, buffer flushes,
+    short-write error reporting, register preservation, and stack balance.
 
 89. **sub_00415A97 — variadic formatted-output parser.** Establishes the
-    0x248-byte local conversion workspace and parses the format string,
-    collecting flags, field width, precision, length modifiers, and the
-    conversion character. It remains instruction-lifted because the parser
-    and its conversion cases share a live stack frame and va_list cursor.
+    native 0x248-byte local conversion workspace, parses flags, width,
+    precision, length modifiers, and conversion characters, and advances the
+    caller's va_list cursor through the recovered argument readers. It
+    formats integer, pointer, narrow/wide string, character, and floating
+    conversions; handles the length-prefixed %Z form and %n count stores; and
+    emits output through sub_004161D8 while maintaining the native output
+    count at [EBP-0x14]. This is now a readable HLE implementation. Tests
+    cover literal output, string/integer conversions, star width/precision,
+    %n, UTF-16 strings, %Z descriptors, floating output, writer failure,
+    register preservation, va_list advancement, and stack balance.
 
 90. **sub_00415AC3 — formatted-output parser loop continuation.** Reloads
     the current conversion state, validates the remaining precision/count
@@ -685,17 +691,20 @@ callee-saved register and stack preservation.
      lifted because it rejoins the formatter's common scratch-buffer and
      padding path.
 
-For this batch, two functions now have readable HLE replacements:
-sub_0041593F and sub_00415959. The other thirteen entries retain their
-instruction-lifted translations: the stream writer and formatted-output
-parser depend on a shared CRT stream object, stack frame, variadic argument
-cursor, locale tables, and conversion scratch buffer.
+For this slice, four entries now have readable HLE replacements:
+sub_0041593F, sub_00415959, sub_00415982, and sub_00415A97. The other eleven
+entries remain instruction-lifted continuations that enter the formatted
+output routine's active frame and share its parser state, variadic cursor,
+conversion buffer, and output count.
 
-## Callback-table and allocation-size tests
+## Callback-table, stream-output, and formatted-output tests
 
-The new HLE tests verify callback ordering, null callback skipping, empty
-ranges, the private allocator's recorded-size calculation, the imported
-HeapSize fallback arguments, preservation of ESI, and caller stack balance.
+The HLE tests verify callback ordering, null callback skipping, empty ranges,
+the private allocator's recorded-size calculation, the imported HeapSize
+fallback arguments, stream-mode validation, direct and buffered output,
+short-write error flags, format conversion and argument forwarding,
+va_list advancement, %n stores, wide-character conversion, output failure,
+callee-saved register preservation, and caller stack balance.
 
 
 ## Next CRT integer-formatting and output helpers: sub_00415F70–sub_0041620D
