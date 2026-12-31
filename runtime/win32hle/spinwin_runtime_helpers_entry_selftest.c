@@ -18,6 +18,7 @@ void sub_00414FF2(void);
 void sub_00415004(void);
 void sub_00415066(void);
 void sub_00415232(void);
+void sub_004154DC(void);
 void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
@@ -749,6 +750,10 @@ static uint32_t mock_crt_current_stream_setup_result;
 static uint32_t mock_crt_heap_alloc_results[8];
 static uint32_t mock_crt_buffer_context_result;
 static uint32_t mock_string_convert_output_value;
+static uint32_t mock_crt_descriptor_record_low;
+static uint32_t mock_crt_descriptor_record_high;
+static uint32_t mock_crt_descriptor_end_pointer;
+static uint32_t mock_crt_descriptor_helper_result;
 static unsigned int mock_crt_heap_alloc_call_count;
 static uint32_t mock_crt_heap_reclaim_results[8];
 static unsigned int mock_crt_heap_reclaim_call_count;
@@ -1609,6 +1614,18 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             MEM32(args[2]) = mock_string_convert_output_value;
         return mock_string_convert_result;
     }
+    if (target == UINT32_C(0x00419F68) && nargs == 2 && args != NULL) {
+        if (hle_vm_accessible(args[0], 8U)) {
+            MEM32(args[0]) = mock_crt_descriptor_record_low;
+            MEM32(args[0] + 4U) = mock_crt_descriptor_record_high;
+        }
+        return mock_crt_descriptor_helper_result;
+    }
+    if (target == UINT32_C(0x00419F95) && nargs == 2 && args != NULL) {
+        if (hle_vm_accessible(args[0], 4U))
+            MEM32(args[0]) = mock_crt_descriptor_end_pointer;
+        return mock_crt_descriptor_helper_result;
+    }
     if (target == STREAM_CLOSE_HELPER && nargs == 1 && args != NULL)
         return mock_stream_close_result;
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
@@ -1944,6 +1961,10 @@ static void reset_calls(void)
     mock_crt_current_stream_setup_result = UINT32_C(0x13579BDF);
     mock_crt_buffer_context_result = UINT32_C(0x00923E00);
     mock_string_convert_output_value = UINT32_C(0x00923F00);
+    mock_crt_descriptor_record_low = UINT32_C(0x11223344);
+    mock_crt_descriptor_record_high = UINT32_C(0x55667788);
+    mock_crt_descriptor_end_pointer = UINT32_C(0x00924580);
+    mock_crt_descriptor_helper_result = 1U;
     memset(mock_crt_heap_alloc_results, 0, sizeof mock_crt_heap_alloc_results);
     mock_crt_heap_alloc_call_count = 0U;
     memset(mock_crt_heap_reclaim_results, 0, sizeof mock_crt_heap_reclaim_results);
@@ -6059,6 +6080,7 @@ static void test_crt_current_stream_setup_wrapper(void);
 static void test_crt_bounded_heap_buffer_acquisition(void);
 static void test_crt_size_product_heap_allocator(void);
 static void test_crt_string_conversion_wrapper(void);
+static void test_crt_decimal_descriptor_result_wrapper(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
@@ -7983,6 +8005,99 @@ static void test_crt_string_conversion_wrapper(void)
     reset_calls();
 }
 
+
+static void test_crt_decimal_descriptor_result_wrapper(void)
+{
+    const uint32_t output = UINT32_C(0x00924400);
+    const uint32_t input = UINT32_C(0x00924500);
+    const uint32_t local = STACK_VA - 12U;
+    const uint32_t old_record_low = mock_crt_descriptor_record_low;
+    const uint32_t old_record_high = mock_crt_descriptor_record_high;
+    const uint32_t old_end_pointer = mock_crt_descriptor_end_pointer;
+    const uint32_t old_helper_result = mock_crt_descriptor_helper_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_output[8U], saved_stack[0x20U], saved_local[8U];
+
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memcpy(saved_local, guest_ptr(local), sizeof saved_local);
+
+    /* Nonzero mode parses into the wrapper-local two-DWORD record. */
+    reset_calls();
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    memset(guest_ptr(local), 0xCC, sizeof saved_local);
+    mock_crt_descriptor_record_low = UINT32_C(0xA1B2C3D4);
+    mock_crt_descriptor_record_high = UINT32_C(0x10293847);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, input);
+    g_ebp = UINT32_C(0x77778888);
+    sub_004154DC();
+
+    check("CRT 154DC nonzero mode calls the normal descriptor parser with local record and input",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00419F68) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == local &&
+          calls[0][3] == input);
+    check("CRT 154DC copies both parsed DWORDs to the caller output",
+          MEM32(output) == UINT32_C(0xA1B2C3D4) &&
+          MEM32(output + 4U) == UINT32_C(0x10293847));
+    check("CRT 154DC returns output and leaves ECX at the copied high DWORD",
+          g_eax == output && g_ecx == UINT32_C(0x10293847) &&
+          g_esp == STACK_VA + 4U &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_flag_k == FK_TEST &&
+          g_flag_a == UINT32_C(0x00419F68));
+
+    /* Zero mode passes the address of caller arg2 so the parser can publish
+       its advanced end pointer, then copies that pointer to output[0]. */
+    reset_calls();
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, input);
+    sub_004154DC();
+
+    check("CRT 154DC zero mode passes the address of arg2 to the alternate descriptor parser",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00419F95) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == STACK_VA + 12U &&
+          calls[0][3] == input);
+    check("CRT 154DC copies the parser's updated end pointer and leaves output[1] untouched",
+          MEM32(output) == mock_crt_descriptor_end_pointer &&
+          MEM32(output + 4U) == UINT32_C(0xA5A5A5A5));
+    check("CRT 154DC returns output and exposes the updated end pointer in ECX",
+          g_eax == output &&
+          g_ecx == mock_crt_descriptor_end_pointer &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_TEST &&
+          g_flag_a == UINT32_C(0x00419F95));
+
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    memcpy(guest_ptr(local), saved_local, sizeof saved_local);
+    mock_crt_descriptor_record_low = old_record_low;
+    mock_crt_descriptor_record_high = old_record_high;
+    mock_crt_descriptor_end_pointer = old_end_pointer;
+    mock_crt_descriptor_helper_result = old_helper_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -8120,6 +8235,7 @@ int main(void)
     test_crt_bounded_heap_buffer_acquisition();
     test_crt_size_product_heap_allocator();
     test_crt_string_conversion_wrapper();
+    test_crt_decimal_descriptor_result_wrapper();
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
