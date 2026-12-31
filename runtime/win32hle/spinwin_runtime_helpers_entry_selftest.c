@@ -5051,6 +5051,7 @@ static void test_crt_general_numeric_conversion_preparer(void)
 
 static void test_overlap_safe_memory_move(void);
 static void test_crt_stream_memory_move(void);
+static void test_crt_termination_dispatcher(void);
 static void test_crt_region_table_lookup(void);
 static void test_crt_memory_fill(void);
 static void test_crt_runtime_key_lookup(void);
