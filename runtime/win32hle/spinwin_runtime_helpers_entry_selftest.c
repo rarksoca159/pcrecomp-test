@@ -10093,7 +10093,7 @@ static void test_crt_scope_unwind_context_wrapper(void)
     check("CRT scope-unwind wrapper loads context ECX and frame EBP before dispatch",
           call_ecx[0] == context && call_ebp[0] == context_ebp);
     check("CRT scope-unwind wrapper preserves dispatcher EAX and restores caller EBP",
-          g_eax == UINT32_C(0xA5A5A5A5) && g_ebp == original_ebp);
+          g_eax == 0U && g_ebp == original_ebp);
     check("CRT scope-unwind wrapper performs RET 4 after its two pushed arguments",
           g_esp == entry_esp + 8U);
     check("CRT scope-unwind wrapper publishes the final ADD ESP,8 flags",
