@@ -123,6 +123,7 @@ void sub_0041A369(void);
 void sub_0041A4D5(void);
 void sub_0041A9EC(void);
 void sub_0041AA0A(void);
+void sub_0041AA10(void);
 void sub_0041AA75(void);
 void sub_0041AA86(void);
 void sub_0041AA93(void);
@@ -4189,6 +4190,7 @@ static void test_crt_exception_runtime_helpers(void);
 static void test_crt_heap_alloc_entry(void);
 static void test_crt_exception_context_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
+static void test_crt_allshl_helper(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
 static void test_crt_callback_table_runner_and_heap_size(void);
 static void test_crt_formatter_shared_epilogue(void)
@@ -7392,6 +7394,7 @@ int main(void)
     test_crt_exception_runtime_helpers();
     test_crt_exception_context_helpers();
     test_crt_runtime_arithmetic_helpers();
+    test_crt_allshl_helper();
     test_crt_heap_alloc_entry();
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
@@ -9915,6 +9918,136 @@ static void test_crt_runtime_arithmetic_helpers(void)
     g_ebx = original_ebx;
     g_esi = original_esi;
     g_edi = original_edi;
+}
+
+
+static uint32_t test_allshl_flags32(uint32_t result,
+                                    uint32_t carry, uint32_t overflow)
+{
+    uint32_t flags = RECOMP_EFLAGS_FIXED |
+                     (carry & 1U) | ((overflow & 1U) << 11U);
+    if (result == 0U) flags |= UINT32_C(0x40);
+    if ((result & UINT32_C(0x80000000)) != 0U)
+        flags |= UINT32_C(0x80);
+    flags |= recomp_parity8((uint8_t)result) << 2U;
+    return flags;
+}
+
+static uint32_t test_allshl_cmp_flags8(uint8_t left, uint8_t right)
+{
+    const uint8_t result = (uint8_t)(left - right);
+    const uint32_t carry = left < right;
+    const uint32_t auxiliary =
+        ((uint32_t)(left ^ right ^ result) >> 4U) & 1U;
+    const uint32_t overflow =
+        (((uint32_t)(left ^ right) &
+          (uint32_t)(left ^ result) & UINT32_C(0x80)) != 0U);
+    uint32_t flags = RECOMP_EFLAGS_FIXED |
+                     carry | (auxiliary << 4U) | (overflow << 11U);
+    if (result == 0U) flags |= UINT32_C(0x40);
+    if ((result & UINT8_C(0x80)) != 0U) flags |= UINT32_C(0x80);
+    flags |= recomp_parity8(result) << 2U;
+    return flags;
+}
+
+static void test_crt_allshl_helper(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx, saved_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    const uint32_t saved_flag_k = g_flag_k, saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b, saved_flag_cf = g_flag_cf;
+
+    for (uint32_t raw_count = 0U; raw_count <= UINT8_MAX; ++raw_count) {
+        const uint8_t count = (uint8_t)raw_count;
+        const uint32_t source =
+            UINT32_C(0x89ABCDEF) ^ (raw_count * UINT32_C(0x01010101));
+        const uint32_t destination =
+            UINT32_C(0x76543210) + raw_count * UINT32_C(0x01020304);
+        const uint32_t original_ecx =
+            UINT32_C(0xA1B2C300) | raw_count;
+        uint32_t expected_eax = source;
+        uint32_t expected_edx = destination;
+        uint32_t expected_ecx = original_ecx;
+        uint32_t expected_flags;
+
+        if (count < UINT8_C(0x20)) {
+            if (count == 0U) {
+                expected_flags =
+                    test_allshl_cmp_flags8(count, UINT8_C(0x20));
+            } else {
+                const uint32_t result = source << count;
+                const uint32_t carry =
+                    (source >> (32U - (uint32_t)count)) & 1U;
+                const uint32_t overflow = count == 1U
+                    ? ((result >> 31U) ^ carry) & 1U : 0U;
+                expected_eax = result;
+                expected_edx =
+                    (destination << count) |
+                    (source >> (32U - (uint32_t)count));
+                expected_flags =
+                    test_allshl_flags32(result, carry, overflow);
+            }
+        } else if (count < UINT8_C(0x40)) {
+            const uint32_t shift = raw_count & 0x1FU;
+            expected_eax = 0U;
+            expected_edx = source << shift;
+            expected_ecx =
+                (original_ecx & UINT32_C(0xFFFFFF00)) | shift;
+            if (shift == 0U) {
+                expected_flags = test_allshl_flags32(0U, 0U, 0U);
+            } else {
+                const uint32_t result = source << shift;
+                const uint32_t carry = (source >> (32U - shift)) & 1U;
+                const uint32_t overflow = shift == 1U
+                    ? ((result >> 31U) ^ carry) & 1U : 0U;
+                expected_flags =
+                    test_allshl_flags32(result, carry, overflow);
+            }
+        } else {
+            expected_eax = 0U;
+            expected_edx = 0U;
+            expected_flags = test_allshl_flags32(0U, 0U, 0U);
+        }
+
+        g_eax = source;
+        g_edx = destination;
+        g_ecx = original_ecx;
+        g_esp = UINT32_C(0x00923000);
+        g_ebx = UINT32_C(0xBBBBBBBB);
+        g_esi = UINT32_C(0xEEEEEEEE);
+        g_edi = UINT32_C(0xDDDDDDDD);
+        g_ebp = UINT32_C(0xABCD1234);
+        sub_0041AA10();
+
+        check("CRT _allshl matches all 256 CL result/register/flag cases",
+              g_eax == expected_eax &&
+              g_edx == expected_edx &&
+              g_ecx == expected_ecx &&
+              g_esp == UINT32_C(0x00923000) &&
+              g_ebx == UINT32_C(0xBBBBBBBB) &&
+              g_esi == UINT32_C(0xEEEEEEEE) &&
+              g_edi == UINT32_C(0xDDDDDDDD) &&
+              g_ebp == UINT32_C(0xABCD1234) &&
+              g_flag_k == FK_EFLAGS &&
+              g_flag_a == expected_flags &&
+              g_flag_b == 0U &&
+              g_flag_cf == (expected_flags & 1U));
+    }
+
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esp = saved_esp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
 }
 
 static void test_crt_bounded_string_and_stream_helpers(void)
