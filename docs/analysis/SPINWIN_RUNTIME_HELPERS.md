@@ -2531,76 +2531,66 @@ the two success leaves' EAX, register, flag and stack effects.
      checks cover the result and complete frame restoration. This address
      also has no standalone generated split-file function body.
 
-336. **sub_0041B4AB — bounded string-length helper.** Reads at most the
+336. **sub_0041B4AB — bounded string-length helper.** Its generated
+     body is now routed to the readable HLE. It scans no more than the
      supplied count and returns the first NUL offset, or the count when
-     no NUL occurs within that bound. It now has readable HLE and tests
-     for an early terminator, an exhausted bound, zero count, invalid
-     guest memory and preserved ESI.
+     no NUL occurs within that bound. Regression tests cover early NUL,
+     exhausted and zero bounds, invalid guest memory, ESI preservation
+     and cdecl stack cleanup.
 
-337. **sub_0041B4D6 — checked unsigned DWORD addition.** Adds the first
-     two arguments, stores the wrapped result through the third argument,
-     and returns one when the addition overflows. It now has readable HLE
-     and tests for both overflow and non-overflow results.
+337. **sub_0041B4D6 — checked unsigned DWORD addition.** The generated
+     body is now routed to HLE. It adds the first two arguments, stores
+     the wrapped result through the third argument, and returns one when
+     the addition overflows. Tests cover both overflow and ordinary sums.
 
-338. **sub_0041B4F7 — three-DWORD (96-bit) addition.** Adds the
-     little-endian low, middle and high words, propagates carry between
-     words, and returns the final carry-out. It now has readable HLE
-     and tests for inter-word propagation and full-width overflow.
+338. **sub_0041B4F7 — three-DWORD (96-bit) addition.** The generated body
+     is now routed to HLE. It adds the little-endian low, middle and high
+     words, propagates carry between words, and returns the final
+     carry-out. Tests cover inter-word propagation and full-width overflow.
 
-339. **sub_0041B555 — three-DWORD left shift.** Shifts a little-endian
-     96-bit value left by one bit, forwarding each word's top bit into
-     the next word. It now has readable HLE and tests for both cross-word
-     carry and preserved ESI/EDI.
-
-340. **sub_0041B583 — three-DWORD right shift.** Shifts a little-endian
-     96-bit value right by one bit, forwarding each word's low bit into
-     the preceding word's top bit. It now has readable HLE and tests for
+339. **sub_0041B555 — three-DWORD left shift.** The generated body is now
+     routed to HLE. It shifts a little-endian 96-bit value left by one bit,
+     forwarding each word's top bit into the next word. Tests cover
      cross-word carry and preserved ESI/EDI.
 
+340. **sub_0041B583 — three-DWORD right shift.** The generated body is now
+     routed to HLE. It shifts a little-endian 96-bit value right by one bit,
+     forwarding each word's low bit into the preceding word's top bit.
+     Tests cover cross-word carry and preserved ESI/EDI.
+
 341. **sub_0041B5B0 — multiword decimal-to-extended conversion core.**
-     Consumes up to 24 unpacked decimal bytes and accumulates
-     value = value × 10 + digit in a 96-bit little-endian integer, then
-     shifts the significand until its leading one reaches bit 79. When
-     B677 reduces a 25-digit input, rounding can increment the final
-     retained unpacked digit from 9 to 10; this helper accepts that carry
-     digit as part of the multiply-add. The resulting 80-bit extended-format
-     value is written as three DWORDs with the exponent in the upper WORD
-     at output+0x0A. The HLE tests cover 123, an exact 16-bit normalization
-     boundary, the maximum 24-digit input, and this rounded carry digit,
-     including register, flag and cdecl stack effects.
+     Its generated body is now routed to the readable HLE. It consumes up
+     to 24 unpacked decimal bytes, accumulates value = value × 10 + digit
+     in a 96-bit little-endian integer, then normalizes the significand
+     into the 80-bit extended-format result with the exponent at output+0x0A.
+     Tests cover 123, the 32768 normalization boundary, the maximum
+     24-digit input, and the rounded carry digit 10, including register,
+     flag and cdecl stack effects.
 
-342. **sub_0041B677 — locale-aware numeric-text parser.** It now has a
-     readable HLE which owns the native 0x5C-byte EBP frame, skips ASCII
-     whitespace, handles an optional leading sign and the configured locale
-     decimal separator, and accepts D/d and E/e exponent markers. Digit
-     recognition follows the active narrow/table locale path; the parser
-     collects up to 25 digits, rounds the retained 24-digit buffer, trims
-     trailing zeroes, adjusts decimal scale, and delegates significand
-     conversion to sub_0041B5B0 and decimal-power scaling to sub_0041C33F.
-     It writes the 12-byte extended result record, updates the caller's end
-     pointer, and selects success, overflow, underflow and no-conversion
-     records/statuses. Tests cover positive/negative integers, fractional
-     inputs and trailing-zero trimming, E/e and D/d exponents, locale
-     separators and locale-table digit mode, whitespace/end-pointer
-     behavior, zero-only input, malformed exponents, 25-to-24-digit
-     rounding, and range/no-conversion records. Fractional and exponent
-     cases verify the native power-table handoff; sub_0041C11F remains
-     instruction-lifted as the wide-multiplication dependency.
+342. **sub_0041B677 — locale-aware numeric-text parser.** Its generated
+     body is now routed to the direct parser HLE. The HLE owns the native
+     0x5C-byte EBP frame, parses sign, locale decimal separator and D/d or
+     E/e exponent markers, collects and rounds up to 25 digits, and writes
+     the extended result record and end pointer. Tests cover integer,
+     fractional, exponent, locale-digit, whitespace, malformed-input,
+     rounding and range cases.
 
-343. **sub_0041B6CE — parser character-fetch continuation.** Loads
-     the next byte through EDI, advances the active source cursor and
-     jumps through the owning frame's state table. It has no independent
-     ABI.
+343. **sub_0041B6CE — parser character-fetch continuation.** Loads the
+     next byte through EDI, advances the active source cursor and enters
+     the parser's shared state dispatch. It depends on the live B677 frame
+     and has no independent argument layout or return contract, so its
+     generated instructions remain lifted.
 
-344. **sub_0041B6EB — nonzero decimal-digit branch.** Recognizes
-     ASCII '1' through '9', selects the digit-collection state and
-     transfers into the parent's status-dispatch path. It shares the
-     parser frame.
+344. **sub_0041B6EB — nonzero decimal-digit branch.** Recognizes ASCII
+     '1' through '9' and routes the active parser state to digit
+     collection. It shares B677's EBP locals, cursor and status-dispatch
+     path, and therefore remains instruction-lifted rather than receiving
+     an independent HLE ABI.
 
-345. **sub_0041B6FA — configured decimal-separator branch.**
-     Compares the current byte with the locale separator at 0x00424FB4
-     and selects the separator status when it matches. It is a shared
-     jump-table continuation.
+345. **sub_0041B6FA — configured decimal-separator branch.** Compares the
+     current byte with the locale separator at 0x00424FB4 and selects the
+     separator status. It is part of the B677 jump-table state machine
+     and remains instruction-lifted with the parent parser frame.
 
 346. **sub_0041B758 — syntax-state classifier.** Classifies the
      current byte as sign, leading zero, exponent marker or another
