@@ -341,11 +341,14 @@ EDX:EAX return placement, nonvolatile-register preservation, and the original
 
 ## Next CRT heap and startup helpers: sub_00415004–sub_004153F3
 
-56. **sub_00415004 — bounded heap-buffer acquisition wrapper.** Rejects
-    requests above the signed-safe size ceiling, calls the size allocator at
-    `sub_00415030`, and retries through the runtime's capacity/reclamation
-    helper at `0x00418244` when the first attempt returns null. It returns
-    the acquired pointer or zero.
+56. **sub_00415004 — bounded heap-buffer acquisition wrapper.** This now
+    has a readable HLE. It rejects unsigned requests above `0xFFFFFFE0`,
+    calls the aligned allocator at `sub_00415030`, and returns immediately
+    when allocation succeeds. A null reclamation context suppresses retry;
+    otherwise it calls `sub_00418244` and repeats allocation only when that
+    callback reports reclaimed capacity. The HLE preserves the caller's
+    requested size in ECX, the plain-RET stack behavior, and the original
+    comparison/zero-result flags.
 
 57. **sub_00415030 — aligned heap allocation.** Checks the existing allocation
     registry through `0x0041862F`; when no matching block is available, it
@@ -433,11 +436,17 @@ EDX:EAX return placement, nonvolatile-register preservation, and the original
     `sub_004153B5`. It remains lifted because it contains the fallback
     tail-jump into another entry and uses imported callback slots.
 
-Two functions from this batch now have readable HLE replacements:
-`sub_00415203` and `sub_004153A3`. The other thirteen stay instruction
-lifted, including the resize-loop shared continuations, the startup SEH frame,
-the interface-driven initializer, and the x87 tolerance check.
+Four entries in this range now have readable HLE replacements:
+`sub_00415004`, `sub_00415030`, `sub_00415203`, and `sub_004153A3`.
+The other eleven stay instruction-lifted, including the resize-loop shared
+continuations, the startup SEH frame, the interface-driven initializer,
+and the x87 tolerance check.
 
+The `sub_00415004` tests cover immediate allocation success, null-context
+no-retry behavior, successful reclamation followed by an allocation retry,
+failed reclamation, and the inclusive `0xFFFFFFE0` size boundary. They also
+check helper argument order, ECX restoration, result flags, and plain-RET
+stack behavior.
 ## CRT heap-release and startup-wrapper tests
 
 The heap-release tests cover null-pointer no-op behavior, registered-block
