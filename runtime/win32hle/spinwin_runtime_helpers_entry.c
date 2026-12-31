@@ -23085,3 +23085,164 @@ void sub_004154DC(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_0041541C: insert the active locale's decimal separator into a numeric
+ * string. The native routine first case-folds byte zero; an initial 'e'
+ * selects the beginning of the buffer, otherwise it skips byte zero and
+ * advances over locale-classified decimal digits. The suffix, including its
+ * terminator, is shifted one byte right to make room for the separator.
+ */
+void sub_0041541C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t buffer = 0U;
+    uint32_t insertion = 0U;
+    uint32_t eax_value = g_eax;
+    uint32_t ecx_value = g_ecx;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041541C));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        buffer = MEM32(entry_esp + 4U);
+        if (stack_range(buffer, 1U) &&
+            stack_range(UINT32_C(0x00424FB0), 4U) &&
+            stack_range(UINT32_C(0x00424FB4), 1U) &&
+            stack_range(UINT32_C(0x00424FBC), 4U)) {
+            const int32_t first_character =
+                (int32_t)(int8_t)MEM8(buffer);
+            const uint32_t lowercase_args[1] = {
+                (uint32_t)first_character
+            };
+            const uint32_t lowercase = hle_call_guest(
+                UINT32_C(0x00419B0B), 1, lowercase_args);
+            RECOMP_FLAGS_IN();
+
+            eax_value = lowercase;
+            ecx_value = (uint32_t)first_character; /* POP ECX after the call. */
+            _flag_a = lowercase;
+            _flag_b = (uint32_t)'e';
+            _cf = (uint32_t)(lowercase < (uint32_t)'e');
+            _flag_k = FK_CMP;
+
+            if (lowercase == (uint32_t)'e') {
+                insertion = buffer;
+                valid = 1;
+            } else if ((uint64_t)buffer + 1U <= UINT32_MAX) {
+                uint32_t cursor = buffer + 1U;
+                const uint32_t max_char_size =
+                    MEM32(UINT32_C(0x00424FB0));
+                const uint32_t ctype_table =
+                    MEM32(UINT32_C(0x00424FBC));
+
+                g_esi = cursor;
+                while (stack_range(cursor, 1U)) {
+                    const int32_t character =
+                        (int32_t)(int8_t)MEM8(cursor);
+                    uint32_t class_flags = 0U;
+
+                    if (max_char_size > 1U) {
+                        const uint32_t class_args[2] = {
+                            (uint32_t)character, 4U
+                        };
+                        class_flags = hle_call_guest(
+                            UINT32_C(0x00419A96), 2, class_args);
+                        RECOMP_FLAGS_IN();
+                        ecx_value = 4U; /* The two native POP ECX operations. */
+                    } else {
+                        const int64_t class_address =
+                            (int64_t)(uint64_t)ctype_table +
+                            (int64_t)character * 2;
+                        ecx_value = ctype_table;
+                        if (ctype_table != 0U &&
+                            class_address >= 0 &&
+                            class_address <= (int64_t)UINT32_MAX &&
+                            stack_range((uint32_t)class_address, 1U)) {
+                            class_flags =
+                                (uint32_t)(MEM8((uint32_t)class_address) & 4U);
+                        }
+                    }
+
+                    eax_value = class_flags;
+                    _flag_a = class_flags;
+                    _flag_b = class_flags;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    if (class_flags == 0U) {
+                        break;
+                    }
+
+                    if (cursor == UINT32_MAX) {
+                        break;
+                    }
+                    ++cursor;
+                    g_esi = cursor;
+                }
+
+                insertion = cursor;
+                valid = stack_range(insertion, 1U);
+            }
+
+            if (valid) {
+                const uint8_t separator = MEM8(UINT32_C(0x00424FB4));
+                uint32_t terminator = insertion;
+                int found_terminator = 0;
+
+                /* The original loop also writes the shifted NUL one byte
+                 * beyond its old location, so reserve that byte explicitly. */
+                for (uint32_t scanned = 0U;
+                     scanned < UINT32_C(0x100000);
+                     ++scanned) {
+                    if (!stack_range(terminator, 1U)) {
+                        break;
+                    }
+                    if (MEM8(terminator) == 0U) {
+                        found_terminator =
+                            terminator != UINT32_MAX &&
+                            stack_range(terminator + 1U, 1U);
+                        break;
+                    }
+                    if (terminator == UINT32_MAX) {
+                        break;
+                    }
+                    ++terminator;
+                }
+
+                if (found_terminator) {
+                    const uint8_t byte_after_old_nul =
+                        MEM8(terminator + 1U);
+                    uint32_t position = terminator;
+
+                    for (;;) {
+                        MEM8(position + 1U) = MEM8(position);
+                        if (position == insertion) {
+                            break;
+                        }
+                        --position;
+                    }
+                    MEM8(insertion) = separator;
+
+                    eax_value = (eax_value & UINT32_C(0xFFFFFF00)) |
+                                (uint32_t)byte_after_old_nul;
+                    ecx_value &= UINT32_C(0xFFFFFF00);
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                }
+            }
+        }
+    }
+
+    g_eax = eax_value;
+    g_ecx = ecx_value;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
