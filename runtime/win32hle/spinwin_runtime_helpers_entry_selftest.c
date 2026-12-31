@@ -21,6 +21,7 @@ void sub_00416276(void);
 void sub_00416283(void);
 void sub_00416293(void);
 void sub_00416354(void);
+void sub_0041637F(void);
 void sub_004163BA(void);
 void sub_00414FF2(void);
 void sub_00415004(void);
@@ -799,6 +800,9 @@ static uint32_t mock_sopen_read_result = 1U;
 static uint8_t mock_sopen_read_byte = (uint8_t)'X';
 static uint32_t mock_sopen_chsize_result = 0U;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
+static uint32_t mock_stream_close_flush_result;
+static uint32_t mock_stream_close_descriptor_result;
+static uint32_t mock_stream_close_all_result;
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
 static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
@@ -1588,6 +1592,13 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             MEM16(args[4]) = mock_locale_character_output;
         return mock_locale_character_result;
     }
+
+    if (target == UINT32_C(0x004163BA) && nargs == 1 && args != NULL)
+        return mock_stream_close_flush_result;
+    if (target == UINT32_C(0x0041A6FF) && nargs == 1 && args != NULL)
+        return mock_stream_close_descriptor_result;
+    if (target == UINT32_C(0x0041641F) && nargs == 1 && args != NULL)
+        return mock_stream_close_all_result;
 
     if (target == MOCK_SOPEN_CREATE_FILE && nargs == 7 && args != NULL)
         return mock_sopen_create_file_result;
@@ -7332,6 +7343,7 @@ static void test_crt_exception_filter_cleanup_continuations(void);
 static void test_crt_extended_numeric_locale_and_division_entries(void);
 static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_descriptor_close(void);
+static void test_crt_stream_close_wrapper(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -8928,6 +8940,110 @@ static void test_crt_decimal_descriptor_result_wrapper(void)
     reset_calls();
 }
 
+static void test_crt_stream_close_wrapper(void)
+{
+    const uint32_t stream = UINT32_C(0x00923A00);
+    const uint32_t old_flush_result = mock_stream_close_flush_result;
+    const uint32_t old_descriptor_result = mock_stream_close_descriptor_result;
+    const uint32_t old_close_all_result = mock_stream_close_all_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    /* A null stream delegates to the close-all dispatcher with mode zero. */
+    reset_calls();
+    mock_stream_close_all_result = UINT32_C(0x13572468);
+    prepare_stack();
+    g_esi = UINT32_C(0x11112222);
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041637F();
+    check("CRT stream close forwards a null FILE pointer to close-all mode zero",
+          g_eax == UINT32_C(0x13572468) &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041641F) &&
+          calls[0][1] == 1U && calls[0][2] == 0U);
+    check("CRT null-stream close preserves ESI and the cdecl return stack",
+          g_esi == UINT32_C(0x11112222) && g_esp == STACK_VA + 4U);
+
+    /* A failed flush returns EOF and must not run the descriptor callback. */
+    reset_calls();
+    mock_stream_close_flush_result = UINT32_MAX;
+    write_u32(stream + 12U, UINT32_C(0x40));
+    write_u32(stream + 16U, 7U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_0041637F();
+    check("CRT stream close stops immediately when its flush returns EOF",
+          g_eax == UINT32_MAX && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004163BA) &&
+          calls[0][1] == 1U && calls[0][2] == stream);
+    check("CRT failed stream flush skips the descriptor/page callback",
+          calls[0][0] != UINT32_C(0x0041A6FF) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Without the 0x40 bit a successful flush is the complete operation. */
+    reset_calls();
+    mock_stream_close_flush_result = 0U;
+    write_u32(stream + 12U, UINT32_C(0x02));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_0041637F();
+    check("CRT stream close returns zero after a successful flush without close callback",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004163BA));
+
+    /* The 0x40 bit passes the FILE descriptor field to the page close helper. */
+    reset_calls();
+    mock_stream_close_flush_result = 0U;
+    mock_stream_close_descriptor_result = 0U;
+    write_u32(stream + 12U, UINT32_C(0x40));
+    write_u32(stream + 16U, 19U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    g_esi = UINT32_C(0x33334444);
+    g_ebx = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    g_ebp = UINT32_C(0x9999AAAA);
+    sub_0041637F();
+    check("CRT stream close invokes the 0x40 descriptor callback after flushing",
+          g_eax == 0U && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004163BA) &&
+          calls[1][0] == UINT32_C(0x0041A6FF) &&
+          calls[1][1] == 1U && calls[1][2] == 19U);
+    check("CRT stream close preserves callee-saved registers and stack",
+          g_esi == UINT32_C(0x33334444) &&
+          g_ebx == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_ebp == UINT32_C(0x9999AAAA) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A non-zero page close result is reduced to the native -1 status. */
+    reset_calls();
+    mock_stream_close_descriptor_result = UINT32_C(0x12345678);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    sub_0041637F();
+    check("CRT stream close maps a non-zero descriptor callback result to EOF",
+          g_eax == UINT32_MAX && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004163BA) &&
+          calls[1][0] == UINT32_C(0x0041A6FF));
+
+    mock_stream_close_flush_result = old_flush_result;
+    mock_stream_close_descriptor_result = old_descriptor_result;
+    mock_stream_close_all_result = old_close_all_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_descriptor_close(void)
 {
     const uint32_t page_count_global = PAGE_COUNT_GLOBAL;
@@ -9157,6 +9273,7 @@ int main(void)
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_allocator_region_and_page_management_entries();
     test_crt_descriptor_close();
+    test_crt_stream_close_wrapper();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
