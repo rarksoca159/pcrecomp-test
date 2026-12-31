@@ -13350,6 +13350,106 @@ void sub_0041AA0A(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/* The inline CRT helper at 0x0041AA10 shifts EDX:EAX left by CL. */
+static uint32_t spinwin_allshl_flags32(uint32_t result,
+                                       uint32_t carry, uint32_t overflow)
+{
+    uint32_t flags = RECOMP_EFLAGS_FIXED |
+                     (carry & 1U) | ((overflow & 1U) << 11U);
+    if (result == 0U) flags |= UINT32_C(0x40);
+    if ((result & UINT32_C(0x80000000)) != 0U)
+        flags |= UINT32_C(0x80);
+    flags |= recomp_parity8((uint8_t)result) << 2U;
+    return flags;
+}
+
+/* The zero-count path leaves flags from CMP CL, 0x20 (an 8-bit compare). */
+static uint32_t spinwin_allshl_cmp_flags8(uint8_t left, uint8_t right)
+{
+    const uint8_t result = (uint8_t)(left - right);
+    const uint32_t carry = left < right;
+    const uint32_t auxiliary =
+        ((uint32_t)(left ^ right ^ result) >> 4U) & 1U;
+    const uint32_t overflow =
+        (((uint32_t)(left ^ right) &
+          (uint32_t)(left ^ result) & UINT32_C(0x80)) != 0U);
+    uint32_t flags = RECOMP_EFLAGS_FIXED |
+                     carry | (auxiliary << 4U) | (overflow << 11U);
+    if (result == 0U) flags |= UINT32_C(0x40);
+    if ((result & UINT8_C(0x80)) != 0U) flags |= UINT32_C(0x80);
+    flags |= recomp_parity8(result) << 2U;
+    return flags;
+}
+
+/*
+ * sub_0041AA10: compiler 64-bit left shift helper (allshl-shaped).
+ *
+ * Counts 0..31 use SHLD/SHL, 32..63 move the low DWORD into EDX and
+ * shift its masked count, and counts >=64 clear the result. The raw
+ * EFLAGS word is published because the final instruction differs by path:
+ * a zero shift preserves the preceding CMP/AND flags, while a nonzero shift
+ * sets the shift-result flags. AF and multi-bit-shift OF are undefined on
+ * x86; the portable model deterministically reports them as zero.
+ */
+void sub_0041AA10(void)
+{
+    const uint8_t count = LO8(g_ecx);
+    uint32_t flags = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_EFLAGS;
+
+    RECOMP_ENTER(UINT32_C(0x0041AA10));
+    mach_enter();
+
+    if (count < UINT8_C(0x20)) {
+        if (count == 0U) {
+            flags = spinwin_allshl_cmp_flags8(count, UINT8_C(0x20));
+        } else {
+            const uint32_t source = g_eax;
+            const uint32_t destination = g_edx;
+            const uint32_t result = source << count;
+            const uint32_t carry =
+                (source >> (32U - (uint32_t)count)) & 1U;
+            const uint32_t overflow = count == 1U
+                ? ((result >> 31U) ^ carry) & 1U : 0U;
+
+            g_edx = (destination << count) |
+                    (source >> (32U - (uint32_t)count));
+            g_eax = result;
+            flags = spinwin_allshl_flags32(result, carry, overflow);
+        }
+    } else if (count < UINT8_C(0x40)) {
+        const uint32_t source = g_eax;
+        const uint32_t shift = (uint32_t)count & 0x1FU;
+        g_edx = source;
+        g_eax = 0U;
+        SET_LO8(g_ecx, shift);
+
+        if (shift == 0U) {
+            /* SHL with count zero preserves AND CL, 0x1F flags. */
+            flags = spinwin_allshl_flags32(shift, 0U, 0U);
+        } else {
+            const uint32_t result = source << shift;
+            const uint32_t carry = (source >> (32U - shift)) & 1U;
+            const uint32_t overflow = shift == 1U
+                ? ((result >> 31U) ^ carry) & 1U : 0U;
+            g_edx = result;
+            flags = spinwin_allshl_flags32(result, carry, overflow);
+        }
+    } else {
+        g_eax = 0U;
+        g_edx = 0U;
+        flags = spinwin_allshl_flags32(0U, 0U, 0U);
+    }
+
+    _flag_a = flags;
+    _flag_b = 0U;
+    _cf = flags & 1U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* Call an imported function through its relocated IAT slot. */
 static uint32_t spinwin_call_import_slot(uint32_t slot,
                                          int argument_count,
