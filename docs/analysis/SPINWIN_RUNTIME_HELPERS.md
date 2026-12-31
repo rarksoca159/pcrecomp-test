@@ -2189,6 +2189,17 @@ The focused tests cover buffer allocation success and fallback, descriptor field
      sub_0041AA2F and stores the previous filter at 0x009189B8. It now
      has readable HLE and import-call argument/result tests.
 
+Generated routing for manifest entries 296–300 is now complete in
+`recomp_0000_part17.c`: `sub_0041A7B2`, `sub_0041A9EC`,
+`sub_0041AA0A`, `sub_0041AA2F`, and `sub_0041AA75` now use their
+existing readable HLE replacements instead of duplicated lifted bodies.
+Their focused regression coverage remains in
+`spinwin_runtime_helpers_entry_selftest.c`, including inherited-frame
+restoration, error-global updates, exception-signature dispatch, registered
+filter validation, and the SetUnhandledExceptionFilter import arguments and
+saved-filter result.
+
+
 301. **sub_0041AA86 — remove the registered exception filter.** Passes the
      saved filter value at 0x009189B8 to SetUnhandledExceptionFilter
      through IAT slot 0x0041D048. It now has readable HLE and callback
