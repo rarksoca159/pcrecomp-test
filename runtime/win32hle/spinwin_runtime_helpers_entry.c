@@ -23593,6 +23593,8 @@ void sub_0041561E(void)
                             UINT32_C(0x0041A0C0), 3, convert_args);
                         RECOMP_FLAGS_IN();
                         valid = converted == digit_start;
+                        /* Rounding can increment the descriptor's scale. */
+                        scale = MEM32(record + 4U);
                     } else {
                         valid = 0;
                     }
