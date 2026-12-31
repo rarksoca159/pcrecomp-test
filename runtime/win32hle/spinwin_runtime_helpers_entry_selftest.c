@@ -4772,6 +4772,10 @@ static void test_crt_fixed_numeric_formatter(void)
     /* The equal-precision recursive path uses its native single-zero shortcut. */
     mock_scientific_record_sign = (uint32_t)'+';
     mock_scientific_record_scale = 2U;
+    write_u32(record, (uint32_t)'+');
+    write_u32(record + 4U, 2U);
+    write_u32(record + 8U, 0U);
+    write_u32(record + 0x0CU, digits);
     write_u32(UINT32_C(0x009187F8), 2U);
     memset(guest_ptr(output), 0xCC, sizeof saved_output);
     memcpy(guest_ptr(output), "12", 3U);
