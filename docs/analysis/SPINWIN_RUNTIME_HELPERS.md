@@ -1804,10 +1804,14 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      neighboring words. It remains lifted pending explicit bitmap-layout
      test coverage.
 
-258. **sub_00419C1F — bitmap span update helper.** Computes the word index
-     and bit mask for the supplied coordinate and applies the selected
-     bitmap update through sub_0041B4D6. It remains lifted because the
-     write helper and bitmap frame state are shared.
+258. **sub_00419C1F — bitmap span update helper.** Uses signed division
+     by 32 to select the word and constructs the coordinate's MSB-first bit.
+     It adds that mask through sub_0041B4D6, then propagates unsigned carry
+     toward preceding DWORDs by adding one while the carry remains set. The
+     readable HLE preserves EBX/ESI/EDI, the original argument stack slots,
+     ECX/EDX helper results, final flags, and cdecl stack balance. Tests cover
+     a normal bit update, one-word carry, multiword carry, terminal carry,
+     helper arguments, and saved stack/register effects.
 
 259. **sub_00419C75 — bitmap scan and range clear helper.** Computes the
      covered word span, locates the first selected bit, calls the bitmap
@@ -3129,7 +3133,7 @@ The next consecutive runtime-helper window (manifest entries 716–730) was chec
 
 The focused suite covers the converter mappings, register and stack effects, final flag state, bit-range collision cases, forward overlapping-copy order, three-DWORD zeroing, and zero-record detection.
 
-The readable **sub_00419A96** HLE handles the configured single-byte ctype table and the one-/two-byte conversion fallback through sub_0041B13E. **sub_00419B0B** has a readable locale-conversion HLE and tests for the ASCII path, ctype gate, single-byte and DBCS output, conversion failure, and wide-ctype lookup; its backend, **sub_0041B287**, is now also a readable HLE covering locale initialization, ANSI and UTF-16 mapping, and sort-key handling. **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function; **sub_00419C1F**, **sub_00419C75**, and **sub_00419D43** participate in the higher-level bitmap update/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
+The readable **sub_00419A96** HLE handles the configured single-byte ctype table and the one-/two-byte conversion fallback through sub_0041B13E. **sub_00419B0B** has a readable locale-conversion HLE and tests for the ASCII path, ctype gate, single-byte and DBCS output, conversion failure, and wide-ctype lookup; its backend, **sub_0041B287**, is now also a readable HLE covering locale initialization, ANSI and UTF-16 mapping, and sort-key handling. **sub_00419BD1** is an overlapping cleanup tail inside the preceding routine, not a separately callable function. **sub_00419C1F** now has a readable HLE for MSB-first bitmap updates and carry propagation through sub_0041B4D6; **sub_00419C75** and **sub_00419D43** still participate in the larger bitmap scan/shift algorithm; and **sub_00419DD0** plus the 0x419E35/0x419E37 continuation labels retain their wider floating-point state contract.
 
 
 ### CRT descriptor-mask continuations and initialization selector — manifest entries 731–745
