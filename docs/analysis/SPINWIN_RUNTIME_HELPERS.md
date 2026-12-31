@@ -2770,6 +2770,8 @@ loop rather than returned to an independent caller.
      to 0x0041B90D; a value outside the range branches to
      0x0041B916, which distinguishes another zero from a delimiter.
 
+**Binary review confirmation for entries 356–365.** Checked against the Library copy of `SpinWin.exe` (159,744 bytes; PE32/i386; image base `0x00400000`; COFF timestamp 2004-12-14 08:39:18 UTC; SHA-256 `67849b5d01c48402d2fc4920f864934466e2b45b60410abeb0669446f1d90df2`). Disassembly across `0x0041B818`–`0x0041B916` confirms that these ten labels enter the owning `sub_0041B677` parser mid-stream and consume its existing EBP locals, EDI cursor, EBX current byte, and classification state. They do not define independent frames, argument layouts, or return contracts. The parent `sub_0041B677` HLE and `test_crt_locale_numeric_parser` remain the appropriate semantic implementation and test boundary; all ten continuation bodies stay instruction-lifted, with no partial HLE stubs or invalid direct-entry tests added.
+
 366. **sub_0041B90D — accepted-digit status setup.** Pushes status
      value 9 and falls through to the transfer at 0x0041B90F. The
      status marks the accepted nonzero-digit case for the owning
