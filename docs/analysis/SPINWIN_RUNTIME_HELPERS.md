@@ -3297,3 +3297,16 @@ The focused tests verify shared-frame restoration, preserved registers and flags
 ### Executable-derived FPU conversion edge cases
 
 The legacy vector tests for sub_0041997B and sub_00419A0D now follow the exact branch behavior in the Library executable. For sub_0041997B, the 0x300 subfield contributes 0x20000 only when zero, 0x10000 only when equal to 0x200, and no bits for 0x100 or 0x300. For sub_00419A0D, the 0x30000 field contributes 0x300 when zero, 0x200 when equal to 0x10000, and nothing for 0x20000 or 0x30000. These cases are covered by the updated vector tests and exhaustive HLE tests.
+
+### Post-manifest executable text-gap audit
+
+The 879-entry pcrecomp catalog was compared with the executable `.text` section in the Library `SpinWin.exe` (SHA-256 `67849b5d01c48402d2fc4920f864934466e2b45b60410abeb0669446f1d90df2`). The section spans `0x00401000` through `0x0041C541` (exclusive end `0x0041C542`), and the final catalogued range at `sub_0041C538` ends exactly at that boundary. There is no additional executable tail after the last catalogued entry.
+
+A byte-level review of the gaps found two additional code-shaped islands that are not in `functions.json`:
+
+- **Uncatalogued `0x00419789` — 27 bytes, 11 instructions, one straight-line block.** It saves EBP, obtains a context pointer from its single stack argument, loads EBP from context offset `+0x00`, pushes the DWORDs at offsets `+0x1C` and `+0x18`, calls the existing `sub_00414B06` scope-unwind dispatcher, cleans those two arguments, restores EBP, and returns with `RET 4`. This is consistent with a small frame/context wrapper around the dispatcher, but its exact higher-level role is not yet established.
+- **Uncatalogued `0x0041AA10` — 31 bytes, 15 instructions, five basic blocks.** This is an MSVC-style 64-bit left-shift helper operating on EDX:EAX with the count in CL. Counts below 32 use `SHLD EDX,EAX,CL` followed by `SHL EAX,CL`; counts from 32 through 63 move the original EAX into EDX, zero EAX, mask CL to five bits, and shift EDX; counts of 64 or more zero both result registers. The preceding byte at `0x0041AA0F` is an `INT3` boundary marker. The code shape strongly resembles the compiler helper commonly named `_allshl`, but the executable provides no symbol name.
+
+Neither island has a direct CALL/JMP reference or a literal absolute pointer to its entry address in the executable. That does not rule out dynamically computed or externally supplied entry, but reachability is unproven. The larger non-catalogued gaps at `0x00403143`, `0x0040D6CA`, `0x0040E5BC`, `0x0040F875`, `0x00410275`, `0x00410832`, and `0x0041BB18` decode as pointer/selector/metadata tables rather than additional routines; the sampled short gaps are alignment traps or NOP padding.
+
+These two islands are recorded as **discovery candidates**, not added to the generated 879-function catalog or represented as HLEs yet. Before changing the generated catalog, the next pass should establish whether either entry is reachable through indirect dispatch or is merely retained, unused CRT code. In particular, the shift helper needs flag/CL side-effect tests before an exact HLE replacement would be safe.
