@@ -169,6 +169,7 @@ void sub_0041A6FF(void);
 void sub_0041A756(void);
 void sub_0041648C(void);
 void sub_004165FC(void);
+void sub_004166FB(void);
 void sub_0041A7B2(void);
 void sub_0041AFB0(void);
 void sub_0041AA2F(void);
@@ -821,6 +822,11 @@ static uint32_t mock_stream_table_results[16];
 static unsigned int mock_stream_table_result_count;
 static unsigned int mock_stream_table_result_index;
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
+static int mock_cpp_handler_active;
+static uint32_t mock_cpp_handler_target;
+static uint32_t mock_cpp_handler_result;
+static uint32_t mock_cpp_handler_arguments[8];
+static unsigned int mock_cpp_handler_call_count;
 static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
 static double mock_float_exception_output = -9.5;
@@ -1750,6 +1756,18 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_page_fallback_result;
     if (target == MOCK_PAGE_RECORD_CALLBACK && nargs == 2 && args != NULL)
         return 0U;
+    if (mock_cpp_handler_active && target == mock_cpp_handler_target &&
+        nargs == 8 && args != NULL) {
+        memcpy(mock_cpp_handler_arguments, args,
+               sizeof mock_cpp_handler_arguments);
+        ++mock_cpp_handler_call_count;
+        return mock_cpp_handler_result;
+    }
+    if (target == UINT32_C(0x00416796) && nargs == 8 && args != NULL)
+        return mock_exception_dispatch_result;
+    if (target == UINT32_C(0x00416A42) && nargs == 4 && args != NULL)
+        return 0U;
+
     if (target == UINT32_C(0x00414FF2)) {
         if (mock_crt_file_slot_acquire_active && nargs == 1 && args != NULL) {
             mock_crt_file_slot_alloc_size = args[0];
@@ -7388,6 +7406,7 @@ static void test_crt_stream_close_wrapper(void);
 static void test_crt_stream_table_dispatcher(void);
 static void test_crt_fopen_mode_parser(void);
 static void test_crt_file_slot_acquisition(void);
+static void test_crt_cpp_exception_handler_entry(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -9002,6 +9021,228 @@ static void prepare_crt_fopen_mode_call(uint32_t filename,
 }
 
 
+
+static void prepare_cpp_exception_handler_call(uint32_t exception_record,
+                                               uint32_t establisher_frame,
+                                               uint32_t context_record,
+                                               uint32_t dispatcher_context,
+                                               uint32_t eh_registration,
+                                               uint32_t nested_frame,
+                                               uint32_t handler_context,
+                                               uint32_t handler_flags)
+{
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, establisher_frame);
+    write_u32(STACK_VA + 12U, context_record);
+    write_u32(STACK_VA + 16U, dispatcher_context);
+    write_u32(STACK_VA + 20U, eh_registration);
+    write_u32(STACK_VA + 24U, nested_frame);
+    write_u32(STACK_VA + 28U, handler_context);
+    write_u32(STACK_VA + 32U, handler_flags);
+}
+
+static void test_crt_cpp_exception_handler_entry(void)
+{
+    const uint32_t exception = UINT32_C(0x00924400);
+    const uint32_t metadata = UINT32_C(0x00924440);
+    const uint32_t function_info = UINT32_C(0x00924480);
+    const uint32_t handler_target = UINT32_C(0x0042F00D);
+    const uint32_t frame = UINT32_C(0x11110001);
+    const uint32_t context = UINT32_C(0x22220002);
+    const uint32_t dispatcher = UINT32_C(0x33330003);
+    const uint32_t nested = UINT32_C(0x44440004);
+    const uint32_t handler_context = UINT32_C(0x55550005);
+    const uint32_t handler_flags = UINT32_C(0x123456AB);
+    const int old_handler_active = mock_cpp_handler_active;
+    const uint32_t old_handler_target = mock_cpp_handler_target;
+    const uint32_t old_handler_result = mock_cpp_handler_result;
+    const unsigned int old_handler_calls = mock_cpp_handler_call_count;
+    const uint32_t old_dispatch_result = mock_exception_dispatch_result;
+    const unsigned int old_invalid_count = mock_invalid_parameter_count;
+    uint32_t old_handler_arguments[8];
+    uint8_t saved_exception[0x20], saved_metadata[0x20], saved_info[0x20];
+    uint8_t saved_stack[64];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_exception, guest_ptr(exception), sizeof saved_exception);
+    memcpy(saved_metadata, guest_ptr(metadata), sizeof saved_metadata);
+    memcpy(saved_info, guest_ptr(function_info), sizeof saved_info);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memcpy(old_handler_arguments, mock_cpp_handler_arguments,
+           sizeof old_handler_arguments);
+
+    mock_cpp_handler_active = 1;
+    mock_cpp_handler_target = handler_target;
+    mock_cpp_handler_result = UINT32_C(0xC001D00D);
+    mock_cpp_handler_call_count = 0U;
+    mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
+
+    memset(guest_ptr(exception), 0, 0x20U);
+    memset(guest_ptr(metadata), 0, 0x20U);
+    memset(guest_ptr(function_info), 0, 0x20U);
+    MEM32(metadata) = UINT32_C(0x19930520);
+    MEM32(metadata + 4U) = UINT32_C(0x00924500);
+    MEM32(metadata + 0x0CU) = 1U;
+
+    /* Ordinary SEH records go through the shared C++ catch-search helper. */
+    MEM32(exception) = UINT32_C(0xC0000005);
+    MEM8(exception + 4U) = 0U;
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        nested, handler_context, handler_flags);
+    g_ebx = UINT32_C(0x10101010);
+    g_esi = UINT32_C(0x20202020);
+    g_edi = UINT32_C(0x30303030);
+    g_ebp = UINT32_C(0x40404040);
+    reset_calls();
+    sub_004166FB();
+    check("CRT C++ exception entry forwards ordinary exceptions to catch search",
+          g_eax == mock_exception_dispatch_result && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00416796) &&
+          calls[0][1] == 8U &&
+          calls[0][2] == exception &&
+          calls[0][3] == frame &&
+          calls[0][4] == context &&
+          calls[0][5] == dispatcher &&
+          calls[0][6] == metadata &&
+          calls[0][7] == handler_flags &&
+          calls[0][8] == nested &&
+          calls[0][9] == handler_context);
+    check("CRT C++ exception entry restores nonvolatile registers and caller stack",
+          g_ebx == UINT32_C(0x10101010) &&
+          g_esi == UINT32_C(0x20202020) &&
+          g_edi == UINT32_C(0x30303030) &&
+          g_ebp == UINT32_C(0x40404040) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A modern MSVC C++ exception dispatches through ExceptionInformation[0]+8. */
+    MEM32(exception) = UINT32_C(0xE06D7363);
+    MEM32(exception + 0x14U) = UINT32_C(0x19930521);
+    MEM32(exception + 0x1CU) = function_info;
+    MEM32(function_info + 8U) = handler_target;
+    mock_cpp_handler_call_count = 0U;
+    reset_calls();
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        nested, handler_context, handler_flags);
+    sub_004166FB();
+    check("CRT C++ exception entry invokes the exception-owned language handler",
+          g_eax == mock_cpp_handler_result &&
+          mock_cpp_handler_call_count == 1U &&
+          call_count == 1U && calls[0][0] == handler_target &&
+          calls[0][1] == 8U);
+    check("CRT C++ language handler receives narrowed final byte argument",
+          mock_cpp_handler_arguments[0] == exception &&
+          mock_cpp_handler_arguments[1] == frame &&
+          mock_cpp_handler_arguments[2] == context &&
+          mock_cpp_handler_arguments[3] == dispatcher &&
+          mock_cpp_handler_arguments[4] == metadata &&
+          mock_cpp_handler_arguments[5] == nested &&
+          mock_cpp_handler_arguments[6] == handler_context &&
+          mock_cpp_handler_arguments[7] == 0xABU &&
+          g_edx == 0xABU && g_ecx == handler_target);
+
+    /* The strict version boundary falls back to the generic search routine. */
+    MEM32(exception + 0x14U) = UINT32_C(0x19930520);
+    mock_cpp_handler_call_count = 0U;
+    reset_calls();
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        nested, handler_context, handler_flags);
+    sub_004166FB();
+    check("CRT C++ exception entry uses generic search at the signature boundary",
+          g_eax == mock_exception_dispatch_result &&
+          mock_cpp_handler_call_count == 0U &&
+          call_count == 1U && calls[0][0] == UINT32_C(0x00416796));
+
+    /* During unwind the parent handler runs only with a scope table and no nested frame. */
+    MEM8(exception + 4U) = 0x02U;
+    MEM32(metadata + 4U) = UINT32_C(0x00924500);
+    reset_calls();
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        0U, handler_context, handler_flags);
+    sub_004166FB();
+    check("CRT C++ exception entry delegates eligible unwind to sub_00416A42",
+          g_eax == 1U && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00416A42) &&
+          calls[0][1] == 4U &&
+          calls[0][2] == frame &&
+          calls[0][3] == dispatcher &&
+          calls[0][4] == metadata &&
+          calls[0][5] == UINT32_MAX);
+
+    /* A missing scope table or an already nested frame suppresses local unwind. */
+    MEM32(metadata + 4U) = 0U;
+    reset_calls();
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        0U, handler_context, handler_flags);
+    sub_004166FB();
+    check("CRT C++ exception entry skips unwind when the scope table is null",
+          g_eax == 1U && call_count == 0U);
+    MEM32(metadata + 4U) = UINT32_C(0x00924500);
+    reset_calls();
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        nested, handler_context, handler_flags);
+    sub_004166FB();
+    check("CRT C++ exception entry skips local unwind for an existing nested frame",
+          g_eax == 1U && call_count == 0U);
+
+    /* Dispatch with an empty state returns one without entering either helper. */
+    MEM8(exception + 4U) = 0U;
+    MEM32(metadata + 0x0CU) = 0U;
+    reset_calls();
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        0U, handler_context, handler_flags);
+    sub_004166FB();
+    check("CRT C++ exception entry returns one when the active scope state is empty",
+          g_eax == 1U && call_count == 0U);
+
+    /* Bad EH magic invokes invalid-parameter handling, then resumes dispatch. */
+    MEM32(metadata) = UINT32_C(0xDEADBEEF);
+    MEM32(metadata + 0x0CU) = 1U;
+    mock_invalid_parameter_count = old_invalid_count;
+    reset_calls();
+    prepare_cpp_exception_handler_call(
+        exception, frame, context, dispatcher, metadata,
+        0U, handler_context, handler_flags);
+    sub_004166FB();
+    check("CRT C++ exception entry validates EH registration magic",
+          mock_invalid_parameter_count == old_invalid_count + 1U &&
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00416FA2) &&
+          calls[1][0] == UINT32_C(0x00416796));
+
+    mock_cpp_handler_active = old_handler_active;
+    mock_cpp_handler_target = old_handler_target;
+    mock_cpp_handler_result = old_handler_result;
+    mock_cpp_handler_call_count = old_handler_calls;
+    memcpy(mock_cpp_handler_arguments, old_handler_arguments,
+           sizeof old_handler_arguments);
+    mock_exception_dispatch_result = old_dispatch_result;
+    mock_invalid_parameter_count = old_invalid_count;
+    memcpy(guest_ptr(exception), saved_exception, sizeof saved_exception);
+    memcpy(guest_ptr(metadata), saved_metadata, sizeof saved_metadata);
+    memcpy(guest_ptr(function_info), saved_info, sizeof saved_info);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 static void test_crt_file_slot_acquisition(void)
 {
     const uint32_t table = UINT32_C(0x00923F00);
@@ -9919,6 +10160,7 @@ int main(void)
     test_crt_stream_table_dispatcher();
     test_crt_fopen_mode_parser();
     test_crt_file_slot_acquisition();
+    test_crt_cpp_exception_handler_entry();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();

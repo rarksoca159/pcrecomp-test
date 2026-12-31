@@ -846,11 +846,22 @@ unaligned strings.
 ## Next CRT C++ exception-dispatch helpers: sub_004166FB–sub_00416B71
 
 131. **sub_004166FB — C++ exception-handler entry.** Validates the
-     Microsoft exception-frame magic, distinguishes unwind from dispatch,
-     and invokes either the frame's language-specific handler or the shared
-     exception-search routine. It remains instruction-lifted because the
-     handler dispatches through an exception-owned function pointer and
-     coordinates the parent SEH frame.
+     MSVC EH registration signature 0x19930520, distinguishes unwind from
+     dispatch using the exception flags, and delegates eligible unwind to
+     sub_00416A42. During dispatch it invokes the exception-owned language
+     handler when the C++ throw metadata version is newer than 0x19930520;
+     otherwise it calls sub_00416796 for generic catch search. The language
+     handler receives eight native arguments, with the final value narrowed
+     to a byte. This is now a readable HLE; tests cover both dispatch paths,
+     unwind gating, invalid signatures, return values, and frame restoration.
+
+## C++ exception-handler entry tests
+
+The tests cover ordinary exception catch-search forwarding, the MSVC throw
+signature boundary, exception-owned language-handler dispatch and byte
+argument narrowing, unwind delegation, null-scope and nested-frame unwind
+suppression, empty scope state, invalid EH signature handling, nonvolatile
+register restoration, and cdecl stack balance.
 
 132. **sub_00416796 — C++ exception-search routine.** Validates the thrown
      exception record and its catchable-type array, locates the relevant

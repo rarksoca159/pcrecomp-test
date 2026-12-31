@@ -4621,6 +4621,7 @@ void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
 void sub_004165FC(void);
+void sub_004166FB(void);
 void sub_0041648C(void);
 void sub_00416416(void);
 void sub_004165F7(void);
@@ -7550,6 +7551,240 @@ void sub_004165FC(void)
     g_esi = saved_esi;
     g_edi = saved_edi;
     g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_004166FB: MSVC C++ exception-handler entry.
+ *
+ * The fifth parameter is the compiler's EH registration data. During an
+ * unwind, the entry delegates local frame unwinding to sub_00416A42. During
+ * exception dispatch, a modern MSVC exception may carry a language-specific
+ * handler pointer at ExceptionInformation[0] + 8; otherwise the generic
+ * catch-search routine sub_00416796 examines the record.
+ */
+void sub_004166FB(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    uint32_t exception_record = 0U;
+    uint32_t establisher_frame = 0U;
+    uint32_t context_record = 0U;
+    uint32_t dispatcher_context = 0U;
+    uint32_t eh_registration = 0U;
+    uint32_t nested_frame = 0U;
+    uint32_t handler_context = 0U;
+    uint32_t handler_flags = 0U;
+    uint32_t exception_code = 0U;
+    uint32_t result = 1U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid_frame = entry_esp >= 12U &&
+                      stack_range(entry_esp - 12U, 12U) &&
+                      stack_range(entry_esp, 36U) &&
+                      stack_range(frame_ebp, 4U);
+
+    RECOMP_ENTER(UINT32_C(0x004166FB));
+    mach_enter();
+
+    if (valid_frame) {
+        /* push EBP; mov EBP,ESP; push ESI; push EDI. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(entry_esp - 8U) = saved_esi;
+        MEM32(entry_esp - 12U) = saved_edi;
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 12U;
+
+        exception_record = MEM32(frame_ebp + 8U);
+        establisher_frame = MEM32(frame_ebp + 0x0CU);
+        context_record = MEM32(frame_ebp + 0x10U);
+        dispatcher_context = MEM32(frame_ebp + 0x14U);
+        eh_registration = MEM32(frame_ebp + 0x18U);
+        nested_frame = MEM32(frame_ebp + 0x1CU);
+        handler_context = MEM32(frame_ebp + 0x20U);
+        handler_flags = MEM32(frame_ebp + 0x24U);
+
+        g_esi = eh_registration;
+        g_edi = UINT32_C(0x19930520);
+
+        if (!stack_range(eh_registration, 0x10U)) {
+            /* The native helper is the CRT's invalid-parameter path. */
+            (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+            RECOMP_FLAGS_IN();
+            result = 1U;
+            _flag_a = 1U;
+            _flag_b = 1U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            const uint32_t signature = MEM32(eh_registration);
+            _flag_a = signature;
+            _flag_b = UINT32_C(0x19930520);
+            _cf = (uint32_t)(signature < UINT32_C(0x19930520));
+            _flag_k = FK_CMP;
+
+            if (signature != UINT32_C(0x19930520)) {
+                (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (!stack_range(exception_record, 0x20U)) {
+                result = 1U;
+                _flag_a = 1U;
+                _flag_b = 1U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                exception_code = MEM32(exception_record);
+                const uint8_t exception_flags =
+                    MEM8(exception_record + 4U);
+                _flag_a = (uint32_t)(exception_flags & 0x66U);
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+
+                if ((exception_flags & 0x66U) != 0U) {
+                    const uint32_t scope_table =
+                        MEM32(eh_registration + 4U);
+                    _flag_a = scope_table;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_CMP;
+
+                    if (scope_table != 0U && nested_frame == 0U) {
+                        const uint32_t unwind_args[4] = {
+                            establisher_frame, dispatcher_context,
+                            eh_registration, UINT32_MAX
+                        };
+                        (void)hle_call_guest(
+                            UINT32_C(0x00416A42), 4, unwind_args);
+                        RECOMP_FLAGS_IN();
+
+                        /* add ESP,10h; PUSH 1 / POP EAX. */
+                        {
+                            const uint32_t before_add =
+                                entry_esp - 12U - 16U;
+                            _flag_a = before_add;
+                            _flag_b = 16U;
+                            _cf = (uint32_t)(before_add + 16U < before_add);
+                            _flag_k = FK_ADD;
+                        }
+                    }
+
+                    result = 1U;
+                } else {
+                    const uint32_t scope_state =
+                        MEM32(eh_registration + 0x0CU);
+                    _flag_a = scope_state;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_CMP;
+
+                    if (scope_state != 0U) {
+                        uint32_t language_handler = 0U;
+                        uint32_t function_info = 0U;
+
+                        if (exception_code == UINT32_C(0xE06D7363)) {
+                            const uint32_t throw_magic =
+                                MEM32(exception_record + 0x14U);
+                            _flag_a = throw_magic;
+                            _flag_b = UINT32_C(0x19930520);
+                            _cf = (uint32_t)(
+                                throw_magic < UINT32_C(0x19930520));
+                            _flag_k = FK_CMP;
+
+                            if (throw_magic > UINT32_C(0x19930520)) {
+                                function_info =
+                                    MEM32(exception_record + 0x1CU);
+                                if (stack_range(function_info, 12U))
+                                    language_handler =
+                                        MEM32(function_info + 8U);
+                            }
+                        } else {
+                            _flag_a = exception_code;
+                            _flag_b = UINT32_C(0xE06D7363);
+                            _cf = (uint32_t)(
+                                exception_code < UINT32_C(0xE06D7363));
+                            _flag_k = FK_CMP;
+                        }
+
+                        if (language_handler != 0U) {
+                            const uint32_t language_args[8] = {
+                                exception_record, establisher_frame,
+                                context_record, dispatcher_context,
+                                eh_registration, nested_frame,
+                                handler_context, handler_flags & 0xFFU
+                            };
+                            g_ecx = language_handler;
+                            g_edx = handler_flags & 0xFFU;
+                            result = hle_call_guest(
+                                language_handler, 8, language_args);
+                            RECOMP_FLAGS_IN();
+
+                            /* add ESP,20h after the indirect cdecl call. */
+                            {
+                                const uint32_t before_add =
+                                    entry_esp - 12U - 32U;
+                                _flag_a = before_add;
+                                _flag_b = 32U;
+                                _cf = (uint32_t)(before_add + 32U <
+                                                 before_add);
+                                _flag_k = FK_ADD;
+                            }
+                        } else {
+                            /*
+                             * Native push order is arg7, arg6, arg8, EH data,
+                             * arg4, arg3, arg2, exception record. The callee
+                             * therefore receives arg8 in its sixth slot.
+                             */
+                            const uint32_t search_args[8] = {
+                                exception_record, establisher_frame,
+                                context_record, dispatcher_context,
+                                eh_registration, handler_flags,
+                                nested_frame, handler_context
+                            };
+                            result = hle_call_guest(
+                                UINT32_C(0x00416796), 8, search_args);
+                            RECOMP_FLAGS_IN();
+
+                            /* add ESP,20h after the shared search call. */
+                            {
+                                const uint32_t before_add =
+                                    entry_esp - 12U - 32U;
+                                _flag_a = before_add;
+                                _flag_b = 32U;
+                                _cf = (uint32_t)(before_add + 32U <
+                                                 before_add);
+                                _flag_k = FK_ADD;
+                            }
+                        }
+                    } else {
+                        result = 1U;
+                    }
+                }
+            }
+        }
+
+        g_eax = result;
+        /* POP EDI / POP ESI / POP EBP / RET; POP and RET preserve flags. */
+        g_edi = MEM32(entry_esp - 12U);
+        g_esi = MEM32(entry_esp - 8U);
+        g_ebp = MEM32(frame_ebp);
+        g_esp = entry_esp + 4U;
+    } else {
+        /* Malformed harness frame: fail closed without reading guest memory. */
+        g_eax = 1U;
+        _flag_a = 1U;
+        _flag_b = 1U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        g_esp = entry_esp + 4U;
+    }
 
     mach_leave();
     RECOMP_FLAGS_OUT();
