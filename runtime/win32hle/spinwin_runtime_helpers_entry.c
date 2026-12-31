@@ -7665,6 +7665,140 @@ void sub_00416293(void)
     RECOMP_FLAGS_OUT();
 }
 
+static uint32_t spinwin_call_import_slot(uint32_t slot,
+                                         int argument_count,
+                                         const uint32_t *arguments);
+
+/*
+ * sub_004162A1: close a CRT descriptor and release its page-table record.
+ * Descriptors 1 and 2 share a kernel handle in some startup configurations;
+ * that shared handle is not closed while either standard descriptor remains.
+ */
+void sub_004162A1(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX;
+    uint32_t descriptor = UINT32_MAX;
+    uint32_t page_slot = 0U;
+    uint32_t page_record = 0U;
+    uint32_t page_offset = 0U;
+    uint32_t last_error = 0U;
+    int valid_record = 0;
+
+    RECOMP_ENTER(UINT32_C(0x004162A1));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        descriptor = MEM32(entry_esp + 4U);
+        const uint32_t page_count = MEM32(UINT32_C(0x00919D60));
+        _flag_a = descriptor;
+        _flag_b = page_count;
+        _cf = (uint32_t)(descriptor < page_count);
+        _flag_k = FK_CMP;
+
+        if (descriptor < page_count) {
+            const uint64_t slot_address =
+                UINT64_C(0x00919C60) +
+                (uint64_t)(descriptor >> 5U) * 4U;
+            page_offset = (descriptor & 0x1FU) * 8U;
+            if (slot_address <= UINT32_MAX &&
+                stack_range((uint32_t)slot_address, 4U)) {
+                page_slot = (uint32_t)slot_address;
+                const uint32_t region = MEM32(page_slot);
+                const uint64_t record_address =
+                    (uint64_t)region + page_offset;
+                if (region != 0U && record_address <= UINT32_MAX &&
+                    stack_range((uint32_t)record_address, 8U)) {
+                    page_record = (uint32_t)record_address;
+                    valid_record = (MEM8(page_record + 4U) & 1U) != 0U;
+                }
+            }
+        }
+    }
+
+    if (!valid_record) {
+        MEM32(UINT32_C(0x00918804)) = 0U;
+        MEM32(UINT32_C(0x00918800)) = 9U;
+        result = UINT32_MAX;
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    } else {
+        g_ebx = page_slot;
+        g_esi = page_offset;
+        g_edi = descriptor;
+
+        /* The first lookup validates that the descriptor still has a handle. */
+        const uint32_t existing_handle =
+            spinwin_runtime_call1(UINT32_C(0x0041A6C2), descriptor);
+
+        if (existing_handle != UINT32_MAX) {
+            int shared_standard_handle = 0;
+            if (descriptor == 1U || descriptor == 2U) {
+                const uint32_t standard_error =
+                    spinwin_runtime_call1(UINT32_C(0x0041A6C2), 2U);
+                const uint32_t standard_output =
+                    spinwin_runtime_call1(UINT32_C(0x0041A6C2), 1U);
+                shared_standard_handle =
+                    standard_error == standard_output;
+            }
+
+            if (!shared_standard_handle) {
+                const uint32_t handle =
+                    spinwin_runtime_call1(UINT32_C(0x0041A6C2), descriptor);
+                const uint32_t close_result =
+                    spinwin_call_import_slot(
+                        UINT32_C(0x0041D0A4), 1, &handle);
+                RECOMP_FLAGS_IN();
+
+                if (close_result == 0U) {
+                    last_error = spinwin_call_import_slot(
+                        UINT32_C(0x0041D0A8), 0, NULL);
+                    RECOMP_FLAGS_IN();
+                }
+            }
+        }
+
+        g_ebp = last_error;
+        (void)spinwin_runtime_call1(UINT32_C(0x0041A648), descriptor);
+
+        /* The native AND clears the complete per-descriptor flag byte. */
+        MEM8(page_record + 4U) = 0U;
+
+        if (last_error != 0U) {
+            g_ebp = last_error;
+            (void)spinwin_runtime_call1(UINT32_C(0x0041A4D5), last_error);
+            result = UINT32_MAX;
+            _flag_a = UINT32_MAX;
+            _flag_b = UINT32_MAX;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            g_ebp = 0U;
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * sub_00416354: release a stream's active output buffer and reset its
  * cursor/count fields when the stream is in a buffered write state.
