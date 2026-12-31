@@ -11341,6 +11341,65 @@ void sub_00418F02(void)
 
 
 /*
+ * sub_004153B5: x87 multiply-back tolerance probe.
+ *
+ * The CRT computes numerator - (numerator / denominator) * denominator
+ * and returns one only when that residual is strictly greater than the
+ * executable's tolerance constant. The native pushes/pops its x87 value
+ * around FCOMP, leaving the caller's x87 stack unchanged.
+ */
+void sub_004153B5(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004153B5));
+    mach_enter();
+
+    if (stack_range(entry_esp, 4U) &&
+        stack_range(UINT32_C(0x0041D448), 8U) &&
+        stack_range(UINT32_C(0x0041D478), 8U) &&
+        stack_range(UINT32_C(0x0041D480), 8U)) {
+        const double denominator = MEMD(UINT32_C(0x0041D480));
+        const double numerator = MEMD(UINT32_C(0x0041D478));
+        const double tolerance = MEMD(UINT32_C(0x0041D448));
+        volatile double quotient = numerator / denominator;
+        volatile double restored = quotient * denominator;
+        volatile double residual = numerator - restored;
+
+        if (residual > tolerance) {
+            /* PUSH 1 / POP EAX does not change the SAHF comparison flags. */
+            g_eax = 1U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_EFLAGS;
+        } else {
+            /* The native <= / unordered path executes XOR EAX,EAX. */
+            g_eax = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    } else {
+        /* Reject an unavailable guest frame or constant region safely. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
  * sub_00419930: update selected x87 exception-mask bits through the CRT's
  * status/control converters, returning the merged Win32-style mask.
  *
