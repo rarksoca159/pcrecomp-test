@@ -1700,11 +1700,22 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      allocation, inherited-handle filtering, table growth, allocation failure,
      standard-handle setup, and API call ordering.
 
-247. **sub_004196CC — Microsoft C++ exception catch-state matcher.** Checks
-     the exception flags, examines the active try-block/catchable-type
-     metadata, and uses RTTI helper callbacks to identify a matching handler.
-     It remains lifted because it updates the active exception frame and
-     invokes indirect handler callbacks.
+247. **sub_004196CC — Microsoft C++ exception catch-state matcher.**
+     Reads the exception-record flags and the active registration record.
+     For the ordinary path it publishes the exception-local pointer at
+     [registration-4], walks the three-DWORD scope records (next state,
+     filter callback, unwind callback), and invokes each filter with the
+     original frame pointer and state index while EBP points to the
+     establisher frame at registration+0x10. A zero result continues search;
+     a negative result rejects the exception; a positive result calls the
+     global unwind helper, local-unwinds to the selected state, registers
+     the unwind callback context, publishes the next state and invokes the
+     cleanup callback. Exception flags intersecting 6 take the direct
+     local-unwind-to--1 path. The HLE restores EBX/ESI/EDI/EBP and cdecl
+     stack state, with bounds checks for registration/scope records and a
+     finite state-walk guard. Tests cover no-filter chains, zero/negative/
+     positive filters, helper order and arguments, establisher-frame state,
+     next-state publication, exception-flag handling and ABI restoration.
 
 248. **sub_004197A4 — CRT invalid-parameter/termination dispatcher.**
      Consults the process error state at 0x009187EC and the global mode at
