@@ -6509,7 +6509,6 @@ static int spinwin_printf_emit(uint32_t stream, uint32_t count_slot,
         };
         const uint32_t result = hle_call_guest(
             UINT32_C(0x004161D8), 3, args);
-        RECOMP_FLAGS_IN();
         if (result == UINT32_MAX || MEM32(count_slot) == UINT32_MAX)
             return 0;
     }
@@ -6654,7 +6653,6 @@ static int spinwin_printf_copy_utf16(uint32_t source,
         const uint32_t args[2] = {scratch, code_unit};
         const uint32_t converted = hle_call_guest(
             UINT32_C(0x0041A37D), 2, args);
-        RECOMP_FLAGS_IN();
         if (converted == 0U || converted == UINT32_MAX ||
             converted > 4U || written + converted >= capacity)
             return 0;
