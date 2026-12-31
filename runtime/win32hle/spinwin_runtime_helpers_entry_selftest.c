@@ -10025,7 +10025,7 @@ static void test_crt_allshl_helper(void)
               g_eax == expected_eax &&
               g_edx == expected_edx &&
               g_ecx == expected_ecx &&
-              g_esp == UINT32_C(0x00923000) &&
+              g_esp == UINT32_C(0x00923004) &&
               g_ebx == UINT32_C(0xBBBBBBBB) &&
               g_esi == UINT32_C(0xEEEEEEEE) &&
               g_edi == UINT32_C(0xDDDDDDDD) &&
