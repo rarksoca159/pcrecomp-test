@@ -11399,6 +11399,66 @@ void sub_004153B5(void)
 }
 
 
+
+/*
+ * sub_004153F3: query the processor's floating-point precision-errata flag.
+ *
+ * The PE loads KERNEL32 and resolves IsProcessorFeaturePresent dynamically,
+ * then calls it with PF_FLOATING_POINT_PRECISION_ERRATA (zero). The portable
+ * host already exposes registered kernel32 shims by name, so hle_resolve()
+ * performs the equivalent export lookup. If the export is unavailable, keep
+ * the original x87 arithmetic probe as the compatibility fallback.
+ */
+void sub_004153F3(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x004153F3));
+    mach_enter();
+
+    if (stack_range(entry_esp, 4U)) {
+        const uint32_t is_processor_feature_present =
+            hle_resolve("IsProcessorFeaturePresent");
+
+        if (is_processor_feature_present != 0U) {
+            const uint32_t feature = 0U; /* PF_FLOATING_POINT_PRECISION_ERRATA */
+            RECOMP_FLAGS_OUT();
+            result = hle_call_guest(
+                is_processor_feature_present, 1, &feature);
+            RECOMP_FLAGS_IN();
+
+            /*
+             * The native TEST after GetProcAddress is the last flag-writing
+             * instruction before the API call and the return. The kernel32
+             * shim's RET leaves that comparison state intact.
+             */
+            _flag_a = is_processor_feature_present;
+            _flag_b = is_processor_feature_present;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            /* Native fallback: JMP sub_004153B5, which returns directly. */
+            RECOMP_FLAGS_OUT();
+            result = hle_call_guest(
+                UINT32_C(0x004153B5), 0, NULL);
+            RECOMP_FLAGS_IN();
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /*
  * sub_00419930: update selected x87 exception-mask bits through the CRT's
  * status/control converters, returning the merged Win32-style mask.
