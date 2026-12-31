@@ -3373,3 +3373,12 @@ The focused test covers the stock executable constants and a synthetic input who
 
 The portable HLE collapses the module/procedure lookup pair to `hle_resolve("IsProcessorFeaturePresent")`, which checks the registered kernel32 shims. When found, the HLE calls it with feature index zero and returns its BOOL unchanged. When absent, it calls the existing x87 fallback through the guest dispatcher and preserves that helper's return flags. The focused test covers an available export returning both zero and one, an absent export taking the x87 fallback, invalid caller-stack rejection, register preservation, return flags, and cdecl stack balance.
 
+
+
+### CRT locale decimal-separator insertion
+
+`sub_0041541C` now has a readable HLE in `spinwin_runtime_helpers_entry.c`, and its generated split-function body is routed to the replacement. The routine case-folds the first byte through `sub_00419B0B`. If that result is `'e'`, insertion starts at the beginning; otherwise it skips byte zero and scans the following characters for the first byte that is not classified as a digit (ctype mask `4`). Single-byte code pages use the active ctype table directly, while multibyte code pages delegate classification to `sub_00419A96`.
+
+At the selected boundary, the HLE inserts the byte stored at `0x00424FB4` and shifts the remaining suffix, including its NUL terminator, one byte to the right. The extra writable byte after the old terminator is part of the native routine's in-place buffer contract. The HLE checks guest-memory ranges before scanning or modifying the buffer.
+
+The focused self-test covers a digit run followed by an exponent suffix, the initial uppercase `E` path, the multibyte-code-page classification route, terminal flags/register preservation, and an inaccessible input pointer.
