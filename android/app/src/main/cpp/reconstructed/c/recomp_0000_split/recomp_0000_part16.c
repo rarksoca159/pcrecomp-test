@@ -2572,54 +2572,7 @@ void sub_004197A4(void) { /* HLE replacement */ }
 
 void sub_004197DD(void) { /* HLE replacement */ }
 
-void sub_00419930(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00419930u);
-
-L_00419930:
-    PUSH32(esp, ebp); /* 0x00419930: push ebp */
-    ebp = esp; /* 0x00419931: mov ebp, esp */
-    PUSH32(esp, ecx); /* 0x00419933: push ecx */
-    PUSH32(esp, esi); /* 0x00419934: push esi */
-    /* fwait */ /* 0x00419935: wait  */
-    MEM16(ebp + (-0x4)) = _fpu_cw; /* 0x00419936: fnstcw word ptr [ebp - 4] */
-    PUSH32(esp, MEM32(ebp + (-0x4))); /* 0x00419939: push dword ptr [ebp - 4] */
-    RECOMP_CALL(sub_0041997B); /* 0x0041993C: call 0x41997b */
-    RECOMP_FLAGS_IN();
-    esi = eax; /* 0x00419941: mov esi, eax */
-    eax = MEM32(ebp + 0xC); /* 0x00419943: mov eax, dword ptr [ebp + 0xc] */
-    eax = ~eax; /* 0x00419946: not eax */
-    _flag_a = (uint32_t)(esi); _flag_b = (uint32_t)(eax);
-    esi = esi & eax; /* 0x00419948: and esi, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    eax = MEM32(ebp + 0x8); /* 0x0041994A: mov eax, dword ptr [ebp + 8] */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(MEM32(ebp + 0xC));
-    eax = eax & MEM32(ebp + 0xC); /* 0x0041994D: and eax, dword ptr [ebp + 0xc] */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    _flag_a = (uint32_t)((esi | eax)); _flag_b = (uint32_t)((esi | eax));
-    esi = esi | eax; /* 0x00419950: or esi, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    PUSH32(esp, esi); /* 0x00419952: push esi */
-    RECOMP_CALL(sub_00419A0D); /* 0x00419953: call 0x419a0d */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x00419958: pop ecx */
-    MEM32(ebp + 0xC) = eax; /* 0x00419959: mov dword ptr [ebp + 0xc], eax */
-    ecx = POP32_VAL(esp); /* 0x0041995C: pop ecx */
-    _fpu_cw = MEM16(ebp + 0xC); /* 0x0041995D: fldcw word ptr [ebp + 0xc] */
-    eax = esi; /* 0x00419960: mov eax, esi */
-    esi = POP32_VAL(esp); /* 0x00419962: pop esi */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00419963: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00419964: ret  */
-
-}
+void sub_00419930(void) { /* HLE replacement */ }
 
 void sub_00419965(void) {
     int _fpu_cmp = 0;
