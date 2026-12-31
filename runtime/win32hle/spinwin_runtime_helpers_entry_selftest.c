@@ -124,6 +124,7 @@ void sub_0041A4D5(void);
 void sub_0041A9EC(void);
 void sub_0041AA0A(void);
 void sub_0041AA10(void);
+void sub_00419789(void);
 void sub_0041AA75(void);
 void sub_0041AA86(void);
 void sub_0041AA93(void);
@@ -548,6 +549,7 @@ void mach_leave(void) {}
 static unsigned int passed, failed;
 static uint32_t calls[256][12];
 static uint32_t call_ecx[256];
+static uint32_t call_ebp[256];
 static unsigned int call_count;
 static uint32_t mock_map_result = MAP_ENTRY_VA;
 static uint32_t mock_map_lookup_result;
@@ -890,6 +892,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         calls[call_count][0] = target;
         calls[call_count][1] = (uint32_t)nargs;
         call_ecx[call_count] = g_ecx;
+        call_ebp[call_count] = g_ebp;
         for (int i = 0; i < nargs && i < 10; ++i)
             calls[call_count][2U + (unsigned int)i] =
                 args != NULL ? args[i] : 0U;
@@ -1848,6 +1851,7 @@ static void reset_calls(void)
            sizeof mock_process_tokenizer_args);
     memset(calls, 0, sizeof calls);
     memset(call_ecx, 0, sizeof call_ecx);
+    memset(call_ebp, 0, sizeof call_ebp);
     call_count = 0U;
     free_count = 0U;
     memset(freed, 0, sizeof freed);
@@ -4191,6 +4195,7 @@ static void test_crt_heap_alloc_entry(void);
 static void test_crt_exception_context_helpers(void);
 static void test_crt_runtime_arithmetic_helpers(void);
 static void test_crt_allshl_helper(void);
+static void test_crt_scope_unwind_context_wrapper(void);
 static void test_crt_heap_release_and_initializer_helpers(void);
 static void test_crt_callback_table_runner_and_heap_size(void);
 static void test_crt_formatter_shared_epilogue(void)
@@ -7395,6 +7400,7 @@ int main(void)
     test_crt_exception_context_helpers();
     test_crt_runtime_arithmetic_helpers();
     test_crt_allshl_helper();
+    test_crt_scope_unwind_context_wrapper();
     test_crt_heap_alloc_entry();
     test_crt_heap_release_and_initializer_helpers();
     test_crt_callback_table_runner_and_heap_size();
@@ -10035,6 +10041,76 @@ static void test_crt_allshl_helper(void)
               g_flag_b == 0U &&
               g_flag_cf == (expected_flags & 1U));
     }
+
+    g_eax = saved_eax;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
+    g_esp = saved_esp;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_flag_k = saved_flag_k;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+}
+
+
+static void test_crt_scope_unwind_context_wrapper(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx, saved_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx, saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
+    const uint32_t saved_flag_k = g_flag_k, saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b, saved_flag_cf = g_flag_cf;
+    const uint32_t context = UINT32_C(0x00922200);
+    const uint32_t context_ebp = UINT32_C(0x00924400);
+    const uint32_t original_ebp = UINT32_C(0xABCDEF12);
+    uint32_t entry_esp;
+
+    reset_calls();
+    prepare_stack();
+    entry_esp = g_esp;
+    write_u32(entry_esp + 4U, context);
+    write_u32(context, context_ebp);
+    write_u32(context + 0x18U, UINT32_C(0x13572468));
+    write_u32(context + 0x1CU, UINT32_C(0x24681357));
+    g_eax = UINT32_C(0x11111111);
+    g_ecx = UINT32_C(0x22222222);
+    g_edx = UINT32_C(0x33333333);
+    g_ebp = original_ebp;
+
+    sub_00419789();
+
+    check("CRT scope-unwind wrapper invokes the two-argument dispatcher",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00414B06) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == UINT32_C(0x13572468) &&
+          calls[0][3] == UINT32_C(0x24681357));
+    check("CRT scope-unwind wrapper loads context ECX and frame EBP before dispatch",
+          call_ecx[0] == context && call_ebp[0] == context_ebp);
+    check("CRT scope-unwind wrapper preserves dispatcher EAX and restores caller EBP",
+          g_eax == UINT32_C(0xA5A5A5A5) && g_ebp == original_ebp);
+    check("CRT scope-unwind wrapper performs RET 4 after its two pushed arguments",
+          g_esp == entry_esp + 8U);
+    check("CRT scope-unwind wrapper publishes the final ADD ESP,8 flags",
+          g_flag_k == FK_ADD &&
+          g_flag_a == entry_esp - 8U &&
+          g_flag_b == 8U &&
+          g_flag_cf == ((entry_esp < (entry_esp - 8U)) ? 1U : 0U));
+
+    reset_calls();
+    prepare_stack();
+    entry_esp = g_esp;
+    write_u32(entry_esp + 4U, 0U);
+    g_ebp = original_ebp;
+    sub_00419789();
+    check("CRT scope-unwind wrapper rejects an invalid context without dispatch",
+          call_count == 0U && g_eax == 0U &&
+          g_ebp == original_ebp && g_esp == entry_esp + 8U);
 
     g_eax = saved_eax;
     g_ecx = saved_ecx;
