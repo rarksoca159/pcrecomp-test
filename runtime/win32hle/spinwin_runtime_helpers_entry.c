@@ -11042,6 +11042,40 @@ void sub_00419930(void)
 }
 
 
+/*
+ * sub_00419965: clear the selected x87 pending-status bit from the caller's
+ * mask and delegate the resulting control-word update to sub_00419930.
+ * The two caller-side POP ECX instructions leave the cleared mask in ECX.
+ */
+void sub_00419965(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419965));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        const uint32_t requested = MEM32(entry_esp + 4U);
+        const uint32_t mask =
+            MEM32(entry_esp + 8U) & UINT32_C(0xFFF7FFFF);
+        const uint32_t args[2] = {requested, mask};
+
+        g_eax = hle_call_guest(UINT32_C(0x00419930), 2, args);
+        RECOMP_FLAGS_IN();
+
+        /* The original wrapper pops the second pushed argument last. */
+        g_ecx = mask;
+    } else {
+        g_eax = 0U;
+    }
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041997B: translate the CRT floating-point status flags to Win32 bits. */
 void sub_0041997B(void)
 {
