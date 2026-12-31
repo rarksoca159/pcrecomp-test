@@ -1807,61 +1807,7 @@ void sub_00414F66(void) { /* HLE replacement: CRT stream flush/commit and seek h
 
 void sub_00414FF2(void) { /* HLE replacement: current-stream setup wrapper. */ }
 
-void sub_00415004(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00415004u);
-
-L_00415004:
-    /* cmp MEM32(esp + 0x4), 0xFFFFFFE0u */ /* 0x00415004: cmp dword ptr [esp + 4], -0x20 */
-    _flag_a = (uint32_t)(MEM32(esp + 0x4)); _flag_b = (uint32_t)(0xFFFFFFE0u);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_A(_flag_a, _flag_b)) goto L_0041502D; /* 0x00415009: ja 0x41502d */
-
-L_0041500B:
-    PUSH32(esp, MEM32(esp + 0x4)); /* 0x0041500B: push dword ptr [esp + 4] */
-    RECOMP_CALL(sub_00415030); /* 0x0041500F: call 0x415030 */
-    RECOMP_FLAGS_IN();
-    /* test eax, eax */ /* 0x00415014: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    ecx = POP32_VAL(esp); /* 0x00415016: pop ecx */
-    if (TEST_NZ(_flag_a, _flag_b)) goto L_0041502F; /* 0x00415017: jne 0x41502f */
-
-L_00415019:
-    /* cmp MEM32(esp + 0x8), eax */ /* 0x00415019: cmp dword ptr [esp + 8], eax */
-    _flag_a = (uint32_t)(MEM32(esp + 0x8)); _flag_b = (uint32_t)(eax);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_EQ(_flag_a, _flag_b)) goto L_0041502F; /* 0x0041501D: je 0x41502f */
-
-L_0041501F:
-    PUSH32(esp, MEM32(esp + 0x4)); /* 0x0041501F: push dword ptr [esp + 4] */
-    RECOMP_CALL(sub_00418244); /* 0x00415023: call 0x418244 */
-    RECOMP_FLAGS_IN();
-    /* test eax, eax */ /* 0x00415028: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    ecx = POP32_VAL(esp); /* 0x0041502A: pop ecx */
-    if (TEST_NZ(_flag_a, _flag_b)) goto L_0041500B; /* 0x0041502B: jne 0x41500b */
-
-L_0041502D:
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x0041502D: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-
-L_0041502F:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041502F: ret  */
-
-}
+void sub_00415004(void) { /* HLE replacement: bounded heap-buffer acquisition. */ }
 
 void sub_00415030(void) { /* HLE replacement */ }
 
