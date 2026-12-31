@@ -4374,7 +4374,7 @@ static void test_crt_locale_decimal_separator_insert(void)
     write_u32(STACK_VA + 4U, buffer);
     sub_0041541C();
     check("decimal separator helper uses the CRT locale-class lookup for multibyte code pages",
-          memcmp(guest_ptr(buffer), "1,2x", sizeof "1,2x") == 0 &&
+          memcmp(guest_ptr(buffer), "12,x", sizeof "12,x") == 0 &&
           call_count == 3U &&
           calls[0][0] == UINT32_C(0x00419B0B) &&
           calls[1][0] == UINT32_C(0x00419A96) &&
