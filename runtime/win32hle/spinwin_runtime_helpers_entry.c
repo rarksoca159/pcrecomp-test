@@ -61,6 +61,9 @@
 #define SPINWIN_PROCESS_ARGC UINT32_C(0x0091881C)
 #define SPINWIN_PROCESS_TOKENIZER UINT32_C(0x00419230)
 #define SPINWIN_STREAM_CLOSE_HELPER UINT32_C(0x004163BA)
+#define SPINWIN_STREAM_COMMIT_HELPER UINT32_C(0x004180EC)
+#define SPINWIN_STREAM_SEEK_HELPER UINT32_C(0x00418052)
+#define SPINWIN_STREAM_ERROR_GLOBAL UINT32_C(0x00918800)
 #define SPINWIN_REMOVE_SELECTED UINT32_C(0x004115D0)
 #define SPINWIN_RESOURCE_MAP_GET_OR_CREATE UINT32_C(0x0040CD50)
 #define SPINWIN_DUPLICATE_STRING UINT32_C(0x004101F0)
@@ -22417,6 +22420,114 @@ void sub_0041B397(void)
     RECOMP_ENTER(UINT32_C(0x0041B397));
     mach_enter();
     g_eax = 1U;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00414F66: validate, commit/flush, and reposition a CRT stream.
+ *
+ * Arguments are (stream, offset, origin). Origin 1 commits the stream and
+ * adds the committed-byte count to the offset before seeking from the start.
+ * Origin 2 seeks from end; origin 0 keeps the caller's current-relative
+ * offset. The native helper always flushes after an accepted request.
+ */
+void sub_00414F66(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t stream = 0U;
+    uint32_t offset = 0U;
+    uint32_t origin = 0U;
+    uint32_t stream_flags = 0U;
+    uint32_t result = UINT32_MAX;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00414F66));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        stream = MEM32(entry_esp + 4U);
+        offset = MEM32(entry_esp + 8U);
+        origin = MEM32(entry_esp + 12U);
+
+        if (stack_range(stream, 0x1CU)) {
+            stream_flags = MEM32(stream + 0x0CU);
+
+            /* The original test is TEST AL,83h, not a generic FILE* check. */
+            if ((stream_flags & UINT32_C(0x83)) != 0U && origin <= 2U) {
+                stream_flags &= ~UINT32_C(0x10);
+                MEM32(stream + 0x0CU) = stream_flags;
+
+                if (origin == 1U) {
+                    const uint32_t commit_args[1] = {stream};
+                    const uint32_t committed = hle_call_guest(
+                        SPINWIN_STREAM_COMMIT_HELPER, 1, commit_args);
+                    RECOMP_FLAGS_IN();
+
+                    offset += committed;
+                    MEM32(entry_esp + 8U) = offset;
+                    origin = 0U;
+                }
+
+                {
+                    const uint32_t flush_args[1] = {stream};
+                    (void)hle_call_guest(
+                        SPINWIN_STREAM_CLOSE_HELPER, 1, flush_args);
+                    RECOMP_FLAGS_IN();
+                }
+
+                stream_flags = MEM32(stream + 0x0CU);
+                if ((stream_flags & UINT32_C(0x80)) != 0U) {
+                    stream_flags &= ~UINT32_C(0x03);
+                    MEM32(stream + 0x0CU) = stream_flags;
+                } else if ((stream_flags & UINT32_C(0x09)) ==
+                               UINT32_C(0x09) &&
+                           (stream_flags & UINT32_C(0x400)) == 0U) {
+                    MEM32(stream + 0x18U) = UINT32_C(0x200);
+                }
+
+                {
+                    const uint32_t seek_args[3] = {
+                        MEM32(stream + 0x10U), offset, origin
+                    };
+                    const uint32_t seek_result = hle_call_guest(
+                        SPINWIN_STREAM_SEEK_HELPER, 3, seek_args);
+                    RECOMP_FLAGS_IN();
+
+                    /* CMP EAX,-1 / SETNE CL / DEC ECX / MOV EAX,ECX. */
+                    const uint32_t succeeded =
+                        seek_result != UINT32_MAX ? 1U : 0U;
+                    g_ecx = succeeded != 0U ? 0U : UINT32_MAX;
+                    result = g_ecx;
+                    _flag_a = succeeded;
+                    _flag_b = 1U;
+                    /* DEC preserves CF from the preceding unsigned CMP. */
+                    _cf = succeeded;
+                    _flag_k = FK_DEC;
+                }
+                valid = 1;
+            }
+        }
+    }
+
+    if (!valid) {
+        MEM32(SPINWIN_STREAM_ERROR_GLOBAL) = UINT32_C(0x16);
+        result = UINT32_MAX;
+        /* OR EAX,-1 leaves all bits set, with CF and OF cleared. */
+        _flag_a = stream_flags;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_OR;
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
