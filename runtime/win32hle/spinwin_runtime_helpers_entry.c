@@ -18904,6 +18904,7 @@ void sub_0041A19B(void)
     const uint32_t saved_edi = g_edi, saved_ebp = g_ebp;
     uint32_t output = 0U, input = 0U;
     uint32_t low = 0U, high = 0U, result_exp = 0U, sign = 0U;
+    uint32_t edx_result = 0U, ecx_result = 0U;
     uint32_t exponent = 0U, _cf = 0U, _flag_a = 0U, _flag_b = 0U;
     uint32_t _flag_k = FK_NONE;
     int valid = 0;
@@ -18933,6 +18934,8 @@ void sub_0041A19B(void)
             low = 0U;
             high = 0U;
             result_exp = 0U;
+            /* Native ECX remains the masked exponent (zero) on this path. */
+            ecx_result = 0U;
             _flag_a = 0U;
             _flag_b = 0U;
             _cf = 0U;
@@ -18943,6 +18946,7 @@ void sub_0041A19B(void)
             significand <<= 11U;
             low = (uint32_t)significand;
             high = (uint32_t)(significand >> 32U);
+            edx_result = low;
 
             if (exponent == 0U) {
                 result_exp = UINT32_C(0x3C01);
@@ -18954,6 +18958,8 @@ void sub_0041A19B(void)
             }
 
             while ((high & UINT32_C(0x80000000)) == 0U) {
+                /* EDX is loaded with the pre-shift low DWORD on every pass. */
+                edx_result = low;
                 high = (high << 1U) | (low >> 31U);
                 low <<= 1U;
                 result_exp = (result_exp - 1U) & UINT32_C(0xFFFF);
@@ -18963,12 +18969,13 @@ void sub_0041A19B(void)
             MEM32(output + 4U) = high;
             MEM16(output + 8U) =
                 (uint16_t)(sign | (result_exp & UINT32_C(0x7FFF)));
+            ecx_result = sign | result_exp;
             _flag_a = sign | result_exp;
             _flag_b = sign | result_exp;
             _cf = 0U;
             _flag_k = FK_TEST;
         }
-        g_ecx = sign | result_exp;
+        g_ecx = ecx_result;
     } else {
         output = 0U;
         g_ecx = 0U;
@@ -18979,7 +18986,7 @@ void sub_0041A19B(void)
     }
 
     g_eax = output;
-    g_edx = low;
+    g_edx = edx_result;
     g_ebx = saved_ebx;
     g_esi = saved_esi;
     g_edi = saved_edi;
