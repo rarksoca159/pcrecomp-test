@@ -12354,12 +12354,12 @@ static void test_crt_extended_numeric_locale_and_division_entries(void)
     write_u32(STACK_VA + 8U, input);
     sub_0041A19B();
     check("0x41A19B normalizes the top subnormal fraction into the exact 80-bit record",
-          MEM32(output) == UINT32_C(0x34567800) &&
-          MEM32(output + 4U) == UINT32_C(0x80000012) &&
+          MEM32(output) == UINT32_C(0x45678000) &&
+          MEM32(output + 4U) == UINT32_C(0x80000123) &&
           MEM16(output + 8U) == UINT16_C(0x3C00) &&
           g_ecx == UINT32_C(0x3C00));
     check("0x41A19B leaves EDX at the pre-shift low DWORD after normalization",
-          g_edx == UINT32_C(0x1A2B3C00));
+          g_edx == UINT32_C(0xA2B3C000));
 
     write_u32(input, 0U);
     write_u32(input + 4U, UINT32_C(0x7FF00000));
