@@ -4439,6 +4439,9 @@ static void test_crt_scientific_numeric_formatter(void)
     const uint32_t record = UINT32_C(0x00926000);
     const uint32_t digits = UINT32_C(0x00926100);
     const uint32_t output = UINT32_C(0x00926200);
+    const uint32_t number = UINT32_C(0x00926300);
+    const double positive_one = 1.0;
+    const double negative_one = -1.0;
     const uint8_t saved_state = MEM8(UINT32_C(0x009187F4));
     const uint32_t saved_record_pointer = MEM32(UINT32_C(0x009187F0));
     const uint8_t saved_separator = MEM8(UINT32_C(0x00424FB4));
@@ -4475,12 +4478,12 @@ static void test_crt_scientific_numeric_formatter(void)
     memcpy(guest_ptr(digits), "123456", sizeof "123456");
     memset(guest_ptr(output), 0xCC, sizeof saved_output);
     reset_calls();
+    memcpy(guest_ptr(number), &positive_one, sizeof positive_one);
     prepare_stack();
-    write_u32(STACK_VA + 4U, 0U);
-    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000)); /* 1.0 */
-    write_u32(STACK_VA + 12U, output);
-    write_u32(STACK_VA + 16U, 2U);
-    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, 0U);
     g_ebx = UINT32_C(0x11111111);
     g_esi = UINT32_C(0x22222222);
     g_edi = UINT32_C(0x33333333);
@@ -4516,12 +4519,12 @@ static void test_crt_scientific_numeric_formatter(void)
     memcpy(guest_ptr(digits), "98765", sizeof "98765");
     memset(guest_ptr(output), 0xCC, sizeof saved_output);
     reset_calls();
+    memcpy(guest_ptr(number), &negative_one, sizeof negative_one);
     prepare_stack();
-    write_u32(STACK_VA + 4U, 0U);
-    write_u32(STACK_VA + 8U, UINT32_C(0xBFF00000)); /* -1.0 */
-    write_u32(STACK_VA + 12U, output);
-    write_u32(STACK_VA + 16U, 2U);
-    write_u32(STACK_VA + 20U, 1U);
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, 1U);
     sub_0041551A();
     check("scientific formatter emits a leading minus and uppercase negative exponent",
           strcmp((const char *)guest_ptr(output), "-9.88E-001") == 0 &&
@@ -4533,12 +4536,12 @@ static void test_crt_scientific_numeric_formatter(void)
     memcpy(guest_ptr(digits), "9999", sizeof "9999");
     memset(guest_ptr(output), 0xCC, sizeof saved_output);
     reset_calls();
+    memcpy(guest_ptr(number), &positive_one, sizeof positive_one);
     prepare_stack();
-    write_u32(STACK_VA + 4U, 0U);
-    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
-    write_u32(STACK_VA + 12U, output);
-    write_u32(STACK_VA + 16U, 2U);
-    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, 0U);
     sub_0041551A();
     check("scientific formatter propagates all-nine rounding into the exponent",
           strcmp((const char *)guest_ptr(output), "1.00e+004") == 0 &&
@@ -4548,12 +4551,12 @@ static void test_crt_scientific_numeric_formatter(void)
     memcpy(guest_ptr(digits), "0", sizeof "0");
     memset(guest_ptr(output), 0xCC, sizeof saved_output);
     reset_calls();
+    memcpy(guest_ptr(number), &positive_one, sizeof positive_one);
     prepare_stack();
-    write_u32(STACK_VA + 4U, 0U);
-    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
-    write_u32(STACK_VA + 12U, output);
-    write_u32(STACK_VA + 16U, 2U);
-    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, 0U);
     sub_0041551A();
     check("scientific formatter preserves the exponent template for zero",
           strcmp((const char *)guest_ptr(output), "0.00e+000") == 0);
@@ -4562,12 +4565,12 @@ static void test_crt_scientific_numeric_formatter(void)
     memcpy(guest_ptr(digits), "1234", sizeof "1234");
     memset(guest_ptr(output), 0xCC, sizeof saved_output);
     reset_calls();
+    memcpy(guest_ptr(number), &positive_one, sizeof positive_one);
     prepare_stack();
-    write_u32(STACK_VA + 4U, 0U);
-    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
-    write_u32(STACK_VA + 12U, output);
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 0U);
     write_u32(STACK_VA + 16U, 0U);
-    write_u32(STACK_VA + 20U, 0U);
     sub_0041551A();
     check("scientific formatter omits the decimal separator at zero precision",
           strcmp((const char *)guest_ptr(output), "1e+003") == 0);
@@ -4580,12 +4583,12 @@ static void test_crt_scientific_numeric_formatter(void)
     write_u32(UINT32_C(0x009187F0), record);
     MEM8(UINT32_C(0x009187F4)) = 1U;
     reset_calls();
+    memcpy(guest_ptr(number), &positive_one, sizeof positive_one);
     prepare_stack();
-    write_u32(STACK_VA + 4U, 0U);
-    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
-    write_u32(STACK_VA + 12U, output);
-    write_u32(STACK_VA + 16U, 3U);
-    write_u32(STACK_VA + 20U, 1U);
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, output);
+    write_u32(STACK_VA + 12U, 3U);
+    write_u32(STACK_VA + 16U, 1U);
     sub_0041551A();
     check("scientific formatter recursive path shifts existing digits and inserts the locale separator",
           strcmp((const char *)guest_ptr(output), "1.23E+003") == 0 &&
@@ -4596,12 +4599,12 @@ static void test_crt_scientific_numeric_formatter(void)
     /* Invalid pointers do not enter the conversion helpers. */
     MEM8(UINT32_C(0x009187F4)) = 0U;
     reset_calls();
+    memcpy(guest_ptr(number), &positive_one, sizeof positive_one);
     prepare_stack();
-    write_u32(STACK_VA + 4U, 0U);
-    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
-    write_u32(STACK_VA + 12U, UINT32_C(0x00FFFFFF));
-    write_u32(STACK_VA + 16U, 2U);
-    write_u32(STACK_VA + 20U, 0U);
+    write_u32(STACK_VA + 4U, number);
+    write_u32(STACK_VA + 8U, UINT32_C(0x00FFFFFF));
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, 0U);
     sub_0041551A();
     check("scientific formatter safely rejects an inaccessible output buffer",
           g_eax == 0U && call_count == 0U &&
