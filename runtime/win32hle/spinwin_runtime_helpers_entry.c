@@ -13286,6 +13286,200 @@ void sub_0041A7B2(void)
  * optional callback and CRT error-reporting tail execute. The portable host
  * still does not dispatch guest exceptions through this FS:[0] record.
  */
+/*
+ * sub_004196CC: walk the active C++ try-block scope table.
+ *
+ * The registration record owns the scope-table pointer and current state.
+ * Filter callbacks receive the original frame pointer and state index while
+ * EBP addresses the establisher frame at registration + 0x10.
+ */
+void sub_004196CC(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    const uint32_t frame_esp = entry_esp - 0x1CU;
+    uint32_t exception_record = 0U;
+    uint32_t registration = 0U;
+    uint32_t context = 0U;
+    uint32_t scope_table = 0U;
+    uint32_t state = UINT32_MAX;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int valid = entry_esp >= 0x1CU &&
+                stack_range(frame_esp, 0x2CU) &&
+                stack_range(entry_esp, 16U);
+
+    RECOMP_ENTER(UINT32_C(0x004196CC));
+    mach_enter();
+
+    if (valid) {
+        exception_record = MEM32(entry_esp + 4U);
+        registration = MEM32(entry_esp + 8U);
+        context = MEM32(entry_esp + 12U);
+        valid = stack_range(exception_record, 8U) &&
+                registration >= 4U &&
+                stack_range(registration - 4U, 0x14U);
+    }
+
+    if (valid) {
+        scope_table = MEM32(registration + 8U);
+        state = MEM32(registration + 0x0CU);
+
+        /* Native prologue: frame, two locals, then EBX/ESI/EDI/EBP saves. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 4U) = context;
+        MEM32(frame_ebp - 8U) = exception_record;
+        MEM32(frame_esp) = frame_ebp;
+        MEM32(frame_esp + 4U) = saved_edi;
+        MEM32(frame_esp + 8U) = saved_esi;
+        MEM32(frame_esp + 12U) = saved_ebx;
+        MEM32(registration - 4U) = frame_ebp - 8U;
+        g_ebp = frame_ebp;
+        g_esp = frame_esp;
+        g_ebx = registration;
+        g_esi = state;
+        g_edi = scope_table;
+
+        if ((MEM32(exception_record + 4U) & 6U) != 0U) {
+            /* Exception unwind: local-unwind to the sentinel state -1. */
+            const uint32_t unwind_args[2] = {
+                registration, UINT32_MAX
+            };
+            g_ebp = registration + 0x10U;
+            (void)hle_call_guest(UINT32_C(0x00414B06), 2, unwind_args);
+            RECOMP_FLAGS_IN();
+            g_ebp = frame_ebp;
+            result = 1U;
+
+            /* The original finishes with ADD ESP,8 after its two pushes. */
+            _flag_a = frame_esp - 12U;
+            _flag_b = 8U;
+            _cf = (uint32_t)(_flag_a + 8U < _flag_a);
+            _flag_k = FK_ADD;
+        } else {
+            uint32_t iterations = 0U;
+
+            while (valid && iterations++ < 4096U) {
+                uint64_t offset;
+                uint32_t entry;
+                uint32_t filter;
+                uint32_t next_state;
+
+                _flag_a = state;
+                _flag_b = UINT32_MAX;
+                _cf = (uint32_t)(state < UINT32_MAX);
+                _flag_k = FK_CMP;
+                if (state == UINT32_MAX) {
+                    result = 1U;
+                    break;
+                }
+
+                offset = (uint64_t)state * 12U;
+                if (offset > UINT32_MAX ||
+                    (uint64_t)scope_table + offset + 12U >
+                        UINT64_C(0x100000000) ||
+                    !stack_range(scope_table + (uint32_t)offset, 12U)) {
+                    valid = 0;
+                    break;
+                }
+                entry = scope_table + (uint32_t)offset;
+                next_state = MEM32(entry);
+                filter = MEM32(entry + 4U);
+                g_ecx = state * 3U;
+
+                if (filter != 0U) {
+                    const uint32_t filter_args[2] = {
+                        frame_ebp, state
+                    };
+                    int32_t filter_result;
+
+                    g_ebp = registration + 0x10U;
+                    filter_result = (int32_t)hle_call_guest(
+                        filter, 2, filter_args);
+                    RECOMP_FLAGS_IN();
+
+                    /* Restore the caller's live registers after the callback. */
+                    g_ebp = frame_ebp;
+                    g_esi = state;
+                    g_ebx = registration;
+                    _flag_a = (uint32_t)filter_result;
+                    _flag_b = (uint32_t)filter_result;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+
+                    if (filter_result < 0) {
+                        result = 0U;
+                        break;
+                    }
+
+                    if (filter_result > 0) {
+                        const uint32_t unwind = MEM32(entry + 8U);
+                        const uint32_t local_unwind_args[2] = {
+                            registration, state
+                        };
+                        const uint32_t one = 1U;
+
+                        (void)hle_call_guest(
+                            UINT32_C(0x00414AC4), 1, &registration);
+                        RECOMP_FLAGS_IN();
+
+                        g_ebp = registration + 0x10U;
+                        (void)hle_call_guest(
+                            UINT32_C(0x00414B06), 2, local_unwind_args);
+                        RECOMP_FLAGS_IN();
+
+                        g_ebp = registration + 0x10U;
+                        g_eax = unwind;
+                        (void)hle_call_guest(
+                            UINT32_C(0x00414B9A), 1, &one);
+                        RECOMP_FLAGS_IN();
+                        g_eax = unwind;
+
+                        MEM32(registration + 0x0CU) = next_state;
+                        if (unwind != 0U) {
+                            (void)hle_call_guest(unwind, 0, NULL);
+                            RECOMP_FLAGS_IN();
+                        }
+
+                        state = next_state;
+                        g_ebp = registration + 0x10U;
+                        g_ebx = registration;
+                        g_edi = MEM32(registration + 8U);
+                        g_esi = state;
+                        g_ecx = state * 3U;
+                        continue;
+                    }
+                }
+
+                /* Null or zero-returning filters advance without unwinding. */
+                state = next_state;
+                g_edi = scope_table;
+                g_esi = state;
+            }
+
+            if (iterations > 4096U)
+                valid = 0;
+        }
+    }
+
+    if (!valid)
+        result = 0U;
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_esp = entry_esp + 4U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_00416F4C(void)
 {
     const uint32_t entry_esp = g_esp;
