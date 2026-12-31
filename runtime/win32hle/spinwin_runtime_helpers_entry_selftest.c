@@ -21119,6 +21119,28 @@ static void test_crt_bitmap_span_update(void)
           g_flag_a == 0U && g_flag_b == 1U &&
           g_flag_cf == 0U && g_flag_k == FK_DEC);
 
+
+    /* Signed IDIV keeps the full ECX shift count even though SHL masks it. */
+    reset_calls();
+    memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+    write_u32(bitmap, UINT32_C(0x11111111));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, bitmap + 4U);
+    write_u32(STACK_VA + 8U, UINT32_C(0xFFFFFFDF)); /* -33: quotient -1, remainder -1 */
+    sub_00419C1F();
+
+    check("CRT 19C1F honors signed division and a negative coordinate's wrapped word index",
+          MEM32(bitmap) == UINT32_C(0x11111112) &&
+          g_eax == 0U && g_ecx == UINT32_C(0x11111112) &&
+          g_edx == bitmap && g_esp == STACK_VA + 4U);
+    check("CRT 19C1F preserves the unmasked ECX shift count for a negative remainder",
+          call_count == 1U &&
+          calls[0][2] == UINT32_C(0x11111111) &&
+          calls[0][3] == 1U && calls[0][4] == bitmap &&
+          call_ecx[0] == 32U &&
+          g_flag_a == UINT32_MAX && g_flag_b == 1U &&
+          g_flag_cf == 0U && g_flag_k == FK_DEC);
+
     memcpy(guest_ptr(bitmap - 8U), saved_bitmap, sizeof saved_bitmap);
     memcpy(guest_ptr(STACK_VA - 0x30U), saved_stack, sizeof saved_stack);
     g_eax = saved_eax; g_ebx = saved_ebx;
