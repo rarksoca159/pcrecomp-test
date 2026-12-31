@@ -773,19 +773,19 @@ registers, and caller stack balance.
      and cdecl stack balance.
 
 126. **sub_0041648C — CRT file-open mode parser.** Parses the initial
-     \`r\`, \`w\`, or \`a\` mode, then applies the supported \`+\`, \`b\`, \`t\`,
-     \`c\`, \`n\`, \`D\`, \`R\`, \`S\`, and \`T\` modifiers. It forwards the
+     `r`, `w`, or `a` mode, then applies the supported `+`, `b`, `t`,
+     `c`, `n`, `D`, `R`, `S`, and `T` modifiers. It forwards the
      filename, accumulated open flags, sharing mode, and permission 0x1A4
-     to \`sub_0041A756\`. On success it initializes the FILE record and
+     to `sub_0041A756`. On success it initializes the FILE record and
      increments the CRT open-stream count. An invalid initial mode returns
      NULL without opening; an unknown or repeated/conflicting suffix stops
      modifier parsing and opens with the flags accumulated so far. This is
      now a readable HLE with regression coverage for the parser and epilogue.
 
 127. **sub_004164D0 — file-open modifier continuation.** This is an
-     interior continuation in the active \`sub_0041648C\` frame, not an
+     interior continuation in the active `sub_0041648C` frame, not an
      independent callable routine. Its modifier loop is now covered by the
-     \`sub_0041648C\` HLE and its focused tests.
+     `sub_0041648C` HLE and its focused tests.
 
 128. **sub_004165F7 — file-open parser epilogue.** Restores EDI, ESI,
      EBX, and the caller's EBP from the active parser frame, preserves EAX,
@@ -808,11 +808,11 @@ For this section, thirteen entries have readable HLE replacements:
 sub_0041623E, sub_00416276, sub_00416283, sub_00416293, sub_004162A1,
 sub_00416354, sub_0041637F, sub_004163BA, sub_00416416, sub_0041641F,
 sub_0041648C, sub_004165F7, and sub_00416680. Only the independent
-FILE-slot acquisition routine \`sub_004165FC\` remains instruction-lifted.
+FILE-slot acquisition routine `sub_004165FC` remains instruction-lifted.
 
 ## Stream-open mode parser tests
 
-The tests cover the \`r\`, \`w\`, and \`a\` base modes; sharing and permission
+The tests cover the `r`, `w`, and `a` base modes; sharing and permission
 forwarding; plus, binary, text, commit, no-commit, and other supported
 modifiers; duplicate and conflicting modifiers; and unknown suffixes.
 They also verify invalid initial-mode rejection, failed-open behavior,
