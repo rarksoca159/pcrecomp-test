@@ -6935,7 +6935,7 @@ void sub_00415A97(void)
                     }
                     const uint32_t written = MEM32(count_slot);
                     if (is_i64) {
-                        MEM64((uint32_t)destination) = written;
+                        memcpy(hle_ptr((uint32_t)destination), &written, sizeof written);
                     } else if (is_short) {
                         MEM16((uint32_t)destination) = (uint16_t)written;
                     } else {
@@ -7156,7 +7156,6 @@ void sub_00415A97(void)
                             ++n;
                         }
                         host_buffer[n] = '\0';
-                        text_length = 0U;
                     } else {
                         if (!spinwin_printf_make_spec(spec, sizeof spec,
                                 flags, width, precision, "", conversion)) {
