@@ -22,6 +22,8 @@ void sub_00416283(void);
 void sub_00416293(void);
 void sub_00416354(void);
 void sub_0041637F(void);
+void sub_0041641F(void);
+void sub_00416416(void);
 void sub_004163BA(void);
 void sub_00414FF2(void);
 void sub_00415004(void);
@@ -804,6 +806,10 @@ static uint32_t mock_stream_close_flush_result;
 static uint32_t mock_stream_close_descriptor_result;
 static uint32_t mock_stream_close_all_result;
 static int mock_stream_close_wrapper_active;
+static int mock_stream_table_dispatch_active;
+static uint32_t mock_stream_table_results[16];
+static unsigned int mock_stream_table_result_count;
+static unsigned int mock_stream_table_result_index;
 static uint32_t mock_exception_dispatch_result = UINT32_C(0xB16B00B5);
 static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
@@ -1592,6 +1598,16 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         if (hle_vm_accessible(args[4], 2U))
             MEM16(args[4]) = mock_locale_character_output;
         return mock_locale_character_result;
+    }
+
+    if (mock_stream_table_dispatch_active) {
+        if (target == UINT32_C(0x0041641F) && nargs == 1 && args != NULL)
+            return test_invoke_guest1(sub_0041641F, args[0]);
+        if (target == UINT32_C(0x0041637F) && nargs == 1 && args != NULL) {
+            const unsigned int index = mock_stream_table_result_index++;
+            return index < mock_stream_table_result_count
+                ? mock_stream_table_results[index] : 0U;
+        }
     }
 
     if (mock_stream_close_wrapper_active) {
@@ -7347,6 +7363,7 @@ static void test_crt_extended_numeric_locale_and_division_entries(void);
 static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_descriptor_close(void);
 static void test_crt_stream_close_wrapper(void);
+static void test_crt_stream_table_dispatcher(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -8943,6 +8960,173 @@ static void test_crt_decimal_descriptor_result_wrapper(void)
     reset_calls();
 }
 
+static void test_crt_stream_table_dispatcher(void)
+{
+    const uint32_t table = UINT32_C(0x00923D00);
+    const uint32_t streams[4] = {
+        UINT32_C(0x00923D80), UINT32_C(0x00923DA0),
+        UINT32_C(0x00923DC0), UINT32_C(0x00923DE0)
+    };
+    const uint32_t table_global = UINT32_C(0x00918C28);
+    const uint32_t capacity_global = UINT32_C(0x00919C40);
+    const uint32_t old_table = MEM32(table_global);
+    const uint32_t old_capacity = MEM32(capacity_global);
+    const int old_dispatch_active = mock_stream_table_dispatch_active;
+    const unsigned int old_result_count = mock_stream_table_result_count;
+    const unsigned int old_result_index = mock_stream_table_result_index;
+    uint32_t old_results[16];
+    uint8_t saved_table[20];
+    uint8_t saved_streams[4][20];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(old_results, mock_stream_table_results, sizeof old_results);
+    memcpy(saved_table, guest_ptr(table), sizeof saved_table);
+    for (unsigned int i = 0U; i < 4U; ++i)
+        memcpy(saved_streams[i], guest_ptr(streams[i]), sizeof saved_streams[i]);
+
+    MEM32(table_global) = table;
+    MEM32(capacity_global) = 5U;
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        memset(guest_ptr(streams[i]), 0, 20U);
+        MEM32(table + i * 4U) = streams[i];
+    }
+    MEM32(table + 16U) = 0U;
+
+    mock_stream_table_dispatch_active = 1;
+
+    /* Mode one: close each non-null live stream; count every non-EOF result. */
+    MEM32(streams[0] + 0x0CU) = UINT32_C(0x01);
+    MEM32(streams[1] + 0x0CU) = UINT32_C(0x02);
+    MEM32(streams[2] + 0x0CU) = UINT32_C(0x80);
+    MEM32(streams[3] + 0x0CU) = 0U;
+    mock_stream_table_result_count = 3U;
+    mock_stream_table_result_index = 0U;
+    mock_stream_table_results[0] = 0U;
+    mock_stream_table_results[1] = UINT32_MAX;
+    mock_stream_table_results[2] = UINT32_C(0x12345678);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    sub_0041641F();
+    check("CRT stream-table close visits live streams and skips null/unused slots",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x0041637F) && calls[0][2] == streams[0] &&
+          calls[1][0] == UINT32_C(0x0041637F) && calls[1][2] == streams[1] &&
+          calls[2][0] == UINT32_C(0x0041637F) && calls[2][2] == streams[2]);
+    check("CRT stream-table close counts non-EOF close results",
+          g_eax == 2U && mock_stream_table_result_index == 3U);
+    check("CRT stream-table close preserves EBX/ESI/EDI and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U);
+    check("CRT stream-table close returns flags from CMP mode,1",
+          g_flag_k == FK_CMP && g_flag_a == 1U &&
+          g_flag_b == 1U && g_flag_cf == 0U);
+
+    /* Mode zero: flush only streams whose write bit is set. */
+    MEM32(streams[0] + 0x0CU) = UINT32_C(0x02);
+    MEM32(streams[1] + 0x0CU) = UINT32_C(0x01);
+    MEM32(streams[2] + 0x0CU) = UINT32_C(0x82);
+    MEM32(streams[3] + 0x0CU) = UINT32_C(0x80);
+    mock_stream_table_result_count = 2U;
+    mock_stream_table_result_index = 0U;
+    mock_stream_table_results[0] = 0U;
+    mock_stream_table_results[1] = UINT32_MAX;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041641F();
+    check("CRT stream-table flush selects only writable streams",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041637F) && calls[0][2] == streams[0] &&
+          calls[1][0] == UINT32_C(0x0041637F) && calls[1][2] == streams[2]);
+    check("CRT stream-table flush reports any selected stream failure",
+          g_eax == UINT32_MAX && mock_stream_table_result_index == 2U);
+    check("CRT stream-table flush returns flags from CMP mode,1",
+          g_flag_k == FK_CMP && g_flag_a == 0U &&
+          g_flag_b == 1U && g_flag_cf == 1U);
+
+    /* A successful set of flushes has a zero aggregate result. */
+    mock_stream_table_result_count = 2U;
+    mock_stream_table_result_index = 0U;
+    mock_stream_table_results[0] = 0U;
+    mock_stream_table_results[1] = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    sub_0041641F();
+    check("CRT stream-table flush returns zero when every selected stream succeeds",
+          g_eax == 0U && call_count == 2U);
+
+    /* Other mode values do not close or flush stream entries. */
+    mock_stream_table_result_index = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 2U);
+    sub_0041641F();
+    check("CRT stream-table dispatcher ignores unsupported mode values",
+          g_eax == 0U && call_count == 0U &&
+          g_flag_k == FK_CMP && g_flag_a == 2U &&
+          g_flag_b == 1U && g_flag_cf == 0U);
+
+    /* The existing one-argument wrapper must route mode one into this worker. */
+    MEM32(streams[0] + 0x0CU) = UINT32_C(0x01);
+    MEM32(streams[1] + 0x0CU) = 0U;
+    MEM32(streams[2] + 0x0CU) = 0U;
+    mock_stream_table_result_count = 1U;
+    mock_stream_table_result_index = 0U;
+    mock_stream_table_results[0] = 0U;
+    reset_calls();
+    prepare_stack();
+    g_ecx = UINT32_C(0xAABBCCDD);
+    sub_00416416();
+    check("CRT 16416 wrapper calls the stream-table worker with close mode one",
+          g_eax == 1U && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041641F) &&
+          calls[0][1] == 1U && calls[0][2] == 1U &&
+          calls[1][0] == UINT32_C(0x0041637F) &&
+          calls[1][2] == streams[0]);
+    check("CRT 16416 wrapper pops its mode argument into ECX and balances stack",
+          g_ecx == 1U && g_esp == STACK_VA + 4U);
+
+    /* Zero capacity exits without reading any stream-table slots. */
+    MEM32(capacity_global) = 0U;
+    mock_stream_table_result_index = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    sub_0041641F();
+    check("CRT stream-table dispatcher handles an empty table",
+          g_eax == 0U && call_count == 0U);
+
+    mock_stream_table_dispatch_active = old_dispatch_active;
+    mock_stream_table_result_count = old_result_count;
+    mock_stream_table_result_index = old_result_index;
+    memcpy(mock_stream_table_results, old_results, sizeof old_results);
+    memcpy(guest_ptr(table), saved_table, sizeof saved_table);
+    for (unsigned int i = 0U; i < 4U; ++i)
+        memcpy(guest_ptr(streams[i]), saved_streams[i], sizeof saved_streams[i]);
+    MEM32(table_global) = old_table;
+    MEM32(capacity_global) = old_capacity;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_stream_close_wrapper(void)
 {
     const uint32_t stream = UINT32_C(0x00923A00);
@@ -9283,6 +9467,7 @@ int main(void)
     test_crt_allocator_region_and_page_management_entries();
     test_crt_descriptor_close();
     test_crt_stream_close_wrapper();
+    test_crt_stream_table_dispatcher();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
