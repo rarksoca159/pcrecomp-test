@@ -80,6 +80,7 @@ void sub_004193E4(void);
 static void test_crt_environment_block_initializer(void);
 void sub_004193E4(void);
 void sub_00419516(void);
+void sub_004196CC(void);
 static void test_crt_environment_block_initializer(void);
 static void test_crt_descriptor_table_initializer(void);
 static void test_crt_command_line_tokenizer(void);
@@ -381,6 +382,8 @@ void sub_004165F7(void);
 #define MOCK_CPP_FILTER UINT32_C(0x0060ACD3)
 #define MOCK_CRT_SEH_CLEANUP_CALLBACK UINT32_C(0x0060ACE5)
 #define MOCK_CRT_SECONDARY_CALLBACK UINT32_C(0x0060ACE6)
+#define MOCK_CRT_SCOPE_FILTER UINT32_C(0x0060ACF4)
+#define MOCK_CRT_SCOPE_UNWIND UINT32_C(0x0060ACF5)
 #define CRT_SEH_TIB_VA UINT32_C(0x0092B600)
 #define CRT_SEH_PREVIOUS_HEAD UINT32_C(0x0092B700)
 
@@ -643,6 +646,16 @@ static uint32_t mock_secondary_callback_scope;
 static uint32_t mock_secondary_callback_state;
 static uint32_t mock_secondary_callback_saved_esp;
 static uint32_t mock_seh_outer_state_during_nested_callback;
+static uint32_t mock_cpp_scope_filter_result;
+static uint32_t mock_cpp_scope_filter_frame;
+static uint32_t mock_cpp_scope_filter_state;
+static uint32_t mock_cpp_scope_filter_ebp;
+static uint32_t mock_cpp_scope_filter_count;
+static uint32_t mock_cpp_scope_unwind_ebp;
+static uint32_t mock_cpp_scope_unwind_state;
+static uint32_t mock_cpp_scope_unwind_count;
+static uint32_t mock_cpp_scope_local_unwind_ebp;
+static uint32_t mock_cpp_scope_local_unwind_count;
 
 
 static uint32_t mock_load_library_result = UINT32_C(0x76540000);
@@ -1156,6 +1169,26 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         }
         return mock_seh_callback_result;
     }
+    if (target == MOCK_CRT_SCOPE_FILTER && nargs == 2 && args != NULL) {
+        mock_cpp_scope_filter_frame = args[0];
+        mock_cpp_scope_filter_state = args[1];
+        mock_cpp_scope_filter_ebp = g_ebp;
+        ++mock_cpp_scope_filter_count;
+        return mock_cpp_scope_filter_result;
+    }
+    if (target == MOCK_CRT_SCOPE_UNWIND && nargs == 0) {
+        mock_cpp_scope_unwind_ebp = g_ebp;
+        mock_cpp_scope_unwind_state = hle_vm_accessible(g_ebp - 4U, 4U)
+            ? MEM32(g_ebp - 4U) : 0U;
+        ++mock_cpp_scope_unwind_count;
+        return 0U;
+    }
+    if (target == UINT32_C(0x00414B06) && nargs == 2 && args != NULL) {
+        mock_cpp_scope_local_unwind_ebp = g_ebp;
+        ++mock_cpp_scope_local_unwind_count;
+        return 0U;
+    }
+
     if (target == UINT32_C(0x00416F4C) && nargs == 0)
         return test_invoke_guest0(sub_00416F4C);
     if (target == UINT32_C(0x00416FF3) && nargs == 0)
@@ -6156,6 +6189,7 @@ static void test_crt_extended_numeric_locale_and_division_entries(void);
 static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
+static void test_crt_cpp_exception_catch_state_matcher(void);
 static void test_crt_cpp_exception_filter_hle(void);
 static void test_crt_seh_cleanup_dispatcher(void);
 static void test_crt_seh_secondary_dispatcher(void);
@@ -7106,6 +7140,7 @@ int main(void)
     test_crt_allocator_region_and_page_management_entries();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
+    test_crt_cpp_exception_catch_state_matcher();
     test_crt_cpp_exception_filter_hle();
     test_crt_seh_cleanup_dispatcher();
     test_crt_seh_secondary_dispatcher();
@@ -17901,6 +17936,183 @@ static void test_crt_locale_codepage_selection_entries(void)
     g_ebp = saved_ebp; g_esp = saved_esp;
     reset_calls();
 }
+
+static void reset_cpp_scope_mock(void)
+{
+    mock_cpp_scope_filter_frame = 0U;
+    mock_cpp_scope_filter_state = 0U;
+    mock_cpp_scope_filter_ebp = 0U;
+    mock_cpp_scope_filter_count = 0U;
+    mock_cpp_scope_unwind_ebp = 0U;
+    mock_cpp_scope_unwind_state = 0U;
+    mock_cpp_scope_unwind_count = 0U;
+    mock_cpp_scope_local_unwind_ebp = 0U;
+    mock_cpp_scope_local_unwind_count = 0U;
+    reset_calls();
+}
+
+static void prepare_cpp_scope_matcher(uint32_t exception_flags,
+                                      uint32_t initial_state,
+                                      uint32_t first_next_state,
+                                      uint32_t filter,
+                                      uint32_t unwind)
+{
+    const uint32_t exception_record = UINT32_C(0x00927000);
+    const uint32_t registration = UINT32_C(0x00927100);
+    const uint32_t scope_table = UINT32_C(0x00927200);
+
+    prepare_stack();
+    memset(guest_ptr(registration - 4U), 0, 0x20U);
+    memset(guest_ptr(scope_table), 0, 0x30U);
+    write_u32(exception_record, UINT32_C(0xE06D7363));
+    write_u32(exception_record + 4U, exception_flags);
+    write_u32(registration + 8U, scope_table);
+    write_u32(registration + 0x0CU, initial_state);
+    write_u32(scope_table, first_next_state);
+    write_u32(scope_table + 4U, filter);
+    write_u32(scope_table + 8U, unwind);
+
+    write_u32(STACK_VA, UINT32_C(0x00405678));
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, registration);
+    write_u32(STACK_VA + 12U, UINT32_C(0x00927300));
+    g_esp = STACK_VA;
+    g_ebp = UINT32_C(0x00927400);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ecx = UINT32_C(0x77778888);
+    g_edx = UINT32_C(0x9999AAAA);
+}
+
+static void test_crt_cpp_exception_catch_state_matcher(void)
+{
+    const uint32_t exception_record = UINT32_C(0x00927000);
+    const uint32_t registration = UINT32_C(0x00927100);
+    const uint32_t scope_table = UINT32_C(0x00927200);
+    const uint32_t frame_ebp = STACK_VA - 4U;
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx;
+    const uint32_t old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_filter_result = mock_cpp_scope_filter_result;
+    uint8_t saved_registration[0x20U], saved_table[0x30U], saved_record[8U];
+
+    memcpy(saved_registration, guest_ptr(registration - 4U),
+           sizeof saved_registration);
+    memcpy(saved_table, guest_ptr(scope_table), sizeof saved_table);
+    memcpy(saved_record, guest_ptr(exception_record), sizeof saved_record);
+
+    /* A null filter advances through the scope chain to state -1. */
+    prepare_cpp_scope_matcher(0U, 0U, 2U, 0U, 0U);
+    write_u32(scope_table + 24U, UINT32_MAX);
+    reset_cpp_scope_mock();
+    sub_004196CC();
+    check("CRT 196CC follows null-filter scope links through the -1 sentinel",
+          g_eax == 1U && g_ecx == 6U && call_count == 0U &&
+          mock_cpp_scope_filter_count == 0U);
+    check("CRT 196CC publishes the exception-local pointer in the registration record",
+          MEM32(registration - 4U) == frame_ebp - 8U &&
+          MEM32(frame_ebp - 8U) == exception_record &&
+          MEM32(frame_ebp - 4U) == UINT32_C(0x00927300));
+    check("CRT 196CC restores callee-saved registers and the cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x00927400) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A zero filter result declines the handler and continues to next state. */
+    prepare_cpp_scope_matcher(0U, 0U, UINT32_MAX,
+                              MOCK_CRT_SCOPE_FILTER, 0U);
+    mock_cpp_scope_filter_result = 0U;
+    reset_cpp_scope_mock();
+    sub_004196CC();
+    check("CRT 196CC calls the filter with the original frame and state index",
+          g_eax == 1U && mock_cpp_scope_filter_count == 1U &&
+          mock_cpp_scope_filter_frame == frame_ebp &&
+          mock_cpp_scope_filter_state == 0U &&
+          mock_cpp_scope_filter_ebp == registration + 0x10U);
+    check("CRT 196CC treats a zero filter result as continue-search",
+          call_count == 1U && calls[0][0] == MOCK_CRT_SCOPE_FILTER &&
+          calls[0][1] == 2U && calls[0][2] == frame_ebp &&
+          calls[0][3] == 0U && g_esp == STACK_VA + 4U);
+
+    /* A negative filter result rejects the exception without unwinding. */
+    prepare_cpp_scope_matcher(0U, 0U, UINT32_MAX,
+                              MOCK_CRT_SCOPE_FILTER, 0U);
+    mock_cpp_scope_filter_result = UINT32_MAX;
+    reset_cpp_scope_mock();
+    sub_004196CC();
+    check("CRT 196CC returns zero for a negative filter result",
+          g_eax == 0U && mock_cpp_scope_filter_count == 1U &&
+          mock_cpp_scope_unwind_count == 0U &&
+          mock_cpp_scope_local_unwind_count == 0U);
+    check("CRT 196CC preserves the native OR-result flags on filter rejection",
+          g_flag_a == UINT32_MAX && g_flag_b == UINT32_MAX &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* A positive filter runs global/local unwind and the selected unwind callback. */
+    prepare_cpp_scope_matcher(0U, 0U, UINT32_MAX,
+                              MOCK_CRT_SCOPE_FILTER,
+                              MOCK_CRT_SCOPE_UNWIND);
+    mock_cpp_scope_filter_result = 1U;
+    reset_cpp_scope_mock();
+    sub_004196CC();
+    check("CRT 196CC orders filter, global unwind, local unwind, context setup and unwind callback",
+          g_eax == 1U && call_count == 5U &&
+          calls[0][0] == MOCK_CRT_SCOPE_FILTER &&
+          calls[1][0] == UINT32_C(0x00414AC4) &&
+          calls[2][0] == UINT32_C(0x00414B06) &&
+          calls[3][0] == UINT32_C(0x00414B9A) &&
+          calls[4][0] == MOCK_CRT_SCOPE_UNWIND);
+    check("CRT 196CC passes the registration and selected state to unwind helpers",
+          calls[1][1] == 1U && calls[1][2] == registration &&
+          calls[2][1] == 2U && calls[2][2] == registration &&
+          calls[2][3] == 0U && calls[3][1] == 1U &&
+          calls[3][2] == 1U);
+    check("CRT 196CC publishes the next state before the unwind callback",
+          MEM32(registration + 0x0CU) == UINT32_MAX &&
+          mock_cpp_scope_unwind_ebp == registration + 0x10U &&
+          mock_cpp_scope_unwind_state == UINT32_MAX &&
+          mock_cpp_scope_local_unwind_count == 1U &&
+          mock_cpp_scope_local_unwind_ebp == registration + 0x10U);
+    check("CRT 196CC restores parent registers and stack after accepted unwind",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x00927400) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Exception records with unwind flags take local-unwind(-1) directly. */
+    prepare_cpp_scope_matcher(6U, 0U, UINT32_MAX,
+                              MOCK_CRT_SCOPE_FILTER, MOCK_CRT_SCOPE_UNWIND);
+    reset_cpp_scope_mock();
+    sub_004196CC();
+    check("CRT 196CC takes the exception-unwind branch when flags intersect six",
+          g_eax == 1U && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00414B06) &&
+          calls[0][1] == 2U && calls[0][2] == registration &&
+          calls[0][3] == UINT32_MAX &&
+          mock_cpp_scope_filter_count == 0U);
+    check("CRT 196CC publishes the special-branch ADD flags and restores stack",
+          g_flag_k == FK_ADD && g_flag_b == 8U &&
+          g_ebp == UINT32_C(0x00927400) &&
+          g_esp == STACK_VA + 4U);
+
+    mock_cpp_scope_filter_result = old_filter_result;
+    memcpy(guest_ptr(registration - 4U), saved_registration,
+           sizeof saved_registration);
+    memcpy(guest_ptr(scope_table), saved_table, sizeof saved_table);
+    memcpy(guest_ptr(exception_record), saved_record, sizeof saved_record);
+    g_eax = old_eax; g_ebx = old_ebx;
+    g_ecx = old_ecx; g_edx = old_edx;
+    g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    reset_cpp_scope_mock();
+}
+
+
 
 static void test_crt_cpp_exception_filter_hle(void)
 {
