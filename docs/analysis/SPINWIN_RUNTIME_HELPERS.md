@@ -2308,6 +2308,17 @@ global updates.
      The initialized fast path preserves EAX/ECX and the CMP flags. It
      now has readable HLE and first-call/repeated-call tests.
 
+Generated routing for manifest entries 311–315 is complete in
+`recomp_0000_part17.c`. The codepage selector (`sub_0041AD69`), locale
+case-map initializer (`sub_0041AE0F`), and one-time cleanup initializer
+(`sub_0041AF94`) now use their readable HLE replacements. The internal
+error mapper (`sub_0041ADB3`) and classification-state reset
+(`sub_0041ADE6`) were already routed. Existing tests cover OEM/ANSI/default
+codepage selection, exact error-code translations, reset boundaries and
+state globals, CPINFO lead-byte handling, locale map construction and ASCII
+fallback, and first-call versus initialized-fast-path behavior.
+
+
 316. **sub_0041AFB0 — lazy user32 dialog loader and owner-window selector.**
      Loads user32.dll on first use, resolves and caches MessageBoxA,
      GetActiveWindow and GetLastActivePopup, then invokes MessageBoxA with
