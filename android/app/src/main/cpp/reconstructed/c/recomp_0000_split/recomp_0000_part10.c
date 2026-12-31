@@ -2604,56 +2604,7 @@ void sub_00415476(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_004154C4(void) { /* HLE replacement */ }
 
-void sub_004154DC(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004154DCu);
-
-L_004154DC:
-    PUSH32(esp, ebp); /* 0x004154DC: push ebp */
-    ebp = esp; /* 0x004154DD: mov ebp, esp */
-    PUSH32(esp, ecx); /* 0x004154DF: push ecx */
-    PUSH32(esp, ecx); /* 0x004154E0: push ecx */
-    /* cmp MEM32(ebp + 0x8), 0 */ /* 0x004154E1: cmp dword ptr [ebp + 8], 0 */
-    _flag_a = (uint32_t)(MEM32(ebp + 0x8)); _flag_b = (uint32_t)(0);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    PUSH32(esp, MEM32(ebp + 0x10)); /* 0x004154E5: push dword ptr [ebp + 0x10] */
-    if (CMP_EQ(_flag_a, _flag_b)) goto L_00415505; /* 0x004154E8: je 0x415505 */
-
-L_004154EA:
-    eax = ebp + (-0x8); /* 0x004154EA: lea eax, [ebp - 8] */
-    PUSH32(esp, eax); /* 0x004154ED: push eax */
-    RECOMP_CALL(sub_00419F68); /* 0x004154EE: call 0x419f68 */
-    RECOMP_FLAGS_IN();
-    eax = MEM32(ebp + 0xC); /* 0x004154F3: mov eax, dword ptr [ebp + 0xc] */
-    ecx = POP32_VAL(esp); /* 0x004154F6: pop ecx */
-    ecx = POP32_VAL(esp); /* 0x004154F7: pop ecx */
-    ecx = MEM32(ebp + (-0x8)); /* 0x004154F8: mov ecx, dword ptr [ebp - 8] */
-    MEM32(eax) = ecx; /* 0x004154FB: mov dword ptr [eax], ecx */
-    ecx = MEM32(ebp + (-0x4)); /* 0x004154FD: mov ecx, dword ptr [ebp - 4] */
-    MEM32(eax + 0x4) = ecx; /* 0x00415500: mov dword ptr [eax + 4], ecx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00415503: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00415504: ret  */
-
-L_00415505:
-    eax = ebp + 0x10; /* 0x00415505: lea eax, [ebp + 0x10] */
-    PUSH32(esp, eax); /* 0x00415508: push eax */
-    RECOMP_CALL(sub_00419F95); /* 0x00415509: call 0x419f95 */
-    RECOMP_FLAGS_IN();
-    eax = MEM32(ebp + 0xC); /* 0x0041550E: mov eax, dword ptr [ebp + 0xc] */
-    ecx = POP32_VAL(esp); /* 0x00415511: pop ecx */
-    ecx = POP32_VAL(esp); /* 0x00415512: pop ecx */
-    ecx = MEM32(ebp + 0x10); /* 0x00415513: mov ecx, dword ptr [ebp + 0x10] */
-    MEM32(eax) = ecx; /* 0x00415516: mov dword ptr [eax], ecx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00415518: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00415519: ret  */
-
-}
+void sub_004154DC(void) { /* HLE replacement: decimal descriptor result wrapper. */ }
 
 void sub_0041551A(void) {
     int _fpu_cmp = 0;
