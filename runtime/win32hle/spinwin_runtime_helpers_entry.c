@@ -12207,6 +12207,19 @@ void sub_00419EFE(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * sub_00419E35: seed status 2, then enter the shared mask-builder tail.
+ *
+ * The original entry is PUSH 2 / POP EAX / JMP 0x00419EFE. The destination
+ * consumes the parent converter's saved-register slots and frame directly;
+ * this shim must not create a new frame or alter ESP before delegating.
+ */
+void sub_00419E35(void)
+{
+    g_eax = UINT32_C(2);
+    sub_00419EFE();
+}
+
 /* sub_00419F37: restore the descriptor converter's saved registers and frame. */
 void sub_00419F37(void)
 {
