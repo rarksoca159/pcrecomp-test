@@ -7324,6 +7324,84 @@ void sub_004161B0(void)
 }
 
 /*
+ * sub_0041641F: walk the CRT FILE pointer table and close or flush streams.
+ *
+ * Mode 1 closes every live stream and returns the number whose close helper
+ * did not report EOF. Mode 0 flushes only streams with the write flag and
+ * returns -1 if any selected stream fails. The table limit is the CRT's
+ * current stream capacity, not the number of non-null entries.
+ */
+void sub_0041641F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t mode = 0U;
+    uint32_t close_count = 0U;
+    uint32_t flush_error = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041641F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        mode = MEM32(entry_esp + 4U);
+        const uint32_t capacity = MEM32(UINT32_C(0x00919C40));
+        const uint32_t table = MEM32(UINT32_C(0x00918C28));
+
+        for (uint32_t index = 0U; index < capacity; ++index) {
+            const uint64_t slot_address =
+                (uint64_t)table + (uint64_t)index * 4U;
+            if (table == 0U || slot_address > UINT32_MAX ||
+                !stack_range((uint32_t)slot_address, 4U))
+                break;
+
+            const uint32_t stream = MEM32((uint32_t)slot_address);
+            if (stream == 0U || !stack_range(stream, 16U))
+                continue;
+
+            const uint32_t flags = MEM32(stream + 0x0CU);
+            if ((flags & UINT32_C(0x83)) == 0U)
+                continue;
+
+            if (mode == 1U) {
+                const uint32_t close_result =
+                    spinwin_runtime_call1(UINT32_C(0x0041637F), stream);
+                RECOMP_FLAGS_IN();
+
+                if (close_result != UINT32_MAX)
+                    ++close_count;
+            } else if (mode == 0U &&
+                       (flags & UINT32_C(0x02)) != 0U) {
+                const uint32_t flush_result =
+                    spinwin_runtime_call1(UINT32_C(0x0041637F), stream);
+                RECOMP_FLAGS_IN();
+
+                /* Native OR EDI,EAX runs only when the result equals -1. */
+                if (flush_result == UINT32_MAX)
+                    flush_error |= flush_result;
+            }
+        }
+    }
+
+    g_eax = mode == 1U ? close_count : flush_error;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+
+    /* The last native instruction that sets flags is CMP mode, 1. */
+    _flag_a = mode;
+    _flag_b = 1U;
+    _cf = (uint32_t)(mode < 1U);
+    _flag_k = FK_CMP;
+
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
  * sub_00416416: visit all registered CRT streams in close/flush mode.
  * The original wrapper pushes the constant mode value 1, calls the worker,
  * then pops that value into ECX before returning.
