@@ -7899,10 +7899,10 @@ void sub_0041637F(void)
 
                 /* NEG followed by SBB EAX,EAX collapses the status to 0/-1. */
                 result = close_result != 0U ? UINT32_MAX : 0U;
-                _flag_a = result;
-                _flag_b = result;
+                _flag_a = 0U;
+                _flag_b = close_result != 0U ? 1U : 0U;
                 _cf = close_result != 0U ? 1U : 0U;
-                _flag_k = FK_TEST;
+                _flag_k = FK_CMP;
             } else {
                 /* XOR EAX,EAX in the native no-callback branch. */
                 result = 0U;
