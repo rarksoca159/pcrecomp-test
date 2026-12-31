@@ -13478,6 +13478,7 @@ void sub_00419789(void)
                 MEM32(context + 0x18U),
                 MEM32(context + 0x1CU)
             };
+            g_ecx = context;
             g_ebp = MEM32(context);
             result = hle_call_guest(UINT32_C(0x00414B06), 2, arguments);
         }
