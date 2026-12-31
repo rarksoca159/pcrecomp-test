@@ -9374,9 +9374,10 @@ void sub_00419C1F(void)
         g_edi = edi;
 
         if (stack_range(edi, 4U)) {
-            const uint32_t shift = (uint32_t)(31 - remainder) & 31U;
+            const uint32_t shift_count = 31U - (uint32_t)remainder;
+            const uint32_t shift = shift_count & 31U;
             const uint32_t mask = UINT32_C(1) << shift;
-            g_ecx = shift;
+            g_ecx = shift_count;
             eax = mask;
             g_eax = eax;
 
