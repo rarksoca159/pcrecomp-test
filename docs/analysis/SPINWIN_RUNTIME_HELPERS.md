@@ -2410,6 +2410,19 @@ preservation, and B23B inherited SEH-frame and FS-chain restoration.
      the isolated PUSH 1 / POP EAX / RET sequence. It now has readable HLE
      with return-stack, register and flag-preservation tests.
 
+Generated routing for manifest entries 321–325 is complete in
+`recomp_0000_part17.c` for the standalone generated functions:
+`sub_0041B242`, `sub_0041B273`, `sub_0041B287`, and
+`sub_0041B397` now use their readable HLE replacements.
+`sub_0041B275` is an interior continuation of the original B13E locale
+routine rather than a separate generated function; its standalone HLE and
+direct-entry inherited-frame test remain available and unchanged. The
+existing regression coverage includes the successful/failing wide conversion
+paths, zero-result flags, FS-chain and saved-register restoration, direct
+B275 frame epilogue behavior, locale-map ANSI/wide paths and sort-key
+queries, and success-leaf register/flag/stack preservation.
+
+
 Across the CRT helper entries documented here, 29 functions now have readable
 HLE replacements: sub_0041A9EC, sub_0041AA0A, sub_0041AA2F, sub_0041AA75,
 sub_0041AA86, sub_0041AA93, sub_0041AAAF, sub_0041AACB, sub_0041AAF0,
