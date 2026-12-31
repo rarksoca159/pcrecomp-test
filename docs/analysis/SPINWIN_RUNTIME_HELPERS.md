@@ -3382,3 +3382,12 @@ The portable HLE collapses the module/procedure lookup pair to `hle_resolve("IsP
 At the selected boundary, the HLE inserts the byte stored at `0x00424FB4` and shifts the remaining suffix, including its NUL terminator, one byte to the right. The extra writable byte after the old terminator is part of the native routine's in-place buffer contract. The HLE checks guest-memory ranges before scanning or modifying the buffer.
 
 The focused self-test covers a digit run followed by an exponent suffix, the initial uppercase `E` path, the multibyte-code-page classification route, terminal flags/register preservation, and an inaccessible input pointer.
+
+
+### CRT scientific numeric formatter
+
+`sub_0041551A` now has a readable HLE in `spinwin_runtime_helpers_entry.c`, and the generated split-function body is routed to it. With the recursion flag `0x009187F4` clear, the routine converts the by-value binary64 argument through `sub_0041A137`, rounds `precision + 1` significant digits with `sub_0041A0C0`, and inserts the configured decimal separator. The all-nines carry case updates the decimal record scale before exponent output.
+
+When the recursion flag is set, the formatter reuses the decimal record at `0x009187F0`, shifts the existing digit string when a fractional part is requested, and inserts the separator after the leading digit. Both paths append the executable's `e+000` template, select lowercase or uppercase E from the fourth argument, and write the signed three-digit exponent from record scale minus one. A zero digit record leaves the exponent template at `+000`.
+
+The focused tests cover ordinary formatting, negative values and negative exponents, uppercase E, all-nines rounding and exponent carry, zero, zero precision, the recursive digit-string path, buffer validation, helper argument order, callee-saved registers, and cdecl stack balance.
