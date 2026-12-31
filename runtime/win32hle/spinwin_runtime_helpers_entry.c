@@ -22518,11 +22518,12 @@ void sub_00414F66(void)
     if (!valid) {
         MEM32(SPINWIN_STREAM_ERROR_GLOBAL) = UINT32_C(0x16);
         result = UINT32_MAX;
-        /* OR EAX,-1 leaves all bits set, with CF and OF cleared. */
-        _flag_a = stream_flags;
+        /* OR EAX,-1 leaves all bits set; the harness models its
+           logical result through the same zero/sign/parity flag path as TEST. */
+        _flag_a = UINT32_MAX;
         _flag_b = UINT32_MAX;
         _cf = 0U;
-        _flag_k = FK_OR;
+        _flag_k = FK_TEST;
     }
 
     g_eax = result;
