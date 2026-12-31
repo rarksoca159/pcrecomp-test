@@ -4289,11 +4289,11 @@ static void test_crt_locale_decimal_separator_insert(void)
     const uint32_t saved_esi = g_esi, saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
     const uint32_t table_pointer =
-        read_u32(UINT32_C(0x00424FBC));
+        MEM32(UINT32_C(0x00424FBC));
     const uint32_t max_char_size =
-        read_u32(UINT32_C(0x00424FB0));
+        MEM32(UINT32_C(0x00424FB0));
     const uint32_t locale_state =
-        read_u32(UINT32_C(0x009189DC));
+        MEM32(UINT32_C(0x009189DC));
     const uint8_t old_separator =
         *guest_ptr(UINT32_C(0x00424FB4));
     const uint32_t table = UINT32_C(0x00922000);
