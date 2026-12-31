@@ -2224,6 +2224,16 @@ saved-filter result.
      directions, high-bit bytes, prefix ordering, unaligned addresses,
      invalid guest ranges, register preservation and cdecl stack balance.
 
+Generated routing for manifest entries 301–305 is complete in
+`recomp_0000_part17.c`. The unregister-filter routine and all three
+pointer-validity wrappers now use their existing readable HLE replacements;
+the `strcmp` entry was already routed and is retained as the fifth target.
+The regression suite covers saved-filter forwarding, IsBadReadPtr /
+IsBadWritePtr / IsBadCodePtr argument forwarding and result inversion, plus
+the unsigned-byte comparison, invalid guest ranges, register preservation
+and cdecl stack behavior of `sub_0041AAF0`.
+
+
 306. **sub_0041AB74 — CRT exception-reporting path.** Calls
      sub_004197DD(0x0A), sub_0041BF79(0x16), and sub_00415895(3) in
      original order, then returns zero. It now has readable HLE and
