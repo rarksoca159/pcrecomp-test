@@ -100,6 +100,7 @@ void sub_0041B13E(void);
 void sub_0041AE0F(void);
 void sub_00419BD6(void);
 void sub_00419C1F(void);
+void sub_00419C75(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
@@ -112,6 +113,7 @@ static void test_crt_packed_bitmap_mask_continuation(void);
 static void test_crt_packed_bitmap_region_converter(void);
 static void test_crt_bitmap_bit_range_merge(void);
 static void test_crt_bitmap_span_update(void);
+static void test_crt_bitmap_scan_and_range_clear(void);
 void sub_00419F37(void);
 void sub_0041A251(void);
 void sub_0041A25A(void);
@@ -895,6 +897,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+    if (target == UINT32_C(0x00419BD6) &&
+        nargs == 2 && args != NULL)
+        return test_invoke_guest2(sub_00419BD6, args[0], args[1]);
+    if (target == UINT32_C(0x00419C1F) &&
+        nargs == 2 && args != NULL)
+        return test_invoke_guest2(sub_00419C1F, args[0], args[1]);
     if (target == UINT32_C(0x0041B4D6) &&
         nargs == 3 && args != NULL)
         return test_invoke_guest3(sub_0041B4D6,
@@ -7441,6 +7449,7 @@ int main(void)
     test_crt_bitmap_mask_epilogue_and_init_selector();
     test_crt_bitmap_bit_range_merge();
     test_crt_bitmap_span_update();
+    test_crt_bitmap_scan_and_range_clear();
     test_crt_packed_bitmap_region_converter();
     test_crt_packed_bitmap_mask_continuation();
     test_crt_packed_bitmap_mask_builder();
@@ -21144,6 +21153,151 @@ static void test_crt_bitmap_span_update(void)
 
     memcpy(guest_ptr(bitmap - 8U), saved_bitmap, sizeof saved_bitmap);
     memcpy(guest_ptr(STACK_VA - 0x30U), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_bitmap_scan_and_range_clear(void)
+{
+    const uint32_t bitmap = UINT32_C(0x0092ED00);
+    uint8_t saved_bitmap[32U];
+    uint8_t saved_stack[0x100U];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_bitmap, guest_ptr(bitmap - 8U), sizeof saved_bitmap);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x100U), sizeof saved_stack);
+
+    /* If the selected bit exists, skip the probe and clear its suffix. */
+    reset_calls();
+    memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+    write_u32(bitmap, UINT32_MAX);
+    write_u32(bitmap + 4U, UINT32_C(0x12345678));
+    write_u32(bitmap + 8U, UINT32_C(0x87654321));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, bitmap);
+    write_u32(STACK_VA + 8U, 5U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    g_ecx = UINT32_C(0x9999AAAA);
+    sub_00419C75();
+
+    check("CRT 19C75 clears the selected word from the coordinate's MSB-first bit",
+          MEM32(bitmap) == UINT32_C(0xFC000000) &&
+          MEM32(bitmap + 4U) == 0U &&
+          MEM32(bitmap + 8U) == 0U);
+    check("CRT 19C75 skips bitmap probing when the selected bit is already set",
+          call_count == 0U && g_eax == 0U &&
+          MEM32(STACK_VA + 8U) == bitmap);
+    check("CRT 19C75 preserves nonvolatile registers and the cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+    check("CRT 19C75 reproduces its frame locals and saved-register slots",
+          MEM32(STACK_VA - 4U) == UINT32_C(0x77778888) &&
+          MEM32(STACK_VA - 8U) == 0U &&
+          MEM32(STACK_VA - 12U) == 0U &&
+          MEM32(STACK_VA - 16U) == UINT32_C(0x11112222) &&
+          MEM32(STACK_VA - 20U) == UINT32_C(0x33334444) &&
+          MEM32(STACK_VA - 24U) == UINT32_C(0x55556666));
+    check("CRT 19C75 retains REP STOSD's final ECX/EDX/flag effects",
+          g_ecx == 0U && g_edx == bitmap &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* An empty following span is accepted by 19BD6; no preceding bit is set. */
+    reset_calls();
+    memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, bitmap);
+    write_u32(STACK_VA + 8U, 5U);
+    g_ecx = UINT32_C(0xCAFEBABE);
+    sub_00419C75();
+
+    check("CRT 19C75 probes the next coordinate when its starting bit is clear",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00419BD6) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == bitmap &&
+          calls[0][3] == 6U &&
+          call_ecx[0] == 26U);
+    check("CRT 19C75 clears the suffix after a successful free-span probe",
+          g_eax == 0U && MEM32(bitmap) == 0U &&
+          MEM32(bitmap + 4U) == 0U &&
+          MEM32(bitmap + 8U) == 0U &&
+          MEM32(STACK_VA + 8U) == bitmap);
+    check("CRT 19C75 clears following words and retains the original compare/REP effects",
+          g_ecx == 0U && g_edx == bitmap &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST &&
+          g_esp == STACK_VA + 4U);
+
+    /* An occupied bit beyond the probe's selected edge calls 19C1F first. */
+    reset_calls();
+    memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+    write_u32(bitmap, UINT32_C(0x01000000)); /* coordinate 7 */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, bitmap);
+    write_u32(STACK_VA + 8U, 5U);
+    sub_00419C75();
+
+    check("CRT 19C75 marks the preceding coordinate when the next span is occupied",
+          MEM32(bitmap) == UINT32_C(0x08000000) &&
+          MEM32(bitmap + 4U) == 0U &&
+          MEM32(bitmap + 8U) == 0U &&
+          g_eax == 0U);
+    check("CRT 19C75 dispatches the expected probe, update, and checked-add helpers",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00419BD6) &&
+          calls[0][2] == bitmap && calls[0][3] == 6U &&
+          calls[1][0] == UINT32_C(0x00419C1F) &&
+          calls[1][2] == bitmap && calls[1][3] == 4U &&
+          calls[2][0] == UINT32_C(0x0041B4D6) &&
+          calls[2][1] == 3U &&
+          calls[2][2] == UINT32_C(0x01000000) &&
+          calls[2][3] == UINT32_C(0x08000000) &&
+          calls[2][4] == bitmap);
+    check("CRT 19C75 leaves the saved argument and REP stack/register contract intact",
+          MEM32(STACK_VA + 8U) == bitmap &&
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U);
+
+    /* The last bitmap word has no trailing words, so REP STOSD is skipped. */
+    reset_calls();
+    memset(guest_ptr(bitmap - 8U), 0, sizeof saved_bitmap);
+    write_u32(bitmap + 8U, UINT32_MAX);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, bitmap);
+    write_u32(STACK_VA + 8U, 65U);
+    sub_00419C75();
+
+    check("CRT 19C75 handles the final DWORD without clearing beyond the three-word window",
+          MEM32(bitmap + 8U) == UINT32_C(0xC0000000) &&
+          g_eax == 0U && MEM32(STACK_VA + 8U) == bitmap + 8U &&
+          g_ecx == 3U && g_edx == UINT32_C(0xC0000000));
+    check("CRT 19C75 retains the terminal CMP flags when no REP STOSD runs",
+          g_flag_a == 3U && g_flag_b == 3U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP &&
+          call_count == 0U && g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(bitmap - 8U), saved_bitmap, sizeof saved_bitmap);
+    memcpy(guest_ptr(STACK_VA - 0x100U), saved_stack, sizeof saved_stack);
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
