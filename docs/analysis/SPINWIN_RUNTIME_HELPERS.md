@@ -1729,11 +1729,17 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      category arguments, ECX, flags, and stack balance.
 
 249. **sub_004197DD — CRT error-message and diagnostic formatter.**
-     Reserves a 0x1A4-byte scratch frame, resolves a message category in
-     the table beginning at 0x00424F20, builds the localized diagnostic
-     string, and dispatches formatting/cleanup through runtime callbacks.
-     It remains lifted because it combines large mutable scratch state,
-     locale helpers, and indirect allocation/output calls.
+     Resolves one of 18 message-table entries plus the final sentinel at
+     0x00424FB0. Process state one, or state zero with mode one, writes the
+     selected text to CRT descriptor -12 and passes the write result to the
+     secondary CRT notifier. Other nonzero states suppress category 0xFC;
+     remaining categories build a localized diagnostic from GetModuleFileNameA
+     (with the executable-name fallback), apply the original 59-byte path-tail
+     truncation with a three-dot prefix, concatenate the table message, and
+     dispatch it through the existing MessageBox HLE. The readable HLE reuses
+     the string-length/copy/append and bounded-copy helpers. Regression tests
+     cover the fatal writer path, category suppression, full diagnostic text,
+     long-path truncation, fallback-name handling, and frame/register balance.
 
 250. **sub_00419930 — x87 control-word exception-mask wrapper.** Saves the
      current x87 control word, converts the requested mask through
