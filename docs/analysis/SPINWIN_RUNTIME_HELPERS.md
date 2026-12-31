@@ -470,7 +470,7 @@ initializer test checks both constants, the helper return value, and stack
 balance.
 
 
-## Next locale formatting and stream helpers: sub_0041541C–sub_004158A6
+## Next locale formatting and CRT termination helpers: sub_0041541C–sub_004158A6
 
 71. **sub_0041541C — locale-aware numeric-string normalization.** Uses the CRT
     character-classification helpers and locale table at `0x00424FBC` to
@@ -554,38 +554,47 @@ balance.
     balanced. The callback-table helper has separate tests for null table
     slots and ESI preservation.
 
-83. **sub_00415884 — stream-character mode-zero wrapper.** Forwards
-    `(stream, 0, 0)` to `sub_004158A6`. This is now a readable HLE wrapper.
+83. **sub_00415884 — CRT normal-termination wrapper.** Forwards
+    `(exit_code, 0, 0)` to `sub_004158A6`. This is now a readable HLE
+    wrapper.
 
-84. **sub_00415895 — stream-character mode-one wrapper.** Forwards
-    `(stream, 1, 0)` to `sub_004158A6`. This is now a readable HLE wrapper.
+84. **sub_00415895 — CRT reduced-cleanup termination wrapper.** Forwards
+    `(exit_code, 1, 0)` to `sub_004158A6`. This is now a readable HLE
+    wrapper.
 
-85. **sub_004158A6 — CRT stream character output.** Validates the stream flags,
-    performs buffer and error-state updates, and selects the imported stream
-    write/flush path. It also handles the line-buffered and callback-managed
-    stream cases. It remains instruction lifted because it mutates the CRT
-    stream object and performs indirect I/O calls.
+85. **sub_004158A6 — CRT termination dispatcher.** Checks the exit-in-progress
+    flag at `0x00918848`; a reentrant call first obtains the current process
+    and attempts `TerminateProcess` with the original exit code. It then
+    records the exit state at `0x00918844` and `0x00918840`. Mode zero
+    invokes the registered on-exit callbacks in reverse order, skips null
+    entries, and drains the normal-only callback range
+    [`0x0041F04C`, `0x0041F054`). Both modes drain the common callback
+    range [`0x0041F058`, `0x0041F060`). A zero third argument marks exit
+    in progress and calls `ExitProcess`; a nonzero third argument returns to
+    the caller after cleanup. This is now a readable HLE implementation.
 
-The entries in this numeric-formatting and startup slice with readable HLE
-implementations are `sub_00415476`, `sub_004154C4`, `sub_004154DC`,
+The readable HLE implementations in this numeric-formatting and startup slice
+include `sub_00415476`, `sub_004154C4`, `sub_004154DC`,
 `sub_0041551A`, `sub_0041561E`, `sub_004156FC`, `sub_00415797`,
 `sub_004157BE`, `sub_004157E1`, `sub_00415832`, `sub_00415857`,
-`sub_00415884`, and `sub_00415895`. The remaining instruction-lifted entry
-in this slice is `sub_004158A6`, the CRT stream character writer; it shares
-stream-object state and several indirect I/O paths with the surrounding CRT
-stream routines.
+`sub_00415884`, `sub_00415895`, and now `sub_004158A6`; the
+termination dispatcher was the remaining instruction-lifted entry in this
+slice.
 
 The `sub_004154DC` tests check both descriptor modes, the exact parser call
 arguments, the local two-DWORD record copy, the alternate parser's end-pointer
 write-back, the output pointer/ECX results, and preservation of parser flags
 and caller stack balance.
-## Locale-formatting and stream-wrapper tests
+## Locale-formatting and CRT termination tests
 
 The tests verify decimal-zero trimming and exponent preservation, the `2^33`
 double threshold including unordered values, scientific/fixed/general format
 dispatch and argument ordering, the guarded formatter flag reset, overlap-safe
 string-shift arguments, optional startup callback ordering and null handling,
-and both stream-character wrapper modes.
+both termination-wrapper argument sets, reverse-order on-exit callbacks,
+null-slot skipping, cleanup-table ordering, reduced-cleanup behavior,
+ExitProcess argument forwarding, reentrant TerminateProcess handling, and
+callee-saved register and stack preservation.
 
 
 ## Next CRT callback-table, heap-size, and formatted-output helpers: sub_0041593F–sub_00415F1D
