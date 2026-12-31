@@ -7121,6 +7121,7 @@ void sub_00415A97(void)
                     }
                     const uint32_t float_target =
                         MEM32(UINT32_C(0x00424D18));
+                    size_t text_length = 0U;
                     if (float_target != 0U) {
                         MEM32(float_record) = (uint32_t)bits;
                         MEM32(float_record + 4U) =
@@ -7154,6 +7155,7 @@ void sub_00415A97(void)
                             ++n;
                         }
                         host_buffer[n] = '\0';
+                        text_length = n;
                     } else {
                         if (!spinwin_printf_make_spec(spec, sizeof spec,
                                 flags, width, precision, "", conversion)) {
