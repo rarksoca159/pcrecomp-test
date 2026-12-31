@@ -4606,6 +4606,7 @@ void sub_004157E1(void);
 void sub_00415832(void);
 void sub_00415884(void);
 void sub_00415895(void);
+void sub_004158A6(void);
 void sub_0041593F(void);
 void sub_00415959(void);
 void sub_00415982(void);
@@ -4676,7 +4677,11 @@ void sub_00417820(void);
 void sub_00417B70(void);
 
 #define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
+#define SPINWIN_RUNTIME_CALLBACK_BASE UINT32_C(0x00919D8C)
 #define SPINWIN_RUNTIME_CALLBACK_END  UINT32_C(0x00919D88)
+#define SPINWIN_GET_CURRENT_PROCESS_IAT UINT32_C(0x0041D0B0)
+#define SPINWIN_TERMINATE_PROCESS_IAT UINT32_C(0x0041D0DC)
+#define SPINWIN_EXIT_PROCESS_IAT UINT32_C(0x0041D0E4)
 #define SPINWIN_RUNTIME_OBJECT_VTABLE UINT32_C(0x008EEEA0)
 
 static uint32_t spinwin_runtime_call0(uint32_t target)
@@ -6034,7 +6039,7 @@ void sub_00415832(void)
     RECOMP_FLAGS_OUT();
 }
 
-/* sub_00415884: stream-character wrapper with (mode, flags) = (0, 0). */
+/* sub_00415884: normal-termination wrapper with (mode, return) = (0, 0). */
 void sub_00415884(void)
 {
     const uint32_t entry_esp = g_esp;
@@ -6058,7 +6063,7 @@ void sub_00415884(void)
     RECOMP_FLAGS_OUT();
 }
 
-/* sub_00415895: stream-character wrapper with (mode, flags) = (1, 0). */
+/* sub_00415895: reduced-cleanup termination wrapper with (mode, return) = (1, 0). */
 void sub_00415895(void)
 {
     const uint32_t entry_esp = g_esp;
@@ -6083,6 +6088,108 @@ void sub_00415895(void)
 }
 
 
+
+void sub_004158A6(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004158A6));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U)) {
+        const uint32_t exit_code = MEM32(entry_esp + 4U);
+        const uint32_t mode = MEM32(entry_esp + 8U);
+        const uint32_t return_to_caller = MEM32(entry_esp + 12U);
+
+        g_edi = 1U;
+        if (MEM32(UINT32_C(0x00918848)) == g_edi) {
+            const uint32_t process =
+                hle_call_guest(MEM32(SPINWIN_GET_CURRENT_PROCESS_IAT), 0,
+                               NULL);
+            RECOMP_FLAGS_IN();
+
+            const uint32_t terminate_args[2] = {process, exit_code};
+            g_eax = hle_call_guest(
+                MEM32(SPINWIN_TERMINATE_PROCESS_IAT), 2, terminate_args);
+            RECOMP_FLAGS_IN();
+        }
+
+        g_ebx = return_to_caller;
+        MEM32(UINT32_C(0x00918844)) = 1U;
+        MEM8(UINT32_C(0x00918840)) = (uint8_t)return_to_caller;
+
+        if (mode == 0U) {
+            const uint32_t callback_begin =
+                MEM32(SPINWIN_RUNTIME_CALLBACK_BASE);
+
+            if (callback_begin != 0U) {
+                const uint32_t callback_end =
+                    MEM32(SPINWIN_RUNTIME_CALLBACK_END);
+
+                if (callback_end >= 4U) {
+                    g_esi = callback_end - 4U;
+                    while (g_esi >= callback_begin &&
+                           stack_range(g_esi, 4U)) {
+                        const uint32_t callback = MEM32(g_esi);
+                        g_eax = callback;
+                        if (callback != 0U) {
+                            g_eax = spinwin_runtime_call0(callback);
+                        }
+
+                        if (g_esi - callback_begin < 4U) {
+                            break;
+                        }
+                        g_esi -= 4U;
+                    }
+                }
+
+                g_esi = saved_esi;
+            }
+
+            const uint32_t first_cleanup_table[2] = {
+                UINT32_C(0x0041F04C), UINT32_C(0x0041F054)
+            };
+            g_eax = hle_call_guest(
+                UINT32_C(0x0041593F), 2, first_cleanup_table);
+            RECOMP_FLAGS_IN();
+        }
+
+        const uint32_t second_cleanup_table[2] = {
+            UINT32_C(0x0041F058), UINT32_C(0x0041F060)
+        };
+        g_eax = hle_call_guest(
+            UINT32_C(0x0041593F), 2, second_cleanup_table);
+        RECOMP_FLAGS_IN();
+
+        /* The native TEST EBX,EBX is the final flag producer on the
+         * returning path. ExitProcess, when reached, supplies final flags. */
+        _flag_a = return_to_caller;
+        _flag_b = return_to_caller;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+
+        if (return_to_caller == 0U) {
+            MEM32(UINT32_C(0x00918848)) = 1U;
+            const uint32_t exit_args[1] = {exit_code};
+            g_eax = hle_call_guest(
+                MEM32(SPINWIN_EXIT_PROCESS_IAT), 1, exit_args);
+            RECOMP_FLAGS_IN();
+        }
+    } else {
+        g_eax = 0U;
+    }
+
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
 
 /*
  * sub_00415857: run the optional CRT callback, then drain the two fixed
