@@ -82,21 +82,7 @@ void sub_0041B287(void) { /* HLE replacement: CRT locale case/character mapping 
 
 void sub_0041B397(void) { /* HLE replacement: exception cleanup success return leaf. */ }
 
-void sub_0041B44B(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041B44Bu);
-
-L_0041B44B:
-    PUSH32(esp, 1); /* 0x0041B44B: push 1 */
-    eax = POP32_VAL(esp); /* 0x0041B44D: pop eax */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041B44E: ret  */
-
-}
+void sub_0041B44B(void) { /* HLE replacement: exception cleanup success leaf. */ }
 
 void sub_0041B4AB(void) {
     int _fpu_cmp = 0;
