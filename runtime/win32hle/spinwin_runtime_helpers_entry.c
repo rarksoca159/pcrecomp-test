@@ -23530,6 +23530,156 @@ static int spinwin_shift_output_string(uint32_t address, uint32_t amount)
  * the separator and the significant digits. The recursive path reuses the
  * shared decimal record at 0x009187F0.
  */
+/*
+ * sub_004156FC: prepare the shared decimal record for CRT %g-style output.
+ * The rounded decimal exponent selects fixed notation for [-4, precision)
+ * and scientific notation otherwise. The wrapper owns the recursion flag
+ * while the selected formatter consumes the prebuilt digit string.
+ */
+void sub_004156FC(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t number_pointer = 0U;
+    uint32_t output = 0U;
+    uint32_t precision = 0U;
+    uint32_t option = 0U;
+    uint32_t record = 0U;
+    uint32_t digit_destination = 0U;
+    uint32_t initial_exponent = 0U;
+    uint32_t exponent = 0U;
+    uint32_t end = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int negative = 0;
+    int rounded_scale_up = 0;
+    int scientific = 0;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x004156FC));
+    mach_enter();
+
+    if (stack_range(entry_esp, 20U) &&
+        stack_range(UINT32_C(0x009187F0), 4U) &&
+        stack_range(UINT32_C(0x009187F8), 5U)) {
+        number_pointer = MEM32(entry_esp + 4U);
+        output = MEM32(entry_esp + 8U);
+        precision = MEM32(entry_esp + 12U);
+        option = MEM32(entry_esp + 16U);
+
+        if ((int32_t)precision >= 0 &&
+            precision <= UINT32_C(0x10000) &&
+            stack_range(number_pointer, sizeof(double)) &&
+            precision <= UINT32_MAX - 8U &&
+            stack_range(output, precision + 8U)) {
+            const uint32_t number[2] = {
+                MEM32(number_pointer), MEM32(number_pointer + 4U)
+            };
+            record = hle_call_guest(
+                UINT32_C(0x0041A137), 2, number);
+            RECOMP_FLAGS_IN();
+
+            if (record != 0U && stack_range(record, 16U)) {
+                MEM32(UINT32_C(0x009187F0)) = record;
+                initial_exponent = MEM32(record + 4U) - 1U;
+                MEM32(UINT32_C(0x009187F8)) = initial_exponent;
+                negative = MEM32(record) == (uint32_t)'-';
+                digit_destination = output + (negative ? 1U : 0U);
+
+                if (digit_destination >= output &&
+                    precision <= UINT32_MAX - 2U &&
+                    stack_range(digit_destination, precision + 2U)) {
+                    const uint32_t round_args[3] = {
+                        digit_destination, precision, record
+                    };
+                    const uint32_t rounded = hle_call_guest(
+                        UINT32_C(0x0041A0C0), 3, round_args);
+                    RECOMP_FLAGS_IN();
+                    valid = rounded == digit_destination;
+                }
+
+                if (valid) {
+                    exponent = MEM32(record + 4U) - 1U;
+                    rounded_scale_up =
+                        (int32_t)initial_exponent < (int32_t)exponent;
+                    MEM8(UINT32_C(0x009187FC)) =
+                        (uint8_t)(rounded_scale_up != 0);
+                    MEM32(UINT32_C(0x009187F8)) = exponent;
+                    g_ebx = precision;
+                    g_edi = number_pointer;
+                    g_esi = digit_destination;
+                    g_ecx = (uint32_t)(rounded_scale_up != 0);
+
+                    _flag_a = exponent;
+                    _flag_b = (uint32_t)-4;
+                    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
+                    _flag_k = FK_CMP;
+                    scientific = (int32_t)exponent < -4;
+                    if (!scientific) {
+                        _flag_a = exponent;
+                        _flag_b = precision;
+                        _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
+                        _flag_k = FK_CMP;
+                        scientific = (int32_t)exponent >=
+                                     (int32_t)precision;
+                    }
+
+                    if (!scientific && rounded_scale_up) {
+                        end = digit_destination;
+                        while (end - digit_destination <
+                                   UINT32_C(0x10000) &&
+                               stack_range(end, 1U) &&
+                               MEM8(end) != 0U)
+                            ++end;
+                        if (end == digit_destination ||
+                            end - digit_destination >= UINT32_C(0x10000) ||
+                            !stack_range(end, 1U)) {
+                            valid = 0;
+                        } else {
+                            /* The native AND with AL=0 removes the last digit. */
+                            MEM8(end - 1U) = 0U;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (valid) {
+        if (scientific) {
+            const uint32_t format_args[4] = {
+                number_pointer, output, precision, option
+            };
+            g_eax = hle_call_guest(
+                UINT32_C(0x00415797), 4, format_args);
+            RECOMP_FLAGS_IN();
+        } else {
+            const uint32_t format_args[3] = {
+                number_pointer, output, precision
+            };
+            g_eax = hle_call_guest(
+                UINT32_C(0x004157BE), 3, format_args);
+            RECOMP_FLAGS_IN();
+        }
+    } else {
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_0041561E(void)
 {
     const uint32_t entry_esp = g_esp;
