@@ -7,6 +7,7 @@
 
 void sub_00415030(void);
 void sub_004153B5(void);
+void sub_004153F3(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
 void sub_0041623E(void);
@@ -404,6 +405,7 @@ void sub_004165F7(void);
 #define MOCK_CRT_SCOPE_FILTER UINT32_C(0x0060ACF4)
 #define MOCK_CRT_SCOPE_UNWIND UINT32_C(0x0060ACF5)
 #define MOCK_GET_MODULE_FILE_NAME_A UINT32_C(0x0060ACF6)
+#define MOCK_IS_PROCESSOR_FEATURE_PRESENT UINT32_C(0x0060ACF7)
 #define CRT_SEH_TIB_VA UINT32_C(0x0092B600)
 #define CRT_SEH_PREVIOUS_HEAD UINT32_C(0x0092B700)
 
@@ -680,6 +682,11 @@ static uint32_t mock_cpp_scope_local_unwind_count;
 
 
 static uint32_t mock_load_library_result = UINT32_C(0x76540000);
+static uint32_t mock_is_processor_feature_present_export =
+    MOCK_IS_PROCESSOR_FEATURE_PRESENT;
+static uint32_t mock_is_processor_feature_present_result;
+static uint32_t mock_fp_tolerance_fallback_result;
+
 static uint32_t mock_message_box_proc_result = MOCK_MESSAGE_BOX_A;
 static uint32_t mock_active_window_proc_result = MOCK_GET_ACTIVE_WINDOW;
 static uint32_t mock_last_active_popup_proc_result = MOCK_GET_LAST_ACTIVE_POPUP;
@@ -908,6 +915,13 @@ static uint32_t test_invoke_guest3(void (*entry)(void),
     return result;
 }
 
+uint32_t hle_resolve(const char *name)
+{
+    if (name != NULL && strcmp(name, "IsProcessorFeaturePresent") == 0)
+        return mock_is_processor_feature_present_export;
+    return 0U;
+}
+
 uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
 {
     if (call_count < 256U) {
@@ -924,6 +938,25 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_a = target;
     g_flag_b = target;
     g_flag_cf = 0U;
+
+    if (target == MOCK_IS_PROCESSOR_FEATURE_PRESENT &&
+        nargs == 1 && args != NULL && args[0] == 0U)
+        return mock_is_processor_feature_present_result;
+
+    if (target == UINT32_C(0x004153B5) && nargs == 0) {
+        if (mock_fp_tolerance_fallback_result == 0U) {
+            g_flag_k = FK_TEST;
+            g_flag_a = 0U;
+            g_flag_b = 0U;
+            g_flag_cf = 0U;
+        } else {
+            g_flag_k = FK_EFLAGS;
+            g_flag_a = 0U;
+            g_flag_b = 0U;
+            g_flag_cf = 0U;
+        }
+        return mock_fp_tolerance_fallback_result;
+    }
 
     if (target == UINT32_C(0x00419BD6) &&
         nargs == 2 && args != NULL)
@@ -8138,6 +8171,7 @@ int main(void)
     test_resource_shutdown_and_frame_timing();
     test_crt_fp_initialization_and_conversion();
     test_crt_fp_tolerance_check();
+    test_crt_processor_feature_probe();
     test_overlap_safe_memory_move();
     test_crt_stream_memory_move();
     test_crt_region_table_lookup();
@@ -8710,6 +8744,99 @@ static void test_crt_fp_tolerance_check(void)
     g_fp_top = saved_fp_top;
     memcpy(g_st, saved_st, sizeof saved_st);
     memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+}
+
+
+static void test_crt_processor_feature_probe(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_k = g_flag_k, saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b, saved_flag_cf = g_flag_cf;
+    const uint32_t saved_export = mock_is_processor_feature_present_export;
+    const uint32_t saved_feature_result =
+        mock_is_processor_feature_present_result;
+    const uint32_t saved_fallback_result = mock_fp_tolerance_fallback_result;
+
+    /* The normal host path resolves the registered kernel32 export. */
+    reset_calls();
+    prepare_stack();
+    mock_is_processor_feature_present_export =
+        MOCK_IS_PROCESSOR_FEATURE_PRESENT;
+    mock_is_processor_feature_present_result = 0U;
+    mock_fp_tolerance_fallback_result = 1U;
+    g_ebx = UINT32_C(0x11111111);
+    g_ecx = UINT32_C(0x22222222);
+    g_edx = UINT32_C(0x33333333);
+    g_esi = UINT32_C(0x44444444);
+    g_edi = UINT32_C(0x55555555);
+    g_ebp = UINT32_C(0x00924C00);
+    sub_004153F3();
+
+    check("CRT processor probe calls the registered precision-errata API with feature zero",
+          call_count == 1U &&
+          calls[0][0] == MOCK_IS_PROCESSOR_FEATURE_PRESENT &&
+          calls[0][1] == 1U && calls[0][2] == 0U);
+    check("CRT processor probe returns the API's zero result without running the x87 fallback",
+          g_eax == 0U && call_count == 1U);
+    check("CRT processor probe preserves nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11111111) &&
+          g_esi == UINT32_C(0x44444444) &&
+          g_edi == UINT32_C(0x55555555) &&
+          g_ebp == UINT32_C(0x00924C00) &&
+          g_esp == STACK_VA + 4U);
+    check("CRT processor probe retains TEST flags from the successful export lookup",
+          g_flag_k == FK_TEST &&
+          g_flag_a == MOCK_IS_PROCESSOR_FEATURE_PRESENT &&
+          g_flag_b == MOCK_IS_PROCESSOR_FEATURE_PRESENT &&
+          g_flag_cf == 0U);
+
+    /* A present API's nonzero result is passed through unchanged. */
+    reset_calls();
+    prepare_stack();
+    mock_is_processor_feature_present_result = 1U;
+    sub_004153F3();
+    check("CRT processor probe forwards the API's nonzero result",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_IS_PROCESSOR_FEATURE_PRESENT);
+
+    /* Missing export takes the original tail-jump to the x87 tolerance check. */
+    reset_calls();
+    prepare_stack();
+    mock_is_processor_feature_present_export = 0U;
+    mock_fp_tolerance_fallback_result = 1U;
+    sub_004153F3();
+    check("CRT processor probe uses the x87 tolerance fallback when the export is absent",
+          g_eax == 1U &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004153B5) &&
+          calls[0][1] == 0U);
+    check("CRT processor probe preserves fallback comparison flags",
+          g_flag_k == FK_EFLAGS && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
+
+    /* It does not attempt either lookup or fallback with no valid return slot. */
+    reset_calls();
+    g_esp = UINT32_C(0xFFFFFFFE);
+    mock_is_processor_feature_present_export =
+        MOCK_IS_PROCESSOR_FEATURE_PRESENT;
+    sub_004153F3();
+    check("CRT processor probe rejects an invalid caller stack without dispatch",
+          g_eax == 0U && call_count == 0U &&
+          g_esp == UINT32_C(2));
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mock_is_processor_feature_present_export = saved_export;
+    mock_is_processor_feature_present_result = saved_feature_result;
+    mock_fp_tolerance_fallback_result = saved_fallback_result;
 }
 
 static void test_overlap_safe_memory_move(void)
