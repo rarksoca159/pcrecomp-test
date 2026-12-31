@@ -8,6 +8,7 @@
 void sub_00415030(void);
 void sub_004153B5(void);
 void sub_004153F3(void);
+void sub_0041551A(void);
 void sub_0041541C(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
@@ -558,6 +559,11 @@ void mach_leave(void) {}
 
 static unsigned int passed, failed;
 static int mock_execute_locale_helpers;
+static int mock_execute_scientific_formatter;
+static uint32_t mock_scientific_record_pointer = UINT32_C(0x00926000);
+static uint32_t mock_scientific_record_sign = (uint32_t)'+';
+static uint32_t mock_scientific_record_scale = 4U;
+static uint32_t mock_scientific_digit_pointer = UINT32_C(0x00926100);
 static uint32_t calls[256][12];
 static uint32_t call_ecx[256];
 static uint32_t call_ebp[256];
@@ -953,6 +959,28 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         target == UINT32_C(0x00419A96) &&
         nargs == 2 && args != NULL)
         return test_invoke_guest2(sub_00419A96, args[0], args[1]);
+    if (mock_execute_scientific_formatter &&
+        target == UINT32_C(0x0041A137) &&
+        nargs == 2 && args != NULL) {
+        const uint32_t record = mock_scientific_record_pointer;
+        if (!hle_vm_accessible(record, 16U) ||
+            !hle_vm_accessible(mock_scientific_digit_pointer, 1U))
+            return 0U;
+        MEM32(record) = mock_scientific_record_sign;
+        MEM32(record + 4U) = mock_scientific_record_scale;
+        MEM32(record + 8U) = 0U;
+        MEM32(record + 0x0CU) = mock_scientific_digit_pointer;
+        return record;
+    }
+    if (mock_execute_scientific_formatter &&
+        target == UINT32_C(0x0041A0C0) &&
+        nargs == 3 && args != NULL)
+        return test_invoke_guest3(sub_0041A0C0,
+                                  args[0], args[1], args[2]);
+    if (mock_execute_scientific_formatter &&
+        target == UINT32_C(0x00419FD0) &&
+        nargs == 2 && args != NULL)
+        return test_invoke_guest2(sub_00419FD0, args[0], args[1]);
 
     if (target == UINT32_C(0x004153B5) && nargs == 0) {
         if (mock_fp_tolerance_fallback_result == 0U) {
@@ -4403,6 +4431,201 @@ static void test_crt_locale_decimal_separator_insert(void)
     g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
     g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
     mock_execute_locale_helpers = saved_locale_dispatch;
+}
+
+
+static void test_crt_scientific_numeric_formatter(void)
+{
+    const uint32_t record = UINT32_C(0x00926000);
+    const uint32_t digits = UINT32_C(0x00926100);
+    const uint32_t output = UINT32_C(0x00926200);
+    const uint8_t saved_state = MEM8(UINT32_C(0x009187F4));
+    const uint32_t saved_record_pointer = MEM32(UINT32_C(0x009187F0));
+    const uint8_t saved_separator = MEM8(UINT32_C(0x00424FB4));
+    uint8_t saved_record[16], saved_digits[64], saved_output[64];
+    uint8_t saved_exponent_literal[6];
+    const int saved_mode = mock_execute_scientific_formatter;
+    const uint32_t saved_mock_record = mock_scientific_record_pointer;
+    const uint32_t saved_mock_sign = mock_scientific_record_sign;
+    const uint32_t saved_mock_scale = mock_scientific_record_scale;
+    const uint32_t saved_mock_digits = mock_scientific_digit_pointer;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_k = g_flag_k, saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b, saved_flag_cf = g_flag_cf;
+
+    memcpy(saved_record, guest_ptr(record), sizeof saved_record);
+    memcpy(saved_digits, guest_ptr(digits), sizeof saved_digits);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+    memcpy(saved_exponent_literal, guest_ptr(UINT32_C(0x0041D4B0)),
+           sizeof saved_exponent_literal);
+
+    mock_execute_scientific_formatter = 1;
+    mock_scientific_record_pointer = record;
+    mock_scientific_digit_pointer = digits;
+    write_u32(UINT32_C(0x009187F0), record);
+    write_u32(UINT32_C(0x00424FB4), (uint32_t)'.');
+    memcpy(guest_ptr(UINT32_C(0x0041D4B0)), "e+000", 6U);
+
+    /* Normal path: binary64 -> decimal descriptor -> rounded digits. */
+    mock_scientific_record_sign = (uint32_t)'+';
+    mock_scientific_record_scale = 4U;
+    memcpy(guest_ptr(digits), "123456", sizeof "123456");
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000)); /* 1.0 */
+    write_u32(STACK_VA + 12U, output);
+    write_u32(STACK_VA + 16U, 2U);
+    write_u32(STACK_VA + 20U, 0U);
+    g_ebx = UINT32_C(0x11111111);
+    g_esi = UINT32_C(0x22222222);
+    g_edi = UINT32_C(0x33333333);
+    g_ebp = UINT32_C(0x00924A00);
+    sub_0041551A();
+    check("scientific formatter rounds and emits the expected lowercase exponent",
+          strcmp((const char *)guest_ptr(output), "1.23e+003") == 0);
+    check("scientific formatter converts the binary64 argument and rounds three significant digits",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x0041A137) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == 0U &&
+          calls[0][3] == UINT32_C(0x3FF00000) &&
+          calls[1][0] == UINT32_C(0x0041A0C0) &&
+          calls[1][1] == 3U &&
+          calls[1][2] == output + 1U &&
+          calls[1][3] == 3U &&
+          calls[1][4] == record &&
+          calls[2][0] == UINT32_C(0x00419FD0) &&
+          calls[2][2] == output + 4U &&
+          calls[2][3] == UINT32_C(0x0041D4B0));
+    check("scientific formatter returns the output pointer and preserves callee-saved registers",
+          g_eax == output &&
+          g_ebx == UINT32_C(0x11111111) &&
+          g_esi == UINT32_C(0x22222222) &&
+          g_edi == UINT32_C(0x33333333) &&
+          g_ebp == UINT32_C(0x00924A00) &&
+          g_esp == STACK_VA + 4U);
+
+    /* Negative value, uppercase E, and negative decimal exponent. */
+    mock_scientific_record_sign = (uint32_t)'-';
+    mock_scientific_record_scale = 0U;
+    memcpy(guest_ptr(digits), "98765", sizeof "98765");
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0xBFF00000)); /* -1.0 */
+    write_u32(STACK_VA + 12U, output);
+    write_u32(STACK_VA + 16U, 2U);
+    write_u32(STACK_VA + 20U, 1U);
+    sub_0041551A();
+    check("scientific formatter emits a leading minus and uppercase negative exponent",
+          strcmp((const char *)guest_ptr(output), "-9.87E-001") == 0 &&
+          g_eax == output);
+
+    /* Rounding all nines increments the decimal record's scale. */
+    mock_scientific_record_sign = (uint32_t)'+';
+    mock_scientific_record_scale = 4U;
+    memcpy(guest_ptr(digits), "9999", sizeof "9999");
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
+    write_u32(STACK_VA + 12U, output);
+    write_u32(STACK_VA + 16U, 2U);
+    write_u32(STACK_VA + 20U, 0U);
+    sub_0041551A();
+    check("scientific formatter propagates all-nine rounding into the exponent",
+          strcmp((const char *)guest_ptr(output), "1.00e+004") == 0 &&
+          MEM32(record + 4U) == 5U);
+
+    /* A zero digit record keeps the default +000 exponent template. */
+    memcpy(guest_ptr(digits), "0", sizeof "0");
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
+    write_u32(STACK_VA + 12U, output);
+    write_u32(STACK_VA + 16U, 2U);
+    write_u32(STACK_VA + 20U, 0U);
+    sub_0041551A();
+    check("scientific formatter preserves the exponent template for zero",
+          strcmp((const char *)guest_ptr(output), "0.00e+000") == 0);
+
+    /* Zero precision emits only the leading digit before the exponent. */
+    memcpy(guest_ptr(digits), "1234", sizeof "1234");
+    memset(guest_ptr(output), 0xCC, sizeof saved_output);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
+    write_u32(STACK_VA + 12U, output);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, 0U);
+    sub_0041551A();
+    check("scientific formatter omits the decimal separator at zero precision",
+          strcmp((const char *)guest_ptr(output), "1e+003") == 0);
+
+    /* Recursive locale path reuses the caller's existing digit string. */
+    mock_scientific_record_sign = (uint32_t)'+';
+    mock_scientific_record_scale = 4U;
+    memcpy(guest_ptr(digits), "1234", sizeof "1234");
+    memcpy(guest_ptr(output), "1234", sizeof "1234");
+    write_u32(UINT32_C(0x009187F0), record);
+    MEM8(UINT32_C(0x009187F4)) = 1U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
+    write_u32(STACK_VA + 12U, output);
+    write_u32(STACK_VA + 16U, 3U);
+    write_u32(STACK_VA + 20U, 1U);
+    sub_0041551A();
+    check("scientific formatter recursive path shifts existing digits and inserts the locale separator",
+          strcmp((const char *)guest_ptr(output), "1.23E+003") == 0 &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00419FD0) &&
+          calls[0][2] == output + 4U);
+
+    /* Invalid pointers do not enter the conversion helpers. */
+    MEM8(UINT32_C(0x009187F4)) = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, UINT32_C(0x3FF00000));
+    write_u32(STACK_VA + 12U, UINT32_C(0x00FFFFFF));
+    write_u32(STACK_VA + 16U, 2U);
+    write_u32(STACK_VA + 20U, 0U);
+    sub_0041551A();
+    check("scientific formatter safely rejects an inaccessible output buffer",
+          g_eax == 0U && call_count == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    mock_execute_scientific_formatter = saved_mode;
+    mock_scientific_record_pointer = saved_mock_record;
+    mock_scientific_record_sign = saved_mock_sign;
+    mock_scientific_record_scale = saved_mock_scale;
+    mock_scientific_digit_pointer = saved_mock_digits;
+    MEM8(UINT32_C(0x009187F4)) = saved_state;
+    MEM32(UINT32_C(0x009187F0)) = saved_record_pointer;
+    MEM8(UINT32_C(0x00424FB4)) = saved_separator;
+    memcpy(guest_ptr(UINT32_C(0x0041D4B0)), saved_exponent_literal,
+           sizeof saved_exponent_literal);
+    memcpy(guest_ptr(record), saved_record, sizeof saved_record);
+    memcpy(guest_ptr(digits), saved_digits, sizeof saved_digits);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
 }
 
 static void test_overlap_safe_memory_move(void);
@@ -8306,6 +8529,7 @@ int main(void)
     test_crt_fp_tolerance_check();
     test_crt_processor_feature_probe();
     test_crt_locale_decimal_separator_insert();
+    test_crt_scientific_numeric_formatter();
     test_overlap_safe_memory_move();
     test_crt_stream_memory_move();
     test_crt_region_table_lookup();
