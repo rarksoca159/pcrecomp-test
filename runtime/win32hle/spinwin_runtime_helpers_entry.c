@@ -23487,3 +23487,217 @@ void sub_0041551A(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+/* Shift a bounded guest C string right, retaining its NUL terminator. */
+static int spinwin_shift_output_string(uint32_t address, uint32_t amount)
+{
+    uint32_t length = 0U;
+    uint64_t destination;
+
+    if (amount == 0U)
+        return stack_range(address, 1U);
+    if (!stack_range(address, 1U))
+        return 0;
+
+    while (length < UINT32_C(0x10000) &&
+           address <= UINT32_MAX - length &&
+           stack_range(address + length, 1U) &&
+           MEM8(address + length) != 0U) {
+        ++length;
+    }
+    if (length == UINT32_C(0x10000) ||
+        address > UINT32_MAX - length)
+        return 0;
+
+    destination = (uint64_t)address + (uint64_t)amount;
+    if (destination > UINT32_MAX ||
+        !stack_range(address, length + 1U) ||
+        !stack_range((uint32_t)destination, length + 1U))
+        return 0;
+
+    memmove(hle_ptr((uint32_t)destination), hle_ptr(address),
+            (size_t)length + 1U);
+    return 1;
+}
+
+
+/*
+ * sub_0041561E: CRT fixed-point formatter.
+ *
+ * Convert the pointed-to binary64 value into a decimal record, round
+ * (scale + precision) significant digits, and arrange the resulting string
+ * around the decimal separator. Values whose decimal scale is nonpositive
+ * receive a leading zero; negative scales also receive zero padding between
+ * the separator and the significant digits. The recursive path reuses the
+ * shared decimal record at 0x009187F0.
+ */
+void sub_0041561E(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t number_pointer = 0U;
+    uint32_t output = 0U;
+    uint32_t precision = 0U;
+    uint32_t record = 0U;
+    uint32_t scale = 0U;
+    uint32_t digit_start = 0U;
+    uint32_t padding = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int state = 0;
+    int negative = 0;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041561E));
+    mach_enter();
+
+    if (stack_range(entry_esp, 16U) &&
+        stack_range(UINT32_C(0x009187F0), 8U) &&
+        stack_range(UINT32_C(0x00424FB4), 1U)) {
+        number_pointer = MEM32(entry_esp + 4U);
+        output = MEM32(entry_esp + 8U);
+        precision = MEM32(entry_esp + 12U);
+        state = MEM8(UINT32_C(0x009187F4));
+
+        if ((int32_t)precision >= 0 &&
+            precision <= UINT32_C(0x10000) &&
+            stack_range(output, 2U)) {
+            if (state == 0) {
+                if (stack_range(number_pointer, sizeof(double))) {
+                    const uint32_t number[2] = {
+                        MEM32(number_pointer), MEM32(number_pointer + 4U)
+                    };
+                    record = hle_call_guest(
+                        UINT32_C(0x0041A137), 2, number);
+                    RECOMP_FLAGS_IN();
+                }
+            } else {
+                record = MEM32(UINT32_C(0x009187F0));
+            }
+
+            if (record != 0U && stack_range(record, 16U)) {
+                negative = MEM32(record) == (uint32_t)'-';
+                scale = MEM32(record + 4U);
+                digit_start = output + (negative ? 1U : 0U);
+                valid = digit_start >= output &&
+                        stack_range(digit_start, 1U);
+
+                if (valid && state == 0) {
+                    const uint32_t digit_count = scale + precision;
+                    const uint32_t convert_args[3] = {
+                        digit_start, digit_count, record
+                    };
+                    if (stack_range(digit_start, 2U)) {
+                        const uint32_t converted = hle_call_guest(
+                            UINT32_C(0x0041A0C0), 3, convert_args);
+                        RECOMP_FLAGS_IN();
+                        valid = converted == digit_start;
+                    } else {
+                        valid = 0;
+                    }
+                } else if (valid && state != 0 &&
+                           MEM32(UINT32_C(0x009187F8)) == precision) {
+                    const uint64_t last_digit =
+                        (uint64_t)digit_start + precision;
+                    if (last_digit <= UINT32_MAX &&
+                        stack_range((uint32_t)last_digit, 2U)) {
+                        MEM8((uint32_t)last_digit) = (uint8_t)'0';
+                        MEM8((uint32_t)last_digit + 1U) = 0U;
+                    } else {
+                        valid = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    if (valid) {
+        uint32_t cursor = output;
+        if (negative) {
+            MEM8(cursor) = (uint8_t)'-';
+            ++cursor;
+        }
+
+        /* Move to the integer/fraction boundary. The scale is signed. */
+        if ((int32_t)scale > 0) {
+            const uint64_t boundary = (uint64_t)cursor + scale;
+            if (boundary > UINT32_MAX ||
+                !stack_range((uint32_t)boundary, 1U)) {
+                valid = 0;
+            } else {
+                cursor = (uint32_t)boundary;
+            }
+        } else {
+            if (!spinwin_shift_output_string(cursor, 1U) ||
+                !stack_range(cursor, 2U)) {
+                valid = 0;
+            } else {
+                MEM8(cursor) = (uint8_t)'0';
+                ++cursor;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        }
+
+        /* A nonpositive precision returns the integer form unchanged. */
+        _flag_a = precision;
+        _flag_b = precision;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        if (valid && (int32_t)precision > 0) {
+            if (!spinwin_shift_output_string(cursor, 1U) ||
+                !stack_range(cursor, 1U)) {
+                valid = 0;
+            } else {
+                MEM8(cursor) = MEM8(UINT32_C(0x00424FB4));
+                ++cursor;
+                _flag_a = scale;
+                _flag_b = scale;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+
+                if ((int32_t)scale < 0) {
+                    const uint32_t magnitude = 0U - scale;
+                    padding = magnitude;
+                    if (state == 0 && precision < magnitude)
+                        padding = precision;
+
+                    if (!spinwin_shift_output_string(cursor, padding) ||
+                        (padding != 0U &&
+                         !stack_range(cursor, padding))) {
+                        valid = 0;
+                    } else if (padding != 0U) {
+                        memset(hle_ptr(cursor), (int)'0',
+                               (size_t)padding);
+                        _flag_a = entry_esp - 20U;
+                        _flag_b = 20U;
+                        _cf = 0U;
+                        _flag_k = FK_ADD;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!valid) {
+        output = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = output;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
