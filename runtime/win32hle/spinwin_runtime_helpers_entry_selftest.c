@@ -8,6 +8,7 @@
 void sub_00415030(void);
 void sub_004153B5(void);
 void sub_004153F3(void);
+void sub_0041541C(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
 void sub_0041623E(void);
@@ -942,6 +943,13 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_IS_PROCESSOR_FEATURE_PRESENT &&
         nargs == 1 && args != NULL && args[0] == 0U)
         return mock_is_processor_feature_present_result;
+
+    if (target == UINT32_C(0x00419B0B) &&
+        nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_00419B0B, args[0]);
+    if (target == UINT32_C(0x00419A96) &&
+        nargs == 2 && args != NULL)
+        return test_invoke_guest2(sub_00419A96, args[0], args[1]);
 
     if (target == UINT32_C(0x004153B5) && nargs == 0) {
         if (mock_fp_tolerance_fallback_result == 0U) {
@@ -4273,6 +4281,120 @@ static void test_resource_shutdown_and_frame_timing(void);
 static void test_crt_fp_initialization_and_conversion(void);
 static void test_crt_fp_tolerance_check(void);
 static void test_crt_processor_feature_probe(void);
+
+static void test_crt_locale_decimal_separator_insert(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t table_pointer =
+        read_u32(UINT32_C(0x00424FBC));
+    const uint32_t max_char_size =
+        read_u32(UINT32_C(0x00424FB0));
+    const uint32_t locale_state =
+        read_u32(UINT32_C(0x009189DC));
+    const uint8_t old_separator =
+        *guest_ptr(UINT32_C(0x00424FB4));
+    const uint32_t table = UINT32_C(0x00922000);
+    const uint32_t buffer = UINT32_C(0x00923000);
+    uint8_t saved_table[0x200];
+    uint8_t saved_buffer[0x80];
+
+    memcpy(saved_table, guest_ptr(table), sizeof saved_table);
+    memcpy(saved_buffer, guest_ptr(buffer), sizeof saved_buffer);
+    memset(guest_ptr(table), 0, 0x200U);
+    for (unsigned int digit = 0U; digit <= 9U; ++digit)
+        guest_ptr(table)[digit * 2U] = 4U;
+    write_u32(UINT32_C(0x00424FBC), table);
+    write_u32(UINT32_C(0x00424FB0), 1U);
+    write_u32(UINT32_C(0x009189DC), 0U);
+    *guest_ptr(UINT32_C(0x00424FB4)) = (uint8_t)',';
+
+    /* Ordinary numeric text: byte zero is retained and the digit run after
+     * it is consumed before the locale separator is inserted. */
+    memset(guest_ptr(buffer), 0x7EU, sizeof saved_buffer);
+    memcpy(guest_ptr(buffer), "12345e+06", sizeof "12345e+06");
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    g_ebx = UINT32_C(0x11111111);
+    g_ecx = UINT32_C(0x22222222);
+    g_edx = UINT32_C(0x33333333);
+    g_esi = UINT32_C(0x44444444);
+    g_edi = UINT32_C(0x55555555);
+    g_ebp = UINT32_C(0x00924A00);
+    sub_0041541C();
+
+    check("decimal separator helper inserts the configured locale byte at the first non-digit",
+          memcmp(guest_ptr(buffer), "12345,e+06", sizeof "12345,e+06") == 0);
+    check("decimal separator helper shifts the old terminator one byte and preserves the following byte in AL",
+          guest_ptr(buffer)[10] == 0U && guest_ptr(buffer)[11] == 0x7EU &&
+          (g_eax & 0xFFU) == 0x7EU);
+    check("decimal separator helper uses the locale case-fold helper and direct single-byte ctype table",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00419B0B) &&
+          calls[0][1] == 1U);
+    check("decimal separator helper preserves nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11111111) &&
+          g_esi == UINT32_C(0x44444444) &&
+          g_edi == UINT32_C(0x55555555) &&
+          g_ebp == UINT32_C(0x00924A00) &&
+          g_esp == STACK_VA + 4U);
+    check("decimal separator helper returns with the native terminal TEST-zero state",
+          g_flag_k == FK_TEST && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U &&
+          (g_ecx & 0xFFU) == 0U);
+
+    /* Initial E/e is the exceptional insertion-at-zero path. */
+    memset(guest_ptr(buffer), 0x7EU, sizeof saved_buffer);
+    memcpy(guest_ptr(buffer), "E+08", sizeof "E+08");
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    sub_0041541C();
+    check("decimal separator helper recognizes an initial uppercase exponent marker",
+          memcmp(guest_ptr(buffer), ",E+08", sizeof ",E+08") == 0 &&
+          calls[0][0] == UINT32_C(0x00419B0B) &&
+          call_count == 1U);
+
+    /* A multibyte locale routes digit classification through sub_00419A96. */
+    write_u32(UINT32_C(0x00424FB0), 2U);
+    memset(guest_ptr(buffer), 0x7EU, sizeof saved_buffer);
+    memcpy(guest_ptr(buffer), "12x", sizeof "12x");
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, buffer);
+    sub_0041541C();
+    check("decimal separator helper uses the CRT locale-class lookup for multibyte code pages",
+          memcmp(guest_ptr(buffer), "1,2x", sizeof "1,2x") == 0 &&
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00419B0B) &&
+          calls[1][0] == UINT32_C(0x00419A96) &&
+          calls[1][2] == (uint32_t)'2' && calls[1][3] == 4U &&
+          calls[2][0] == UINT32_C(0x00419A96) &&
+          calls[2][2] == (uint32_t)'x' && calls[2][3] == 4U);
+
+    /* Invalid string pointers do not dispatch locale helpers or write memory. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x00FFFFFF));
+    sub_0041541C();
+    check("decimal separator helper rejects an inaccessible input pointer",
+          call_count == 0U && g_esp == STACK_VA + 4U);
+
+    write_u32(UINT32_C(0x00424FBC), table_pointer);
+    write_u32(UINT32_C(0x00424FB0), max_char_size);
+    write_u32(UINT32_C(0x009189DC), locale_state);
+    *guest_ptr(UINT32_C(0x00424FB4)) = old_separator;
+    memcpy(guest_ptr(table), saved_table, sizeof saved_table);
+    memcpy(guest_ptr(buffer), saved_buffer, sizeof saved_buffer);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+}
+
 static void test_overlap_safe_memory_move(void);
 static void test_crt_stream_memory_move(void);
 static void test_crt_region_table_lookup(void);
@@ -8173,6 +8295,7 @@ int main(void)
     test_crt_fp_initialization_and_conversion();
     test_crt_fp_tolerance_check();
     test_crt_processor_feature_probe();
+    test_crt_locale_decimal_separator_insert();
     test_overlap_safe_memory_move();
     test_crt_stream_memory_move();
     test_crt_region_table_lookup();
