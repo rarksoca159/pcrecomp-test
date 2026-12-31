@@ -2136,46 +2136,7 @@ L_004151FE:
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_00415203(void) { /* HLE replacement */ }
 
-void sub_00415232(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00415232u);
-
-L_00415232:
-    PUSH32(esp, ebp); /* 0x00415232: push ebp */
-    ebp = esp; /* 0x00415233: mov ebp, esp */
-    PUSH32(esp, esi); /* 0x00415235: push esi */
-    PUSH32(esp, edi); /* 0x00415236: push edi */
-    PUSH32(esp, MEM32(ebp + 0x8)); /* 0x00415237: push dword ptr [ebp + 8] */
-    RECOMP_CALL(sub_00418E38); /* 0x0041523A: call 0x418e38 */
-    RECOMP_FLAGS_IN();
-    esi = eax; /* 0x0041523F: mov esi, eax */
-    eax = ebp + 0x10; /* 0x00415241: lea eax, [ebp + 0x10] */
-    PUSH32(esp, eax); /* 0x00415244: push eax */
-    PUSH32(esp, MEM32(ebp + 0xC)); /* 0x00415245: push dword ptr [ebp + 0xc] */
-    PUSH32(esp, MEM32(ebp + 0x8)); /* 0x00415248: push dword ptr [ebp + 8] */
-    RECOMP_CALL(sub_00415A97); /* 0x0041524B: call 0x415a97 */
-    RECOMP_FLAGS_IN();
-    PUSH32(esp, MEM32(ebp + 0x8)); /* 0x00415250: push dword ptr [ebp + 8] */
-    edi = eax; /* 0x00415253: mov edi, eax */
-    PUSH32(esp, esi); /* 0x00415255: push esi */
-    RECOMP_CALL(sub_00418EC5); /* 0x00415256: call 0x418ec5 */
-    RECOMP_FLAGS_IN();
-    _flag_a = (uint32_t)(esp); _flag_b = (uint32_t)(0x18u);
-    _cf = (uint32_t)((uint32_t)(_flag_a + _flag_b) < (uint32_t)_flag_a);
-    esp = esp + 0x18u; /* 0x0041525B: add esp, 0x18 */
-    _flag_k = FK_ADD;
-    eax = edi; /* 0x0041525E: mov eax, edi */
-    edi = POP32_VAL(esp); /* 0x00415260: pop edi */
-    esi = POP32_VAL(esp); /* 0x00415261: pop esi */
-    ebp = POP32_VAL(esp); /* 0x00415262: pop ebp */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00415263: ret  */
-
-}
+void sub_00415232(void) { /* HLE replacement: stream text-conversion wrapper. */ }
 
 void sub_00415264(void) {
     int _fpu_cmp = 0;
