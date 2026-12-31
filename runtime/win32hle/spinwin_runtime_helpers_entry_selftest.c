@@ -557,6 +557,7 @@ void mach_enter(void) {}
 void mach_leave(void) {}
 
 static unsigned int passed, failed;
+static int mock_execute_locale_helpers;
 static uint32_t calls[256][12];
 static uint32_t call_ecx[256];
 static uint32_t call_ebp[256];
@@ -944,10 +945,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         nargs == 1 && args != NULL && args[0] == 0U)
         return mock_is_processor_feature_present_result;
 
-    if (target == UINT32_C(0x00419B0B) &&
+    if (mock_execute_locale_helpers &&
+        target == UINT32_C(0x00419B0B) &&
         nargs == 1 && args != NULL)
         return test_invoke_guest1(sub_00419B0B, args[0]);
-    if (target == UINT32_C(0x00419A96) &&
+    if (mock_execute_locale_helpers &&
+        target == UINT32_C(0x00419A96) &&
         nargs == 2 && args != NULL)
         return test_invoke_guest2(sub_00419A96, args[0], args[1]);
 
@@ -4288,6 +4291,9 @@ static void test_crt_locale_decimal_separator_insert(void)
     const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
     const uint32_t saved_esi = g_esi, saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_k = g_flag_k, saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b, saved_flag_cf = g_flag_cf;
+    const int saved_locale_dispatch = mock_execute_locale_helpers;
     const uint32_t table_pointer =
         MEM32(UINT32_C(0x00424FBC));
     const uint32_t max_char_size =
@@ -4305,11 +4311,12 @@ static void test_crt_locale_decimal_separator_insert(void)
     memcpy(saved_buffer, guest_ptr(buffer), sizeof saved_buffer);
     memset(guest_ptr(table), 0, 0x200U);
     for (unsigned int digit = 0U; digit <= 9U; ++digit)
-        guest_ptr(table)[digit * 2U] = 4U;
+        guest_ptr(table)[((unsigned int)'0' + digit) * 2U] = 4U;
     write_u32(UINT32_C(0x00424FBC), table);
     write_u32(UINT32_C(0x00424FB0), 1U);
     write_u32(UINT32_C(0x009189DC), 0U);
     *guest_ptr(UINT32_C(0x00424FB4)) = (uint8_t)',';
+    mock_execute_locale_helpers = 1;
 
     /* Ordinary numeric text: byte zero is retained and the digit run after
      * it is consumed before the locale separator is inserted. */
@@ -4393,6 +4400,9 @@ static void test_crt_locale_decimal_separator_insert(void)
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
     g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    mock_execute_locale_helpers = saved_locale_dispatch;
 }
 
 static void test_overlap_safe_memory_move(void);
