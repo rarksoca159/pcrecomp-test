@@ -13453,6 +13453,50 @@ void sub_0041AA10(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_00419789: context-based wrapper for the CRT scope-unwind dispatcher.
+ *
+ * The input context carries the active EBP at +0x00 and the two arguments
+ * consumed by sub_00414B06 at +0x18/+0x1C. It restores the wrapper's incoming
+ * EBP after the dispatcher and returns with RET 4.
+ */
+void sub_00419789(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419789));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t context = MEM32(entry_esp + 4U);
+        if (stack_range(context, 0x20U)) {
+            const uint32_t arguments[2] = {
+                MEM32(context + 0x18U),
+                MEM32(context + 0x1CU)
+            };
+            g_ebp = MEM32(context);
+            result = hle_call_guest(UINT32_C(0x00414B06), 2, arguments);
+        }
+    }
+
+    g_eax = result;
+    g_ebp = saved_ebp;
+
+    /* The callee's two PUSHes are discarded by ADD ESP,8 before RET 4. */
+    _flag_a = entry_esp - 8U;
+    _flag_b = 8U;
+    _cf = (_flag_a + 8U) < _flag_a;
+    _flag_k = FK_ADD;
+    g_esp = entry_esp + 8U;
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* Call an imported function through its relocated IAT slot. */
 static uint32_t spinwin_call_import_slot(uint32_t slot,
                                          int argument_count,
