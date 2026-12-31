@@ -7416,6 +7416,7 @@ void sub_0041648C(void)
     const uint32_t caller_esi = g_esi;
     const uint32_t caller_edi = g_edi;
     const uint32_t caller_ebp = g_ebp;
+    const uint32_t caller_edx = g_edx;
     uint32_t frame_ebp = 0U;
     uint32_t saved_regs_esp = 0U;
     uint32_t filename = 0U;
@@ -7424,7 +7425,7 @@ void sub_0041648C(void)
     uint32_t file_record = 0U;
     uint32_t file_flags = 0U;
     uint32_t open_flags = 0U;
-    uint32_t edx_value = caller_ebx; /* Replaced by PUSH 1 / POP EDX on valid modes. */
+    uint32_t edx_value = caller_edx; /* Replaced by PUSH 1 / POP EDX on valid modes. */
     uint32_t rs_seen = 0U;
     uint32_t cn_seen = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;

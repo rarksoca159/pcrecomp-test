@@ -806,6 +806,7 @@ static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
 static uint32_t mock_crt_mode_open_result = 7U;
 static uint32_t mock_crt_mode_open_arguments[4];
 static unsigned int mock_crt_mode_open_call_count;
+static uint32_t mock_crt_mode_open_edx;
 static uint32_t mock_stream_close_flush_result;
 static uint32_t mock_stream_close_descriptor_result;
 static uint32_t mock_stream_close_all_result;
@@ -1790,6 +1791,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x0041A756) && nargs == 4 && args != NULL) {
         memcpy(mock_crt_mode_open_arguments, args,
                sizeof mock_crt_mode_open_arguments);
+        mock_crt_mode_open_edx = g_edx;
         ++mock_crt_mode_open_call_count;
         return mock_crt_mode_open_result;
     }
@@ -8999,6 +9001,7 @@ static void test_crt_fopen_mode_parser(void)
     const uint32_t old_open_count = MEM32(open_count_global);
     const uint32_t old_open_result = mock_crt_mode_open_result;
     const unsigned int old_open_calls = mock_crt_mode_open_call_count;
+    const uint32_t old_open_edx = mock_crt_mode_open_edx;
     uint32_t old_open_arguments[4];
     uint8_t saved_guest[0xA0];
     uint8_t saved_stack[64];
@@ -9034,6 +9037,7 @@ static void test_crt_fopen_mode_parser(void)
     check("CRT fopen parser maps r mode and forwards sharing/permission",
           g_eax == file_record && call_count == 1U &&
           mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_edx == 1U &&
           mock_crt_mode_open_arguments[0] == filename &&
           mock_crt_mode_open_arguments[1] == 0U &&
           mock_crt_mode_open_arguments[2] == 0x20U &&
@@ -9083,6 +9087,21 @@ static void test_crt_fopen_mode_parser(void)
           mock_crt_mode_open_arguments[2] == 0x10U &&
           MEM32(file_record + 0x0CU) == 0x4000U);
 
+    /* 'c' requests the commit-to-disk FILE flag. */
+    MEM32(fmode_global) = 0U;
+    mock_crt_mode_open_result = 10U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "ac");
+    sub_0041648C();
+    check("CRT fopen parser sets the commit-to-disk FILE flag with c",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x10BU &&
+          MEM32(file_record + 0x0CU) == 0x4000U &&
+          mock_crt_mode_open_edx == 1U);
+
+    MEM32(fmode_global) = 0x4000U;
     /* '+' changes r to read/write; 'b' and 't' are mutually exclusive. */
     mock_crt_mode_open_result = 10U;
     mock_crt_mode_open_call_count = 0U;
@@ -9188,7 +9207,7 @@ static void test_crt_fopen_mode_parser(void)
     sub_0041648C();
     check("CRT fopen parser returns NULL on open failure without initializing FILE",
           g_eax == 0U && mock_crt_mode_open_call_count == 1U &&
-          MEM32(open_count_global) == 49U &&
+          MEM32(open_count_global) == 51U &&
           MEM8(file_record) == 0xA5U &&
           MEM8(file_record + 0x1FU) == 0xA5U &&
           g_flag_k == FK_TEST && g_esp == STACK_VA + 4U);
@@ -9197,6 +9216,7 @@ static void test_crt_fopen_mode_parser(void)
     MEM32(open_count_global) = old_open_count;
     mock_crt_mode_open_result = old_open_result;
     mock_crt_mode_open_call_count = old_open_calls;
+    mock_crt_mode_open_edx = old_open_edx;
     memcpy(mock_crt_mode_open_arguments, old_open_arguments,
            sizeof old_open_arguments);
     memcpy(guest_ptr(filename), saved_guest, sizeof saved_guest);
