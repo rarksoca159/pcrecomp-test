@@ -23265,6 +23265,7 @@ void sub_0041551A(void)
     const uint32_t saved_esi = g_esi;
     const uint32_t saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp;
+    uint32_t number_pointer = 0U;
     uint32_t output = 0U;
     uint32_t record = 0U;
     uint32_t digit_string = 0U;
@@ -23280,26 +23281,30 @@ void sub_0041551A(void)
     RECOMP_ENTER(UINT32_C(0x0041551A));
     mach_enter();
 
-    if (stack_range(entry_esp, 24U) &&
+    if (stack_range(entry_esp, 20U) &&
         stack_range(UINT32_C(0x009187F4), 1U) &&
         stack_range(UINT32_C(0x00424FB4), 1U)) {
-        const uint32_t number[2] = {
-            MEM32(entry_esp + 4U), MEM32(entry_esp + 8U)
-        };
-        output = MEM32(entry_esp + 12U);
-        precision = MEM32(entry_esp + 16U);
-        uppercase = MEM32(entry_esp + 20U);
+        number_pointer = MEM32(entry_esp + 4U);
+        output = MEM32(entry_esp + 8U);
+        precision = MEM32(entry_esp + 12U);
+        uppercase = MEM32(entry_esp + 16U);
         state = MEM8(UINT32_C(0x009187F4));
 
         if ((int32_t)precision >= 0 &&
             precision <= UINT32_C(0x10000) &&
             stack_range(output, 1U)) {
-            if (state == 0U) {
-                /* The native caller pushes the binary64 argument by value. */
+            if (state == 0U &&
+                stack_range(number_pointer, sizeof(double))) {
+                const uint32_t number[2] = {
+                    MEM32(number_pointer), MEM32(number_pointer + 4U)
+                };
+                /* The native caller loads the pointed-to QWORD and passes it
+                 * by value to the CRT decimal conversion helper. */
                 record = hle_call_guest(
                     UINT32_C(0x0041A137), 2, number);
                 RECOMP_FLAGS_IN();
-            } else if (stack_range(UINT32_C(0x009187F0), 4U)) {
+            } else if (state != 0U &&
+                       stack_range(UINT32_C(0x009187F0), 4U)) {
                 record = MEM32(UINT32_C(0x009187F0));
             }
 
