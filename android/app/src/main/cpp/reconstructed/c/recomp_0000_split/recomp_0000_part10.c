@@ -2383,52 +2383,8 @@ void sub_004153A3(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 void sub_004153B5(void) { /* HLE replacement */ }
-void sub_004153F3(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004153F3u);
-
-    goto L_004153F3;
-
-L_004153F3:
-    PUSH32(esp, 0x0041D4A4u); /* 0x004153F3: push 0x41d4a4 */
-    RECOMP_ICALL(MEM32(0x41D0FC)); /* 0x004153F8: call dword ptr [0x41d0fc] */
-    RECOMP_FLAGS_IN();
-    /* test eax, eax */ /* 0x004153FE: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_Z(_flag_a, _flag_b)) goto L_00415417; /* 0x00415400: je 0x415417 */
-
-L_00415402:
-    PUSH32(esp, 0x0041D488u); /* 0x00415402: push 0x41d488 */
-    PUSH32(esp, eax); /* 0x00415407: push eax */
-    RECOMP_ICALL(MEM32(0x41D0E0)); /* 0x00415408: call dword ptr [0x41d0e0] */
-    RECOMP_FLAGS_IN();
-    /* test eax, eax */ /* 0x0041540E: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_Z(_flag_a, _flag_b)) goto L_00415417; /* 0x00415410: je 0x415417 */
-
-L_00415412:
-    PUSH32(esp, 0); /* 0x00415412: push 0 */
-    RECOMP_ICALL(eax); /* 0x00415414: call eax */
-    RECOMP_FLAGS_IN();
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00415416: ret  */
-
-L_00415417:
-    /* sub_004153F3's native failure path is a tail JMP to sub_004153B5. */
-    RECOMP_FLAGS_OUT();
-    RECOMP_REGS_OUT();
-    RECOMP_TAIL_CALL(sub_004153B5);
-    return; /* 0x00415417: jmp 0x4153b5 */
-
-}
+/* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+void sub_004153F3(void) { /* HLE replacement */ }
 
 void sub_0041541C(void) {
     int _fpu_cmp = 0;
