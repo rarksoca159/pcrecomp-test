@@ -16,6 +16,7 @@ void sub_00416354(void);
 void sub_004163BA(void);
 void sub_00414FF2(void);
 void sub_00415004(void);
+void sub_00415066(void);
 void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
@@ -748,6 +749,9 @@ static uint32_t mock_crt_heap_alloc_results[8];
 static unsigned int mock_crt_heap_alloc_call_count;
 static uint32_t mock_crt_heap_reclaim_results[8];
 static unsigned int mock_crt_heap_reclaim_call_count;
+static uint32_t mock_size_product_heap_alloc_results[8];
+static unsigned int mock_size_product_heap_alloc_call_count;
+static int mock_size_product_heap_alloc_sequence_enabled;
 static int mock_page_seek_enabled;
 
 static uint32_t mock_last_error;
@@ -1203,6 +1207,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         const unsigned int slot = mock_crt_heap_reclaim_call_count++;
         return slot < 8U ? mock_crt_heap_reclaim_results[slot] : 0U;
     }
+    if (target == UINT32_C(0x00418DE0) && nargs == 3 && args != NULL)
+        return test_invoke_guest3(sub_00418DE0, args[0], args[1], args[2]);
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         if (mock_page_seek_enabled) {
             if (args[2] == 1U) return mock_page_mode1_result;
@@ -1549,8 +1555,13 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == MOCK_REGION_HEAP_FREE_IMPORT &&
         nargs == 3 && args != NULL)
         return mock_region_heap_free_result;
-    if (target == MOCK_HEAP_ALLOC_IMPORT && nargs == 3 && args != NULL)
+    if (target == MOCK_HEAP_ALLOC_IMPORT && nargs == 3 && args != NULL) {
+        if (mock_size_product_heap_alloc_sequence_enabled) {
+            const unsigned int slot = mock_size_product_heap_alloc_call_count++;
+            return slot < 8U ? mock_size_product_heap_alloc_results[slot] : 0U;
+        }
         return mock_heap_alloc_result;
+    }
     if (target == UINT32_C(0x004150E3)) return mock_heap_realloc_result;
     if (target == UINT32_C(0x00415066) && nargs == 2 && args != NULL) {
         const uint32_t index = mock_page_table_alloc_index++;
@@ -1924,6 +1935,9 @@ static void reset_calls(void)
     mock_crt_heap_alloc_call_count = 0U;
     memset(mock_crt_heap_reclaim_results, 0, sizeof mock_crt_heap_reclaim_results);
     mock_crt_heap_reclaim_call_count = 0U;
+    memset(mock_size_product_heap_alloc_results, 0, sizeof mock_size_product_heap_alloc_results);
+    mock_size_product_heap_alloc_call_count = 0U;
+    mock_size_product_heap_alloc_sequence_enabled = 0;
     mock_set_file_pointer_error = 0U;
     mock_sopen_page_index = 7U;
     mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
@@ -6030,6 +6044,7 @@ static void test_crt_stream_position(void);
 static void test_crt_stream_flush_commit(void);
 static void test_crt_current_stream_setup_wrapper(void);
 static void test_crt_bounded_heap_buffer_acquisition(void);
+static void test_crt_size_product_heap_allocator(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
@@ -7680,6 +7695,184 @@ static void test_crt_bounded_heap_buffer_acquisition(void)
     reset_calls();
 }
 
+
+static void test_crt_size_product_heap_allocator(void)
+{
+    const uint32_t heap_iat = UINT32_C(0x0041D108);
+    const uint32_t process_heap = UINT32_C(0x00919D7C);
+    const uint32_t cache_threshold = UINT32_C(0x00424E84);
+    const uint32_t current_stream = UINT32_C(0x0091885C);
+    const uint32_t cache_block = UINT32_C(0x00923200);
+    const uint32_t old_heap_iat = MEM32(heap_iat);
+    const uint32_t old_heap = MEM32(process_heap);
+    const uint32_t old_threshold = MEM32(cache_threshold);
+    const uint32_t old_stream = MEM32(current_stream);
+    const uint32_t old_lookup = mock_heap_block_lookup_result;
+    const uint32_t old_heap_result = mock_heap_alloc_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_cache_block[0x100U];
+    uint8_t saved_stack[0x20U];
+
+    memcpy(saved_cache_block, guest_ptr(cache_block), sizeof saved_cache_block);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    MEM32(heap_iat) = MOCK_HEAP_ALLOC_IMPORT;
+    MEM32(process_heap) = UINT32_C(0x12345678);
+
+    /* Existing registered storage is zeroed through the shared CRT helper. */
+    reset_calls();
+    memset(guest_ptr(cache_block), 0xA5, sizeof saved_cache_block);
+    MEM32(cache_threshold) = UINT32_C(0x100);
+    MEM32(current_stream) = 0U;
+    mock_heap_block_lookup_result = cache_block;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 4U);
+    write_u32(STACK_VA + 8U, 8U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    sub_00415066();
+    check("CRT 15066 returns and clears an existing cached block",
+          g_eax == cache_block &&
+          calls[0][0] == UINT32_C(0x0041862F) &&
+          calls[0][1] == 1U && calls[0][2] == 32U &&
+          calls[1][0] == UINT32_C(0x00418DE0) &&
+          calls[1][1] == 3U && calls[1][2] == cache_block &&
+          calls[1][3] == 0U && calls[1][4] == 32U);
+    check("CRT 15066 clears exactly the raw product bytes",
+          MEM32(cache_block) == 0U && MEM32(cache_block + 28U) == 0U &&
+          MEM8(cache_block + 32U) == UINT8_C(0xA5));
+    check("CRT 15066 cached-block path restores EBX/ESI/EDI and returns by plain RET",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_ADD && g_flag_cf == 0U);
+
+    /* Products above the registry threshold skip lookup and use a
+       sixteen-byte-aligned HeapAlloc size with HEAP_ZERO_MEMORY. */
+    reset_calls();
+    MEM32(cache_threshold) = 16U;
+    MEM32(current_stream) = 0U;
+    mock_heap_block_lookup_result = cache_block;
+    mock_heap_alloc_result = UINT32_C(0x00923300);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 7U);
+    write_u32(STACK_VA + 8U, 3U);
+    sub_00415066();
+    check("CRT 15066 allocates 21 bytes as a zeroed 32-byte heap block",
+          g_eax == UINT32_C(0x00923300) &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[0][1] == 3U &&
+          calls[0][2] == UINT32_C(0x12345678) &&
+          calls[0][3] == 8U &&
+          calls[0][4] == 32U);
+
+    /* Zero products still allocate a minimum 16-byte HeapAlloc block. */
+    reset_calls();
+    MEM32(cache_threshold) = 0U;
+    mock_heap_alloc_result = UINT32_C(0x00923400);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, 99U);
+    sub_00415066();
+    check("CRT 15066 promotes a zero product to a 16-byte allocation",
+          g_eax == UINT32_C(0x00923400) &&
+          call_count == 1U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[0][4] == 16U);
+
+    /* Failed allocation with no current stream returns immediately. */
+    reset_calls();
+    MEM32(cache_threshold) = 0U;
+    MEM32(current_stream) = 0U;
+    mock_heap_alloc_result = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 13U);
+    write_u32(STACK_VA + 8U, 5U);
+    sub_00415066();
+    check("CRT 15066 skips reclamation when no current stream exists",
+          g_eax == 0U && call_count == 1U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          g_flag_k == FK_CMP && g_flag_a == 0U && g_flag_b == 0U);
+
+    /* A successful reclaim retries the heap allocator exactly once. */
+    reset_calls();
+    MEM32(cache_threshold) = 0U;
+    MEM32(current_stream) = UINT32_C(0x00425220);
+    mock_size_product_heap_alloc_sequence_enabled = 1;
+    mock_size_product_heap_alloc_results[0] = 0U;
+    mock_size_product_heap_alloc_results[1] = UINT32_C(0x00923500);
+    mock_crt_heap_reclaim_results[0] = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 8U);
+    write_u32(STACK_VA + 8U, 8U);
+    sub_00415066();
+    check("CRT 15066 reclaims capacity then retries the aligned HeapAlloc request",
+          g_eax == UINT32_C(0x00923500) &&
+          call_count == 3U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[1][0] == UINT32_C(0x00418244) &&
+          calls[1][2] == 64U &&
+          calls[2][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[2][4] == 64U);
+    check("CRT 15066 puts the allocation size in ECX after the reclaim POP",
+          g_ecx == 64U && g_esp == STACK_VA + 4U);
+
+    /* Failed reclamation returns zero and does not perform another alloc. */
+    reset_calls();
+    MEM32(cache_threshold) = 0U;
+    MEM32(current_stream) = UINT32_C(0x00425220);
+    mock_size_product_heap_alloc_sequence_enabled = 1;
+    mock_size_product_heap_alloc_results[0] = 0U;
+    mock_crt_heap_reclaim_results[0] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 9U);
+    write_u32(STACK_VA + 8U, 8U);
+    sub_00415066();
+    check("CRT 15066 returns zero after a failed reclamation attempt",
+          g_eax == 0U && call_count == 2U &&
+          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[1][0] == UINT32_C(0x00418244) &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_k == FK_TEST);
+
+    /* An unrepresentable allocation size bypasses lookup/HeapAlloc and
+       follows the current-stream reclamation gate. */
+    reset_calls();
+    MEM32(cache_threshold) = UINT32_MAX;
+    MEM32(current_stream) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xFFFFFFE1));
+    write_u32(STACK_VA + 8U, 1U);
+    sub_00415066();
+    check("CRT 15066 rejects an over-limit product without allocation",
+          g_eax == 0U && call_count == 0U &&
+          g_flag_k == FK_CMP &&
+          g_flag_a == 0U && g_flag_b == 0U);
+
+    memcpy(guest_ptr(cache_block), saved_cache_block, sizeof saved_cache_block);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(heap_iat) = old_heap_iat;
+    MEM32(process_heap) = old_heap;
+    MEM32(cache_threshold) = old_threshold;
+    MEM32(current_stream) = old_stream;
+    mock_heap_block_lookup_result = old_lookup;
+    mock_heap_alloc_result = old_heap_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -7815,6 +8008,7 @@ int main(void)
     test_crt_stream_flush_commit();
     test_crt_current_stream_setup_wrapper();
     test_crt_bounded_heap_buffer_acquisition();
+    test_crt_size_product_heap_allocator();
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
