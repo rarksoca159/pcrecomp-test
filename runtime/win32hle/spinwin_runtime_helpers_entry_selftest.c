@@ -6,6 +6,7 @@
 #include <string.h>
 
 void sub_00415030(void);
+void sub_004153B5(void);
 void sub_004161D8(void);
 void sub_0041620D(void);
 void sub_0041623E(void);
@@ -4237,6 +4238,7 @@ static void test_resource_tick_alias_and_frame_converter(void);
 static void test_palette_graphics_initialization(void);
 static void test_resource_shutdown_and_frame_timing(void);
 static void test_crt_fp_initialization_and_conversion(void);
+static void test_crt_fp_tolerance_check(void);
 static void test_overlap_safe_memory_move(void);
 static void test_crt_stream_memory_move(void);
 static void test_crt_region_table_lookup(void);
@@ -8135,6 +8137,7 @@ int main(void)
     test_palette_graphics_initialization();
     test_resource_shutdown_and_frame_timing();
     test_crt_fp_initialization_and_conversion();
+    test_crt_fp_tolerance_check();
     test_overlap_safe_memory_move();
     test_crt_stream_memory_move();
     test_crt_region_table_lookup();
@@ -8597,6 +8600,116 @@ static void test_crt_fp_initialization_and_conversion(void)
     g_fp_top = original_fp_top;
     memcpy(g_st, original_st, sizeof original_st);
     memcpy(g_st_i64, original_st_i64, sizeof original_st_i64);
+}
+
+
+static void test_crt_fp_tolerance_check(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_k = g_flag_k, saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b, saved_flag_cf = g_flag_cf;
+    const int saved_fp_top = g_fp_top;
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+    const double stock_denominator = 3145727.0;
+    const double stock_numerator = 4195835.0;
+    const double tolerance = 1.0;
+
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+    memcpy(guest_ptr(UINT32_C(0x0041D448)), &tolerance, sizeof tolerance);
+    memcpy(guest_ptr(UINT32_C(0x0041D478)), &stock_numerator,
+           sizeof stock_numerator);
+    memcpy(guest_ptr(UINT32_C(0x0041D480)), &stock_denominator,
+           sizeof stock_denominator);
+
+    reset_calls();
+    prepare_stack();
+    g_eax = UINT32_C(0xA0A0A0A0);
+    g_ebx = UINT32_C(0x11111111);
+    g_ecx = UINT32_C(0x22222222);
+    g_edx = UINT32_C(0x33333333);
+    g_esi = UINT32_C(0x44444444);
+    g_edi = UINT32_C(0x55555555);
+    g_ebp = UINT32_C(0x00924A00);
+    g_fp_top = 2;
+    g_st[0] = 17.25;
+    g_st[1] = -9.5;
+    g_st_i64[0] = INT64_C(123456789);
+    g_st_i64[1] = -INT64_C(987654321);
+    sub_004153B5();
+
+    check("x87 tolerance check returns zero for the executable constants",
+          g_eax == 0U);
+    check("x87 tolerance check restores EBP and balances its cdecl stack",
+          g_ebp == UINT32_C(0x00924A00) &&
+          g_esp == STACK_VA + 4U);
+    check("x87 tolerance check preserves all non-result general registers",
+          g_ebx == UINT32_C(0x11111111) &&
+          g_ecx == UINT32_C(0x22222222) &&
+          g_edx == UINT32_C(0x33333333) &&
+          g_esi == UINT32_C(0x44444444) &&
+          g_edi == UINT32_C(0x55555555));
+    check("x87 tolerance check leaves the caller's x87 stack unchanged",
+          g_fp_top == 2 && g_st[0] == 17.25 && g_st[1] == -9.5 &&
+          g_st_i64[0] == INT64_C(123456789) &&
+          g_st_i64[1] == -INT64_C(987654321));
+    check("x87 tolerance check models the XOR return flags on the zero path",
+          g_flag_k == FK_TEST && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
+    check("x87 tolerance check does not dispatch helper calls",
+          call_count == 0U);
+
+    /*
+     * A large numerator and small denominator create a positive rounding
+     * residual (2.0) above the same tolerance, exercising the native
+     * PUSH/POP 1 return path and its comparison flags.
+     */
+    {
+        const double large_numerator = 18014398509481984.0; /* 2^54 */
+        const double small_denominator = 0.0031;
+        memcpy(guest_ptr(UINT32_C(0x0041D478)), &large_numerator,
+               sizeof large_numerator);
+        memcpy(guest_ptr(UINT32_C(0x0041D480)), &small_denominator,
+               sizeof small_denominator);
+    }
+
+    reset_calls();
+    prepare_stack();
+    g_ebx = UINT32_C(0xABCDEF01);
+    g_ecx = UINT32_C(0xABCDEF02);
+    g_edx = UINT32_C(0xABCDEF03);
+    g_esi = UINT32_C(0xABCDEF04);
+    g_edi = UINT32_C(0xABCDEF05);
+    g_ebp = UINT32_C(0x00924B00);
+    sub_004153B5();
+
+    check("x87 tolerance check returns one when the residual exceeds one",
+          g_eax == 1U);
+    check("x87 tolerance check retains comparison flags on the one path",
+          g_flag_k == FK_EFLAGS && g_flag_a == 0U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
+    check("x87 tolerance check preserves registers and cdecl stack on the one path",
+          g_ebx == UINT32_C(0xABCDEF01) &&
+          g_ecx == UINT32_C(0xABCDEF02) &&
+          g_edx == UINT32_C(0xABCDEF03) &&
+          g_esi == UINT32_C(0xABCDEF04) &&
+          g_edi == UINT32_C(0xABCDEF05) &&
+          g_ebp == UINT32_C(0x00924B00) &&
+          g_esp == STACK_VA + 4U);
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_k = saved_flag_k; g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b; g_flag_cf = saved_flag_cf;
+    g_fp_top = saved_fp_top;
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
 }
 
 static void test_overlap_safe_memory_move(void)
