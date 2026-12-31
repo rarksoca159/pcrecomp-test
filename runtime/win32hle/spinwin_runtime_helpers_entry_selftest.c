@@ -15,6 +15,7 @@ void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
 void sub_00414FF2(void);
+void sub_00415004(void);
 void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
@@ -743,6 +744,10 @@ static uint32_t mock_stream_seek_results[8];
 static unsigned int mock_stream_seek_call_count;
 static uint32_t mock_crt_stream_commit_result;
 static uint32_t mock_crt_current_stream_setup_result;
+static uint32_t mock_crt_heap_alloc_results[8];
+static unsigned int mock_crt_heap_alloc_call_count;
+static uint32_t mock_crt_heap_reclaim_results[8];
+static unsigned int mock_crt_heap_reclaim_call_count;
 static int mock_page_seek_enabled;
 
 static uint32_t mock_last_error;
@@ -1190,6 +1195,14 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_crt_stream_commit_result;
     if (target == UINT32_C(0x00415004) && nargs == 2 && args != NULL)
         return mock_crt_current_stream_setup_result;
+    if (target == UINT32_C(0x00415030) && nargs == 1 && args != NULL) {
+        const unsigned int slot = mock_crt_heap_alloc_call_count++;
+        return slot < 8U ? mock_crt_heap_alloc_results[slot] : 0U;
+    }
+    if (target == UINT32_C(0x00418244) && nargs == 1 && args != NULL) {
+        const unsigned int slot = mock_crt_heap_reclaim_call_count++;
+        return slot < 8U ? mock_crt_heap_reclaim_results[slot] : 0U;
+    }
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         if (mock_page_seek_enabled) {
             if (args[2] == 1U) return mock_page_mode1_result;
@@ -1907,6 +1920,10 @@ static void reset_calls(void)
     memset(mock_stream_seek_results, 0, sizeof mock_stream_seek_results);
     mock_crt_stream_commit_result = UINT32_C(0x30);
     mock_crt_current_stream_setup_result = UINT32_C(0x13579BDF);
+    memset(mock_crt_heap_alloc_results, 0, sizeof mock_crt_heap_alloc_results);
+    mock_crt_heap_alloc_call_count = 0U;
+    memset(mock_crt_heap_reclaim_results, 0, sizeof mock_crt_heap_reclaim_results);
+    mock_crt_heap_reclaim_call_count = 0U;
     mock_set_file_pointer_error = 0U;
     mock_sopen_page_index = 7U;
     mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
@@ -6012,6 +6029,7 @@ static void test_crt_descriptor_seek(void);
 static void test_crt_stream_position(void);
 static void test_crt_stream_flush_commit(void);
 static void test_crt_current_stream_setup_wrapper(void);
+static void test_crt_bounded_heap_buffer_acquisition(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
@@ -7535,6 +7553,133 @@ static void test_crt_current_stream_setup_wrapper(void)
     reset_calls();
 }
 
+
+static void test_crt_bounded_heap_buffer_acquisition(void)
+{
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_stack[0x20U];
+
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* A first-pass allocation returns directly and leaves the popped size in
+       ECX, with flags from TEST EAX,EAX. */
+    reset_calls();
+    mock_crt_heap_alloc_results[0] = UINT32_C(0x0092F100);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x80));
+    write_u32(STACK_VA + 8U, UINT32_C(0x12340000));
+    g_ecx = UINT32_C(0xA1A1A1A1);
+    sub_00415004();
+    check("CRT 15004 returns an immediate allocation without reclamation",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00415030) &&
+          calls[0][1] == 1U &&
+          calls[0][2] == UINT32_C(0x80) &&
+          g_eax == UINT32_C(0x0092F100));
+    check("CRT 15004 returns the size in ECX and preserves allocator TEST flags",
+          g_ecx == UINT32_C(0x80) &&
+          g_flag_a == UINT32_C(0x0092F100) &&
+          g_flag_b == UINT32_C(0x0092F100) &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* A null retry context prevents a reclamation request. */
+    reset_calls();
+    mock_crt_heap_alloc_results[0] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x90));
+    write_u32(STACK_VA + 8U, 0U);
+    sub_00415004();
+    check("CRT 15004 returns zero after a null allocation with no reclaim context",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00415030) &&
+          g_eax == 0U && g_ecx == UINT32_C(0x90));
+    check("CRT 15004 preserves the equal context-versus-EAX CMP result",
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP);
+
+    /* A successful reclamation causes one more allocator attempt. */
+    reset_calls();
+    mock_crt_heap_alloc_results[0] = 0U;
+    mock_crt_heap_alloc_results[1] = UINT32_C(0x0092F200);
+    mock_crt_heap_reclaim_results[0] = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xA0));
+    write_u32(STACK_VA + 8U, UINT32_C(0x00928000));
+    sub_00415004();
+    check("CRT 15004 reclaims capacity and retries allocation with the same size",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00415030) &&
+          calls[0][2] == UINT32_C(0xA0) &&
+          calls[1][0] == UINT32_C(0x00418244) &&
+          calls[1][2] == UINT32_C(0xA0) &&
+          calls[2][0] == UINT32_C(0x00415030) &&
+          calls[2][2] == UINT32_C(0xA0) &&
+          g_eax == UINT32_C(0x0092F200));
+    check("CRT 15004 returns the retry allocation and its TEST flags",
+          g_ecx == UINT32_C(0xA0) &&
+          g_flag_a == UINT32_C(0x0092F200) &&
+          g_flag_b == UINT32_C(0x0092F200) &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* A failed reclamation exits with zero after the final XOR. */
+    reset_calls();
+    mock_crt_heap_alloc_results[0] = 0U;
+    mock_crt_heap_reclaim_results[0] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xB0));
+    write_u32(STACK_VA + 8U, UINT32_C(0x00928100));
+    sub_00415004();
+    check("CRT 15004 stops after the reclaim helper reports no capacity",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00415030) &&
+          calls[1][0] == UINT32_C(0x00418244) &&
+          g_eax == 0U && g_ecx == UINT32_C(0xB0));
+    check("CRT 15004 exposes XOR-zero flags after failed reclamation",
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* The unsigned upper bound is inclusive; values above it do not call
+       either allocator helper and return zero directly. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xFFFFFFE0));
+    write_u32(STACK_VA + 8U, UINT32_C(0x00928200));
+    mock_crt_heap_alloc_results[0] = UINT32_C(0x0092F300);
+    sub_00415004();
+    check("CRT 15004 accepts the exact 0xFFFFFFE0 size ceiling",
+          call_count == 1U && calls[0][0] == UINT32_C(0x00415030) &&
+          g_eax == UINT32_C(0x0092F300));
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0xFFFFFFE1));
+    write_u32(STACK_VA + 8U, UINT32_C(0x00928200));
+    g_ecx = UINT32_C(0xABABABAB);
+    sub_00415004();
+    check("CRT 15004 rejects sizes above the unsigned ceiling without helper calls",
+          call_count == 0U && g_eax == 0U &&
+          g_ecx == UINT32_C(0xABABABAB) &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    check("CRT 15004 applies plain RET without consuming its second argument",
+          g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -7669,6 +7814,7 @@ int main(void)
     test_crt_stream_position();
     test_crt_stream_flush_commit();
     test_crt_current_stream_setup_wrapper();
+    test_crt_bounded_heap_buffer_acquisition();
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
