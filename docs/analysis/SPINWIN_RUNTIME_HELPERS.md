@@ -513,11 +513,15 @@ balance.
     shared decimal record. This now has a readable HLE and tests for positive
     and negative values, zero padding, zero precision, and recursive state.
 
-77. **sub_004156FC — general numeric conversion preparer.** Builds the shared
-    decimal conversion record, stores the precision/exponent state in globals
-    at `0x009187F0`–`0x009187FC`, and chooses the appropriate fixed or
-    scientific output path. It remains lifted because it prepares state
-    consumed by both formatting engines.
+77. **sub_004156FC — general numeric conversion preparer.** Converts the
+    pointed-to binary64 value into the shared decimal record, rounds the
+    requested significant digits, and stores the record, adjusted decimal
+    exponent, and scale-growth flag at `0x009187F0`–`0x009187FC`. It selects
+    fixed output for exponents from -4 through precision - 1, otherwise
+    scientific output; a scale increase trims the last digit on the fixed
+    path. This is now a readable HLE with tests for both format branches,
+    signed exponents, rounding carry, argument forwarding, and recursion-state
+    cleanup.
 
 78. **sub_00415797 — guarded scientific-format wrapper.** Sets the formatter
     recursion flag at `0x009187F4`, calls `sub_0041551A` with four arguments,
