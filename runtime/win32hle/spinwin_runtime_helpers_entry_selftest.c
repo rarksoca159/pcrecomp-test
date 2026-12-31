@@ -7439,7 +7439,8 @@ static void test_crt_stream_flush_commit(void)
           call_count == 0U && g_eax == UINT32_MAX &&
           MEM32(UINT32_C(0x00918800)) == UINT32_C(0x16) &&
           g_ecx == UINT32_C(0xCAFEBABE) &&
-          g_flag_k == FK_OR && g_flag_cf == 0U);
+          g_flag_a == UINT32_MAX && g_flag_b == UINT32_MAX &&
+          g_flag_k == FK_TEST && g_flag_cf == 0U);
 
     reset_calls();
     write_u32(stream + 0x0CU, UINT32_C(0x89));
