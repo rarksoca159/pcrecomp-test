@@ -14,6 +14,7 @@ void sub_00416283(void);
 void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
+void sub_00414FF2(void);
 void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
@@ -741,6 +742,7 @@ static uint32_t mock_set_file_pointer_error;
 static uint32_t mock_stream_seek_results[8];
 static unsigned int mock_stream_seek_call_count;
 static uint32_t mock_crt_stream_commit_result;
+static uint32_t mock_crt_current_stream_setup_result;
 static int mock_page_seek_enabled;
 
 static uint32_t mock_last_error;
@@ -1186,6 +1188,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return test_invoke_guest0(sub_0041829B);
     if (target == UINT32_C(0x004180EC) && nargs == 1 && args != NULL)
         return mock_crt_stream_commit_result;
+    if (target == UINT32_C(0x00415004) && nargs == 2 && args != NULL)
+        return mock_crt_current_stream_setup_result;
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         if (mock_page_seek_enabled) {
             if (args[2] == 1U) return mock_page_mode1_result;
@@ -1902,6 +1906,7 @@ static void reset_calls(void)
     mock_stream_seek_call_count = 0U;
     memset(mock_stream_seek_results, 0, sizeof mock_stream_seek_results);
     mock_crt_stream_commit_result = UINT32_C(0x30);
+    mock_crt_current_stream_setup_result = UINT32_C(0x13579BDF);
     mock_set_file_pointer_error = 0U;
     mock_sopen_page_index = 7U;
     mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
@@ -6006,6 +6011,7 @@ static void test_crt_descriptor_text_write(void);
 static void test_crt_descriptor_seek(void);
 static void test_crt_stream_position(void);
 static void test_crt_stream_flush_commit(void);
+static void test_crt_current_stream_setup_wrapper(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
@@ -7467,6 +7473,68 @@ static void test_crt_stream_flush_commit(void)
     reset_calls();
 }
 
+
+static void test_crt_current_stream_setup_wrapper(void)
+{
+    const uint32_t current_stream_global = UINT32_C(0x0091885C);
+    const uint32_t current_stream = UINT32_C(0x00425240);
+    const uint32_t old_current_stream = MEM32(current_stream_global);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_stack[0x10U];
+
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    MEM32(current_stream_global) = current_stream;
+    reset_calls();
+    mock_crt_current_stream_setup_result = UINT32_C(0xC0DEC0DE);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_C(0x12345678));
+    g_ebx = UINT32_C(0xBBBBBBBB);
+    g_ecx = UINT32_C(0xA1A1A1A1);
+    g_edx = UINT32_C(0xD2D2D2D2);
+    g_esi = UINT32_C(0xE3E3E3E3);
+    g_edi = UINT32_C(0xF4F4F4F4);
+    g_ebp = UINT32_C(0x96969696);
+
+    sub_00414FF2();
+
+    check("CRT 14FF2 forwards size then the global current stream to 15004",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00415004) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == UINT32_C(0x12345678) &&
+          calls[0][3] == current_stream);
+    check("CRT 14FF2 preserves incoming ECX for the helper call and restores it from the second POP",
+          call_ecx[0] == UINT32_C(0xA1A1A1A1) &&
+          g_ecx == current_stream);
+    check("CRT 14FF2 propagates EAX and the helper's flags",
+          g_eax == UINT32_C(0xC0DEC0DE) &&
+          g_flag_a == UINT32_C(0x00415004) &&
+          g_flag_b == UINT32_C(0x00415004) &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+    check("CRT 14FF2 preserves nonvolatile registers and applies plain RET cleanup",
+          g_ebx == UINT32_C(0xBBBBBBBB) &&
+          g_edx == UINT32_C(0xD2D2D2D2) &&
+          g_esi == UINT32_C(0xE3E3E3E3) &&
+          g_edi == UINT32_C(0xF4F4F4F4) &&
+          g_ebp == UINT32_C(0x96969696) &&
+          g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(current_stream_global) = old_current_stream;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -7600,6 +7668,7 @@ int main(void)
     test_crt_descriptor_seek();
     test_crt_stream_position();
     test_crt_stream_flush_commit();
+    test_crt_current_stream_setup_wrapper();
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
