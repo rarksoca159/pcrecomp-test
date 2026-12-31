@@ -14,6 +14,7 @@ void sub_00416283(void);
 void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
+void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
 void sub_00416C7D(void);
@@ -739,6 +740,7 @@ static uint32_t mock_set_file_pointer_result;
 static uint32_t mock_set_file_pointer_error;
 static uint32_t mock_stream_seek_results[8];
 static unsigned int mock_stream_seek_call_count;
+static uint32_t mock_crt_stream_commit_result;
 static int mock_page_seek_enabled;
 
 static uint32_t mock_last_error;
@@ -1182,6 +1184,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return test_invoke_guest1(sub_0041A29E, args[0]);
     if (target == UINT32_C(0x0041829B) && nargs == 0)
         return test_invoke_guest0(sub_0041829B);
+    if (target == UINT32_C(0x004180EC) && nargs == 1 && args != NULL)
+        return mock_crt_stream_commit_result;
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         if (mock_page_seek_enabled) {
             if (args[2] == 1U) return mock_page_mode1_result;
@@ -1897,6 +1901,7 @@ static void reset_calls(void)
     mock_set_file_pointer_result = UINT32_C(0x4567);
     mock_stream_seek_call_count = 0U;
     memset(mock_stream_seek_results, 0, sizeof mock_stream_seek_results);
+    mock_crt_stream_commit_result = UINT32_C(0x30);
     mock_set_file_pointer_error = 0U;
     mock_sopen_page_index = 7U;
     mock_sopen_create_file_result = UINT32_C(0x1234ABCD);
@@ -6000,6 +6005,7 @@ static void test_crt_descriptor_text_read(void);
 static void test_crt_descriptor_text_write(void);
 static void test_crt_descriptor_seek(void);
 static void test_crt_stream_position(void);
+static void test_crt_stream_flush_commit(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
@@ -7306,6 +7312,160 @@ static void test_crt_memory_manager_initialization(void)
 
 static void test_crt_user32_message_box_loader(void);
 
+
+static void test_crt_stream_flush_commit(void)
+{
+    const uint32_t stream = UINT32_C(0x00923B00);
+    const uint32_t old_error = MEM32(UINT32_C(0x00918800));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_stream[0x20U];
+    uint8_t saved_stack[0x20U];
+
+    memcpy(saved_stream, guest_ptr(stream), sizeof saved_stream);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    /* Origin zero flushes, then seeks using the caller's unchanged offset. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    write_u32(stream + 0x0CU, UINT32_C(0x89));
+    write_u32(stream + 0x10U, UINT32_C(0x44));
+    write_u32(stream + 0x18U, UINT32_C(0xAABBCCDD));
+    MEM32(UINT32_C(0x00918800)) = UINT32_C(0x12345678);
+    mock_stream_seek_results[0] = UINT32_C(0x2222);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, UINT32_C(0x76543210));
+    write_u32(STACK_VA + 12U, 0U);
+    g_esi = UINT32_C(0x11223344);
+    g_edi = UINT32_C(0x55667788);
+    sub_00414F66();
+
+    check("CRT 14F66 flushes before seeking for origin zero",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004163BA) &&
+          calls[0][1] == 1U && calls[0][2] == stream &&
+          calls[1][0] == UINT32_C(0x00418052) &&
+          calls[1][1] == 3U &&
+          calls[1][2] == UINT32_C(0x44) &&
+          calls[1][3] == UINT32_C(0x76543210) &&
+          calls[1][4] == 0U);
+    check("CRT 14F66 applies the native write-status cleanup for bit 7",
+          MEM32(stream + 0x0CU) == UINT32_C(0x88) &&
+          MEM32(stream + 0x18U) == UINT32_C(0xAABBCCDD));
+    check("CRT 14F66 returns zero with DEC flags and restores ESI/EDI",
+          g_eax == 0U && g_ecx == 0U &&
+          g_flag_a == 1U && g_flag_b == 1U &&
+          g_flag_cf == 1U && g_flag_k == FK_DEC &&
+          g_esi == UINT32_C(0x11223344) &&
+          g_edi == UINT32_C(0x55667788) &&
+          g_esp == STACK_VA + 4U &&
+          MEM32(UINT32_C(0x00918800)) == UINT32_C(0x12345678));
+
+    /* Origin one runs the commit helper, advances the offset, then seeks
+       from the beginning. The seek failure becomes the native -1 result. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    write_u32(stream + 0x0CU, UINT32_C(0x09));
+    write_u32(stream + 0x10U, UINT32_C(0x55));
+    write_u32(stream + 0x18U, UINT32_C(0xAABBCCDD));
+    mock_crt_stream_commit_result = UINT32_C(0x55);
+    mock_stream_seek_results[0] = UINT32_MAX;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, UINT32_C(0x200));
+    write_u32(STACK_VA + 12U, 1U);
+    sub_00414F66();
+
+    check("CRT 14F66 commits and flushes before origin-one seek",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004180EC) &&
+          calls[0][1] == 1U && calls[0][2] == stream &&
+          calls[1][0] == UINT32_C(0x004163BA) &&
+          calls[1][1] == 1U && calls[1][2] == stream &&
+          calls[2][0] == UINT32_C(0x00418052) &&
+          calls[2][1] == 3U &&
+          calls[2][2] == UINT32_C(0x55) &&
+          calls[2][3] == UINT32_C(0x255) &&
+          calls[2][4] == 0U);
+    check("CRT 14F66 writes the committed byte count into the caller offset slot",
+          MEM32(STACK_VA + 8U) == UINT32_C(0x255));
+    check("CRT 14F66 initializes the stream buffer for writable text mode",
+          MEM32(stream + 0x18U) == UINT32_C(0x200));
+    check("CRT 14F66 maps seek failure to -1 and preserves CMP carry through DEC",
+          g_eax == UINT32_MAX && g_ecx == UINT32_MAX &&
+          g_flag_a == 0U && g_flag_b == 1U &&
+          g_flag_cf == 0U && g_flag_k == FK_DEC &&
+          g_esp == STACK_VA + 4U);
+
+    /* Origin two is forwarded unchanged and AH bit 2 suppresses buffer setup. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    write_u32(stream + 0x0CU, UINT32_C(0x409));
+    write_u32(stream + 0x10U, UINT32_C(0x66));
+    write_u32(stream + 0x18U, UINT32_C(0xDEADBEEF));
+    mock_stream_seek_results[0] = 7U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, UINT32_C(0x1000));
+    write_u32(STACK_VA + 12U, 2U);
+    sub_00414F66();
+    check("CRT 14F66 forwards origin two to the seek helper",
+          call_count == 2U &&
+          calls[1][0] == UINT32_C(0x00418052) &&
+          calls[1][2] == UINT32_C(0x66) &&
+          calls[1][3] == UINT32_C(0x1000) &&
+          calls[1][4] == 2U);
+    check("CRT 14F66 honors the AH flag that suppresses stream buffer setup",
+          MEM32(stream + 0x18U) == UINT32_C(0xDEADBEEF) &&
+          g_eax == 0U && g_esp == STACK_VA + 4U);
+
+    /* Missing stream-state bits and unsupported origins report CRT EINVAL
+       without making commit, flush, or seek calls. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    write_u32(stream + 0x0CU, 0U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 0U);
+    g_ecx = UINT32_C(0xCAFEBABE);
+    sub_00414F66();
+    check("CRT 14F66 rejects a stream with none of the required mode bits",
+          call_count == 0U && g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918800)) == UINT32_C(0x16) &&
+          g_ecx == UINT32_C(0xCAFEBABE) &&
+          g_flag_k == FK_OR && g_flag_cf == 0U);
+
+    reset_calls();
+    write_u32(stream + 0x0CU, UINT32_C(0x89));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 3U);
+    sub_00414F66();
+    check("CRT 14F66 rejects origins above two before changing stream state",
+          call_count == 0U && g_eax == UINT32_MAX &&
+          MEM32(UINT32_C(0x00918800)) == UINT32_C(0x16) &&
+          MEM32(stream + 0x0CU) == UINT32_C(0x89) &&
+          g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(stream), saved_stream, sizeof saved_stream);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(UINT32_C(0x00918800)) = old_error;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -7438,6 +7598,7 @@ int main(void)
     test_crt_descriptor_text_write();
     test_crt_descriptor_seek();
     test_crt_stream_position();
+    test_crt_stream_flush_commit();
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
