@@ -13483,6 +13483,80 @@ void sub_004196CC(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_004197A4: CRT invalid-parameter and termination dispatcher.
+ *
+ * Error state 1 always enters the reporting path. State zero enters only
+ * when the process mode at 0x00424D14 is also one. Other nonzero states
+ * return immediately. The optional callback is loaded after the first
+ * diagnostic report and is invoked with no arguments.
+ */
+void sub_004197A4(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t process_state = MEM32(UINT32_C(0x009187EC));
+    uint32_t callback;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004197A4));
+    mach_enter();
+
+    g_eax = process_state;
+    _flag_a = process_state;
+    _flag_b = 1U;
+    _cf = (uint32_t)(process_state < 1U);
+    _flag_k = FK_CMP;
+
+    if (process_state != 1U) {
+        _flag_a = process_state;
+        _flag_b = process_state;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+
+        if (process_state != 0U)
+            goto done;
+
+        _flag_a = MEM32(UINT32_C(0x00424D14));
+        _flag_b = 1U;
+        _cf = (uint32_t)(_flag_a < 1U);
+        _flag_k = FK_CMP;
+        if (_flag_a != 1U)
+            goto done;
+    }
+
+    {
+        const uint32_t category = 0xFCU;
+        g_eax = hle_call_guest(UINT32_C(0x004197DD), 1, &category);
+        RECOMP_FLAGS_IN();
+    }
+
+    callback = MEM32(UINT32_C(0x00918978));
+    g_eax = callback;
+    g_ecx = 0xFCU; /* The original POP ECX consumes the first category. */
+    _flag_a = callback;
+    _flag_b = callback;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+
+    if (callback != 0U) {
+        g_eax = hle_call_guest(callback, 0, NULL);
+        RECOMP_FLAGS_IN();
+    }
+
+    {
+        const uint32_t category = 0xFFU;
+        g_eax = hle_call_guest(UINT32_C(0x004197DD), 1, &category);
+        RECOMP_FLAGS_IN();
+    }
+    g_ecx = 0xFFU; /* The second POP ECX consumes the final category. */
+
+done:
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 void sub_00416F4C(void)
 {
     const uint32_t entry_esp = g_esp;
