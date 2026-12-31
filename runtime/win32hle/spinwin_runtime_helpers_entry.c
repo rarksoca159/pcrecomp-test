@@ -22533,3 +22533,33 @@ void sub_00414F66(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/* sub_00414FF2: forward the caller's size and current stream to 0x00415004. */
+void sub_00414FF2(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414FF2));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t current_stream =
+            MEM32(UINT32_C(0x0091885C));
+        const uint32_t arguments[2] = {
+            MEM32(entry_esp + 4U), current_stream
+        };
+        result = hle_call_guest(UINT32_C(0x00415004), 2, arguments);
+        RECOMP_FLAGS_IN();
+
+        /* The original POP ECX / POP ECX leaves the global stream in ECX. */
+        g_ecx = current_stream;
+    }
+
+    g_eax = result;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
