@@ -1718,10 +1718,15 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      next-state publication, exception-flag handling and ABI restoration.
 
 248. **sub_004197A4 — CRT invalid-parameter/termination dispatcher.**
-     Consults the process error state at 0x009187EC and the global mode at
-     0x00424D14, then invokes the registered handler and the cleanup helper
-     when applicable. It remains lifted because its behavior depends on
-     indirect callback registration and process-global state.
+     Reads the process error state at 0x009187EC. State 1 always enters the
+     reporting path; state 0 enters only when the mode at 0x00424D14 is 1;
+     every other nonzero state returns immediately. The active path calls
+     sub_004197DD(0xFC), loads the optional no-argument callback at
+     0x00918978 and invokes it when non-null, then calls
+     sub_004197DD(0xFF). Its readable HLE preserves the category POP effects,
+     lazy flags on both early-return branches, and cdecl stack cleanup.
+     Regression tests cover both activation gates, callback ordering,
+     category arguments, ECX, flags, and stack balance.
 
 249. **sub_004197DD — CRT error-message and diagnostic formatter.**
      Reserves a 0x1A4-byte scratch frame, resolves a message category in
