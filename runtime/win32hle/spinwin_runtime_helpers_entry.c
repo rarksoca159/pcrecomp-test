@@ -4620,6 +4620,7 @@ void sub_00416283(void);
 void sub_00416293(void);
 void sub_00416354(void);
 void sub_004163BA(void);
+void sub_0041648C(void);
 void sub_00416416(void);
 void sub_004165F7(void);
 void sub_00416680(void);
@@ -7400,6 +7401,265 @@ void sub_0041641F(void)
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_0041648C: parse an fopen mode and initialize a CRT FILE record.
+ *
+ * 0x004164D0 is the in-frame modifier loop. It is represented here as part
+ * of this entry rather than as an independent callable routine.
+ */
+void sub_0041648C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebx = g_ebx;
+    const uint32_t caller_esi = g_esi;
+    const uint32_t caller_edi = g_edi;
+    const uint32_t caller_ebp = g_ebp;
+    uint32_t frame_ebp = 0U;
+    uint32_t saved_regs_esp = 0U;
+    uint32_t filename = 0U;
+    uint32_t mode_string = 0U;
+    uint32_t sharing = 0U;
+    uint32_t file_record = 0U;
+    uint32_t file_flags = 0U;
+    uint32_t open_flags = 0U;
+    uint32_t edx_value = caller_ebx; /* Replaced by PUSH 1 / POP EDX on valid modes. */
+    uint32_t rs_seen = 0U;
+    uint32_t cn_seen = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int frame_ready = 0;
+    int initial_mode_valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x0041648C));
+    mach_enter();
+
+    if (entry_esp >= 0x18U && stack_range(entry_esp, 20U)) {
+        frame_ebp = entry_esp - 4U;
+        saved_regs_esp = frame_ebp - 0x14U;
+        if (stack_range(saved_regs_esp, 0x1CU) &&
+            stack_range(frame_ebp, 8U)) {
+            frame_ready = 1;
+        }
+    }
+
+    if (!frame_ready) {
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        g_esp = entry_esp + 4U;
+        goto finish;
+    }
+
+    filename = MEM32(entry_esp + 4U);
+    mode_string = MEM32(entry_esp + 8U);
+    sharing = MEM32(entry_esp + 12U);
+    file_record = MEM32(entry_esp + 16U);
+
+    /* Native prologue: EBP frame, two locals, then EBX/ESI/EDI saves. */
+    MEM32(frame_ebp) = caller_ebp;
+    MEM32(frame_ebp - 0x08U) = 0U;
+    MEM32(frame_ebp - 0x04U) = 0U;
+    MEM32(frame_ebp - 0x0CU) = caller_ebx;
+    MEM32(frame_ebp - 0x10U) = caller_esi;
+    MEM32(frame_ebp - 0x14U) = caller_edi;
+    g_ebp = frame_ebp;
+    g_esp = saved_regs_esp;
+    g_ebx = 0U;
+    g_esi = MEM32(UINT32_C(0x009189B4));
+    file_flags = g_esi;
+    g_edi = mode_string;
+
+    if (stack_range(mode_string, 1U)) {
+        const uint8_t first = MEM8(mode_string);
+        if (first == (uint8_t)'a') {
+            open_flags = UINT32_C(0x109);
+            open_flags |= 2U;
+            initial_mode_valid = 1;
+        } else if (first == (uint8_t)'r') {
+            open_flags = 0U;
+            file_flags |= 1U;
+            initial_mode_valid = 1;
+        } else if (first == (uint8_t)'w') {
+            open_flags = UINT32_C(0x301);
+            open_flags |= 2U;
+            initial_mode_valid = 1;
+        }
+    }
+
+    if (!initial_mode_valid) {
+        /* The initial character dispatch jumps straight to XOR EAX,EAX. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    } else {
+        uint64_t cursor = (uint64_t)mode_string + 1U;
+        uint32_t iterations = 0U;
+
+        edx_value = 1U;
+        g_edx = edx_value;
+
+        /*
+         * Each pass reads [EDI+1], increments EDI, then dispatches the
+         * character. An invalid/duplicate modifier clears EDX; the next
+         * iteration takes the shared open path without parsing further.
+         */
+        while (iterations++ < 4096U) {
+            uint8_t raw;
+            uint32_t ch_address;
+
+            if (cursor > UINT32_MAX ||
+                !stack_range((uint32_t)cursor, 1U))
+                break;
+
+            ch_address = (uint32_t)cursor;
+            raw = MEM8(ch_address);
+            ++cursor;
+            g_edi = (uint32_t)(cursor <= UINT32_MAX ? cursor : UINT32_MAX);
+
+            if (raw == 0U || edx_value == 0U)
+                break;
+
+            switch (raw) {
+            case (uint8_t)'+':
+                if ((open_flags & 0x02U) != 0U) {
+                    edx_value = 0U;
+                } else {
+                    open_flags &= ~1U;
+                    file_flags &= ~3U;
+                    open_flags |= 2U;
+                    file_flags |= 0x80U;
+                }
+                break;
+
+            case (uint8_t)'D':
+                if ((open_flags & 0x40U) != 0U)
+                    edx_value = 0U;
+                else
+                    open_flags |= 0x40U;
+                break;
+
+            case (uint8_t)'R':
+                if (rs_seen != 0U)
+                    edx_value = 0U;
+                else {
+                    rs_seen = 1U;
+                    open_flags |= 0x10U;
+                }
+                break;
+
+            case (uint8_t)'S':
+                if (rs_seen != 0U)
+                    edx_value = 0U;
+                else {
+                    rs_seen = 1U;
+                    open_flags |= 0x20U;
+                }
+                break;
+
+            case (uint8_t)'T':
+                if ((open_flags & 0x1000U) != 0U)
+                    edx_value = 0U;
+                else
+                    open_flags |= 0x1000U;
+                break;
+
+            case (uint8_t)'b':
+                if ((open_flags & 0xC000U) != 0U)
+                    edx_value = 0U;
+                else
+                    open_flags |= 0x8000U;
+                break;
+
+            case (uint8_t)'c':
+                if (cn_seen != 0U)
+                    edx_value = 0U;
+                else {
+                    cn_seen = 1U;
+                    file_flags |= 0x4000U;
+                }
+                break;
+
+            case (uint8_t)'n':
+                if (cn_seen != 0U)
+                    edx_value = 0U;
+                else {
+                    cn_seen = 1U;
+                    file_flags &= ~0x4000U;
+                }
+                break;
+
+            case (uint8_t)'t':
+                if ((open_flags & 0xC000U) != 0U)
+                    edx_value = 0U;
+                else
+                    open_flags |= 0x4000U;
+                break;
+
+            default:
+                edx_value = 0U;
+                break;
+            }
+        }
+
+        MEM32(frame_ebp - 0x08U) = cn_seen;
+        MEM32(frame_ebp - 0x04U) = rs_seen;
+        g_ecx = open_flags;
+        g_esi = file_flags;
+        g_edx = edx_value;
+
+        {
+            const uint32_t open_args[4] = {
+                filename, open_flags, sharing, UINT32_C(0x1A4)
+            };
+            const uint32_t descriptor = hle_call_guest(
+                UINT32_C(0x0041A756), 4, open_args);
+            RECOMP_FLAGS_IN();
+
+            /* Native MOV ECX,EAX; CMP ECX,EBX (EBX is zero). */
+            g_ecx = descriptor;
+            _flag_a = descriptor;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+
+            if ((int32_t)descriptor < 0) {
+                g_eax = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                ++MEM32(UINT32_C(0x009189B0));
+                if (stack_range(file_record, 0x20U)) {
+                    MEM32(file_record + 0x0CU) = file_flags;
+                    MEM32(file_record + 0x04U) = 0U;
+                    MEM32(file_record) = 0U;
+                    MEM32(file_record + 0x08U) = 0U;
+                    MEM32(file_record + 0x1CU) = 0U;
+                    MEM32(file_record + 0x10U) = descriptor;
+                }
+                g_eax = file_record;
+            }
+        }
+    }
+
+    /* Shared 0x004165F7 epilogue: POP EDI/ESI/EBX; LEAVE; RET. */
+    g_edi = MEM32(saved_regs_esp);
+    g_esi = MEM32(saved_regs_esp + 4U);
+    g_ebx = MEM32(saved_regs_esp + 8U);
+    g_ebp = MEM32(frame_ebp);
+    g_esp = frame_ebp + 8U;
+
+finish:
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 
 /*
  * sub_00416416: visit all registered CRT streams in close/flush mode.

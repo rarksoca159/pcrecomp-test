@@ -167,6 +167,7 @@ void sub_0041A5D1(void);
 void sub_0041A648(void);
 void sub_0041A6FF(void);
 void sub_0041A756(void);
+void sub_0041648C(void);
 void sub_0041A7B2(void);
 void sub_0041AFB0(void);
 void sub_0041AA2F(void);
@@ -802,6 +803,9 @@ static uint32_t mock_sopen_read_result = 1U;
 static uint8_t mock_sopen_read_byte = (uint8_t)'X';
 static uint32_t mock_sopen_chsize_result = 0U;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
+static uint32_t mock_crt_mode_open_result = 7U;
+static uint32_t mock_crt_mode_open_arguments[4];
+static unsigned int mock_crt_mode_open_call_count;
 static uint32_t mock_stream_close_flush_result;
 static uint32_t mock_stream_close_descriptor_result;
 static uint32_t mock_stream_close_all_result;
@@ -1783,6 +1787,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     }
     if (target == STREAM_CLOSE_HELPER && nargs == 1 && args != NULL)
         return mock_stream_close_result;
+    if (target == UINT32_C(0x0041A756) && nargs == 4 && args != NULL) {
+        memcpy(mock_crt_mode_open_arguments, args,
+               sizeof mock_crt_mode_open_arguments);
+        ++mock_crt_mode_open_call_count;
+        return mock_crt_mode_open_result;
+    }
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
     if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
     if (target == UINT32_C(0x0041648C)) return mock_stream_transfer_result;
@@ -7364,6 +7374,7 @@ static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_descriptor_close(void);
 static void test_crt_stream_close_wrapper(void);
 static void test_crt_stream_table_dispatcher(void);
+static void test_crt_fopen_mode_parser(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -8960,6 +8971,246 @@ static void test_crt_decimal_descriptor_result_wrapper(void)
     reset_calls();
 }
 
+
+static void prepare_crt_fopen_mode_call(uint32_t filename,
+                                        uint32_t mode_buffer,
+                                        uint32_t sharing,
+                                        uint32_t file_record,
+                                        const char *mode_text)
+{
+    const size_t length = strlen(mode_text) + 1U;
+    memset(guest_ptr(mode_buffer), 0, 32U);
+    memcpy(guest_ptr(mode_buffer), mode_text, length);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, filename);
+    write_u32(STACK_VA + 8U, mode_buffer);
+    write_u32(STACK_VA + 12U, sharing);
+    write_u32(STACK_VA + 16U, file_record);
+}
+
+static void test_crt_fopen_mode_parser(void)
+{
+    const uint32_t filename = UINT32_C(0x00923E00);
+    const uint32_t mode_buffer = UINT32_C(0x00923E40);
+    const uint32_t file_record = UINT32_C(0x00923E80);
+    const uint32_t fmode_global = UINT32_C(0x009189B4);
+    const uint32_t open_count_global = UINT32_C(0x009189B0);
+    const uint32_t old_fmode = MEM32(fmode_global);
+    const uint32_t old_open_count = MEM32(open_count_global);
+    const uint32_t old_open_result = mock_crt_mode_open_result;
+    const unsigned int old_open_calls = mock_crt_mode_open_call_count;
+    uint32_t old_open_arguments[4];
+    uint8_t saved_guest[0xA0];
+    uint8_t saved_stack[64];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(old_open_arguments, mock_crt_mode_open_arguments,
+           sizeof old_open_arguments);
+    memcpy(saved_guest, guest_ptr(filename), sizeof saved_guest);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memcpy(guest_ptr(filename), "mode-test.dat", 14U);
+
+    MEM32(open_count_global) = 40U;
+    MEM32(fmode_global) = 0x4000U;
+    mock_crt_mode_open_result = 7U;
+    mock_crt_mode_open_call_count = 0U;
+
+    /* The initial 'r' mode is read-only and adds the read FILE flag. */
+    memset(guest_ptr(file_record), 0xCC, 0x20U);
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x20U,
+                                file_record, "r");
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    g_edx = UINT32_C(0xABCDEF00);
+    sub_0041648C();
+    check("CRT fopen parser maps r mode and forwards sharing/permission",
+          g_eax == file_record && call_count == 1U &&
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[0] == filename &&
+          mock_crt_mode_open_arguments[1] == 0U &&
+          mock_crt_mode_open_arguments[2] == 0x20U &&
+          mock_crt_mode_open_arguments[3] == 0x1A4U);
+    check("CRT fopen parser initializes the FILE descriptor and fields",
+          MEM32(file_record) == 0U && MEM32(file_record + 4U) == 0U &&
+          MEM32(file_record + 8U) == 0U &&
+          MEM32(file_record + 0x0CU) == 0x4001U &&
+          MEM32(file_record + 0x10U) == 7U &&
+          MEM32(file_record + 0x1CU) == 0U &&
+          MEM32(open_count_global) == 41U);
+    check("CRT fopen parser restores saved registers and returns compare flags",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_ecx == 7U && g_edx == 1U &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_CMP && g_flag_a == 7U &&
+          g_flag_b == 0U && g_flag_cf == 0U);
+
+    /* 'w' and 'a' retain the native disposition/access bit patterns. */
+    MEM32(fmode_global) = 0x20U;
+    mock_crt_mode_open_result = 8U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x30U,
+                                file_record, "w");
+    sub_0041648C();
+    check("CRT fopen parser maps w to its native create/truncate flags",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x303U &&
+          mock_crt_mode_open_arguments[2] == 0x30U &&
+          mock_crt_mode_open_arguments[3] == 0x1A4U &&
+          MEM32(file_record + 0x0CU) == 0x20U);
+
+    MEM32(fmode_global) = 0x4000U;
+    mock_crt_mode_open_result = 9U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "a");
+    sub_0041648C();
+    check("CRT fopen parser maps a to append/create flags",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x10BU &&
+          mock_crt_mode_open_arguments[2] == 0x10U &&
+          MEM32(file_record + 0x0CU) == 0x4000U);
+
+    /* '+' changes r to read/write; 'b' and 't' are mutually exclusive. */
+    mock_crt_mode_open_result = 10U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "r+b");
+    sub_0041648C();
+    check("CRT fopen parser applies plus and binary modifiers",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x8002U &&
+          MEM32(file_record + 0x0CU) == 0x4080U &&
+          g_edx == 1U);
+
+    mock_crt_mode_open_result = 11U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "r+t");
+    sub_0041648C();
+    check("CRT fopen parser accepts text mode after a read/write modifier",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x4002U &&
+          MEM32(file_record + 0x0CU) == 0x4080U);
+
+    /* The D/S/T flags are independent and combine into the open word. */
+    mock_crt_mode_open_result = 12U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x40U,
+                                file_record, "aDST");
+    sub_0041648C();
+    check("CRT fopen parser combines D, S, and T modifiers",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x116BU &&
+          g_edx == 1U);
+
+    /* c/n share a one-use guard; n clears the inherited commit flag. */
+    mock_crt_mode_open_result = 13U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "wbn");
+    sub_0041648C();
+    check("CRT fopen parser applies binary and clears the commit flag with n",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x8303U &&
+          MEM32(file_record + 0x0CU) == 0U &&
+          g_edx == 1U);
+
+    /* Repeated/conflicting modifiers stop parsing but still open. */
+    mock_crt_mode_open_result = 14U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "wRS");
+    sub_0041648C();
+    check("CRT fopen parser stops at the second shared R/S modifier",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x313U &&
+          g_edx == 0U);
+
+    mock_crt_mode_open_result = 15U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "wDD");
+    sub_0041648C();
+    check("CRT fopen parser stops at a duplicate D modifier",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0x343U &&
+          g_edx == 0U);
+
+    mock_crt_mode_open_result = 16U;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "r?+");
+    sub_0041648C();
+    check("CRT fopen parser stops at an unknown suffix and still opens",
+          mock_crt_mode_open_call_count == 1U &&
+          mock_crt_mode_open_arguments[1] == 0U &&
+          g_edx == 0U);
+
+    /* An invalid first character returns NULL without calling _sopen. */
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "x");
+    sub_0041648C();
+    check("CRT fopen parser rejects an invalid initial mode without opening",
+          g_eax == 0U && call_count == 0U &&
+          mock_crt_mode_open_call_count == 0U &&
+          g_flag_k == FK_TEST && g_flag_a == 0U && g_flag_b == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    /* A negative descriptor leaves the supplied FILE record untouched. */
+    memset(guest_ptr(file_record), 0xA5, 0x20U);
+    mock_crt_mode_open_result = UINT32_MAX;
+    mock_crt_mode_open_call_count = 0U;
+    reset_calls();
+    prepare_crt_fopen_mode_call(filename, mode_buffer, 0x10U,
+                                file_record, "r");
+    sub_0041648C();
+    check("CRT fopen parser returns NULL on open failure without initializing FILE",
+          g_eax == 0U && mock_crt_mode_open_call_count == 1U &&
+          MEM32(open_count_global) == 49U &&
+          MEM8(file_record) == 0xA5U &&
+          MEM8(file_record + 0x1FU) == 0xA5U &&
+          g_flag_k == FK_TEST && g_esp == STACK_VA + 4U);
+
+    MEM32(fmode_global) = old_fmode;
+    MEM32(open_count_global) = old_open_count;
+    mock_crt_mode_open_result = old_open_result;
+    mock_crt_mode_open_call_count = old_open_calls;
+    memcpy(mock_crt_mode_open_arguments, old_open_arguments,
+           sizeof old_open_arguments);
+    memcpy(guest_ptr(filename), saved_guest, sizeof saved_guest);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_stream_table_dispatcher(void)
 {
     const uint32_t table = UINT32_C(0x00923D00);
@@ -9469,6 +9720,7 @@ int main(void)
     test_crt_descriptor_close();
     test_crt_stream_close_wrapper();
     test_crt_stream_table_dispatcher();
+    test_crt_fopen_mode_parser();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
