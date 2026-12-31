@@ -736,11 +736,17 @@ registers, and caller stack balance.
      buffer pointer, and count. This is now readable HLE with active and
      inactive stream-state tests.
 
-122. **sub_0041637F — CRT stream close wrapper.** A null stream requests
-     the close-all path. A non-null stream first flushes through
-     sub_004163BA, then conditionally invokes the stream's descriptor-close
-     callback. It remains lifted because it joins both flush and callback
-     error paths.
+122. **sub_0041637F — CRT stream close wrapper.** A null stream
+     forwards mode zero to sub_0041641F and returns its result unchanged.
+     A non-null stream first flushes through sub_004163BA; a nonzero flush
+     result returns -1 immediately. When byte [stream+0x0D] has bit 0x40 set,
+     it calls sub_0041A6FF with the descriptor at [stream+0x10], then
+     collapses the callback result to 0 or -1 using the native NEG/SBB
+     sequence. Without that bit, a successful flush returns zero. This is
+     now a readable HLE implementation. Tests cover close-all forwarding,
+     flush failure/short-circuit, the no-callback branch, callback argument
+     forwarding, both callback results, EFLAGS from SBB, register
+     preservation, and cdecl stack balance.
 
 123. **sub_004163BA — buffered stream flush.** For a write-mode stream with
      pending bytes, calls the low-level writer at 0x00417EA5 with the
@@ -785,11 +791,12 @@ registers, and caller stack balance.
      NUL-terminated string. This is now readable HLE; tests cover empty and
      unaligned strings spanning multiple words.
 
-For this batch, eight standalone functions now have readable HLE
+For this batch, nine standalone functions now have readable HLE
 replacements: sub_0041623E, sub_00416276, sub_00416283, sub_00416293,
-sub_004162A1, sub_00416354, sub_004163BA, and sub_00416680. The other seven
-remain instruction-lifted: stream close, stream-table traversal, the file-open
-mode parser and its continuations, and FILE-slot acquisition.
+sub_004162A1, sub_00416354, sub_0041637F, sub_004163BA, and sub_00416680.
+The other six remain instruction-lifted: close-all forwarding, stream-table
+traversal, the file-open mode parser and its continuations, and FILE-slot
+acquisition.
 
 ## Byte-stream, va_list, stream-flush, and descriptor-close tests
 
@@ -799,7 +806,8 @@ partial-register behavior for WORD fetches, stream-buffer release/reset,
 low-level descriptor-write arguments, short-write error publication,
 buffer cursor reset, descriptor-page validation and release, CloseHandle and
 GetLastError argument/order behavior, errno mapping, standard-handle alias
-avoidance, callee-saved register preservation, stack balance, and strlen
+avoidance, stream close-all forwarding, flush and callback status handling,
+SBB flags, callee-saved register preservation, stack balance, and strlen
 results for empty and unaligned strings.
 
 
