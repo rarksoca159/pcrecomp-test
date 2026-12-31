@@ -505,11 +505,13 @@ balance.
     writes the exponent digits. It remains lifted because its conversion
     helpers share global formatting state and x87-sensitive values.
 
-76. **sub_0041561E — fixed numeric formatter.** Converts the double to the
-    CRT decimal representation, emits the sign and integer part, then applies
-    the requested fractional precision with locale decimal-separator handling
-    and zero padding. It remains lifted because the decimal conversion result
-    and the shared formatter globals are coupled.
+76. **sub_0041561E — fixed numeric formatter.** Converts the pointed-to
+    binary64 value into the CRT decimal record, rounds scale plus precision
+    digits, writes the sign and integer part, and inserts the configured
+    decimal separator. Nonpositive scales receive a leading zero; negative
+    scales receive fractional zero padding. The recursive path reuses the
+    shared decimal record. This now has a readable HLE and tests for positive
+    and negative values, zero padding, zero precision, and recursive state.
 
 77. **sub_004156FC — general numeric conversion preparer.** Builds the shared
     decimal conversion record, stores the precision/exponent state in globals
