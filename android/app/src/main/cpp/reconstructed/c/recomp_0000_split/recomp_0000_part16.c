@@ -2568,63 +2568,7 @@ L_004196AD:
 }
 
 void sub_004196CC(void) { /* HLE replacement */ }
-void sub_004197A4(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004197A4u);
-
-L_004197A4:
-    eax = MEM32(0x9187EC); /* 0x004197A4: mov eax, dword ptr [0x9187ec] */
-    /* cmp eax, 1 */ /* 0x004197A9: cmp eax, 1 */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(1);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_EQ(_flag_a, _flag_b)) goto L_004197BB; /* 0x004197AC: je 0x4197bb */
-
-L_004197AE:
-    /* test eax, eax */ /* 0x004197AE: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_NZ(_flag_a, _flag_b)) goto L_004197DC; /* 0x004197B0: jne 0x4197dc */
-
-L_004197B2:
-    /* cmp MEM32(0x424D14), 1 */ /* 0x004197B2: cmp dword ptr [0x424d14], 1 */
-    _flag_a = (uint32_t)(MEM32(0x424D14)); _flag_b = (uint32_t)(1);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_004197DC; /* 0x004197B9: jne 0x4197dc */
-
-L_004197BB:
-    PUSH32(esp, 0xFCu); /* 0x004197BB: push 0xfc */
-    RECOMP_CALL(sub_004197DD); /* 0x004197C0: call 0x4197dd */
-    RECOMP_FLAGS_IN();
-    eax = MEM32(0x918978); /* 0x004197C5: mov eax, dword ptr [0x918978] */
-    ecx = POP32_VAL(esp); /* 0x004197CA: pop ecx */
-    /* test eax, eax */ /* 0x004197CB: test eax, eax */
-    _flag_a = (uint32_t)(eax); _flag_b = (uint32_t)(eax);
-    _cf = 0;
-    _flag_k = FK_TEST;
-    if (TEST_Z(_flag_a, _flag_b)) goto L_004197D1; /* 0x004197CD: je 0x4197d1 */
-
-L_004197CF:
-    RECOMP_ICALL(eax); /* 0x004197CF: call eax */
-    RECOMP_FLAGS_IN();
-
-L_004197D1:
-    PUSH32(esp, 0xFFu); /* 0x004197D1: push 0xff */
-    RECOMP_CALL(sub_004197DD); /* 0x004197D6: call 0x4197dd */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x004197DB: pop ecx */
-
-L_004197DC:
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004197DC: ret  */
-
-}
+void sub_004197A4(void) { /* HLE replacement */ }
 
 void sub_004197DD(void) {
     int _fpu_cmp = 0;
