@@ -7776,6 +7776,7 @@ static void test_crt_size_product_heap_allocator(void)
     /* Zero products still allocate a minimum 16-byte HeapAlloc block. */
     reset_calls();
     MEM32(cache_threshold) = 0U;
+    mock_heap_block_lookup_result = 0U;
     mock_heap_alloc_result = UINT32_C(0x00923400);
     prepare_stack();
     write_u32(STACK_VA + 4U, 0U);
@@ -7783,9 +7784,11 @@ static void test_crt_size_product_heap_allocator(void)
     sub_00415066();
     check("CRT 15066 promotes a zero product to a 16-byte allocation",
           g_eax == UINT32_C(0x00923400) &&
-          call_count == 1U &&
-          calls[0][0] == MOCK_HEAP_ALLOC_IMPORT &&
-          calls[0][4] == 16U);
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041862F) &&
+          calls[0][2] == 0U &&
+          calls[1][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[1][4] == 16U);
 
     /* Failed allocation with no current stream returns immediately. */
     reset_calls();
