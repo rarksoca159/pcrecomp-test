@@ -356,12 +356,15 @@ EDX:EAX return placement, nonvolatile-register preservation, and the original
     allocator in the function slot at `0x0041D108` with the process heap
     handle. Existing registered blocks are returned directly.
 
-58. **sub_00415066 — size-product heap allocation/initialization.** Multiplies
-    the two caller-supplied dimensions, computes a 16-byte-aligned allocation
-    size, and tries the registered-block path before falling back to direct
-    heap allocation. Newly allocated storage is initialized through
-    `0x00418DE0`. If allocation fails, the helper can request reclamation and
-    retry; it returns the allocated block pointer or zero.
+58. **sub_00415066 — size-product heap allocation/initialization.** This now
+    has a readable HLE. It computes the low 32-bit product, rounds the
+    HeapAlloc size to 16 bytes (promoting zero to one before rounding), and
+    checks the allocation registry when the raw product is within the global
+    cache threshold at `0x00424E84`. A cached block is zeroed for exactly the
+    raw product length through `sub_00418DE0`; otherwise it calls the heap
+    allocator with `HEAP_ZERO_MEMORY`. On failure, a non-null current-stream
+    global enables reclamation through `sub_00418244` and a retry. The HLE
+    preserves EBX/ESI/EDI, plain-RET stack behavior, and path-specific flags.
 
 59. **sub_004150E3 — heap-buffer resize helper.** Handles zero-size release
     through `sub_00415203`, obtains the current block metadata, and attempts
@@ -436,12 +439,17 @@ EDX:EAX return placement, nonvolatile-register preservation, and the original
     `sub_004153B5`. It remains lifted because it contains the fallback
     tail-jump into another entry and uses imported callback slots.
 
-Four entries in this range now have readable HLE replacements:
-`sub_00415004`, `sub_00415030`, `sub_00415203`, and `sub_004153A3`.
-The other eleven stay instruction-lifted, including the resize-loop shared
-continuations, the startup SEH frame, the interface-driven initializer,
-and the x87 tolerance check.
+Five entries in this range now have readable HLE replacements:
+`sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_00415203`, and
+`sub_004153A3`. The other ten stay instruction-lifted, including the
+resize-loop shared continuations, the startup SEH frame, the interface-driven
+initializer, and the x87 tolerance check.
 
+The `sub_00415066` tests cover cached-block lookup and exact-length zeroing,
+aligned `HEAP_ZERO_MEMORY` allocation, zero-product promotion, allocation
+failure with and without a current stream, reclaim-and-retry, failed reclaim,
+and over-limit products. They verify the heap/import arguments, nonvolatile
+register restoration, ECX after the native POP, and the final CMP/TEST/ADD flags.
 The `sub_00415004` tests cover immediate allocation success, null-context
 no-retry behavior, successful reclamation followed by an allocation retry,
 failed reclamation, and the inclusive `0xFFFFFFE0` size boundary. They also
