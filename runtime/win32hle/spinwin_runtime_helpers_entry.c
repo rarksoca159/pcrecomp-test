@@ -13307,6 +13307,7 @@ void sub_004196CC(void)
     uint32_t context = 0U;
     uint32_t scope_table = 0U;
     uint32_t state = UINT32_MAX;
+    uint32_t current_ebp = frame_ebp;
     uint32_t result = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     int valid = entry_esp >= 0x1CU &&
@@ -13353,6 +13354,7 @@ void sub_004196CC(void)
             (void)hle_call_guest(UINT32_C(0x00414B06), 2, unwind_args);
             RECOMP_FLAGS_IN();
             g_ebp = frame_ebp;
+            current_ebp = frame_ebp;
             result = 1U;
 
             /* The original finishes with ADD ESP,8 after its two pushes. */
@@ -13403,7 +13405,7 @@ void sub_004196CC(void)
                     RECOMP_FLAGS_IN();
 
                     /* Restore the caller's live registers after the callback. */
-                    g_ebp = frame_ebp;
+                    g_ebp = current_ebp;
                     g_esi = state;
                     g_ebx = registration;
                     _flag_a = (uint32_t)filter_result;
@@ -13433,6 +13435,7 @@ void sub_004196CC(void)
                         RECOMP_FLAGS_IN();
 
                         g_ebp = registration + 0x10U;
+                        current_ebp = registration + 0x10U;
                         g_eax = unwind;
                         (void)hle_call_guest(
                             UINT32_C(0x00414B9A), 1, &one);
