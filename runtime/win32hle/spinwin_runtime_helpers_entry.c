@@ -7845,6 +7845,89 @@ void sub_00416354(void)
 }
 
 /*
+ * sub_0041637F: close a CRT stream after flushing its pending output.
+ *
+ * A null FILE pointer selects the close-all dispatcher. For an individual
+ * stream, flush failure stops the close; otherwise the 0x40 stream flag
+ * requests the descriptor/page-release callback at sub_0041A6FF.
+ */
+void sub_0041637F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_esi = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x0041637F));
+    mach_enter();
+
+    if (stack_range(entry_esp, 8U)) {
+        const uint32_t stream = MEM32(entry_esp + 4U);
+        g_esi = stream;
+
+        if (stream == 0U) {
+            /* push 0; call sub_0041641F; caller removes the argument. */
+            result = spinwin_runtime_call1(UINT32_C(0x0041641F), 0U);
+            RECOMP_FLAGS_IN();
+        } else if (!stack_range(stream, 0x14U)) {
+            result = UINT32_MAX;
+            _flag_a = UINT32_MAX;
+            _flag_b = UINT32_MAX;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            const uint32_t flushed =
+                spinwin_runtime_call1(UINT32_C(0x004163BA), stream);
+            RECOMP_FLAGS_IN();
+
+            /* Native TEST EAX,EAX; a failed flush returns -1 immediately. */
+            _flag_a = flushed;
+            _flag_b = flushed;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+            if (flushed != 0U) {
+                result = UINT32_MAX;
+                _flag_a = UINT32_MAX;
+                _flag_b = UINT32_MAX;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else if ((MEM8(stream + 0x0DU) & UINT8_C(0x40)) != 0U) {
+                const uint32_t descriptor = MEM32(stream + 0x10U);
+                const uint32_t close_result =
+                    spinwin_runtime_call1(UINT32_C(0x0041A6FF), descriptor);
+                RECOMP_FLAGS_IN();
+
+                /* NEG followed by SBB EAX,EAX collapses the status to 0/-1. */
+                result = close_result != 0U ? UINT32_MAX : 0U;
+                _flag_a = result;
+                _flag_b = result;
+                _cf = close_result != 0U ? 1U : 0U;
+                _flag_k = FK_TEST;
+            } else {
+                /* XOR EAX,EAX in the native no-callback branch. */
+                result = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        }
+    } else {
+        result = UINT32_MAX;
+        _flag_a = UINT32_MAX;
+        _flag_b = UINT32_MAX;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_esi = saved_esi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+/*
  * sub_004163BA: flush pending bytes to the stream's low-level descriptor
  * writer, set the stream error bit on a short write, then reset its buffer.
  */
