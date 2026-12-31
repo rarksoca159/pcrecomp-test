@@ -1805,25 +1805,7 @@ L_00414F4D:
 
 void sub_00414F66(void) { /* HLE replacement: CRT stream flush/commit and seek helper. */ }
 
-void sub_00414FF2(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00414FF2u);
-
-L_00414FF2:
-    PUSH32(esp, MEM32(0x91885C)); /* 0x00414FF2: push dword ptr [0x91885c] */
-    PUSH32(esp, MEM32(esp + 0x8)); /* 0x00414FF8: push dword ptr [esp + 8] */
-    RECOMP_CALL(sub_00415004); /* 0x00414FFC: call 0x415004 */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x00415001: pop ecx */
-    ecx = POP32_VAL(esp); /* 0x00415002: pop ecx */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00415003: ret  */
-
-}
+void sub_00414FF2(void) { /* HLE replacement: current-stream setup wrapper. */ }
 
 void sub_00415004(void) {
     int _fpu_cmp = 0;
