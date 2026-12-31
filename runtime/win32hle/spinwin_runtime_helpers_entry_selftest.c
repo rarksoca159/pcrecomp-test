@@ -557,6 +557,7 @@ void sub_004157E1(void);
 void sub_00415832(void);
 void sub_00415884(void);
 void sub_00415895(void);
+void sub_004158A6(void);
 
 void mach_enter(void) {}
 void mach_leave(void) {}
@@ -844,7 +845,7 @@ static unsigned int mock_fd_set_handle_count_call_count;
 
 static uint32_t mock_process_tokenizer_args[2][5];
 static uint32_t mock_string_move_result;
-static uint32_t mock_stream_character_result;
+static uint32_t mock_termination_dispatcher_result;
 static uint32_t mock_stream_buffer_write_result;
 static uint32_t mock_stream_write_result;
 static uint32_t mock_exception_type_compare_result;
@@ -1775,7 +1776,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x00414320) && nargs == 3 && args != NULL)
         return mock_string_move_result;
     if (target == UINT32_C(0x004158A6) && nargs == 3 && args != NULL)
-        return mock_stream_character_result;
+        return mock_termination_dispatcher_result;
     if (target == UINT32_C(0x00415982) && nargs == 2 && args != NULL)
         return mock_stream_buffer_write_result;
     if (target == UINT32_C(0x004161D8) && nargs == 3 && args != NULL) {
@@ -2113,7 +2114,7 @@ static void reset_calls(void)
     mock_format_general_result = UINT32_C(0x71717171);
     mock_string_length_result = 0U;
     mock_string_move_result = 0U;
-    mock_stream_character_result = UINT32_C(0x7F);
+    mock_termination_dispatcher_result = UINT32_C(0x7F);
     mock_stream_buffer_write_result = UINT32_C(0x41);
     mock_stream_write_result = 5U;
     mock_exception_type_compare_result = 0U;
@@ -9085,6 +9086,7 @@ int main(void)
     test_crt_cleanup_initializer_and_success_returns();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
+    test_crt_termination_dispatcher();
     test_crt_callback_table_finalizer();
     test_resource_registry_reset();
     test_config_reader();
@@ -10149,7 +10151,7 @@ static void test_crt_float_and_stream_format_helpers(void)
     const uint32_t number = UINT32_C(0x00922700);
     const uint32_t output = UINT32_C(0x00922800);
     const uint32_t source = UINT32_C(0x00922900);
-    const uint32_t stream = UINT32_C(0x00922A00);
+    const uint32_t exit_code = UINT32_C(0x00922A00);
 
     reset_calls();
     write_u32(UINT32_C(0x00424FB4), (uint32_t)'.');
@@ -10338,34 +10340,185 @@ static void test_crt_float_and_stream_format_helpers(void)
           call_count == 0U && g_eax == UINT32_C(0xABCD1234));
 
     reset_calls();
-    mock_stream_character_result = UINT32_C(0x11223344);
+    mock_termination_dispatcher_result = UINT32_C(0x11223344);
     prepare_stack();
-    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 4U, exit_code);
     sub_00415884();
-    check("CRT stream-character mode-zero wrapper forwards (stream, 0, 0)",
+    check("CRT normal-termination wrapper forwards (exit code, mode 0, return 0)",
           call_count == 1U &&
           calls[0][0] == UINT32_C(0x004158A6) &&
           calls[0][1] == 3U &&
-          calls[0][2] == stream &&
+          calls[0][2] == exit_code &&
           calls[0][3] == 0U &&
           calls[0][4] == 0U &&
           g_eax == UINT32_C(0x11223344) &&
           g_esp == STACK_VA + 4U);
 
     reset_calls();
-    mock_stream_character_result = UINT32_C(0x55667788);
+    mock_termination_dispatcher_result = UINT32_C(0x55667788);
     prepare_stack();
-    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 4U, exit_code);
     sub_00415895();
-    check("CRT stream-character mode-one wrapper forwards (stream, 1, 0)",
+    check("CRT reduced-cleanup wrapper forwards (exit code, mode 1, return 0)",
           call_count == 1U &&
           calls[0][0] == UINT32_C(0x004158A6) &&
           calls[0][1] == 3U &&
-          calls[0][2] == stream &&
+          calls[0][2] == exit_code &&
           calls[0][3] == 1U &&
           calls[0][4] == 0U &&
           g_eax == UINT32_C(0x55667788) &&
           g_esp == STACK_VA + 4U);
+}
+
+
+static void test_crt_termination_dispatcher(void)
+{
+    const uint32_t exit_in_progress = UINT32_C(0x00918848);
+    const uint32_t exit_started = UINT32_C(0x00918844);
+    const uint32_t exit_return_flag = UINT32_C(0x00918840);
+    const uint32_t callback_begin_global = UINT32_C(0x00919D8C);
+    const uint32_t callback_end_global = UINT32_C(0x00919D88);
+    const uint32_t callback_vector = UINT32_C(0x0092C000);
+    const uint32_t callback_a = UINT32_C(0x0060AD30);
+    const uint32_t callback_b = UINT32_C(0x0060AD31);
+    const uint32_t get_current_process_mock = UINT32_C(0x0060AD20);
+    const uint32_t terminate_process_mock = UINT32_C(0x0060AD21);
+    const uint32_t exit_process_mock = UINT32_C(0x0060AD22);
+    const uint32_t get_current_process_iat = UINT32_C(0x0041D0B0);
+    const uint32_t terminate_process_iat = UINT32_C(0x0041D0DC);
+    const uint32_t exit_process_iat = UINT32_C(0x0041D0E4);
+    const uint32_t exit_code = UINT32_C(0x12345678);
+    const uint32_t old_exit_in_progress = MEM32(exit_in_progress);
+    const uint32_t old_exit_started = MEM32(exit_started);
+    const uint8_t old_exit_return_flag = MEM8(exit_return_flag);
+    const uint32_t old_callback_begin = MEM32(callback_begin_global);
+    const uint32_t old_callback_end = MEM32(callback_end_global);
+    const uint32_t old_get_current_process = MEM32(get_current_process_iat);
+    const uint32_t old_terminate_process = MEM32(terminate_process_iat);
+    const uint32_t old_exit_process = MEM32(exit_process_iat);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_callback_vector[12];
+
+    memcpy(saved_callback_vector, guest_ptr(callback_vector),
+           sizeof saved_callback_vector);
+    MEM32(get_current_process_iat) = get_current_process_mock;
+    MEM32(terminate_process_iat) = terminate_process_mock;
+    MEM32(exit_process_iat) = exit_process_mock;
+    MEM32(callback_begin_global) = callback_vector;
+    MEM32(callback_end_global) = callback_vector + 12U;
+    MEM32(callback_vector) = callback_a;
+    MEM32(callback_vector + 4U) = 0U;
+    MEM32(callback_vector + 8U) = callback_b;
+
+    /* Normal exit walks the on-exit vector backwards and then both tables. */
+    reset_calls();
+    MEM32(exit_in_progress) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exit_code);
+    write_u32(STACK_VA + 8U, 0U);
+    write_u32(STACK_VA + 12U, 1U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    sub_004158A6();
+    check("CRT exit dispatcher invokes on-exit callbacks in reverse order and skips null slots",
+          call_count == 4U &&
+          calls[0][0] == callback_b && calls[0][1] == 0U &&
+          calls[1][0] == callback_a && calls[1][1] == 0U);
+    check("CRT exit dispatcher runs the normal-only then common cleanup table ranges",
+          calls[2][0] == UINT32_C(0x0041593F) &&
+          calls[2][1] == 2U &&
+          calls[2][2] == UINT32_C(0x0041F04C) &&
+          calls[2][3] == UINT32_C(0x0041F054) &&
+          calls[3][0] == UINT32_C(0x0041593F) &&
+          calls[3][1] == 2U &&
+          calls[3][2] == UINT32_C(0x0041F058) &&
+          calls[3][3] == UINT32_C(0x0041F060));
+    check("CRT exit dispatcher publishes the started and return flags without exiting when requested",
+          MEM32(exit_started) == 1U &&
+          MEM8(exit_return_flag) == 1U &&
+          MEM32(exit_in_progress) == 0U);
+    check("CRT exit dispatcher preserves EBX/ESI/EDI and balances the cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U);
+
+    /* The reduced-cleanup mode omits both the on-exit vector and first range. */
+    reset_calls();
+    MEM32(exit_in_progress) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exit_code);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 1U);
+    sub_004158A6();
+    check("CRT reduced-cleanup mode skips the on-exit vector and normal-only table",
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041593F) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == UINT32_C(0x0041F058) &&
+          calls[0][3] == UINT32_C(0x0041F060) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A zero third argument reaches ExitProcess after common cleanup. */
+    reset_calls();
+    MEM32(exit_in_progress) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exit_code);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 0U);
+    sub_004158A6();
+    check("CRT exit dispatcher calls ExitProcess with the original exit code after cleanup",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041593F) &&
+          calls[1][0] == exit_process_mock &&
+          calls[1][1] == 1U &&
+          calls[1][2] == exit_code &&
+          MEM32(exit_in_progress) == 1U &&
+          g_esp == STACK_VA + 4U);
+
+    /* A second entry first attempts TerminateProcess on the current process. */
+    reset_calls();
+    MEM32(exit_in_progress) = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exit_code);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 1U);
+    sub_004158A6();
+    check("CRT reentrant exit obtains the current process then calls TerminateProcess",
+          call_count == 3U &&
+          calls[0][0] == get_current_process_mock &&
+          calls[0][1] == 0U &&
+          calls[1][0] == terminate_process_mock &&
+          calls[1][1] == 2U &&
+          calls[1][2] == UINT32_C(0xA5A5A5A5) &&
+          calls[1][3] == exit_code &&
+          calls[2][0] == UINT32_C(0x0041593F) &&
+          calls[2][2] == UINT32_C(0x0041F058) &&
+          calls[2][3] == UINT32_C(0x0041F060));
+
+    memcpy(guest_ptr(callback_vector), saved_callback_vector,
+           sizeof saved_callback_vector);
+    MEM32(callback_begin_global) = old_callback_begin;
+    MEM32(callback_end_global) = old_callback_end;
+    MEM32(exit_in_progress) = old_exit_in_progress;
+    MEM32(exit_started) = old_exit_started;
+    MEM8(exit_return_flag) = old_exit_return_flag;
+    MEM32(get_current_process_iat) = old_get_current_process;
+    MEM32(terminate_process_iat) = old_terminate_process;
+    MEM32(exit_process_iat) = old_exit_process;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
 }
 
 
@@ -18069,7 +18222,7 @@ static void test_crt_optional_callback_and_epilogues(void)
 {
     const uint32_t predicate_va = UINT32_C(0x00918860);
     const uint32_t saved_predicate = MEM32(predicate_va);
-    const uint32_t saved_mock_character = mock_stream_character_result;
+    const uint32_t saved_mock_character = mock_termination_dispatcher_result;
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
     const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
     const uint32_t saved_esi = g_esi, saved_edi = g_edi;
@@ -18107,7 +18260,7 @@ static void test_crt_optional_callback_and_epilogues(void)
     prepare_stack();
     write_u32(STACK_VA + 4U, UINT32_C(0x0BADF00D));
     write_u32(predicate_va, UINT32_C(0x004158A6));
-    mock_stream_character_result = UINT32_C(0x7F);
+    mock_termination_dispatcher_result = UINT32_C(0x7F);
     sub_00418244();
     check("CRT optional predicate normalizes a nonzero callback result to true",
           call_count == 1U &&
@@ -18161,7 +18314,7 @@ static void test_crt_optional_callback_and_epilogues(void)
     }
 
     MEM32(predicate_va) = saved_predicate;
-    mock_stream_character_result = saved_mock_character;
+    mock_termination_dispatcher_result = saved_mock_character;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
