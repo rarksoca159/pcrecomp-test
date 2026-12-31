@@ -1750,10 +1750,12 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      Regression coverage checks masked updates, high-word ECX input,
      converted control-word storage, lazy flags, and stack/register effects.
 
-251. **sub_00419965 — x87 exception-mask update wrapper.** Clears the
-     selected pending-status control bit and calls sub_00419930 with the
-     updated mask. It remains lifted as a wrapper around the shared x87
-     control-word state.
+251. **sub_00419965 — x87 exception-mask update wrapper.** Clears bit
+     0x00080000 from the second argument, then calls sub_00419930 with the
+     original first argument and the cleared mask. Its two cleanup pops leave
+     the cleared mask in ECX. Regression tests cover the bit-clear boundary,
+     nested converter call sequence, control-word update, result, flags,
+     stack balance, and register effects.
 
 252. **sub_0041997B — CRT-to-Win32 floating-point flag converter.** Maps the
      low exception bits and selected control/status groups into the
@@ -3111,7 +3113,7 @@ Two more safe entry points in manifest entries 701–715 are now explicit HLEs:
 
 Focused tests verify the saved-register values, final ECX and ESP, EAX behavior, flag behavior, preservation of EDX, and that the HLEs do not call unrelated helpers.
 
-The nearby parser continuation labels **sub_0041931C**, **sub_00419325**, **sub_0041934F**, and **sub_004193BC** remain in the generated instruction stream because they are overlapping entries inside the parser rather than independent high-level routines. The file-enumeration/open flow (**sub_004193E4** and **sub_004194C1**), file-state initializer (**sub_00419516**), callback/resource-state routines (**sub_004196CC**, **sub_004197A4**, and **sub_004197DD**), and the floating-point control-word update wrapper (**sub_00419965**) remain instruction-reconstructed; **sub_00419930** now has a readable HLE for its mask conversion and x87 control-word update.
+The nearby parser continuation labels **sub_0041931C**, **sub_00419325**, **sub_0041934F**, and **sub_004193BC** remain in the generated instruction stream because they are overlapping entries inside the parser rather than independent high-level routines. The file-enumeration/open flow (**sub_004193E4** and **sub_004194C1**), file-state initializer (**sub_00419516**), and callback/resource-state routines (**sub_004196CC**, **sub_004197A4**, and **sub_004197DD**) remain instruction-reconstructed. The floating-point wrappers **sub_00419930** and **sub_00419965** now have readable HLEs for masked x87 control-word updates, including the wrapper's bit-19 clear and cleanup-register behavior.
 
 
 ## FPU flag conversion and small bitmap helpers — 28 December 2026
