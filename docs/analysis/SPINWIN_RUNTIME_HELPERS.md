@@ -2494,34 +2494,42 @@ the two success leaves' EAX, register, flag and stack effects.
      marker, callback arguments and shared SEH return. Regression checks
      cover the temporary buffer, both imports, success and failure exits.
 
-331. **sub_0041B44B — exception cleanup success leaf.** Executes
-     PUSH 1 / POP EAX / RET, returning one while preserving the incoming
-     flags and all other registers. It now has readable HLE and exact
-     register, flag and stack tests.
+331. **sub_0041B44B — exception cleanup success leaf.** Its generated
+     PUSH 1 / POP EAX / RET body is now routed to the readable HLE. The HLE
+     returns one while preserving the incoming flags and all other
+     registers; the focused test checks the result, preserved state and
+     caller stack.
 
-332. **sub_0041B44F — alternate cleanup failure entry.** Restores the
-     saved temporary ESP, clears EDI and EBX, loads the inherited ESI local,
-     and follows the equal-register branch to B415. The HLE marks cleanup
-     complete, returns zero, and restores the shared SEH frame. Tests cover
-     the marker, zero flags, FS chain, saved registers and caller stack.
+332. **sub_0041B44F — alternate cleanup failure continuation.** Restores
+     the saved temporary ESP, clears EDI and EBX, loads the inherited ESI
+     local, and follows the equal-register branch to B415. The readable
+     direct-entry HLE marks cleanup complete, returns zero, and restores the
+     shared SEH frame. Tests cover the marker, zero flags, FS chain, saved
+     registers and caller stack. This address is an interior continuation,
+     not a separate generated split-file function.
 
-333. **sub_0041B45D — shared wide-map and output conversion path.**
+333. **sub_0041B45D — shared wide-map and output conversion continuation.**
      Compares the inherited wide destination with EDI, calls LCMapStringW
      with the parent frame's source and count, then calls
      WideCharToMultiByte with the optional output buffer and capacity. The
-     HLE covers the equality fast-fail, import failure and success returns.
+     readable direct-entry HLE covers the equality fast-fail, import failure
+     and success returns. This address is an interior continuation with no
+     standalone generated function body.
 
 334. **sub_0041B48A — final conversion call continuation.** Consumes the
      four output/default arguments already placed on the guest stack and
      invokes WideCharToMultiByte with the inherited code page, flags,
-     temporary wide buffer and count. The HLE preserves the native argument
-     order and shares the success/failure SEH epilogue.
+     temporary wide buffer and count. The readable direct-entry HLE
+     preserves the native argument order and shares the success/failure
+     SEH epilogue. This address is an interior continuation without a
+     standalone generated function body.
 
-335. **sub_0041B4A4 — exception cleanup common success return.** Moves
-     the inherited ESI result to EAX and enters the B417 frame epilogue.
-     The HLE preserves the incoming lazy flags and restores FS:[0], saved
-     registers, caller EBP and ESP. Direct checks cover the result and
-     complete frame restoration.
+335. **sub_0041B4A4 — exception cleanup common success continuation.**
+     Moves the inherited ESI result to EAX and enters the B417 frame
+     epilogue. The readable direct-entry HLE preserves the incoming lazy
+     flags and restores FS:[0], saved registers, caller EBP and ESP. Direct
+     checks cover the result and complete frame restoration. This address
+     also has no standalone generated split-file function body.
 
 336. **sub_0041B4AB — bounded string-length helper.** Reads at most the
      supplied count and returns the first NUL offset, or the count when
