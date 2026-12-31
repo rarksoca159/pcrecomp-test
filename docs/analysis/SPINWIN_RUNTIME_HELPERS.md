@@ -1864,15 +1864,20 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      zero-format paths, both output widths, boundary directions, and sign
      marker behavior.
 
-265. **sub_00419E35 — bitmap row-mask continuation.** Builds the final
-     row mask from the active range and writes the accumulated bits through
-     the parent region-conversion frame. It remains lifted as a continuation.
+265. **sub_00419E35 — bitmap row-mask status entry.** Sets EAX to status
+     2 and jumps directly into the shared `sub_00419EFE` mask-builder tail,
+     without changing the inherited ESP or EBP frame. The tail composes the
+     shifted ESI mask with the high-edge marker and local bitmap bits, writes
+     the selected 32-/64-bit output, and restores the parent's saved registers.
+     Tests exercise the exact 64-bit status-entry path and inherited frame.
 
 Readable HLE replacements in this group now include sub_0041997B,
 sub_00419A0D, sub_00419A96, sub_00419B0B, sub_00419D01, sub_00419D1C,
-sub_00419D28, sub_00419D43, sub_00419DD0, sub_00419E37,
-sub_00419EFE, and sub_00419F37. The remaining entries retain their lifted
-bodies where behavior is coupled to shared frames, exception continuations,
+sub_00419D28, sub_00419D43, sub_00419DD0, sub_00419E35, sub_00419E37,
+sub_00419EFE, and sub_00419F37. The bitmap-mask entries share the parent
+region-converter's EBP frame: the E35 entry seeds status 2 before entering
+EFE, while E37 consumes an already-pushed status value. The remaining entries
+retain their lifted bodies where behavior is coupled to exception continuations
 or larger bitmap/descriptor operations.
 
 ## CRT floating-point flag and fixed-width memory helper tests
