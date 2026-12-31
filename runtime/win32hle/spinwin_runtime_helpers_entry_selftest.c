@@ -99,6 +99,7 @@ void sub_0041B287(void);
 void sub_0041B13E(void);
 void sub_0041AE0F(void);
 void sub_00419BD6(void);
+void sub_00419C1F(void);
 void sub_00419D01(void);
 void sub_00419D1C(void);
 void sub_00419D28(void);
