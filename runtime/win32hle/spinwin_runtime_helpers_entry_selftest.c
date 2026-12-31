@@ -557,6 +557,7 @@ void sub_004157E1(void);
 void sub_00415832(void);
 void sub_00415884(void);
 void sub_00415895(void);
+void sub_00415A97(void);
 void sub_004158A6(void);
 
 void mach_enter(void) {}
@@ -1786,6 +1787,12 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         }
         if (hle_vm_accessible(args[2], 4U)) MEM32(args[2])++;
         return args[0] & 0xFFU;
+    }
+    if (target == UINT32_C(0x0041A37D) && nargs == 2 && args != NULL) {
+        if (!hle_vm_accessible(args[0], 1U)) return UINT32_MAX;
+        MEM8(args[0]) = args[1] <= 0x7FU
+            ? (uint8_t)args[1] : (uint8_t)'?';
+        return 1U;
     }
     if (target == UINT32_C(0x0041AAF0) &&
         nargs == 2 && args != NULL)
@@ -6870,6 +6877,7 @@ static void test_crt_float_operation_error_wrapper(void)
 
 static void test_crt_float_exception_helpers(void);
 static void test_crt_float_and_stream_format_helpers(void);
+static void test_crt_variadic_printf_parser(void);
 static void test_crt_callback_table_finalizer(void);
 static void test_crt_decimal_record_formatter(void);
 static void test_crt_bounded_string_and_stream_helpers(void);
@@ -9087,6 +9095,7 @@ int main(void)
     test_crt_cleanup_initializer_and_success_returns();
     test_crt_float_exception_helpers();
     test_crt_float_and_stream_format_helpers();
+    test_crt_variadic_printf_parser();
     test_crt_termination_dispatcher();
     test_crt_callback_table_finalizer();
     test_resource_registry_reset();
@@ -10519,6 +10528,172 @@ static void test_crt_termination_dispatcher(void)
     g_ebp = saved_ebp; g_esp = saved_esp;
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_variadic_printf_parser(void)
+{
+    const uint32_t stream = UINT32_C(0x00922A00);
+    const uint32_t format = UINT32_C(0x00923000);
+    const uint32_t varargs = UINT32_C(0x00923200);
+    const uint32_t text = UINT32_C(0x00923300);
+    const uint32_t count_slot = STACK_VA - 0x18U;
+    const uint32_t wide_text = UINT32_C(0x00923600);
+    const uint32_t descriptor = UINT32_C(0x00923500);
+    const uint32_t saved_float_target = MEM32(UINT32_C(0x00424D18));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+
+    reset_calls();
+    memcpy(guest_ptr(format), "abc", 4U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    sub_00415A97();
+    check("CRT variadic formatter emits literal bytes through the existing stream writer",
+          g_eax == 3U && call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004161D8) && calls[0][2] == (uint32_t)'a' &&
+          calls[1][2] == (uint32_t)'b' && calls[2][2] == (uint32_t)'c' &&
+          MEM32(count_slot) == 3U);
+    check("CRT variadic formatter preserves its callee-saved registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U);
+
+    reset_calls();
+    memcpy(guest_ptr(format), "%s:%d", 6U);
+    memcpy(guest_ptr(text), "ok", 3U);
+    write_u32(varargs, text);
+    write_u32(varargs + 4U, (uint32_t)-42);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    sub_00415A97();
+    check("CRT variadic formatter handles narrow strings and signed decimal values",
+          g_eax == 6U && call_count == 6U &&
+          calls[0][2] == (uint32_t)'o' &&
+          calls[1][2] == (uint32_t)'k' &&
+          calls[2][2] == (uint32_t)':' &&
+          calls[3][2] == (uint32_t)'-' &&
+          calls[4][2] == (uint32_t)'4' &&
+          calls[5][2] == (uint32_t)'2');
+    check("CRT variadic formatter advances the caller va_list by each consumed DWORD",
+          MEM32(STACK_VA + 12U) == varargs + 8U &&
+          MEM32(count_slot) == 6U);
+
+    reset_calls();
+    memcpy(guest_ptr(format), "%*.*d", 6U);
+    write_u32(varargs, (uint32_t)-5);
+    write_u32(varargs + 4U, 3U);
+    write_u32(varargs + 8U, (uint32_t)-7);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    sub_00415A97();
+    check("CRT variadic formatter handles negative star width and star precision",
+          g_eax == 5U && call_count == 5U &&
+          calls[0][2] == (uint32_t)'-' &&
+          calls[1][2] == (uint32_t)'0' &&
+          calls[2][2] == (uint32_t)'0' &&
+          calls[3][2] == (uint32_t)'7' &&
+          calls[4][2] == (uint32_t)' ' &&
+          MEM32(STACK_VA + 12U) == varargs + 12U);
+
+    reset_calls();
+    memcpy(guest_ptr(format), "abc%n!", 7U);
+    write_u32(varargs, text);
+    write_u32(text, UINT32_C(0xFFFFFFFF));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    sub_00415A97();
+    check("CRT variadic formatter implements %n without emitting a character",
+          g_eax == 4U && MEM32(text) == 3U &&
+          call_count == 4U && calls[3][2] == (uint32_t)'!');
+
+    reset_calls();
+    memcpy(guest_ptr(format), "%ls", 4U);
+    write_u16(wide_text, (uint16_t)'W');
+    write_u16(wide_text + 2U, 0U);
+    write_u32(varargs, wide_text);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    sub_00415A97();
+    check("CRT variadic formatter converts UTF-16 string characters before stream output",
+          g_eax == 1U && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x0041A37D) &&
+          calls[1][0] == UINT32_C(0x004161D8) &&
+          calls[1][2] == (uint32_t)'W');
+
+    reset_calls();
+    memcpy(guest_ptr(format), "%Z", 3U);
+    memcpy(guest_ptr(text), "xyz", 3U);
+    write_u16(descriptor, 3U);
+    write_u16(descriptor + 2U, 3U);
+    write_u32(descriptor + 4U, text);
+    write_u32(varargs, descriptor);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    sub_00415A97();
+    check("CRT variadic formatter handles length-prefixed %Z stream strings",
+          g_eax == 3U && call_count == 3U &&
+          calls[0][2] == (uint32_t)'x' &&
+          calls[1][2] == (uint32_t)'y' &&
+          calls[2][2] == (uint32_t)'z');
+
+    reset_calls();
+    MEM32(UINT32_C(0x00424D18)) = 0U;
+    memcpy(guest_ptr(format), "%.2f", 5U);
+    {
+        const double number = 1.25;
+        memcpy(guest_ptr(varargs), &number, sizeof number);
+    }
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    sub_00415A97();
+    check("CRT variadic formatter emits fixed-precision floating output",
+          g_eax == 4U && call_count == 4U &&
+          calls[0][2] == (uint32_t)'1' &&
+          calls[1][2] == (uint32_t)'.' &&
+          calls[2][2] == (uint32_t)'2' &&
+          calls[3][2] == (uint32_t)'5' &&
+          MEM32(STACK_VA + 12U) == varargs + 8U);
+    MEM32(UINT32_C(0x00424D18)) = saved_float_target;
+
+    reset_calls();
+    memcpy(guest_ptr(format), "x", 2U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, format);
+    write_u32(STACK_VA + 12U, varargs);
+    mock_stream_emit_failure = 1;
+    sub_00415A97();
+    check("CRT variadic formatter stops and returns EOF when the stream writer fails",
+          g_eax == UINT32_MAX && MEM32(count_slot) == UINT32_MAX &&
+          call_count == 1U && g_esp == STACK_VA + 4U);
+
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    MEM32(UINT32_C(0x00424D18)) = saved_float_target;
     reset_calls();
 }
 
