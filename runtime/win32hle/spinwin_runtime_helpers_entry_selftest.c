@@ -81,6 +81,7 @@ static void test_crt_environment_block_initializer(void);
 void sub_004193E4(void);
 void sub_00419516(void);
 void sub_004196CC(void);
+void sub_004197A4(void);
 static void test_crt_environment_block_initializer(void);
 static void test_crt_descriptor_table_initializer(void);
 static void test_crt_command_line_tokenizer(void);
@@ -6190,6 +6191,7 @@ static void test_crt_allocator_region_and_page_management_entries(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
+static void test_crt_invalid_parameter_termination_dispatcher(void);
 static void test_crt_cpp_exception_filter_hle(void);
 static void test_crt_seh_cleanup_dispatcher(void);
 static void test_crt_seh_secondary_dispatcher(void);
@@ -7141,6 +7143,7 @@ int main(void)
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
+    test_crt_invalid_parameter_termination_dispatcher();
     test_crt_cpp_exception_filter_hle();
     test_crt_seh_cleanup_dispatcher();
     test_crt_seh_secondary_dispatcher();
@@ -18113,6 +18116,115 @@ static void test_crt_cpp_exception_catch_state_matcher(void)
 }
 
 
+
+
+static void test_crt_invalid_parameter_termination_dispatcher(void)
+{
+    const uint32_t error_state = UINT32_C(0x009187EC);
+    const uint32_t mode = UINT32_C(0x00424D14);
+    const uint32_t callback_slot = UINT32_C(0x00918978);
+    const uint32_t callback = UINT32_C(0x0092D100);
+    const uint32_t old_error_state = MEM32(error_state);
+    const uint32_t old_mode = MEM32(mode);
+    const uint32_t old_callback = MEM32(callback_slot);
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx;
+    const uint32_t old_ecx = g_ecx, old_edx = g_edx;
+    const uint32_t old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+
+    /* State one dispatches even when the secondary mode is disabled. */
+    reset_calls();
+    prepare_stack();
+    MEM32(error_state) = 1U;
+    MEM32(mode) = 0U;
+    MEM32(callback_slot) = 0U;
+    sub_004197A4();
+    check("CRT 197A4 reports categories FC and FF for process state one",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004197DD) &&
+          calls[0][1] == 1U && calls[0][2] == 0xFCU &&
+          calls[1][0] == UINT32_C(0x004197DD) &&
+          calls[1][1] == 1U && calls[1][2] == 0xFFU);
+    check("CRT 197A4 finishes the active path with ECX FF and cdecl RET",
+          g_ecx == 0xFFU && g_esp == STACK_VA + 4U);
+
+    /* State zero dispatches when the process-wide mode is one. */
+    reset_calls();
+    prepare_stack();
+    MEM32(error_state) = 0U;
+    MEM32(mode) = 1U;
+    MEM32(callback_slot) = 0U;
+    sub_004197A4();
+    check("CRT 197A4 enables state-zero reporting only in mode one",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004197DD) &&
+          calls[0][2] == 0xFCU &&
+          calls[1][0] == UINT32_C(0x004197DD) &&
+          calls[1][2] == 0xFFU &&
+          g_ecx == 0xFFU && g_esp == STACK_VA + 4U);
+
+    /* The optional callback runs between the two diagnostic reports. */
+    reset_calls();
+    prepare_stack();
+    MEM32(error_state) = 1U;
+    MEM32(mode) = 0U;
+    MEM32(callback_slot) = callback;
+    sub_004197A4();
+    check("CRT 197A4 invokes the optional callback between FC and FF reports",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004197DD) &&
+          calls[0][2] == 0xFCU &&
+          calls[1][0] == callback && calls[1][1] == 0U &&
+          calls[2][0] == UINT32_C(0x004197DD) &&
+          calls[2][2] == 0xFFU);
+    check("CRT 197A4 restores the final category pop after callback dispatch",
+          g_ecx == 0xFFU && g_esp == STACK_VA + 4U);
+
+    /* Other nonzero error states bypass both the mode check and all callbacks. */
+    reset_calls();
+    prepare_stack();
+    MEM32(error_state) = 3U;
+    MEM32(mode) = 1U;
+    MEM32(callback_slot) = callback;
+    g_ecx = UINT32_C(0x55667788);
+    sub_004197A4();
+    check("CRT 197A4 skips dispatch for nonzero states other than one",
+          call_count == 0U && g_eax == 3U &&
+          g_ecx == UINT32_C(0x55667788) &&
+          g_esp == STACK_VA + 4U);
+    check("CRT 197A4 exposes TEST flags for the nonzero-state early return",
+          g_flag_a == 3U && g_flag_b == 3U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* State zero with a mode other than one also returns without reporting. */
+    reset_calls();
+    prepare_stack();
+    MEM32(error_state) = 0U;
+    MEM32(mode) = 2U;
+    MEM32(callback_slot) = callback;
+    g_ecx = UINT32_C(0x66778899);
+    sub_004197A4();
+    check("CRT 197A4 skips state-zero dispatch when mode is not one",
+          call_count == 0U && g_eax == 0U &&
+          g_ecx == UINT32_C(0x66778899) &&
+          g_esp == STACK_VA + 4U);
+    check("CRT 197A4 preserves CMP flags from the disabled-mode gate",
+          g_flag_a == 2U && g_flag_b == 1U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP);
+
+    MEM32(error_state) = old_error_state;
+    MEM32(mode) = old_mode;
+    MEM32(callback_slot) = old_callback;
+    g_eax = old_eax; g_ebx = old_ebx;
+    g_ecx = old_ecx; g_edx = old_edx;
+    g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
+}
 
 static void test_crt_cpp_exception_filter_hle(void)
 {
