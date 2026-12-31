@@ -12298,6 +12298,22 @@ static void test_crt_extended_numeric_locale_and_division_entries(void)
           g_ebp == UINT32_C(0xDDEEFF00) &&
           g_esp == STACK_VA + 4U && call_count == 0U);
 
+    /* The native zero path drops the sign and leaves ECX at the masked exponent. */
+    write_u32(input, 0U);
+    write_u32(input + 4U, UINT32_C(0x80000000));
+    memset(guest_ptr(output), 0xCC, sizeof saved_record);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, input);
+    sub_0041A19B();
+    check("0x41A19B converts negative zero to an unsigned zero record and zero ECX",
+          g_eax == output && g_ecx == 0U &&
+          MEM32(output) == 0U && MEM32(output + 4U) == 0U &&
+          MEM16(output + 8U) == 0U);
+    check("0x41A19B preserves the zero-path EDX and equality flags",
+          g_edx == 0U && g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP);
+
     write_u32(input, 0U);
     write_u32(input + 4U, UINT32_C(0x3FF00000));
     memset(guest_ptr(output), 0xCC, sizeof saved_record);
@@ -12329,6 +12345,21 @@ static void test_crt_extended_numeric_locale_and_division_entries(void)
           (MEM32(output + 4U) & UINT32_C(0x80000000)) != 0U &&
           MEM16(output + 8U) < UINT16_C(0x3C01) &&
           MEM16(output + 8U) != 0U);
+
+    /* One normalization shift exposes EDX's pre-shift low-DWORD result. */
+    write_u32(input, UINT32_C(0x12345678));
+    write_u32(input + 4U, UINT32_C(0x00080000));
+    prepare_stack();
+    write_u32(STACK_VA + 4U, output);
+    write_u32(STACK_VA + 8U, input);
+    sub_0041A19B();
+    check("0x41A19B normalizes the top subnormal fraction into the exact 80-bit record",
+          MEM32(output) == UINT32_C(0x34567800) &&
+          MEM32(output + 4U) == UINT32_C(0x80000012) &&
+          MEM16(output + 8U) == UINT16_C(0x3C00) &&
+          g_ecx == UINT32_C(0x3C00));
+    check("0x41A19B leaves EDX at the pre-shift low DWORD after normalization",
+          g_edx == UINT32_C(0x1A2B3C00));
 
     write_u32(input, 0U);
     write_u32(input + 4U, UINT32_C(0x7FF00000));
