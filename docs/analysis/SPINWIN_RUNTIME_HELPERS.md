@@ -3365,3 +3365,11 @@ The routine loads the executable's three binary64 constants: denominator `3,145,
 The HLE reads the constants from guest memory and checks the return slot and data ranges before access. Its volatile `double` intermediates retain the default `0x027F` x87 control word's 53-bit rounding at the divide and multiply steps. It leaves the caller's x87 stack untouched, restores EBP, preserves the other general registers, and applies the original cdecl `RET` stack advance. The zero/unordered path models the `XOR EAX,EAX` flags; the greater-than path retains the comparison flags.
 
 The focused test covers the stock executable constants and a synthetic input whose positive residual exceeds one. It checks both return paths, EBP and nonvolatile-register preservation, x87-stack preservation, final flags, no helper dispatch, and stack balance.
+
+
+### CRT processor precision-errata probe
+
+`sub_004153F3` now has a readable HLE in `spinwin_runtime_helpers_entry.c`, and its generated split body is routed to the replacement. The executable first calls `GetModuleHandleA("KERNEL32")`, resolves `IsProcessorFeaturePresent` by name, then calls that export with feature index zero (`PF_FLOATING_POINT_PRECISION_ERRATA`). If the module or export lookup fails, it tail-jumps to `sub_004153B5`, the numeric x87 fallback described above.
+
+The portable HLE collapses the module/procedure lookup pair to `hle_resolve("IsProcessorFeaturePresent")`, which checks the registered kernel32 shims. When found, the HLE calls it with feature index zero and returns its BOOL unchanged. When absent, it calls the existing x87 fallback through the guest dispatcher and preserves that helper's return flags. The focused test covers an available export returning both zero and one, an absent export taking the x87 fallback, invalid caller-stack rejection, register preservation, return flags, and cdecl stack balance.
+
