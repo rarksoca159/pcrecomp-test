@@ -298,27 +298,34 @@ stack balance.
     restores the shared frame and nonvolatile registers. It remains lifted as
     a frame-sharing continuation.
 
-54. **sub_00414F66 — stream flush/commit helper.** Validates the stream state
-    and requested operation, clears the pending output flag, optionally
-    prepares the buffer, synchronizes the stream through the CRT flush helper,
-    and returns zero or minus one. Invalid operation values set the global
-    stream error to `0x16`. It remains lifted because the operation combines
-    buffer mutation, helper-driven flushes, and CRT error state.
+54. **sub_00414F66 — stream flush/commit and seek helper.** This now
+    has a readable HLE. It validates the stream's low status bits and the
+    origin (0–2), clears the pending output flag, optionally commits buffered
+    bytes for origin 1 and adds that byte count to the caller's offset, then
+    flushes the stream. It applies the native text/write-state cleanup and
+    buffer-size initialization rules before calling the descriptor seek helper
+    with the exact descriptor, offset, and origin. It returns zero for a
+    successful seek and minus one for failure; invalid state/origins publish
+    CRT error `0x16`.
 
 55. **sub_00414FF2 — current-stream wrapper.** Pushes the current stream
     pointer at `0x0091885C` and forwards it with the caller's first argument
     to the shared stream setup helper at `0x00415004`. It remains lifted as
     a small ABI-preserving wrapper.
 
-For this batch, two functions now have readable HLE implementations
-(`sub_00414AE4` and `sub_00414D40`). The remaining thirteen stay as
-instruction-level lifted code: the exception routines depend on the live
-FS:[0] chain and shared funclet frames, the division helper must retain x86
-fault semantics, and the stream routines preserve interdependent CRT buffer,
-handle, and status updates.
+Three functions in this range now have readable HLE implementations
+(`sub_00414AE4`, `sub_00414D40`, and `sub_00414F66`). The remaining
+twelve stay instruction-lifted where their behavior depends on the live
+FS:[0] chain, indirect exception funclets, x86 divide-fault semantics, or
+shared stream frames and helper-owned buffer transitions.
 
 ## CRT exception and arithmetic tests
 
+The new `sub_00414F66` stream test checks the commit/flush/seek call order,
+the committed-byte offset update for origin 1, origin 2 forwarding, stream
+status and buffer-size conditions, invalid-state error publication, the
+zero/minus-one result mapping, preserved ESI/EDI, caller stack balance, and
+the final DEC/OR flags.
 The new exception-filter tests verify both disposition branches, output-pointer
 publication, ECX/EDX behavior, and caller-stack balance. The 64-bit multiply
 tests cover the optimized low-DWORD case, the general cross-product path,
