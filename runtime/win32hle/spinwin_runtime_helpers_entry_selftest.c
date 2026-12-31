@@ -17,6 +17,7 @@ void sub_004163BA(void);
 void sub_00414FF2(void);
 void sub_00415004(void);
 void sub_00415066(void);
+void sub_00415232(void);
 void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
@@ -746,6 +747,8 @@ static unsigned int mock_stream_seek_call_count;
 static uint32_t mock_crt_stream_commit_result;
 static uint32_t mock_crt_current_stream_setup_result;
 static uint32_t mock_crt_heap_alloc_results[8];
+static uint32_t mock_crt_buffer_context_result;
+static uint32_t mock_string_convert_output_value;
 static unsigned int mock_crt_heap_alloc_call_count;
 static uint32_t mock_crt_heap_reclaim_results[8];
 static unsigned int mock_crt_heap_reclaim_call_count;
@@ -1209,6 +1212,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     }
     if (target == UINT32_C(0x00418DE0) && nargs == 3 && args != NULL)
         return test_invoke_guest3(sub_00418DE0, args[0], args[1], args[2]);
+    if (target == UINT32_C(0x00418E38) && nargs == 1 && args != NULL)
+        return mock_crt_buffer_context_result;
+    if (target == UINT32_C(0x00418EC5) && nargs == 2 && args != NULL)
+        return test_invoke_guest2(sub_00418EC5, args[0], args[1]);
     if (target == UINT32_C(0x00418052) && nargs == 3 && args != NULL) {
         if (mock_page_seek_enabled) {
             if (args[2] == 1U) return mock_page_mode1_result;
@@ -1597,7 +1604,11 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             value += (uint32_t)('a' - 'A');
         return value;
     }
-    if (target == UINT32_C(0x00415A97)) return mock_string_convert_result;
+    if (target == UINT32_C(0x00415A97) && nargs == 3 && args != NULL) {
+        if (args[2] != 0U && hle_vm_accessible(args[2], 4U))
+            MEM32(args[2]) = mock_string_convert_output_value;
+        return mock_string_convert_result;
+    }
     if (target == STREAM_CLOSE_HELPER && nargs == 1 && args != NULL)
         return mock_stream_close_result;
     if (target == UINT32_C(0x004165FC)) return mock_stream_acquire_result;
@@ -1931,6 +1942,8 @@ static void reset_calls(void)
     memset(mock_stream_seek_results, 0, sizeof mock_stream_seek_results);
     mock_crt_stream_commit_result = UINT32_C(0x30);
     mock_crt_current_stream_setup_result = UINT32_C(0x13579BDF);
+    mock_crt_buffer_context_result = UINT32_C(0x00923E00);
+    mock_string_convert_output_value = UINT32_C(0x00923F00);
     memset(mock_crt_heap_alloc_results, 0, sizeof mock_crt_heap_alloc_results);
     mock_crt_heap_alloc_call_count = 0U;
     memset(mock_crt_heap_reclaim_results, 0, sizeof mock_crt_heap_reclaim_results);
@@ -6045,6 +6058,7 @@ static void test_crt_stream_flush_commit(void);
 static void test_crt_current_stream_setup_wrapper(void);
 static void test_crt_bounded_heap_buffer_acquisition(void);
 static void test_crt_size_product_heap_allocator(void);
+static void test_crt_string_conversion_wrapper(void);
 static void test_crt_memory_manager_initialization(void);
 static void test_crt_allocator_region_table_grower(void);
 static void test_crt_allocator_region_bitmap_constructor(void);
@@ -7876,6 +7890,99 @@ static void test_crt_size_product_heap_allocator(void)
     reset_calls();
 }
 
+
+static void test_crt_string_conversion_wrapper(void)
+{
+    const uint32_t stream = UINT32_C(0x00923C00);
+    const uint32_t input = UINT32_C(0x00923D00);
+    const uint32_t context = UINT32_C(0x00923E00);
+    const uint32_t old_context_result = mock_crt_buffer_context_result;
+    const uint32_t old_convert_result = mock_string_convert_result;
+    const uint32_t old_output_value = mock_string_convert_output_value;
+    const uint32_t old_close_result = mock_stream_close_result;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_stream[0x20U];
+    uint8_t saved_input[0x20U];
+    uint8_t saved_stack[0x20U];
+
+    memcpy(saved_stream, guest_ptr(stream), sizeof saved_stream);
+    memcpy(saved_input, guest_ptr(input), sizeof saved_input);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(input), 0x5A, sizeof saved_input);
+    MEM8(stream + 0x0DU) = UINT8_C(0x10);
+    MEM32(stream) = UINT32_C(0x00924000);
+    MEM32(stream + 8U) = UINT32_C(0x00924000);
+    MEM32(stream + 0x18U) = UINT32_C(0x1000);
+    reset_calls();
+    mock_crt_buffer_context_result = context;
+    mock_string_convert_result = UINT32_C(0x00924100);
+    mock_string_convert_output_value = UINT32_C(0x00924200);
+    mock_stream_close_result = 1U;
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, stream);
+    write_u32(STACK_VA + 8U, input);
+    write_u32(STACK_VA + 12U, UINT32_C(0xCCCCCCCC));
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+
+    sub_00415232();
+
+    check("CRT 15232 acquires the stream conversion context with the stream argument",
+          calls[0][0] == UINT32_C(0x00418E38) &&
+          calls[0][1] == 1U && calls[0][2] == stream);
+    check("CRT 15232 passes the stream, input and address of caller arg2 to the converter",
+          calls[1][0] == UINT32_C(0x00415A97) &&
+          calls[1][1] == 3U &&
+          calls[1][2] == stream &&
+          calls[1][3] == input &&
+          calls[1][4] == STACK_VA + 12U);
+    check("CRT 15232 publishes the converter's third-argument output through that stack slot",
+          MEM32(STACK_VA + 12U) == UINT32_C(0x00924200));
+    check("CRT 15232 releases the acquired context after conversion",
+          calls[2][0] == UINT32_C(0x00418EC5) &&
+          calls[2][1] == 2U &&
+          calls[2][2] == context && calls[2][3] == stream &&
+          calls[3][0] == STREAM_CLOSE_HELPER &&
+          calls[3][1] == 1U && calls[3][2] == stream);
+    check("CRT 15232 returns the converter result after stream release",
+          g_eax == UINT32_C(0x00924100) &&
+          MEM32(stream) == 0U && MEM32(stream + 8U) == 0U &&
+          MEM32(stream + 0x18U) == 0U &&
+          MEM8(stream + 0x0DU) == 0U);
+    check("CRT 15232 restores ESI/EDI/EBP and its plain-RET stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_ADD && g_flag_cf == 0U);
+
+    memcpy(guest_ptr(stream), saved_stream, sizeof saved_stream);
+    memcpy(guest_ptr(input), saved_input, sizeof saved_input);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    mock_crt_buffer_context_result = old_context_result;
+    mock_string_convert_result = old_convert_result;
+    mock_string_convert_output_value = old_output_value;
+    mock_stream_close_result = old_close_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -8012,6 +8119,7 @@ int main(void)
     test_crt_current_stream_setup_wrapper();
     test_crt_bounded_heap_buffer_acquisition();
     test_crt_size_product_heap_allocator();
+    test_crt_string_conversion_wrapper();
     test_crt_memory_manager_initialization();
     test_crt_allocator_region_table_grower();
     test_crt_allocator_region_bitmap_constructor();
