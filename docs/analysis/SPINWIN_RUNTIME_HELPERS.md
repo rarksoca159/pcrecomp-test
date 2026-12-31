@@ -755,14 +755,22 @@ registers, and caller stack balance.
      always resets the buffer cursor/count. This is now readable HLE with
      successful, short-write, and inactive-mode tests.
 
-124. **sub_00416416 — close-all stream wrapper.** Calls the shared stream
-     table routine with mode one to close all active streams. It remains a
-     small lifted forwarding entry.
+124. **sub_00416416 — close-all stream wrapper.** Pushes mode one,
+     calls sub_0041641F, then pops the argument into ECX before returning.
+     This is already a readable HLE forwarding entry. Its integration test
+     verifies the mode, worker result, ECX value, and caller stack balance.
 
-125. **sub_0041641F — stream-table flush/close dispatcher.** Walks the CRT
-     stream table and either closes active streams or flushes the selected
-     output streams depending on its mode argument. It remains lifted
-     because it owns aggregate error/count state across nested stream calls.
+125. **sub_0041641F — stream-table flush/close dispatcher.** Walks the
+     pointer table at the global table base up to the current stream
+     capacity. It skips null entries and streams whose low flag byte has no
+     bits in 0x83. In mode one it invokes sub_0041637F for each live stream
+     and returns the count of results other than -1. In mode zero it calls
+     sub_0041637F only for writable streams (flag bit 0x02) and returns -1
+     if any selected call fails. Other modes do no work and return zero.
+     This is now a readable HLE implementation. Tests cover close counts,
+     null/unused slots, write-only flush selection, aggregate errors,
+     unsupported modes, empty tables, callee-saved registers, lazy flags,
+     and cdecl stack balance.
 
 126. **sub_0041648C — CRT file-open mode parser.** Parses the initial
      `r`, `w`, or `a` mode and subsequent modifiers, builds CRT access,
@@ -775,10 +783,11 @@ registers, and caller stack balance.
      modifiers, and rejoins the shared open path. It remains lifted as a
      continuation of the mode parser's active frame.
 
-128. **sub_004165F7 — file-open parser epilogue.** Restores the saved
-     registers and stack frame after the open result has been copied into
-     the FILE object. It remains instruction-lifted because it is entered
-     only with the parent parser's live frame.
+128. **sub_004165F7 — file-open parser epilogue.** Restores EDI, ESI,
+     EBX, and the caller's EBP from the active parser frame, preserves EAX,
+     and performs the shared LEAVE/RET cleanup. This is a readable HLE
+     epilogue; tests verify register restoration, EAX preservation, stack
+     position, and that it makes no helper calls.
 
 129. **sub_004165FC — CRT FILE-slot acquisition.** Searches the global
      stream table for an unused slot, allocates a 32-byte FILE record when
@@ -791,12 +800,12 @@ registers, and caller stack balance.
      NUL-terminated string. This is now readable HLE; tests cover empty and
      unaligned strings spanning multiple words.
 
-For this batch, nine standalone functions now have readable HLE
-replacements: sub_0041623E, sub_00416276, sub_00416283, sub_00416293,
-sub_004162A1, sub_00416354, sub_0041637F, sub_004163BA, and sub_00416680.
-The other six remain instruction-lifted: close-all forwarding, stream-table
-traversal, the file-open mode parser and its continuations, and FILE-slot
-acquisition.
+For this section, twelve entries have readable HLE replacements:
+sub_0041623E, sub_00416276, sub_00416283, sub_00416293, sub_004162A1,
+sub_00416354, sub_0041637F, sub_004163BA, sub_00416416, sub_0041641F,
+sub_004165F7, and sub_00416680. Three remain instruction-lifted:
+sub_0041648C and its in-frame modifier continuation sub_004164D0, plus
+the independent FILE-slot acquisition routine sub_004165FC.
 
 ## Byte-stream, va_list, stream-flush, and descriptor-close tests
 
@@ -806,9 +815,11 @@ partial-register behavior for WORD fetches, stream-buffer release/reset,
 low-level descriptor-write arguments, short-write error publication,
 buffer cursor reset, descriptor-page validation and release, CloseHandle and
 GetLastError argument/order behavior, errno mapping, standard-handle alias
-avoidance, stream close-all forwarding, flush and callback status handling,
-SBB flags, callee-saved register preservation, stack balance, and strlen
-results for empty and unaligned strings.
+avoidance, stream close-all forwarding, stream-table close counts,
+write-only flush selection, aggregate stream failures, unsupported/empty
+table modes, wrapper result and ECX propagation, SBB flags, callee-saved
+register preservation, stack balance, and strlen results for empty and
+unaligned strings.
 
 
 ## Next CRT C++ exception-dispatch helpers: sub_004166FB–sub_00416B71
