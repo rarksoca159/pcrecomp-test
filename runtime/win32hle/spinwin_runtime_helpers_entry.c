@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
 
 
 #define SPINWIN_CONFIG_OPEN UINT32_C(0x0040FB60)
@@ -6459,6 +6460,836 @@ void sub_00415982(void)
 
     _flag_a = result;
     _flag_b = result;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
+#define SPINWIN_PRINTF_FLAG_LEFT  UINT32_C(0x01)
+#define SPINWIN_PRINTF_FLAG_PLUS  UINT32_C(0x02)
+#define SPINWIN_PRINTF_FLAG_SPACE UINT32_C(0x04)
+#define SPINWIN_PRINTF_FLAG_ALT   UINT32_C(0x08)
+#define SPINWIN_PRINTF_FLAG_ZERO  UINT32_C(0x10)
+#define SPINWIN_PRINTF_BUFFER_SIZE 4096U
+#define SPINWIN_PRINTF_FORMAT_LIMIT UINT32_C(0x10000)
+#define SPINWIN_PRINTF_FIELD_LIMIT 3000
+
+static int spinwin_printf_fetch(uint32_t va_slot, uint32_t bytes,
+                                uint64_t *value)
+{
+    if (value == NULL || !stack_range(va_slot, 4U) ||
+        (bytes != 2U && bytes != 4U && bytes != 8U))
+        return 0;
+
+    const uint32_t cursor = MEM32(va_slot);
+    if (!stack_range(cursor, bytes) || cursor > UINT32_MAX - bytes)
+        return 0;
+
+    uint64_t result = 0U;
+    memcpy(&result, hle_ptr(cursor), bytes);
+    MEM32(va_slot) = cursor + bytes;
+    g_ecx = cursor + bytes;
+    *value = result;
+    return 1;
+}
+
+static int spinwin_printf_emit(uint32_t stream, uint32_t count_slot,
+                               const char *bytes, size_t length)
+{
+    if (bytes == NULL || !stack_range(count_slot, 4U))
+        return 0;
+
+    for (size_t i = 0U; i < length; ++i) {
+        if (MEM32(count_slot) == UINT32_MAX)
+            return 0;
+
+        const uint32_t args[3] = {
+            (uint32_t)(uint8_t)bytes[i], stream, count_slot
+        };
+        const uint32_t result = hle_call_guest(
+            UINT32_C(0x004161D8), 3, args);
+        RECOMP_FLAGS_IN();
+        if (result == UINT32_MAX || MEM32(count_slot) == UINT32_MAX)
+            return 0;
+    }
+    return 1;
+}
+
+static int spinwin_printf_make_spec(char *spec, size_t capacity,
+                                    uint32_t flags, int width,
+                                    int precision, const char *length,
+                                    char conversion)
+{
+    if (spec == NULL || capacity < 4U)
+        return 0;
+
+    size_t used = 0U;
+    spec[used++] = '%';
+
+    const char flag_chars[] = "-+ #0";
+    const uint32_t flag_bits[] = {
+        SPINWIN_PRINTF_FLAG_LEFT, SPINWIN_PRINTF_FLAG_PLUS,
+        SPINWIN_PRINTF_FLAG_SPACE, SPINWIN_PRINTF_FLAG_ALT,
+        SPINWIN_PRINTF_FLAG_ZERO
+    };
+    for (size_t i = 0U; i < sizeof flag_chars - 1U; ++i) {
+        if ((flags & flag_bits[i]) != 0U) {
+            if (used + 2U >= capacity)
+                return 0;
+            spec[used++] = flag_chars[i];
+        }
+    }
+
+    char number[24];
+    if (width > 0) {
+        const int n = snprintf(number, sizeof number, "%d", width);
+        if (n <= 0 || used + (size_t)n + 2U >= capacity)
+            return 0;
+        memcpy(spec + used, number, (size_t)n);
+        used += (size_t)n;
+    }
+    if (precision >= 0) {
+        const int n = snprintf(number, sizeof number, "%d", precision);
+        if (n < 0 || used + (size_t)n + 3U >= capacity)
+            return 0;
+        spec[used++] = '.';
+        if (n != 0) {
+            memcpy(spec + used, number, (size_t)n);
+            used += (size_t)n;
+        }
+    }
+    if (length != NULL && length[0] != '\0') {
+        const size_t n = strlen(length);
+        if (used + n + 2U >= capacity)
+            return 0;
+        memcpy(spec + used, length, n);
+        used += n;
+    }
+
+    if (used + 2U > capacity)
+        return 0;
+    spec[used++] = conversion;
+    spec[used] = '\0';
+    return 1;
+}
+
+static int spinwin_printf_copy_guest_string(uint32_t source,
+                                            int precision,
+                                            char *output,
+                                            size_t capacity,
+                                            size_t *length)
+{
+    if (output == NULL || capacity == 0U || length == NULL)
+        return 0;
+
+    if (source == 0U) {
+        static const char null_text[] = "(null)";
+        const size_t n = sizeof null_text - 1U;
+        const size_t take = precision >= 0 && (size_t)precision < n
+            ? (size_t)precision : n;
+        if (take >= capacity)
+            return 0;
+        memcpy(output, null_text, take);
+        output[take] = '\0';
+        *length = take;
+        return 1;
+    }
+
+    const size_t limit = precision >= 0
+        ? (size_t)precision : capacity - 1U;
+    size_t count = 0U;
+    while (count < limit && count + 1U < capacity) {
+        const uint64_t address = (uint64_t)source + count;
+        if (address > UINT32_MAX ||
+            !stack_range((uint32_t)address, 1U))
+            return 0;
+        const uint8_t ch = MEM8((uint32_t)address);
+        if (ch == 0U)
+            break;
+        output[count++] = (char)ch;
+    }
+    output[count] = '\0';
+    *length = count;
+    return 1;
+}
+
+static int spinwin_printf_copy_utf16(uint32_t source,
+                                     int precision,
+                                     uint32_t scratch,
+                                     char *output,
+                                     size_t capacity,
+                                     size_t *length)
+{
+    if (output == NULL || capacity == 0U || length == NULL ||
+        !stack_range(scratch, 4U))
+        return 0;
+
+    if (source == 0U) {
+        static const char null_text[] = "(null)";
+        const size_t n = sizeof null_text - 1U;
+        const size_t take = precision >= 0 && (size_t)precision < n
+            ? (size_t)precision : n;
+        if (take >= capacity)
+            return 0;
+        memcpy(output, null_text, take);
+        output[take] = '\0';
+        *length = take;
+        return 1;
+    }
+
+    size_t written = 0U;
+    const size_t limit = precision >= 0
+        ? (size_t)precision : capacity - 1U;
+    for (size_t i = 0U; i < limit && written + 4U < capacity; ++i) {
+        const uint64_t address = (uint64_t)source + i * 2U;
+        if (address > UINT32_MAX ||
+            !stack_range((uint32_t)address, 2U))
+            return 0;
+        const uint16_t code_unit = MEM16((uint32_t)address);
+        if (code_unit == 0U)
+            break;
+
+        MEM32(scratch) = 0U;
+        const uint32_t args[2] = {scratch, code_unit};
+        const uint32_t converted = hle_call_guest(
+            UINT32_C(0x0041A37D), 2, args);
+        RECOMP_FLAGS_IN();
+        if (converted == 0U || converted == UINT32_MAX ||
+            converted > 4U || written + converted >= capacity)
+            return 0;
+
+        for (uint32_t j = 0U; j < converted; ++j)
+            output[written++] = (char)MEM8(scratch + j);
+    }
+
+    output[written] = '\0';
+    *length = written;
+    return 1;
+}
+
+/* sub_00415A97: CRT variadic formatted-output parser. */
+void sub_00415A97(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t result = UINT32_MAX;
+
+    RECOMP_ENTER(UINT32_C(0x00415A97));
+    mach_enter();
+
+    if (entry_esp >= UINT32_C(0x258) &&
+        stack_range(entry_esp, 16U)) {
+        const uint32_t frame_ebp = entry_esp - 4U;
+        const uint32_t frame_bottom = entry_esp - UINT32_C(0x258);
+        const uint32_t conversion_buffer = frame_ebp - UINT32_C(0x248);
+        const uint32_t count_slot = frame_ebp - UINT32_C(0x14);
+        const uint32_t wide_scratch = frame_ebp - UINT32_C(0x28);
+        const uint32_t float_record = frame_ebp - UINT32_C(0x48);
+        const uint32_t stream = MEM32(entry_esp + 4U);
+        const uint32_t format = MEM32(entry_esp + 8U);
+        const uint32_t va_slot = entry_esp + 12U;
+
+        if (stack_range(frame_bottom, 0x258U) &&
+            stack_range(conversion_buffer, 0x200U) &&
+            stack_range(count_slot, 4U) &&
+            stack_range(wide_scratch, 4U) &&
+            stack_range(float_record, 8U) &&
+            stack_range(format, 1U) &&
+            stack_range(va_slot, 4U)) {
+            char host_buffer[SPINWIN_PRINTF_BUFFER_SIZE];
+            char spec[64];
+            uint32_t cursor = format;
+            uint32_t format_bytes = 0U;
+            int failed = 0;
+
+            g_ebp = frame_ebp;
+            g_esp = frame_bottom;
+            g_ebx = 0U;
+            g_esi = 0U;
+            g_edi = format;
+            MEM32(count_slot) = 0U;
+            memset(hle_ptr(conversion_buffer), 0, 0x200U);
+
+            while (!failed && format_bytes < SPINWIN_PRINTF_FORMAT_LIMIT) {
+                if (!stack_range(cursor, 1U)) {
+                    failed = 1;
+                    break;
+                }
+
+                const char ch = (char)MEM8(cursor++);
+                ++format_bytes;
+                if (ch == '\0')
+                    break;
+
+                if (ch != '%') {
+                    host_buffer[0] = ch;
+                    if (!spinwin_printf_emit(stream, count_slot,
+                                             host_buffer, 1U))
+                        failed = 1;
+                    continue;
+                }
+
+                if (format_bytes >= SPINWIN_PRINTF_FORMAT_LIMIT ||
+                    !stack_range(cursor, 1U)) {
+                    failed = 1;
+                    break;
+                }
+
+                char conversion = (char)MEM8(cursor++);
+                ++format_bytes;
+                if (conversion == '\0') {
+                    host_buffer[0] = '%';
+                    if (!spinwin_printf_emit(stream, count_slot,
+                                             host_buffer, 1U))
+                        failed = 1;
+                    break;
+                }
+
+                uint32_t flags = 0U;
+                int width = 0;
+                int precision = -1;
+                int wide = 0;
+                int is_i64 = 0;
+                int is_short = 0;
+                int is_long = 0;
+
+                for (;;) {
+                    if (conversion == '-') flags |= SPINWIN_PRINTF_FLAG_LEFT;
+                    else if (conversion == '+') flags |= SPINWIN_PRINTF_FLAG_PLUS;
+                    else if (conversion == ' ') flags |= SPINWIN_PRINTF_FLAG_SPACE;
+                    else if (conversion == '#') flags |= SPINWIN_PRINTF_FLAG_ALT;
+                    else if (conversion == '0') flags |= SPINWIN_PRINTF_FLAG_ZERO;
+                    else if (conversion == '\'') { /* locale grouping flag */ }
+                    else break;
+
+                    if (format_bytes >= SPINWIN_PRINTF_FORMAT_LIMIT ||
+                        !stack_range(cursor, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+                    conversion = (char)MEM8(cursor++);
+                    ++format_bytes;
+                }
+                if (failed)
+                    break;
+
+                if (conversion == '*') {
+                    uint64_t value = 0U;
+                    if (!spinwin_printf_fetch(va_slot, 4U, &value)) {
+                        failed = 1;
+                        break;
+                    }
+                    int32_t requested = (int32_t)(uint32_t)value;
+                    if (requested < 0) {
+                        flags |= SPINWIN_PRINTF_FLAG_LEFT;
+                        requested = requested == INT32_MIN
+                            ? SPINWIN_PRINTF_FIELD_LIMIT : -requested;
+                    }
+                    width = requested;
+                    if (!stack_range(cursor, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+                    conversion = (char)MEM8(cursor++);
+                    ++format_bytes;
+                } else {
+                    while (conversion >= '0' && conversion <= '9') {
+                        if (width < SPINWIN_PRINTF_FIELD_LIMIT)
+                            width = width * 10 + (conversion - '0');
+                        if (width > SPINWIN_PRINTF_FIELD_LIMIT)
+                            width = SPINWIN_PRINTF_FIELD_LIMIT;
+                        if (!stack_range(cursor, 1U)) {
+                            failed = 1;
+                            break;
+                        }
+                        conversion = (char)MEM8(cursor++);
+                        ++format_bytes;
+                    }
+                }
+                if (failed)
+                    break;
+
+                if (conversion == '.') {
+                    precision = 0;
+                    if (!stack_range(cursor, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+                    conversion = (char)MEM8(cursor++);
+                    ++format_bytes;
+                    if (conversion == '*') {
+                        uint64_t value = 0U;
+                        if (!spinwin_printf_fetch(va_slot, 4U, &value)) {
+                            failed = 1;
+                            break;
+                        }
+                        const int32_t requested = (int32_t)(uint32_t)value;
+                        precision = requested < 0 ? -1 : requested;
+                        if (!stack_range(cursor, 1U)) {
+                            failed = 1;
+                            break;
+                        }
+                        conversion = (char)MEM8(cursor++);
+                        ++format_bytes;
+                    } else {
+                        while (conversion >= '0' && conversion <= '9') {
+                            if (precision < SPINWIN_PRINTF_FIELD_LIMIT)
+                                precision = precision * 10 +
+                                    (conversion - '0');
+                            if (precision > SPINWIN_PRINTF_FIELD_LIMIT)
+                                precision = SPINWIN_PRINTF_FIELD_LIMIT;
+                            if (!stack_range(cursor, 1U)) {
+                                failed = 1;
+                                break;
+                            }
+                            conversion = (char)MEM8(cursor++);
+                            ++format_bytes;
+                        }
+                    }
+                }
+                if (failed)
+                    break;
+
+                char host_length[3] = "";
+                if (conversion == 'h') {
+                    is_short = 1;
+                    host_length[0] = 'h';
+                    host_length[1] = '\0';
+                    if (stack_range(cursor, 1U) && MEM8(cursor) == 'h') {
+                        host_length[1] = 'h';
+                        host_length[2] = '\0';
+                        ++cursor;
+                        ++format_bytes;
+                    }
+                    if (!stack_range(cursor, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+                    conversion = (char)MEM8(cursor++);
+                    ++format_bytes;
+                } else if (conversion == 'l') {
+                    is_long = 1;
+                    if (stack_range(cursor, 1U) && MEM8(cursor) == 'l') {
+                        is_i64 = 1;
+                        host_length[0] = 'l';
+                        host_length[1] = 'l';
+                        host_length[2] = '\0';
+                        ++cursor;
+                        ++format_bytes;
+                    }
+                    if (!stack_range(cursor, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+                    conversion = (char)MEM8(cursor++);
+                    ++format_bytes;
+                } else if (conversion == 'I') {
+                    if (stack_range(cursor, 2U) &&
+                        MEM8(cursor) == '6' && MEM8(cursor + 1U) == '4') {
+                        is_i64 = 1;
+                        is_long = 1;
+                        host_length[0] = 'l';
+                        host_length[1] = 'l';
+                        host_length[2] = '\0';
+                        cursor += 2U;
+                        format_bytes += 2U;
+                    } else {
+                        is_long = 1;
+                    }
+                    if (!stack_range(cursor, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+                    conversion = (char)MEM8(cursor++);
+                    ++format_bytes;
+                } else if (conversion == 'w') {
+                    wide = 1;
+                    if (!stack_range(cursor, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+                    conversion = (char)MEM8(cursor++);
+                    ++format_bytes;
+                }
+
+                if (conversion == '%') {
+                    host_buffer[0] = '%';
+                    if (!spinwin_printf_emit(stream, count_slot,
+                                             host_buffer, 1U))
+                        failed = 1;
+                    continue;
+                }
+
+                if (conversion == 'n') {
+                    uint64_t destination = 0U;
+                    if (!spinwin_printf_fetch(va_slot, 4U, &destination) ||
+                        !stack_range((uint32_t)destination,
+                                     is_i64 ? 8U : (is_short ? 2U : 4U))) {
+                        failed = 1;
+                        break;
+                    }
+                    const uint32_t written = MEM32(count_slot);
+                    if (is_i64) {
+                        MEM64((uint32_t)destination) = written;
+                    } else if (is_short) {
+                        MEM16((uint32_t)destination) = (uint16_t)written;
+                    } else {
+                        MEM32((uint32_t)destination) = written;
+                    }
+                    continue;
+                }
+
+                if (conversion == 's' || conversion == 'S') {
+                    uint64_t pointer_value = 0U;
+                    if (!spinwin_printf_fetch(va_slot, 4U, &pointer_value)) {
+                        failed = 1;
+                        break;
+                    }
+                    const uint32_t pointer = (uint32_t)pointer_value;
+                    const int use_wide = (wide || is_long ||
+                        conversion == 'S') && !is_short;
+                    size_t text_length = 0U;
+                    int copied = use_wide
+                        ? spinwin_printf_copy_utf16(
+                            pointer, precision, wide_scratch,
+                            host_buffer, sizeof host_buffer, &text_length)
+                        : spinwin_printf_copy_guest_string(
+                            pointer, precision, host_buffer,
+                            sizeof host_buffer, &text_length);
+                    if (!copied ||
+                        !spinwin_printf_make_spec(spec, sizeof spec,
+                            flags, width, -1, "", 's')) {
+                        failed = 1;
+                        break;
+                    }
+                    char formatted[SPINWIN_PRINTF_BUFFER_SIZE];
+                    const int n = snprintf(formatted, sizeof formatted,
+                                            spec, host_buffer);
+                    if (n < 0) {
+                        failed = 1;
+                        break;
+                    }
+                    const size_t output_length =
+                        (size_t)n < sizeof formatted
+                            ? (size_t)n : sizeof formatted - 1U;
+                    if (!spinwin_printf_emit(stream, count_slot,
+                                             formatted, output_length))
+                        failed = 1;
+                    continue;
+                }
+
+                if (conversion == 'Z') {
+                    uint64_t descriptor_value = 0U;
+                    if (!spinwin_printf_fetch(va_slot, 4U,
+                                              &descriptor_value)) {
+                        failed = 1;
+                        break;
+                    }
+                    const uint32_t descriptor = (uint32_t)descriptor_value;
+                    size_t text_length = 0U;
+                    if (descriptor == 0U) {
+                        memcpy(host_buffer, "(null)", 7U);
+                        text_length = 6U;
+                    } else if (!stack_range(descriptor, 8U)) {
+                        failed = 1;
+                        break;
+                    } else {
+                        const uint32_t byte_length = MEM16(descriptor);
+                        const uint32_t text_pointer = MEM32(descriptor + 4U);
+                        const int use_wide = wide || is_long;
+                        if (use_wide) {
+                            const int chars = (int)(byte_length / 2U);
+                            if (!spinwin_printf_copy_utf16(
+                                    text_pointer, chars, wide_scratch,
+                                    host_buffer, sizeof host_buffer,
+                                    &text_length)) {
+                                failed = 1;
+                                break;
+                            }
+                        } else {
+                            if (byte_length >= sizeof host_buffer)
+                                text_length = sizeof host_buffer - 1U;
+                            else
+                                text_length = byte_length;
+                            if (text_pointer != 0U &&
+                                !stack_range(text_pointer,
+                                             (uint32_t)text_length)) {
+                                failed = 1;
+                                break;
+                            }
+                            if (text_pointer == 0U) {
+                                memcpy(host_buffer, "(null)", 7U);
+                                text_length = 6U;
+                            } else {
+                                memcpy(host_buffer, hle_ptr(text_pointer),
+                                       text_length);
+                                host_buffer[text_length] = '\0';
+                            }
+                        }
+                    }
+
+                    const size_t padding = width > 0 &&
+                        (size_t)width > text_length
+                            ? (size_t)width - text_length : 0U;
+                    if ((flags & SPINWIN_PRINTF_FLAG_LEFT) == 0U) {
+                        for (size_t i = 0U; i < padding; ++i) {
+                            if (!spinwin_printf_emit(stream, count_slot,
+                                                     " ", 1U)) {
+                                failed = 1;
+                                break;
+                            }
+                        }
+                    }
+                    if (!failed && !spinwin_printf_emit(
+                            stream, count_slot, host_buffer, text_length))
+                        failed = 1;
+                    if (!failed &&
+                        (flags & SPINWIN_PRINTF_FLAG_LEFT) != 0U) {
+                        for (size_t i = 0U; i < padding; ++i) {
+                            if (!spinwin_printf_emit(stream, count_slot,
+                                                     " ", 1U)) {
+                                failed = 1;
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                if (conversion == 'c' || conversion == 'C') {
+                    uint64_t character_value = 0U;
+                    const uint32_t bytes = (wide || is_long ||
+                        conversion == 'C') && !is_short ? 2U : 4U;
+                    if (!spinwin_printf_fetch(va_slot, bytes,
+                                              &character_value)) {
+                        failed = 1;
+                        break;
+                    }
+                    size_t text_length = 0U;
+                    if (bytes == 2U) {
+                        MEM32(wide_scratch) = 0U;
+                        const uint32_t args[2] = {
+                            wide_scratch, (uint32_t)character_value
+                        };
+                        const uint32_t converted = hle_call_guest(
+                            UINT32_C(0x0041A37D), 2, args);
+                        RECOMP_FLAGS_IN();
+                        if (converted == 0U || converted == UINT32_MAX ||
+                            converted > 4U) {
+                            failed = 1;
+                            break;
+                        }
+                        for (uint32_t i = 0U; i < converted; ++i)
+                            host_buffer[text_length++] =
+                                (char)MEM8(wide_scratch + i);
+                    } else {
+                        host_buffer[text_length++] =
+                            (char)(uint8_t)character_value;
+                    }
+                    host_buffer[text_length] = '\0';
+                    if (!spinwin_printf_make_spec(spec, sizeof spec,
+                            flags, width, -1, "", 's')) {
+                        failed = 1;
+                        break;
+                    }
+                    char formatted[SPINWIN_PRINTF_BUFFER_SIZE];
+                    const int n = snprintf(formatted, sizeof formatted,
+                                            spec, host_buffer);
+                    if (n < 0) {
+                        failed = 1;
+                        break;
+                    }
+                    const size_t output_length =
+                        (size_t)n < sizeof formatted
+                            ? (size_t)n : sizeof formatted - 1U;
+                    if (!spinwin_printf_emit(stream, count_slot,
+                                             formatted, output_length))
+                        failed = 1;
+                    continue;
+                }
+
+                if (conversion == 'e' || conversion == 'E' ||
+                    conversion == 'f' || conversion == 'F' ||
+                    conversion == 'g' || conversion == 'G') {
+                    uint64_t bits = 0U;
+                    if (!spinwin_printf_fetch(va_slot, 8U, &bits)) {
+                        failed = 1;
+                        break;
+                    }
+                    const uint32_t float_target =
+                        MEM32(UINT32_C(0x00424D18));
+                    if (float_target != 0U) {
+                        MEM32(float_record) = (uint32_t)bits;
+                        MEM32(float_record + 4U) =
+                            (uint32_t)(bits >> 32U);
+                        const uint32_t args[5] = {
+                            float_record, conversion_buffer,
+                            (uint32_t)(uint8_t)conversion,
+                            (uint32_t)precision, 0U
+                        };
+                        (void)hle_call_guest(float_target, 5, args);
+                        RECOMP_FLAGS_IN();
+                        if (conversion == 'g' || conversion == 'G') {
+                            const uint32_t general_target =
+                                MEM32(UINT32_C(0x00424D1C));
+                            if (general_target != 0U) {
+                                const uint32_t trim_args[1] = {
+                                    conversion_buffer
+                                };
+                                (void)hle_call_guest(
+                                    general_target, 1, trim_args);
+                                RECOMP_FLAGS_IN();
+                            }
+                        }
+                        size_t n = 0U;
+                        while (n + 1U < sizeof host_buffer &&
+                               stack_range(conversion_buffer + (uint32_t)n,
+                                           1U) &&
+                               MEM8(conversion_buffer + (uint32_t)n) != 0U) {
+                            host_buffer[n] =
+                                (char)MEM8(conversion_buffer + (uint32_t)n);
+                            ++n;
+                        }
+                        host_buffer[n] = '\0';
+                        text_length = 0U;
+                    } else {
+                        if (!spinwin_printf_make_spec(spec, sizeof spec,
+                                flags, width, precision, "", conversion)) {
+                            failed = 1;
+                            break;
+                        }
+                        double number;
+                        memcpy(&number, &bits, sizeof number);
+                        const int n = snprintf(host_buffer,
+                            sizeof host_buffer, spec, number);
+                        if (n < 0) {
+                            failed = 1;
+                            break;
+                        }
+                        text_length = (size_t)n < sizeof host_buffer
+                            ? (size_t)n : sizeof host_buffer - 1U;
+                    }
+                    if (float_target != 0U) {
+                        const size_t n = strlen(host_buffer);
+                        if (!spinwin_printf_emit(stream, count_slot,
+                                                 host_buffer, n))
+                            failed = 1;
+                    } else if (!spinwin_printf_emit(stream, count_slot,
+                                                    host_buffer, text_length)) {
+                        failed = 1;
+                    }
+                    continue;
+                }
+
+                if (conversion == 'd' || conversion == 'i' ||
+                    conversion == 'u' || conversion == 'o' ||
+                    conversion == 'x' || conversion == 'X' ||
+                    conversion == 'p') {
+                    uint64_t value = 0U;
+                    const int signed_conversion =
+                        conversion == 'd' || conversion == 'i';
+                    const uint32_t bytes = is_i64 ? 8U : 4U;
+                    if (!spinwin_printf_fetch(va_slot, bytes, &value)) {
+                        failed = 1;
+                        break;
+                    }
+
+                    if (conversion == 'p') {
+                        flags |= SPINWIN_PRINTF_FLAG_ALT;
+                        if (precision < 0)
+                            precision = 8;
+                        if (!spinwin_printf_make_spec(spec, sizeof spec,
+                                flags, width, precision, "", 'x')) {
+                            failed = 1;
+                            break;
+                        }
+                        const int n = snprintf(host_buffer,
+                            sizeof host_buffer, spec, (unsigned int)value);
+                        if (n < 0) {
+                            failed = 1;
+                            break;
+                        }
+                        text_length = (size_t)n < sizeof host_buffer
+                            ? (size_t)n : sizeof host_buffer - 1U;
+                    } else if (signed_conversion) {
+                        if (is_short)
+                            value = (uint64_t)(int64_t)(int16_t)value;
+                        if (!spinwin_printf_make_spec(spec, sizeof spec,
+                                flags, width, precision,
+                                is_i64 ? "ll" : "", conversion)) {
+                            failed = 1;
+                            break;
+                        }
+                        const int n = is_i64
+                            ? snprintf(host_buffer, sizeof host_buffer,
+                                       spec, (long long)(int64_t)value)
+                            : snprintf(host_buffer, sizeof host_buffer,
+                                       spec, (int)(int32_t)value);
+                        if (n < 0) {
+                            failed = 1;
+                            break;
+                        }
+                        text_length = (size_t)n < sizeof host_buffer
+                            ? (size_t)n : sizeof host_buffer - 1U;
+                    } else {
+                        if (is_short)
+                            value = (uint16_t)value;
+                        if (!spinwin_printf_make_spec(spec, sizeof spec,
+                                flags, width, precision,
+                                is_i64 ? "ll" : "", conversion)) {
+                            failed = 1;
+                            break;
+                        }
+                        const int n = is_i64
+                            ? snprintf(host_buffer, sizeof host_buffer,
+                                       spec, (unsigned long long)value)
+                            : snprintf(host_buffer, sizeof host_buffer,
+                                       spec, (unsigned int)value);
+                        if (n < 0) {
+                            failed = 1;
+                            break;
+                        }
+                        text_length = (size_t)n < sizeof host_buffer
+                            ? (size_t)n : sizeof host_buffer - 1U;
+                    }
+
+                    if (!spinwin_printf_emit(stream, count_slot,
+                                             host_buffer, text_length))
+                        failed = 1;
+                    continue;
+                }
+
+                /* Unsupported conversion letters are copied literally. */
+                host_buffer[0] = '%';
+                host_buffer[1] = conversion;
+                if (!spinwin_printf_emit(stream, count_slot,
+                                         host_buffer, 2U))
+                    failed = 1;
+            }
+
+            if (format_bytes >= SPINWIN_PRINTF_FORMAT_LIMIT)
+                failed = 1;
+            result = failed ? UINT32_MAX : MEM32(count_slot);
+            if (MEM32(count_slot) == UINT32_MAX)
+                result = UINT32_MAX;
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+
+    _flag_a = result;
+    _flag_b = 0U;
     _cf = 0U;
     _flag_k = FK_TEST;
     RECOMP_FLAGS_OUT();
