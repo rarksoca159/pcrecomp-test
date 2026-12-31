@@ -13557,6 +13557,279 @@ done:
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_004197DD: format a CRT diagnostic for a message-table category.
+ *
+ * The 18-entry scan has a final sentinel comparison at 0x00424FB0. For the
+ * fatal/reporting process state (or state zero with the reporting mode
+ * enabled), the table string is written to CRT descriptor -12 and the write
+ * result is passed to the secondary CRT notifier. Other states suppress
+ * category 0xFC and build the localized executable-path diagnostic for the
+ * remaining categories.
+ */
+void sub_004197DD(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t frame_ebp = 0U;
+    uint32_t category = 0U;
+    uint32_t table_index = 0U;
+    uint32_t table_entry = 0U;
+    uint32_t message = 0U;
+    uint32_t process_state = 0U;
+    uint32_t result = 0U;
+    uint32_t filename_buffer = 0U;
+    uint32_t filename_pointer = 0U;
+    uint32_t filename_length = 0U;
+    uint32_t text_buffer = 0U;
+    uint32_t target = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    int frame_valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x004197DD));
+    mach_enter();
+
+    if (entry_esp >= UINT32_C(0x1AC) &&
+        stack_range(entry_esp, 8U) &&
+        stack_range(entry_esp - UINT32_C(0x1AC), UINT32_C(0x1AC))) {
+        frame_ebp = entry_esp - 4U;
+        category = MEM32(entry_esp + 4U);
+        filename_buffer = frame_ebp - UINT32_C(0x1A4);
+        text_buffer = frame_ebp - UINT32_C(0xA0);
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - UINT32_C(0x1A8)) = saved_esi;
+        g_ebp = frame_ebp;
+        g_esp = frame_ebp - UINT32_C(0x1A8);
+        g_edx = category;
+        g_ecx = 0U;
+        g_eax = UINT32_C(0x00424F20);
+        frame_valid = 1;
+    }
+
+    if (frame_valid) {
+        /*
+         * The loop checks records [0, 17], then the post-loop compare checks
+         * the sentinel record at offset 0x90.
+         */
+        for (table_index = 0U; table_index < 18U; ++table_index) {
+            const uint32_t candidate =
+                UINT32_C(0x00424F20) + table_index * 8U;
+            if (!stack_range(candidate, 8U))
+                break;
+            table_entry = candidate;
+            _flag_a = category;
+            _flag_b = MEM32(candidate);
+            _cf = (uint32_t)(category < _flag_b);
+            _flag_k = FK_CMP;
+            g_eax = candidate;
+            g_ecx = table_index;
+            if (category == _flag_b)
+                break;
+        }
+
+        if (table_index == 18U) {
+            table_entry = UINT32_C(0x00424FB0);
+        }
+
+        if (stack_range(table_entry, 8U)) {
+            const uint32_t table_category = MEM32(table_entry);
+            _flag_a = category;
+            _flag_b = table_category;
+            _cf = (uint32_t)(category < table_category);
+            _flag_k = FK_CMP;
+            g_eax = table_entry;
+
+            if (category == table_category) {
+                g_esi = table_index * 8U;
+                message = MEM32(table_entry + 4U);
+                process_state = MEM32(UINT32_C(0x009187EC));
+                g_eax = process_state;
+                _flag_a = process_state;
+                _flag_b = 1U;
+                _cf = (uint32_t)(process_state < 1U);
+                _flag_k = FK_CMP;
+
+                if (process_state == 1U) {
+                    goto report_to_crt;
+                }
+
+                _flag_a = process_state;
+                _flag_b = process_state;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+
+                if (process_state == 0U) {
+                    const uint32_t mode =
+                        MEM32(UINT32_C(0x00424D14));
+                    _flag_a = mode;
+                    _flag_b = 1U;
+                    _cf = (uint32_t)(mode < 1U);
+                    _flag_k = FK_CMP;
+                    if (mode == 1U)
+                        goto report_to_crt;
+                } else {
+                    _flag_a = category;
+                    _flag_b = UINT32_C(0xFC);
+                    _cf = (uint32_t)(category < UINT32_C(0xFC));
+                    _flag_k = FK_CMP;
+                    if (category == UINT32_C(0xFC))
+                        goto finish;
+                }
+
+                /* GetModuleFileNameA(NULL, buffer, 0x104). */
+                target = stack_range(UINT32_C(0x0041D0EC), 4U)
+                    ? MEM32(UINT32_C(0x0041D0EC)) : 0U;
+                if (target != 0U) {
+                    const uint32_t filename_args[3] = {
+                        0U, filename_buffer, UINT32_C(0x104)
+                    };
+                    result = hle_call_guest(target, 3, filename_args);
+                    RECOMP_FLAGS_IN();
+                } else {
+                    result = 0U;
+                }
+                g_eax = result;
+
+                if (result == 0U) {
+                    const uint32_t fallback_args[2] = {
+                        filename_buffer, UINT32_C(0x0041D934)
+                    };
+                    result = hle_call_guest(
+                        UINT32_C(0x00419FD0), 2, fallback_args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = result;
+                }
+
+                {
+                    const uint32_t length_args[1] = {filename_buffer};
+                    filename_length = hle_call_guest(
+                        UINT32_C(0x00416680), 1, length_args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = filename_length + 1U;
+                    _flag_a = g_eax;
+                    _flag_b = UINT32_C(0x3C);
+                    _cf = (uint32_t)(g_eax < UINT32_C(0x3C));
+                    _flag_k = FK_CMP;
+                }
+
+                filename_pointer = filename_buffer;
+                if (g_eax > UINT32_C(0x3C)) {
+                    const uint32_t length_args[1] = {filename_buffer};
+                    filename_length = hle_call_guest(
+                        UINT32_C(0x00416680), 1, length_args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = filename_length;
+                    filename_pointer =
+                        filename_buffer + filename_length - UINT32_C(0x3B);
+                    g_edi = filename_pointer;
+                    {
+                        const uint32_t truncate_args[3] = {
+                            filename_pointer, UINT32_C(0x0041D930), 3U
+                        };
+                        result = hle_call_guest(
+                            UINT32_C(0x0041B040), 3, truncate_args);
+                        RECOMP_FLAGS_IN();
+                        g_eax = result;
+                    }
+                } else {
+                    g_edi = filename_buffer;
+                }
+
+                {
+                    const uint32_t copy_args[2] = {
+                        text_buffer, UINT32_C(0x0041D914)
+                    };
+                    result = hle_call_guest(
+                        UINT32_C(0x00419FD0), 2, copy_args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = result;
+                }
+                {
+                    const uint32_t append_args[2] = {
+                        text_buffer, filename_pointer
+                    };
+                    result = hle_call_guest(
+                        UINT32_C(0x00419FE0), 2, append_args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = result;
+                }
+                {
+                    const uint32_t append_args[2] = {
+                        text_buffer, UINT32_C(0x0041D910)
+                    };
+                    result = hle_call_guest(
+                        UINT32_C(0x00419FE0), 2, append_args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = result;
+                }
+                {
+                    const uint32_t append_args[2] = {
+                        text_buffer, message
+                    };
+                    result = hle_call_guest(
+                        UINT32_C(0x00419FE0), 2, append_args);
+                    RECOMP_FLAGS_IN();
+                    g_eax = result;
+                }
+                {
+                    const uint32_t message_box_args[3] = {
+                        text_buffer, UINT32_C(0x0041D8E8),
+                        UINT32_C(0x00012010)
+                    };
+                    result = hle_call_guest(
+                        UINT32_C(0x0041AFB0), 3, message_box_args);
+                    RECOMP_FLAGS_IN();
+                }
+                g_eax = result;
+                goto finish;
+            }
+        }
+    }
+
+    goto finish;
+
+report_to_crt:
+    {
+        const uint32_t length_args[1] = {message};
+        result = hle_call_guest(
+            UINT32_C(0x00416680), 1, length_args);
+        RECOMP_FLAGS_IN();
+        g_eax = result;
+    }
+    target = stack_range(UINT32_C(0x0041D060), 4U)
+        ? MEM32(UINT32_C(0x0041D060)) : 0U;
+    if (target != 0U) {
+        const uint32_t write_args[3] = {
+            UINT32_C(0xFFFFFFF4), message, result
+        };
+        result = hle_call_guest(target, 3, write_args);
+        RECOMP_FLAGS_IN();
+    } else {
+        result = 0U;
+    }
+    g_eax = result;
+
+    target = stack_range(UINT32_C(0x0041D098), 4U)
+        ? MEM32(UINT32_C(0x0041D098)) : 0U;
+    if (target != 0U) {
+        result = hle_call_guest(target, 1, &result);
+        RECOMP_FLAGS_IN();
+    }
+    g_eax = result;
+
+finish:
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00416F4C(void)
 {
     const uint32_t entry_esp = g_esp;
