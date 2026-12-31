@@ -10979,6 +10979,69 @@ void sub_00418F02(void)
 }
 
 
+/*
+ * sub_00419930: update selected x87 exception-mask bits through the CRT's
+ * status/control converters, returning the merged Win32-style mask.
+ *
+ * FNSTCW overwrites the low word of the saved ECX stack slot before the first
+ * converter call. Consequently the converter input also retains ECX's high
+ * word; the two POP ECX instructions and final POP ESI preserve that original
+ * register-transfer behavior.
+ */
+void sub_00419930(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_esi = g_esi;
+    const uint16_t old_control = g_fpu_cw;
+    uint32_t fpu_status = 0U;
+    uint32_t requested = 0U;
+    uint32_t mask = 0U;
+    uint32_t merged = 0U;
+    uint32_t updated_control = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00419930));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        requested = MEM32(entry_esp + 4U);
+        mask = MEM32(entry_esp + 8U);
+
+        /* The 16-bit FNSTCW store leaves ECX's upper word in the local. */
+        fpu_status = (saved_ecx & UINT32_C(0xFFFF0000)) |
+                     (uint32_t)old_control;
+        updated_control = hle_call_guest(
+            UINT32_C(0x0041997B), 1, &fpu_status);
+        RECOMP_FLAGS_IN();
+
+        merged = (updated_control & ~mask) | (requested & mask);
+        g_eax = requested;
+        g_esi = merged;
+
+        updated_control = hle_call_guest(
+            UINT32_C(0x00419A0D), 1, &merged);
+        RECOMP_FLAGS_IN();
+
+        MEM32(entry_esp + 8U) = updated_control;
+        g_fpu_cw = (uint16_t)MEM16(entry_esp + 8U);
+        g_eax = merged;
+
+        /* Match the original POP sequence around the FNSTCW stack slot. */
+        g_ecx = saved_esi;
+        g_esi = fpu_status;
+    } else {
+        g_eax = 0U;
+    }
+
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_0041997B: translate the CRT floating-point status flags to Win32 bits. */
 void sub_0041997B(void)
 {
