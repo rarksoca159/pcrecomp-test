@@ -9546,6 +9546,7 @@ void sub_00419C75(void)
         MEM32(frame_ebp - 8U) = word_index;
 
         if (stack_range(word_address, 4U)) {
+            valid = 1;
             _flag_a = MEM32(word_address);
             _flag_b = mask;
             _cf = 0U;
@@ -9602,7 +9603,7 @@ void sub_00419C75(void)
             }
 
             /* CD6: recover the bitmap word address from the overwritten arg. */
-            g_eax = MEM32(frame_ebp + 8U);
+            g_eax = MEM32(frame_ebp + 12U);
 
             /* OR EDX, -1; SHL EDX, CL makes a mask for the selected suffix. */
             _flag_a = UINT32_MAX;
@@ -9665,7 +9666,7 @@ void sub_00419C75(void)
             } else {
                 g_ecx = 3U;
             }
-            if (valid != 0 || (int32_t)span_index >= 3)
+            if ((int32_t)span_index >= 3)
                 valid = 1;
         }
     }
