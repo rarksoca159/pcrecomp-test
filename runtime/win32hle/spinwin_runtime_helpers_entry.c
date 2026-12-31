@@ -9485,6 +9485,214 @@ void sub_00419C1F(void)
 
 
 
+/*
+ * sub_00419C75: clear a bitmap suffix beginning at a signed coordinate.
+ * If the coordinate bit is clear, first probe the following span and mark
+ * the preceding coordinate when that span is not free. Then clear the
+ * selected word's high-order suffix and every following word in the
+ * three-DWORD bitmap window.
+ */
+void sub_00419C75(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ecx = g_ecx;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    uint32_t table = 0U, word_address = 0U, mask = 0U;
+    uint32_t local_result = 0U, word_index = 0U, shift_count = 0U;
+    uint32_t span_index = 0U, clear_count = 0U;
+    int32_t coordinate = 0, quotient = 0, remainder = 0;
+    int valid = 0;
+
+    RECOMP_ENTER(UINT32_C(0x00419C75));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) && entry_esp >= 24U &&
+        stack_range(entry_esp - 24U, 24U)) {
+        const uint32_t frame_ebp = entry_esp - 4U;
+        table = MEM32(entry_esp + 4U);
+        coordinate = (int32_t)MEM32(entry_esp + 8U);
+        quotient = coordinate / 32;
+        remainder = coordinate % 32;
+        word_index = (uint32_t)quotient;
+        shift_count = (uint32_t)(31 - remainder);
+        word_address = table + word_index * 4U;
+        mask = UINT32_C(1) << (shift_count & 31U);
+
+        /* push EBP; push ECX twice; push EBX, ESI, and EDI */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 4U) = saved_ecx;
+        MEM32(frame_ebp - 8U) = saved_ecx;
+        MEM32(entry_esp - 16U) = saved_ebx;
+        MEM32(entry_esp - 20U) = saved_esi;
+        MEM32(entry_esp - 24U) = saved_edi;
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 24U;
+
+        /* EDI starts one coordinate before EBX; ESI is the bit shift count. */
+        g_ebx = (uint32_t)coordinate;
+        g_edi = (uint32_t)coordinate - 1U;
+        g_esi = shift_count;
+        g_ecx = shift_count;
+        g_eax = word_address;
+        g_edx = mask;
+
+        /* The original routine overwrites its second argument with this pointer. */
+        MEM32(entry_esp + 8U) = word_address;
+        MEM32(frame_ebp - 4U) = 0U;
+        MEM32(frame_ebp - 8U) = word_index;
+
+        if (stack_range(word_address, 4U)) {
+            _flag_a = MEM32(word_address);
+            _flag_b = mask;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if ((MEM32(word_address) & mask) == 0U) {
+                /* INC EBX, then call sub_00419BD6(table, coordinate + 1). */
+                const uint32_t probe_coordinate =
+                    (uint32_t)coordinate + 1U;
+                _flag_a = g_ebx;
+                _flag_b = 1U;
+                g_ebx = probe_coordinate;
+                _flag_k = FK_INC;
+
+                g_esp -= 4U;
+                MEM32(g_esp) = probe_coordinate;
+                g_esp -= 4U;
+                MEM32(g_esp) = table;
+                {
+                    const uint32_t args[2] = {table, probe_coordinate};
+                    g_eax = hle_call_guest(
+                        UINT32_C(0x00419BD6), 2, args);
+                    RECOMP_FLAGS_IN();
+                }
+
+                /* POP ECX twice removes the cdecl arguments in push order. */
+                g_ecx = MEM32(g_esp);
+                g_esp += 4U;
+                g_ecx = MEM32(g_esp);
+                g_esp += 4U;
+
+                if (g_eax == 0U) {
+                    const uint32_t previous_coordinate = g_edi;
+                    g_esp -= 4U;
+                    MEM32(g_esp) = previous_coordinate;
+                    g_esp -= 4U;
+                    MEM32(g_esp) = table;
+                    {
+                        const uint32_t args[2] = {
+                            table, previous_coordinate
+                        };
+                        g_eax = hle_call_guest(
+                            UINT32_C(0x00419C1F), 2, args);
+                        RECOMP_FLAGS_IN();
+                    }
+
+                    g_ecx = MEM32(g_esp);
+                    g_esp += 4U;
+                    g_ecx = MEM32(g_esp);
+                    g_esp += 4U;
+                    local_result = g_eax;
+                    MEM32(frame_ebp - 4U) = local_result;
+                }
+            }
+
+            /* CD6: recover the bitmap word address from the overwritten arg. */
+            g_eax = MEM32(frame_ebp + 8U);
+
+            /* OR EDX, -1; SHL EDX, CL makes a mask for the selected suffix. */
+            _flag_a = UINT32_MAX;
+            _flag_b = UINT32_MAX;
+            g_edx = UINT32_MAX << (shift_count & 31U);
+            g_ecx = shift_count;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            /* PUSH 3 / POP ECX; AND the selected word with the suffix mask. */
+            g_ecx = 3U;
+            {
+                const uint32_t previous = MEM32(g_eax);
+                MEM32(g_eax) = previous & g_edx;
+                _flag_a = previous;
+                _flag_b = g_edx;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+
+            /* Clear all complete words after this one, up to the 3-word limit. */
+            word_index = MEM32(frame_ebp - 8U);
+            _flag_a = word_index;
+            _flag_b = 1U;
+            span_index = word_index + 1U;
+            _flag_k = FK_INC;
+
+            _flag_a = span_index;
+            _flag_b = 3U;
+            _cf = (uint32_t)(span_index < 3U);
+            _flag_k = FK_CMP;
+
+            if ((int32_t)span_index < 3) {
+                const uint64_t byte_count =
+                    (uint64_t)(3U - span_index) * 4U;
+                const uint32_t clear_start = table + span_index * 4U;
+
+                /* MOV EDX, table; SUB ECX, EAX; LEA EDI, [table + EAX*4]. */
+                g_edx = table;
+                clear_count = 3U - span_index;
+                g_ecx = clear_count;
+                g_edi = clear_start;
+
+                if (byte_count <= UINT32_MAX &&
+                    stack_range(clear_start, (uint32_t)byte_count)) {
+                    for (uint32_t i = 0U; i < clear_count; ++i)
+                        MEM32(clear_start + i * 4U) = 0U;
+
+                    /* XOR EAX,EAX before REP STOSD; REP leaves ECX at zero. */
+                    g_eax = 0U;
+                    g_ecx = 0U;
+                    _flag_a = 0U;
+                    _flag_b = 0U;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    g_edi = clear_start + (uint32_t)byte_count;
+                } else {
+                    valid = 0;
+                }
+            } else {
+                g_ecx = 3U;
+            }
+            if (valid != 0 || (int32_t)span_index >= 3)
+                valid = 1;
+        }
+    }
+
+    if (!valid) {
+        /* Invalid guest ranges are rejected without touching unrelated memory. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    } else {
+        g_eax = MEM32(g_ebp - 4U);
+    }
+
+    /* POP EDI/ESI/EBX; LEAVE; RET. */
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
 
 
 /*
