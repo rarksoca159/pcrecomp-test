@@ -1811,7 +1811,8 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      readable HLE preserves EBX/ESI/EDI, the original argument stack slots,
      ECX/EDX helper results, final flags, and cdecl stack balance. Tests cover
      a normal bit update, one-word carry, multiword carry, terminal carry,
-     helper arguments, and saved stack/register effects.
+     signed negative coordinates and the unmasked ECX shift count, helper
+     arguments, and saved stack/register effects.
 
 259. **sub_00419C75 — bitmap scan and range clear helper.** Computes the
      covered word span, locates the first selected bit, calls the bitmap
