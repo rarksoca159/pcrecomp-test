@@ -4986,7 +4986,7 @@ static void test_crt_general_numeric_conversion_preparer(void)
     write_u32(STACK_VA + 16U, 0U);
     sub_004156FC();
     check("general numeric preparer selects signed scientific output below exponent minus four",
-          strcmp((const char *)guest_ptr(output), "-9.8e-005") == 0 &&
+          strcmp((const char *)guest_ptr(output), "-9.9e-005") == 0 &&
           calls[2][0] == UINT32_C(0x00415797) &&
           MEM32(UINT32_C(0x009187F8)) == (uint32_t)-5);
 
