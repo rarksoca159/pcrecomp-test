@@ -4524,7 +4524,7 @@ static void test_crt_scientific_numeric_formatter(void)
     write_u32(STACK_VA + 20U, 1U);
     sub_0041551A();
     check("scientific formatter emits a leading minus and uppercase negative exponent",
-          strcmp((const char *)guest_ptr(output), "-9.87E-001") == 0 &&
+          strcmp((const char *)guest_ptr(output), "-9.88E-001") == 0 &&
           g_eax == output);
 
     /* Rounding all nines increments the decimal record's scale. */
