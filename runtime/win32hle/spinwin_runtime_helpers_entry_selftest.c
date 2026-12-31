@@ -891,6 +891,104 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+    /*
+     * These diagnostic helpers have earlier generic mocks in this harness.
+     * Intercept them first while the formatter test is active so its strings
+     * are actually copied/measured instead of returning the default stubs.
+     */
+    if (mock_crt_diagnostic_helpers_enabled) {
+        if (target == UINT32_C(0x00416680) &&
+            nargs == 1 && args != NULL) {
+            uint32_t length = 0U;
+            while (length < UINT32_C(0x10000) &&
+                   args[0] <= UINT32_MAX - length &&
+                   hle_vm_accessible(args[0] + length, 1U) &&
+                   MEM8(args[0] + length) != 0U)
+                ++length;
+            return length;
+        }
+        if (target == UINT32_C(0x00419FD0) &&
+            nargs == 2 && args != NULL) {
+            uint32_t offset = 0U;
+            if (args[0] == 0U || args[1] == 0U)
+                return 0U;
+            while (offset < UINT32_C(0x10000) &&
+                   args[1] <= UINT32_MAX - offset &&
+                   args[0] <= UINT32_MAX - offset &&
+                   hle_vm_accessible(args[1] + offset, 1U) &&
+                   hle_vm_accessible(args[0] + offset, 1U)) {
+                const uint8_t value = MEM8(args[1] + offset);
+                MEM8(args[0] + offset) = value;
+                ++offset;
+                if (value == 0U)
+                    return args[0];
+            }
+            return 0U;
+        }
+        if (target == MOCK_GET_MODULE_FILE_NAME_A &&
+            nargs == 3 && args != NULL) {
+            if (mock_crt_module_filename_result != 0U &&
+                args[1] != 0U && args[2] != 0U &&
+                hle_vm_accessible(args[1], args[2])) {
+                size_t length = strlen(mock_crt_module_filename);
+                size_t copied = length;
+                if (copied >= args[2])
+                    copied = args[2] - 1U;
+                for (size_t i = 0U; i < copied; ++i)
+                    MEM8(args[1] + (uint32_t)i) =
+                        (uint8_t)mock_crt_module_filename[i];
+                MEM8(args[1] + (uint32_t)copied) = 0U;
+            }
+            return mock_crt_module_filename_result;
+        }
+        if (target == UINT32_C(0x00419FE0) &&
+            nargs == 2 && args != NULL) {
+            uint32_t destination_length = 0U;
+            uint32_t source_length = 0U;
+            if (args[0] == 0U || args[1] == 0U)
+                return 0U;
+            while (destination_length < UINT32_C(0x10000) &&
+                   args[0] <= UINT32_MAX - destination_length &&
+                   hle_vm_accessible(args[0] + destination_length, 1U) &&
+                   MEM8(args[0] + destination_length) != 0U)
+                ++destination_length;
+            while (source_length < UINT32_C(0x10000) &&
+                   args[1] <= UINT32_MAX - source_length &&
+                   hle_vm_accessible(args[1] + source_length, 1U) &&
+                   MEM8(args[1] + source_length) != 0U)
+                ++source_length;
+            if (destination_length == UINT32_C(0x10000) ||
+                source_length == UINT32_C(0x10000) ||
+                args[0] > UINT32_MAX - destination_length ||
+                !hle_vm_accessible(args[0] + destination_length,
+                                   source_length + 1U))
+                return 0U;
+            for (uint32_t i = 0U; i <= source_length; ++i)
+                MEM8(args[0] + destination_length + i) = MEM8(args[1] + i);
+            return args[0];
+        }
+        if (target == UINT32_C(0x0041B040) &&
+            nargs == 3 && args != NULL) {
+            int terminated = 0;
+            for (uint32_t i = 0U; i < args[2]; ++i) {
+                uint8_t value = 0U;
+                if (!terminated) {
+                    if (args[1] > UINT32_MAX - i ||
+                        !hle_vm_accessible(args[1] + i, 1U))
+                        return 0U;
+                    value = MEM8(args[1] + i);
+                    if (value == 0U)
+                        terminated = 1;
+                }
+                if (args[0] > UINT32_MAX - i ||
+                    !hle_vm_accessible(args[0] + i, 1U))
+                    return 0U;
+                MEM8(args[0] + i) = value;
+            }
+            return args[0];
+        }
+    }
+
     if (target == MOCK_FD_GET_STARTUP_INFO_A && nargs == 1 &&
         args != NULL) {
         ++mock_fd_startup_info_call_count;
