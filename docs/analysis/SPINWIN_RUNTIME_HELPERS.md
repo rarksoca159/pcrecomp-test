@@ -2671,6 +2671,25 @@ the leading-zero scan at 0x0041B818 and decimal-buffer cleanup at
 cursor. They remain documented as continuations, not standalone HLE
 functions; replacing them individually would create an invalid ABI.
 
+The ten entries 346–355 are retained as instruction-lifted
+continuations. Each generated address entry resumes the parser's shared
+state machine with the existing EBP frame, EDI source cursor, EBX current
+byte, and the live digit/classification locals. They do not define separate
+cdecl argument lists, allocate their own parser frames, or own independent
+return contracts. The generated split keeps their native instruction paths
+available; the standalone high-level implementation remains at
+sub_0041B677 rather than introducing ten partial HLEs that would need to
+reconstruct an inherited mid-parse state.
+
+The existing `test_crt_locale_numeric_parser` exercises the owning B677 HLE
+end-to-end: signed and unsigned integers, fractional values, exponent forms,
+the configured decimal separator, leading-zero and zero-only input,
+malformed exponents, locale-table digit classification, whitespace and
+end-pointer behavior, overflow/underflow, and 25-digit rounding. These are
+parent-entry tests, not direct-entry unit tests for each address 346–355;
+the continuation instructions therefore remain lifted pending a separately
+validated entry-state contract.
+
 356. **sub_0041B818 — leading-zero scan.** While the digit count
      is zero, consumes ASCII '0' bytes, decrements the parser's scale
      local, reloads BL from the EDI cursor and repeats. It then rejoins
