@@ -8648,8 +8648,8 @@ static void test_crt_fp_tolerance_check(void)
     const int saved_fp_top = g_fp_top;
     double saved_st[8];
     int64_t saved_st_i64[8];
-    const double stock_denominator = 3145727.0;
-    const double stock_numerator = 4195835.0;
+    const double stock_denominator = 4195835.0;
+    const double stock_numerator = 3145727.0;
     const double tolerance = 1.0;
 
     memcpy(saved_st, g_st, sizeof saved_st);
