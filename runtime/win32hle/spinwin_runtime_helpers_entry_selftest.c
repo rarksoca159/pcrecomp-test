@@ -557,6 +557,10 @@ void sub_004157E1(void);
 void sub_00415832(void);
 void sub_00415884(void);
 void sub_00415895(void);
+void sub_004162A1(void);
+void sub_0041A6C2(void);
+void sub_0041A648(void);
+void sub_0041A4D5(void);
 void sub_00415A97(void);
 void sub_004158A6(void);
 
@@ -1591,6 +1595,10 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_sopen_file_type_result;
     if (target == MOCK_SOPEN_CLOSE_HANDLE && nargs == 1 && args != NULL)
         return mock_sopen_close_handle_result;
+    if (target == UINT32_C(0x0041A6C2) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041A6C2, args[0]);
+    if (target == UINT32_C(0x0041A648) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_0041A648, args[0]);
     if (target == UINT32_C(0x0041A53C) && nargs == 0)
         return mock_sopen_page_index;
     if (target == UINT32_C(0x0041A5D1) && nargs == 2 && args != NULL) {
@@ -7323,6 +7331,7 @@ static void test_crt_exception_filter_cleanup_continuations(void);
 
 static void test_crt_extended_numeric_locale_and_division_entries(void);
 static void test_crt_allocator_region_and_page_management_entries(void);
+static void test_crt_descriptor_close(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -8919,6 +8928,158 @@ static void test_crt_decimal_descriptor_result_wrapper(void)
     reset_calls();
 }
 
+static void test_crt_descriptor_close(void)
+{
+    const uint32_t page_count_global = PAGE_COUNT_GLOBAL;
+    const uint32_t page_table_global = PAGE_TABLE_GLOBAL;
+    const uint32_t page_region = PAGE_REGION_VA;
+    const uint32_t close_iat = SOPEN_CLOSE_HANDLE_SLOT;
+    const uint32_t get_last_error_iat = PAGE_GET_LAST_ERROR_SLOT;
+    const uint32_t gate_global = UINT32_C(0x00424D14);
+    const uint32_t error_global = PAGE_MANAGER_ERROR;
+    const uint32_t request_global = PAGE_MANAGER_REQUEST;
+    const uint32_t descriptor = 7U;
+    const uint32_t record = page_region + descriptor * 8U;
+    const uint32_t old_count = MEM32(page_count_global);
+    const uint32_t old_table = MEM32(page_table_global);
+    const uint32_t old_close_iat = MEM32(close_iat);
+    const uint32_t old_error_iat = MEM32(get_last_error_iat);
+    const uint32_t old_gate = MEM32(gate_global);
+    const uint32_t old_error = MEM32(error_global);
+    const uint32_t old_request = MEM32(request_global);
+    const uint32_t old_last_error = mock_last_error;
+    const uint32_t old_close_result = mock_sopen_close_handle_result;
+    const int old_invoke_mapper = mock_invoke_errno_mapper;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_region[0x100];
+
+    memcpy(saved_region, guest_ptr(page_region), sizeof saved_region);
+    MEM32(page_count_global) = 32U;
+    MEM32(page_table_global) = page_region;
+    MEM32(close_iat) = MOCK_SOPEN_CLOSE_HANDLE;
+    MEM32(get_last_error_iat) = MOCK_GET_LAST_ERROR_IMPORT;
+    MEM32(gate_global) = 0U;
+
+    /* Ordinary descriptor: close the handle, then release the page record. */
+    reset_calls();
+    MEM32(record) = UINT32_C(0x1234ABCD);
+    MEM8(record + 4U) = 1U;
+    mock_sopen_close_handle_result = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    sub_004162A1();
+    check("CRT descriptor close validates the page record and closes its OS handle",
+          g_eax == 0U && call_count == 4U &&
+          calls[0][0] == UINT32_C(0x0041A6C2) &&
+          calls[0][2] == descriptor &&
+          calls[1][0] == UINT32_C(0x0041A6C2) &&
+          calls[1][2] == descriptor &&
+          calls[2][0] == MOCK_SOPEN_CLOSE_HANDLE &&
+          calls[2][1] == 1U &&
+          calls[2][2] == UINT32_C(0x1234ABCD));
+    check("CRT descriptor close releases the page and clears the descriptor flags",
+          calls[3][0] == UINT32_C(0x0041A648) &&
+          calls[3][2] == descriptor &&
+          MEM32(record) == UINT32_MAX && MEM8(record + 4U) == 0U);
+    check("CRT descriptor close preserves EBX/EBP/ESI/EDI and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A failed CloseHandle retrieves GetLastError and maps the CRT errno. */
+    reset_calls();
+    MEM32(record) = UINT32_C(0x2345BCDE);
+    MEM8(record + 4U) = 1U;
+    mock_sopen_close_handle_result = 0U;
+    mock_last_error = 6U;
+    mock_invoke_errno_mapper = 1;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    sub_004162A1();
+    check("CRT descriptor close retrieves and maps GetLastError after CloseHandle fails",
+          g_eax == UINT32_MAX &&
+          calls[2][0] == MOCK_SOPEN_CLOSE_HANDLE &&
+          calls[3][0] == MOCK_GET_LAST_ERROR_IMPORT &&
+          calls[4][0] == UINT32_C(0x0041A648) &&
+          calls[5][0] == UINT32_C(0x0041A4D5) &&
+          calls[5][2] == 6U &&
+          MEM32(request_global) == 6U);
+    check("CRT descriptor close still releases the failed descriptor record",
+          MEM32(record) == UINT32_MAX && MEM8(record + 4U) == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    /* stdout/stderr do not close a kernel handle when their records alias it. */
+    reset_calls();
+    const uint32_t stdout_record = page_region + 8U;
+    const uint32_t stderr_record = page_region + 16U;
+    MEM32(stdout_record) = UINT32_C(0x55667788);
+    MEM8(stdout_record + 4U) = 1U;
+    MEM32(stderr_record) = UINT32_C(0x55667788);
+    MEM8(stderr_record + 4U) = 1U;
+    mock_sopen_close_handle_result = 1U;
+    mock_invoke_errno_mapper = 0;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 1U);
+    sub_004162A1();
+    check("CRT descriptor close skips CloseHandle when stdout and stderr share one handle",
+          g_eax == 0U && call_count == 4U &&
+          calls[0][0] == UINT32_C(0x0041A6C2) &&
+          calls[0][2] == 1U &&
+          calls[1][0] == UINT32_C(0x0041A6C2) &&
+          calls[1][2] == 2U &&
+          calls[2][0] == UINT32_C(0x0041A6C2) &&
+          calls[2][2] == 1U &&
+          calls[3][0] == UINT32_C(0x0041A648) &&
+          calls[3][2] == 1U);
+    check("CRT shared standard handle close releases only the selected descriptor",
+          MEM32(stdout_record) == UINT32_MAX &&
+          MEM8(stdout_record + 4U) == 0U &&
+          MEM32(stderr_record) == UINT32_C(0x55667788) &&
+          MEM8(stderr_record + 4U) == 1U);
+
+    /* An out-of-range descriptor sets EBADF-style errno without calling helpers. */
+    reset_calls();
+    MEM32(page_count_global) = 8U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 8U);
+    sub_004162A1();
+    check("CRT descriptor close rejects descriptors at the count boundary",
+          g_eax == UINT32_MAX && call_count == 0U &&
+          MEM32(error_global) == 9U && MEM32(request_global) == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(page_region), saved_region, sizeof saved_region);
+    MEM32(page_count_global) = old_count;
+    MEM32(page_table_global) = old_table;
+    MEM32(close_iat) = old_close_iat;
+    MEM32(get_last_error_iat) = old_error_iat;
+    MEM32(gate_global) = old_gate;
+    MEM32(error_global) = old_error;
+    MEM32(request_global) = old_request;
+    mock_last_error = old_last_error;
+    mock_sopen_close_handle_result = old_close_result;
+    mock_invoke_errno_mapper = old_invoke_mapper;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -8995,6 +9156,7 @@ int main(void)
     test_crt_decimal_descriptor_wrappers_and_decimal_rounding();
     test_crt_extended_numeric_locale_and_division_entries();
     test_crt_allocator_region_and_page_management_entries();
+    test_crt_descriptor_close();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
