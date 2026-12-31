@@ -106,6 +106,7 @@ void sub_00419D1C(void);
 void sub_00419D28(void);
 void sub_00419D43(void);
 void sub_00419DD0(void);
+void sub_00419E35(void);
 void sub_00419E37(void);
 void sub_00419EFE(void);
 static void test_crt_packed_bitmap_mask_builder(void);
@@ -7452,6 +7453,7 @@ int main(void)
     test_crt_bitmap_scan_and_range_clear();
     test_crt_packed_bitmap_region_converter();
     test_crt_packed_bitmap_mask_continuation();
+    test_crt_packed_bitmap_status_entry();
     test_crt_packed_bitmap_mask_builder();
     test_crt_allocator_helpers_and_error_mapper();
     test_crt_exception_filter_and_pointer_wrappers();
@@ -21624,6 +21626,80 @@ static void test_crt_packed_bitmap_mask_continuation(void)
     reset_calls();
 }
 
+
+
+static void test_crt_packed_bitmap_status_entry(void)
+{
+    const uint32_t frame = UINT32_C(0x00927200);
+    const uint32_t entry_esp = frame - 0x24U;
+    const uint32_t region = UINT32_C(0x0092EB00);
+    const uint32_t output = UINT32_C(0x0092EC00);
+    uint8_t saved_stack[0x40U];
+    uint8_t saved_region[0x18U];
+    uint8_t saved_output[8U];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_stack, guest_ptr(entry_esp), sizeof saved_stack);
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+
+    /* 19E35 sets EAX=2 and jumps into 19EFE without changing the inherited
+       stack. Exercise that exact entry on the 64-bit mask path. */
+    reset_calls();
+    memset(guest_ptr(entry_esp), 0, sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    memset(guest_ptr(output), 0xA5, sizeof saved_output);
+    write_u32(entry_esp, 0x11112222U);              /* saved EDI */
+    write_u32(entry_esp + 4U, 0x33334444U);         /* saved ESI */
+    write_u32(entry_esp + 8U, 0x55556666U);         /* saved EBX */
+    write_u32(frame, 0x77778888U);                 /* caller EBP */
+    write_u32(frame + 4U, 0x00405678U);            /* return address */
+    write_u32(frame + 8U, 0x8000U);                /* high-edge marker */
+    write_u32(frame + 12U, output);
+    write_u32(frame - 12U, 0x00000035U);           /* local bitmap bits */
+    write_u32(frame - 8U, 0xAABBCCDDU);            /* low output word */
+    write_u32(region + 12U, 5U);                   /* residual bit count */
+    write_u32(region + 16U, 0x40U);                /* 64-bit output */
+    g_ebp = frame;
+    g_esp = entry_esp;
+    g_edi = region;
+    g_esi = 0x00000012U;
+    g_eax = 0xDEADBEEFU;                           /* overwritten by PUSH/POP 2 */
+    g_edx = 0xCAFEBABEU;
+
+    sub_00419E35();
+
+    check("CRT 19E35 seeds status 2 and builds the inherited 64-bit row mask",
+          g_eax == 2U &&
+          MEM32(output + 4U) == 0xC8000035U &&
+          MEM32(output) == 0xAABBCCDDU);
+    check("CRT 19E35 tail-jumps without disturbing the inherited frame",
+          g_edi == 0x11112222U &&
+          g_esi == 0x33334444U &&
+          g_ebx == 0x55556666U &&
+          g_ebp == 0x77778888U &&
+          g_esp == frame + 8U);
+    check("CRT 19E35 preserves the 64-bit continuation's output registers and flags",
+          g_ecx == output && g_edx == 0xAABBCCDDU &&
+          g_flag_a == 0x40U && g_flag_b == 0x40U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP);
+
+    memcpy(guest_ptr(entry_esp), saved_stack, sizeof saved_stack);
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
 
 
 static void test_crt_packed_bitmap_mask_builder(void)
