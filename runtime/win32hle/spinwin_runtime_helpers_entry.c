@@ -18229,6 +18229,142 @@ void sub_00416F4C(void)
 
 
 
+
+/*
+ * Shared terminal/reporting tail at 0x0041AB74. The real termination
+ * routine does not return; the portable host's shim does, so callers
+ * complete the final XOR/RET state after this sequence.
+ */
+static void spinwin_crt_cleanup_reporting_tail(void)
+{
+    (void)spinwin_runtime_call1(UINT32_C(0x004197DD), 0x0AU);
+    (void)spinwin_runtime_call1(UINT32_C(0x0041BF79), 0x16U);
+    (void)spinwin_runtime_call1(UINT32_C(0x00415895), 3U);
+    g_ecx = 0x0AU; /* The native tail pops the two cdecl arguments. */
+    g_eax = 0U;    /* XOR EAX,EAX at 0x0041AB8B. */
+}
+
+
+/*
+ * sub_00416F8D: unwind continuation for the optional cleanup callback.
+ * It deliberately inherits the active 0x00416F4C EBP frame.
+ */
+void sub_00416F8D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416F8D));
+    mach_enter();
+
+    if (frame_ebp >= 0x18U &&
+        stack_range(frame_ebp - 0x18U, 4U) &&
+        stack_range(frame_ebp - 4U, 4U)) {
+        const uint32_t saved_esp = MEM32(frame_ebp - 0x18U);
+        if (saved_esp >= 8U &&
+            stack_range(saved_esp - 8U, 8U)) {
+            /* MOV ESP,[EBP-18h]; AND [EBP-4],0; OR [EBP-4],-1. */
+            g_esp = saved_esp;
+            MEM32(frame_ebp - 4U) = 0U;
+            MEM32(frame_ebp - 4U) = UINT32_MAX;
+            spinwin_crt_cleanup_reporting_tail();
+        }
+    }
+
+    g_eax = 0U;
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00416F90: normal callback-return path, inheriting the active EBP. */
+void sub_00416F90(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416F90));
+    mach_enter();
+
+    if (frame_ebp >= 4U &&
+        stack_range(frame_ebp - 4U, 4U) &&
+        entry_esp >= 8U &&
+        stack_range(entry_esp - 8U, 8U)) {
+        MEM32(frame_ebp - 4U) = 0U;
+        MEM32(frame_ebp - 4U) = UINT32_MAX;
+        spinwin_crt_cleanup_reporting_tail();
+    }
+
+    g_eax = 0U;
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00416F94: no-callback path, inheriting the active EBP. */
+void sub_00416F94(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416F94));
+    mach_enter();
+
+    if (frame_ebp >= 4U &&
+        stack_range(frame_ebp - 4U, 4U) &&
+        entry_esp >= 8U &&
+        stack_range(entry_esp - 8U, 8U)) {
+        MEM32(frame_ebp - 4U) = UINT32_MAX;
+        spinwin_crt_cleanup_reporting_tail();
+    }
+
+    g_eax = 0U;
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/* sub_00416F9D: shared tail entry at the start of CRT fatal reporting. */
+void sub_00416F9D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416F9D));
+    mach_enter();
+
+    if (entry_esp >= 8U && stack_range(entry_esp - 8U, 8U))
+        spinwin_crt_cleanup_reporting_tail();
+
+    g_eax = 0U;
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
 /*
  * sub_00416FA2: secondary CRT SEH callback dispatcher.
  *

@@ -1171,23 +1171,23 @@ validation, SEH-link restoration, and cdecl stack balance.
      balance.
 
 163. **sub_00416F8D — cleanup-frame stack restoration continuation.** Restores
-     ESP from the parent frame's saved local at EBP-0x18, resets the local
-     unwind marker, and joins the shared CRT cleanup tail. It remains lifted
-     because it operates on the dispatcher's live frame.
+     ESP from the parent frame's saved local at EBP-0x18, resets and completes
+     the local unwind marker, then enters the shared CRT fatal-reporting tail.
+     This is now readable HLE and deliberately inherits the active EBP frame.
 
 164. **sub_00416F90 — cleanup-state reset continuation.** Clears the
-     parent-frame unwind marker and falls through to the common cleanup
-     transfer. It remains lifted as a parent-frame continuation.
+     parent-frame unwind marker, marks it complete, and enters the shared
+     CRT fatal-reporting tail. This is now readable HLE and inherits the
+     active EBP frame.
 
 165. **sub_00416F94 — cleanup-state completion continuation.** Sets the
-     parent-frame unwind marker to -1 and enters sub_00416F9D, which
-     transfers into the shared cleanup sequence at 0x0041AB74. It remains
-     lifted because it uses the dispatcher's local state.
+     parent-frame unwind marker to -1 and enters the shared cleanup sequence
+     at 0x0041AB74. This is now readable HLE and inherits the active EBP frame.
 
 166. **sub_00416F9D — shared CRT cleanup tail.** Calls sub_004197DD with
      0x0A, sub_0041BF79 with 0x16, and sub_00415895 with 3, then returns
-     zero. It remains instruction-lifted because this tail is entered from
-     several live SEH continuations and preserves their active stack state.
+     zero with the final XOR-zero flags. This is now readable HLE; the
+     continuation callers preserve their own parent-frame stack context.
 
 167. **sub_00416FA2 — secondary SEH-protected callback dispatcher.** Installs
      its FS:[0] registration frame with scope table 0x0041D590, conditionally
@@ -1247,7 +1247,8 @@ validation, SEH-link restoration, and cdecl stack balance.
 
 The CRT SEH cluster now has readable HLE replacements for both parent-stack
 cleanup unwind continuations (sub_00416E63 and sub_00416ECA), shared cleanup
-dispatcher (sub_00416F4C),
+dispatcher (sub_00416F4C), the F8D/F90/F94 cleanup continuations and the
+F9D shared reporting tail,
 secondary dispatcher (sub_00416FA2), constant-success callback
 (sub_00416FDF), and the four secondary continuation entries (sub_00416FE3,
 sub_00416FE6, sub_00416FEA, and sub_00416FF3). The continuations are
@@ -1259,11 +1260,11 @@ unwinder or exception-dispatch selection.
 ## CRT cleanup callback, exception, and math-error tests
 
 Regression tests cover both full cleanup dispatchers, the
-0x00416E63 and 0x00416ECA parent-stack tail continuations, and each secondary
-continuation.
-They verify callback order, the parent-to-child FS:[0] chain, saved ESP,
-scope-state transitions, and restoration of the original FS head when the
-host terminal shim returns. These tests do not imply that guest exceptions can
+0x00416E63 and 0x00416ECA parent-stack tail continuations, the F8D/F90/F94
+cleanup continuations, the F9D common reporting tail, and each secondary
+continuation. They verify the F8D saved-ESP restore, reporting-call order,
+the parent-to-child FS:[0] chain, scope-state transitions, final XOR flags,
+and the host terminal shim's captured stack depth. These tests do not imply that guest exceptions can
 currently be raised and unwound end-to-end on the portable host.
 
 The math-error wrapper tests cover sub_00416FF8 and sub_0041704B, including

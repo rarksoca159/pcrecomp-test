@@ -186,6 +186,10 @@ void sub_0041AA2F(void);
 void sub_00416E63(void);
 void sub_00416ECA(void);
 void sub_00416F4C(void);
+void sub_00416F8D(void);
+void sub_00416F90(void);
+void sub_00416F94(void);
+void sub_00416F9D(void);
 void sub_00416FA2(void);
 void sub_00416FE3(void);
 void sub_00416FE6(void);
@@ -696,6 +700,7 @@ static uint32_t mock_seh_callback_state;
 static uint32_t mock_seh_callback_saved_esp;
 static uint32_t mock_seh_terminal_head;
 static uint32_t mock_seh_terminal_state;
+static uint32_t mock_seh_terminal_call_esp;
 static int mock_seh_capture_enabled;
 static uint32_t mock_secondary_callback_result = UINT32_C(0x13579BDF);
 static uint32_t mock_secondary_callback_head;
@@ -1704,6 +1709,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         args != NULL && mock_seh_capture_enabled &&
         hle_vm_accessible(g_fs_base, 4U)) {
         mock_seh_terminal_head = MEM32(g_fs_base);
+        mock_seh_terminal_call_esp = g_esp;
         if (hle_vm_accessible(mock_seh_terminal_head, 16U))
             mock_seh_terminal_state = MEM32(mock_seh_terminal_head + 12U);
         return 0U;
@@ -12267,6 +12273,7 @@ int main(void)
     test_crt_diagnostic_formatter();
     test_crt_cpp_exception_filter_hle();
     test_crt_seh_cleanup_dispatcher();
+    test_crt_seh_cleanup_tail_continuations();
     test_crt_seh_cleanup_stack_continuation();
     test_crt_seh_cleanup_stack_continuation_eca();
     test_crt_seh_secondary_dispatcher();
@@ -24578,6 +24585,113 @@ static void test_crt_cpp_exception_filter_hle(void)
     reset_calls();
 }
 
+
+
+
+static void test_crt_seh_cleanup_tail_continuations(void)
+{
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(CRT_SEH_TIB_VA);
+    const int old_capture = mock_seh_capture_enabled;
+    const uint32_t old_terminal_head = mock_seh_terminal_head;
+    const uint32_t old_terminal_state = mock_seh_terminal_state;
+    const uint32_t old_terminal_esp = mock_seh_terminal_call_esp;
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
+    const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    const uint32_t frame_ebp = STACK_VA + 0x180U;
+    const uint32_t saved_esp = STACK_VA + 0x20U;
+    uint8_t saved_frame[0x40U];
+    uint8_t saved_stack[0x40U];
+    void (*const entries[4])(void) = {
+        sub_00416F8D, sub_00416F90, sub_00416F94, sub_00416F9D
+    };
+    const char *const names[4] = {
+        "CRT F8D unwind continuation restores its parent saved ESP",
+        "CRT F90 callback-return continuation",
+        "CRT F94 no-callback continuation",
+        "CRT F9D common fatal-reporting tail"
+    };
+    const uint32_t initial_states[4] = {1U, 1U, 0U, 0x55U};
+    const uint32_t expected_states[4] = {
+        UINT32_MAX, UINT32_MAX, UINT32_MAX, 0x55U
+    };
+
+    memcpy(saved_frame, guest_ptr(frame_ebp - 0x28U), sizeof saved_frame);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x20U), sizeof saved_stack);
+    g_fs_base = CRT_SEH_TIB_VA;
+    mock_seh_capture_enabled = 1;
+
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        const uint32_t expected_call_esp =
+            i == 0U ? saved_esp : STACK_VA;
+
+        prepare_stack();
+        memset(guest_ptr(frame_ebp - 0x28U), 0, 0x40U);
+        MEM32(frame_ebp) = UINT32_C(0xDDEEFF00);
+        MEM32(frame_ebp - 4U) = initial_states[i];
+        MEM32(frame_ebp - 8U) = UINT32_C(0x0041D578);
+        MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
+        MEM32(frame_ebp - 0x10U) = CRT_SEH_PREVIOUS_HEAD;
+        MEM32(frame_ebp - 0x18U) = saved_esp;
+        MEM32(CRT_SEH_TIB_VA) = frame_ebp - 0x10U;
+
+        g_ebx = UINT32_C(0x11223344);
+        g_ecx = UINT32_C(0x55667788);
+        g_edx = UINT32_C(0x99AABBCC);
+        g_esi = UINT32_C(0xDDEEFF00);
+        g_edi = UINT32_C(0x13572468);
+        g_ebp = frame_ebp;
+        g_esp = STACK_VA;
+        mock_seh_terminal_head = 0U;
+        mock_seh_terminal_state = 0U;
+        mock_seh_terminal_call_esp = 0U;
+        reset_calls();
+
+        entries[i]();
+
+        check(names[i],
+              call_count == 3U &&
+              calls[0][0] == UINT32_C(0x004197DD) &&
+              calls[0][1] == 1U && calls[0][2] == 0x0AU &&
+              calls[1][0] == UINT32_C(0x0041BF79) &&
+              calls[1][1] == 1U && calls[1][2] == 0x16U &&
+              calls[2][0] == UINT32_C(0x00415895) &&
+              calls[2][1] == 1U && calls[2][2] == 3U);
+
+        check("CRT cleanup continuation preserves the active SEH registration and completes only its own scope",
+              mock_seh_terminal_head == frame_ebp - 0x10U &&
+              mock_seh_terminal_state == expected_states[i] &&
+              MEM32(CRT_SEH_TIB_VA) == frame_ebp - 0x10U &&
+              MEM32(frame_ebp - 4U) == expected_states[i]);
+
+        check("CRT cleanup continuation uses the correct stack depth for the reporting tail",
+              mock_seh_terminal_call_esp == expected_call_esp);
+
+        check("CRT cleanup continuation returns through the caller with zero result and final XOR flags",
+              g_eax == 0U && g_ecx == 0x0AU &&
+              g_ebp == frame_ebp && g_esp == STACK_VA + 4U &&
+              g_flag_a == 0U && g_flag_b == 0U &&
+              g_flag_cf == 0U && g_flag_k == FK_TEST);
+    }
+
+    mock_seh_capture_enabled = old_capture;
+    mock_seh_terminal_head = old_terminal_head;
+    mock_seh_terminal_state = old_terminal_state;
+    mock_seh_terminal_call_esp = old_terminal_esp;
+    memcpy(guest_ptr(frame_ebp - 0x28U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(STACK_VA - 0x20U), saved_stack, sizeof saved_stack);
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
+    g_fs_base = old_fs_base;
+    g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
+    g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
+}
 
 
 static void test_crt_seh_cleanup_dispatcher(void)
