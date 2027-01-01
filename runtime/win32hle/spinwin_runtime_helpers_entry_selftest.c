@@ -10106,9 +10106,9 @@ static void test_crt_cpp_catch_object_construction(void)
     check("CRT catch-object handler restores its SEH link, saved registers and caller stack",
           MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x00921F00) &&
           MEM32(STACK_VA - 0x14U) == UINT32_C(0x00921F00) &&
-          MEM32(STACK_VA - 0x08U) == UINT32_C(0x0041D558) &&
-          MEM32(STACK_VA - 0x0CU) == UINT32_C(0x004196CC) &&
-          MEM32(STACK_VA - 0x18U) == STACK_VA - 0x2CU &&
+          MEM32(STACK_VA - 0x0CU) == UINT32_C(0x0041D558) &&
+          MEM32(STACK_VA - 0x10U) == UINT32_C(0x004196CC) &&
+          MEM32(STACK_VA - 0x1CU) == STACK_VA - 0x2CU &&
           g_ecx == UINT32_C(0x00921F00) &&
           g_ebx == UINT32_C(0xB16B00B5) &&
           g_esi == UINT32_C(0xE5116CA7) &&
