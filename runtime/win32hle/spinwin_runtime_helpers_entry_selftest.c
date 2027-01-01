@@ -5837,6 +5837,10 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
     const uint32_t saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp;
     const uint32_t saved_fs_base = g_fs_base;
+    const uint32_t saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf;
+    const uint32_t saved_flag_k = g_flag_k;
     const uint32_t fs_head = UINT32_C(0x00927F00);
     const uint32_t saved_fs_link = MEM32(fs_head);
 
