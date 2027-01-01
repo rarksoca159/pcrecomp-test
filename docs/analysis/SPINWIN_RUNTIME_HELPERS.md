@@ -1239,11 +1239,12 @@ validation, SEH-link restoration, and cdecl stack balance.
      ST(0), and caller-frame restoration.
 
 175. **sub_004170E3 — x87/Win32 floating-point exception translator.**
-     Initializes the exception record, maps x87 status bits to Win32
-     floating-point exception codes, updates the floating-point context, and
-     calls the imported exception-filter bridge. It remains instruction-lifted
-     because the context layout and imported filter semantics are shared with
-     the original generated runtime.
+     Initializes the floating-point context, maps the five exception-enable
+     bits to Win32 status codes, translates the x87 status/control fields,
+     copies both saved double values, and calls RaiseException through IAT
+     slot 0x0041D0A0 with the original six-argument vector. This is now readable
+     HLE. Tests cover the callback ABI, exception-code priority, context
+     fields, x87 status reconstruction, register preservation, and stack balance.
 
 The CRT SEH cluster now has readable HLE replacements for both parent-stack
 cleanup unwind continuations (sub_00416E63 and sub_00416ECA), shared cleanup
@@ -1367,7 +1368,7 @@ sub_0041758B, sub_004175AD, and sub_00417742, alongside the previously
 reconstructed status readers, category mapper, callback-table lookup,
 FRNDINT wrapper, double classifier, mantissa/exponent packer, and shared
 conversion epilogue. The larger exception-context translator
-(sub_004170E3) and multi-branch x87 result translator (sub_00417396) remain
+multi-branch x87 result translator (sub_00417396) remains
 instruction-lifted rather than being replaced with approximations.
 
 ## CRT math-error and floating-point environment tests

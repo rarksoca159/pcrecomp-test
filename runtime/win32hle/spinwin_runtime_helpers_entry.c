@@ -12,6 +12,7 @@
 
 
 #define SPINWIN_CONFIG_OPEN UINT32_C(0x0040FB60)
+#define SPINWIN_RAISE_EXCEPTION_IAT UINT32_C(0x0041D0A0)
 #define SPINWIN_CONFIG_READ UINT32_C(0x00415232)
 #define SPINWIN_CONFIG_CLOSE UINT32_C(0x0040FB80)
 #define SPINWIN_FREE UINT32_C(0x004101E0)
@@ -11825,6 +11826,273 @@ void sub_00416FF8(void)
     g_eax = result;
     mach_leave();
     g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/*
+ * sub_004170E3: translate the x87 status into a Win32 floating-point
+ * exception record and a CONTEXT-like floating-point save area. The six
+ * cdecl arguments are (context, status_word, exception_flags, context_flags,
+ * input_double, result_double). RaiseException receives a pointer to the
+ * original argument vector, exactly as in the PE instruction stream.
+ */
+void sub_004170E3(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004170E3));
+    mach_enter();
+    RECOMP_FLAGS_IN();
+
+    if (entry_esp <= UINT32_MAX - 28U &&
+        stack_range(entry_esp, 28U)) {
+        const uint32_t context = MEM32(entry_esp + 4U);
+        const uint32_t status_pointer = MEM32(entry_esp + 8U);
+        const uint32_t exception_flags = MEM32(entry_esp + 12U);
+        const uint32_t context_flags = MEM32(entry_esp + 16U);
+        const uint32_t input_double = MEM32(entry_esp + 20U);
+        const uint32_t result_double = MEM32(entry_esp + 24U);
+        const uint64_t raise_iat_end =
+            (uint64_t)SPINWIN_RAISE_EXCEPTION_IAT + 4U;
+
+        if (stack_range(context, 0x54U) &&
+            stack_range(status_pointer, 4U) &&
+            stack_range(input_double, 8U) &&
+            stack_range(result_double, 8U) &&
+            raise_iat_end <= UINT32_MAX + UINT64_C(1) &&
+            stack_range(SPINWIN_RAISE_EXCEPTION_IAT, 4U)) {
+            uint32_t status = MEM32(status_pointer);
+            uint32_t context_control = MEM32(context);
+            uint32_t exception_code = exception_flags;
+            uint32_t exception_context = 0U;
+            uint32_t mapped_status = 0U;
+            uint32_t translated_status = 0U;
+            uint32_t x87_status = 0U;
+            uint32_t x87_clear_status = 0U;
+
+            /* Prologue constants: EBX=1 and the temporary EDI mask=2. */
+            g_ebx = 1U;
+            g_esi = status_pointer;
+            g_edi = 2U;
+            g_ebp = entry_esp - 4U;
+
+            MEM32(context + 4U) = 0U;
+            MEM32(context + 8U) = 0U;
+            MEM32(context + 0x0CU) = 0U;
+
+            /*
+             * Translate the five exception-enable bits. Later matches
+             * intentionally replace the earlier exception code.
+             */
+            if ((exception_flags & 0x10U) != 0U) {
+                exception_context |= 0x01U;
+                exception_code = UINT32_C(0xC000008F);
+            }
+            if ((exception_flags & 0x02U) != 0U) {
+                exception_context |= 0x02U;
+                exception_code = UINT32_C(0xC0000093);
+            }
+            if ((exception_flags & 0x01U) != 0U) {
+                exception_context |= 0x04U;
+                exception_code = UINT32_C(0xC0000091);
+            }
+            if ((exception_flags & 0x04U) != 0U) {
+                exception_context |= 0x08U;
+                exception_code = UINT32_C(0xC000008E);
+            }
+            if ((exception_flags & 0x08U) != 0U) {
+                exception_context |= 0x10U;
+                exception_code = UINT32_C(0xC0000090);
+            }
+            MEM32(context + 4U) = exception_context;
+            MEM32(entry_esp + 12U) = exception_code;
+
+            /* FSTSW AX: preserve the x87 status bits in the context. */
+            x87_status = hle_call_guest(UINT32_C(0x00417803), 0, NULL);
+            RECOMP_FLAGS_IN();
+            if ((x87_status & 0x01U) != 0U)
+                MEM32(context + 0x0CU) |= 0x10U;
+            if ((x87_status & 0x04U) != 0U)
+                MEM32(context + 0x0CU) |= 0x08U;
+            if ((x87_status & 0x08U) != 0U)
+                MEM32(context + 0x0CU) |= 0x04U;
+            if ((x87_status & 0x10U) != 0U)
+                MEM32(context + 0x0CU) |= 0x02U;
+            if ((x87_status & 0x20U) != 0U)
+                MEM32(context + 0x0CU) |= 0x01U;
+
+            /*
+             * Map the inverted x87 status bits into the floating-point
+             * context status byte at +8. The five destinations are 4..0.
+             */
+            mapped_status |= ((~status) & 0x01U) << 4U;
+            mapped_status |= ((~status) & 0x04U) << 1U;
+            mapped_status |= ((~status) >> 1U) & 0x04U;
+            mapped_status |= ((~status) >> 3U) & 0x02U;
+            mapped_status |= ((~status) >> 5U) & 0x01U;
+            MEM32(context + 8U) = mapped_status;
+
+            /* FNCLEX after FNSTSW: clear the pending x87 exception flags. */
+            x87_clear_status =
+                hle_call_guest(UINT32_C(0x00417811), 0, NULL);
+            RECOMP_FLAGS_IN();
+            (void)x87_clear_status;
+
+            /*
+             * Translate the two x87 control fields into the context flags.
+             * These are deliberately separate tables: the original code
+             * handles 0x0c00 and 0x0300 with different masks.
+             */
+            switch (status & 0x0C00U) {
+            case 0x0000U:
+                context_control &= ~UINT32_C(0x00000003);
+                break;
+            case 0x0400U:
+                context_control =
+                    (context_control & ~UINT32_C(0x00000002)) | 1U;
+                break;
+            case 0x0800U:
+                context_control =
+                    (context_control & ~UINT32_C(0x00000001)) | 2U;
+                break;
+            default:
+                context_control |= 3U;
+                break;
+            }
+
+            switch (status & 0x0300U) {
+            case 0x0000U:
+                context_control =
+                    (context_control & ~UINT32_C(0x0000001C)) | 8U;
+                break;
+            case 0x0200U:
+                context_control =
+                    (context_control & ~UINT32_C(0x00000018)) | 4U;
+                break;
+            case 0x0300U:
+                context_control &= ~UINT32_C(0x00000023);
+                break;
+            default:
+                break;
+            }
+
+            context_control =
+                (context_control & UINT32_C(0xFFFE001F)) |
+                ((context_flags & 0x0FFFU) << 5U);
+            MEM32(context) = context_control;
+
+            /* Copy the two extended floating-point register values. */
+            MEM32(context + 0x20U) =
+                (MEM32(context + 0x20U) | 1U) & ~UINT32_C(0x1C);
+            MEM32(context + 0x20U) |= 2U;
+            memcpy(hle_ptr(context + 0x10U),
+                   hle_ptr(input_double), 8U);
+
+            MEM32(context + 0x50U) =
+                (MEM32(context + 0x50U) | 1U) & ~UINT32_C(0x1C);
+            MEM32(context + 0x50U) |= 2U;
+            memcpy(hle_ptr(context + 0x40U),
+                   hle_ptr(result_double), 8U);
+
+            /*
+             * RaiseException(code, 0, 1, &context). The fourth argument is
+             * the original six-word parameter vector, not a host pointer.
+             */
+            {
+                const uint32_t raise_args[4] = {
+                    exception_code, 0U, 1U, entry_esp + 4U
+                };
+                const uint32_t raise_exception =
+                    MEM32(SPINWIN_RAISE_EXCEPTION_IAT);
+                if (raise_exception != 0U) {
+                    (void)hle_call_guest(raise_exception, 4, raise_args);
+                    RECOMP_FLAGS_IN();
+                }
+            }
+
+            /*
+             * A returning handler clears the exception bits copied into
+             * context +8, then updates the source status control fields
+             * from the translated context control word.
+             */
+            if ((mapped_status & 0x10U) != 0U)
+                status &= ~UINT32_C(0x00000001);
+            if ((mapped_status & 0x08U) != 0U)
+                status &= ~UINT32_C(0x00000004);
+            if ((mapped_status & 0x04U) != 0U)
+                status &= ~UINT32_C(0x00000008);
+            if ((mapped_status & 0x02U) != 0U)
+                status &= ~UINT32_C(0x00000010);
+            if ((mapped_status & 0x01U) != 0U)
+                status &= ~UINT32_C(0x00000020);
+
+            switch (context_control & 3U) {
+            case 0U:
+                status &= UINT32_C(0xFFFFF3FF);
+                break;
+            case 1U:
+                status = (status & UINT32_C(0xFFFFF3FF)) | 0x0400U;
+                break;
+            case 2U:
+                status = (status & UINT32_C(0xFFFFF3FF)) | 0x0800U;
+                break;
+            default:
+                status |= 0x0C00U;
+                break;
+            }
+
+            translated_status = (context_control >> 2U) & 7U;
+            switch (translated_status) {
+            case 0U:
+                status = (status & UINT32_C(0xFFFFF3FF)) | 0x0300U;
+                break;
+            case 1U:
+                status = (status & UINT32_C(0xFFFFF3FF)) | 0x0200U;
+                break;
+            case 2U:
+                status &= UINT32_C(0xFFFFF3FF);
+                break;
+            default:
+                break;
+            }
+            MEM32(status_pointer) = status;
+
+            /* The final x87 store copies the context result back to arg6. */
+            memcpy(hle_ptr(result_double),
+                   hle_ptr(context + 0x40U), 8U);
+
+            /* The last generated path is the context-control DEC/AND tail. */
+            g_ecx = translated_status;
+            g_edx = UINT32_C(0xFFFFF3FF);
+            _flag_a = translated_status;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+            if (translated_status != 0U) {
+                _flag_a = status;
+                _flag_b = UINT32_C(0xFFFFF3FF);
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+            result = context;
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_esp = entry_esp + 4U;
+    mach_leave();
     RECOMP_FLAGS_OUT();
 }
 

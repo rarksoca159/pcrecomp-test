@@ -45,6 +45,7 @@ void sub_00416FDF(void);
 void sub_00416ED2(void);
 void sub_00416FF8(void);
 void sub_0041704B(void);
+void sub_004170E3(void);
 void sub_0041758B(void);
 void sub_004175AD(void);
 void sub_00417742(void);
@@ -434,6 +435,7 @@ void sub_004165F7(void);
 #define MOCK_CRT_SCOPE_UNWIND UINT32_C(0x0060ACF5)
 #define MOCK_GET_MODULE_FILE_NAME_A UINT32_C(0x0060ACF6)
 #define MOCK_IS_PROCESSOR_FEATURE_PRESENT UINT32_C(0x0060ACF7)
+#define MOCK_RAISE_EXCEPTION UINT32_C(0x0060ACF8)
 #define CRT_SEH_TIB_VA UINT32_C(0x0092B600)
 #define CRT_SEH_PREVIOUS_HEAD UINT32_C(0x0092B700)
 
@@ -922,6 +924,12 @@ static unsigned int mock_cpp_protected_cleanup_method_calls;
 static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
 static double mock_float_exception_output = -9.5;
+static int mock_float_exception_active;
+static uint32_t mock_float_exception_status = UINT32_C(0x4000);
+static uint32_t mock_float_exception_clear_status = UINT32_C(0x4000);
+static uint32_t mock_raise_exception_result = UINT32_C(0xA1B2C3D4);
+static uint32_t mock_raise_exception_args[4];
+static unsigned int mock_raise_exception_call_count;
 static uint32_t mock_matherr_result = UINT32_C(0xAABBCCDD);
 static uint32_t mock_matherr_dispatch_result;
 static uint32_t mock_x87_constant_result;
@@ -1869,6 +1877,18 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return mock_set_end_of_file_result;
     if (target == MOCK_GET_LAST_ERROR && nargs == 0)
         return mock_get_last_error_result;
+    if (mock_float_exception_active) {
+        if (target == UINT32_C(0x00417803) && nargs == 0)
+            return mock_float_exception_status;
+        if (target == UINT32_C(0x00417811) && nargs == 0)
+            return mock_float_exception_clear_status;
+        if (target == MOCK_RAISE_EXCEPTION && nargs == 4 && args != NULL) {
+            memcpy(mock_raise_exception_args, args,
+                   sizeof mock_raise_exception_args);
+            ++mock_raise_exception_call_count;
+            return mock_raise_exception_result;
+        }
+    }
     if (target == UINT32_C(0x00417396) && nargs == 3 && args != NULL) {
         if (args[1] != 0U && hle_vm_accessible(args[1], 8U))
             memcpy(guest_ptr(args[1]), &mock_float_translated_output,
@@ -7663,6 +7683,168 @@ static void test_crt_float_operation_error_wrapper(void)
 }
 
 
+
+static void test_crt_x87_exception_translator(void)
+{
+    const uint32_t iat = UINT32_C(0x0041D0A0);
+    const uint32_t old_iat = MEM32(iat);
+    const uint32_t context = UINT32_C(0x00928000);
+    const uint32_t status_pointer = UINT32_C(0x00928100);
+    const uint32_t input_double = UINT32_C(0x00928200);
+    const uint32_t result_double = UINT32_C(0x00928210);
+    const double input_value = 12.5;
+    const double result_value = 21.75;
+    const uint32_t initial_status = UINT32_C(0x00000D36);
+    const uint32_t initial_context_control = UINT32_C(0xA5A5A5A5);
+    const uint32_t initial_context_20 = UINT32_C(0x11223344);
+    const uint32_t initial_context_50 = UINT32_C(0x55667788);
+    const uint32_t old_active = (uint32_t)mock_float_exception_active;
+    const uint32_t old_status = mock_float_exception_status;
+    const uint32_t old_clear_status = mock_float_exception_clear_status;
+    const uint32_t old_raise_result = mock_raise_exception_result;
+    const uint32_t old_raise_count = mock_raise_exception_call_count;
+    uint32_t old_raise_args[4];
+    uint8_t saved_context[0x60U], saved_status[4U];
+    uint8_t saved_stack[40U];
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
+    const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fp_top = (uint32_t)g_fp_top;
+    const uint16_t old_fpu_cw = g_fpu_cw;
+    double old_st[8];
+    int64_t old_st_i64[8];
+
+    memcpy(saved_context, guest_ptr(context), sizeof saved_context);
+    memcpy(saved_status, guest_ptr(status_pointer), sizeof saved_status);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memcpy(old_raise_args, mock_raise_exception_args,
+           sizeof old_raise_args);
+    memcpy(old_st, g_st, sizeof old_st);
+    memcpy(old_st_i64, g_st_i64, sizeof old_st_i64);
+
+    memset(guest_ptr(context), 0, sizeof saved_context);
+    write_u32(context, initial_context_control);
+    write_u32(context + 4U, UINT32_C(0xDEADBEEF));
+    write_u32(context + 8U, UINT32_C(0xDEADBEEF));
+    write_u32(context + 0x0CU, UINT32_C(0xDEADBEEF));
+    write_u32(context + 0x20U, initial_context_20);
+    write_u32(context + 0x50U, initial_context_50);
+    write_u32(status_pointer, initial_status);
+    memcpy(guest_ptr(input_double), &input_value, sizeof input_value);
+    memcpy(guest_ptr(result_double), &result_value, sizeof result_value);
+    MEM32(iat) = MOCK_RAISE_EXCEPTION;
+
+    mock_float_exception_active = 1;
+    mock_float_exception_status = UINT32_C(0x3D);
+    mock_float_exception_clear_status = UINT32_C(0x4000);
+    mock_raise_exception_result = UINT32_C(0xA1B2C3D4);
+    mock_raise_exception_call_count = 0U;
+    memset(mock_raise_exception_args, 0, sizeof mock_raise_exception_args);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, context);
+    write_u32(STACK_VA + 8U, status_pointer);
+    write_u32(STACK_VA + 12U, 0x1FU);
+    write_u32(STACK_VA + 16U, 0x123U);
+    write_u32(STACK_VA + 20U, input_double);
+    write_u32(STACK_VA + 24U, result_double);
+    g_ebx = UINT32_C(0x10203040);
+    g_esi = UINT32_C(0x50607080);
+    g_edi = UINT32_C(0x90A0B0C0);
+    g_ebp = UINT32_C(0x00928F80);
+    g_ecx = UINT32_C(0x13579BDF);
+    g_edx = UINT32_C(0x2468ACE0);
+    g_fp_top = 0;
+    memset(g_st, 0, sizeof g_st);
+    memset(g_st_i64, 0, sizeof g_st_i64);
+
+    sub_004170E3();
+
+    check("CRT 170E3 reads and clears x87 status through the two correct helpers",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00417803) && calls[0][1] == 0U &&
+          calls[1][0] == UINT32_C(0x00417811) && calls[1][1] == 0U);
+    check("CRT 170E3 maps all five exception-enable bits and keeps the last matching code",
+          MEM32(context + 4U) == 0x1FU &&
+          MEM32(STACK_VA + 12U) == UINT32_C(0xC0000090));
+    check("CRT 170E3 converts the returned x87 status word into context exception flags",
+          MEM32(context + 0x0CU) == 0x1FU &&
+          MEM32(context + 8U) == 0x14U);
+    check("CRT 170E3 reconstructs the floating-point context control word",
+          MEM32(context) == UINT32_C(0xA5A42467));
+    check("CRT 170E3 fills both saved floating-point register slots and control words",
+          MEM32(context + 0x20U) == UINT32_C(0x11223343) &&
+          MEM32(context + 0x50U) == UINT32_C(0x55667783) &&
+          memcmp(guest_ptr(context + 0x10U), &input_value, 8U) == 0 &&
+          memcmp(guest_ptr(context + 0x40U), &result_value, 8U) == 0);
+    check("CRT 170E3 calls RaiseException with the recovered code and original argument vector",
+          calls[2][0] == MOCK_RAISE_EXCEPTION && calls[2][1] == 4U &&
+          mock_raise_exception_call_count == 1U &&
+          mock_raise_exception_args[0] == UINT32_C(0xC0000090) &&
+          mock_raise_exception_args[1] == 0U &&
+          mock_raise_exception_args[2] == 1U &&
+          mock_raise_exception_args[3] == STACK_VA + 4U);
+    check("CRT 170E3 copies the translated floating result back and updates the x87 status word",
+          memcmp(guest_ptr(result_double), &result_value, 8U) == 0 &&
+          MEM32(status_pointer) == UINT32_C(0x00000336));
+    check("CRT 170E3 restores its nonvolatile registers and cdecl return stack",
+          g_eax == context &&
+          g_ebx == UINT32_C(0x10203040) &&
+          g_esi == UINT32_C(0x50607080) &&
+          g_edi == UINT32_C(0x90A0B0C0) &&
+          g_ebp == UINT32_C(0x00928F80) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A second case verifies the first exception-code branch and quiet x87 status. */
+    memset(guest_ptr(context), 0, sizeof saved_context);
+    write_u32(context, 0U);
+    write_u32(status_pointer, 0U);
+    mock_float_exception_status = UINT32_C(0x4000);
+    mock_raise_exception_call_count = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, context);
+    write_u32(STACK_VA + 8U, status_pointer);
+    write_u32(STACK_VA + 12U, 0x10U);
+    write_u32(STACK_VA + 16U, 0U);
+    write_u32(STACK_VA + 20U, input_double);
+    write_u32(STACK_VA + 24U, result_double);
+    g_ebp = UINT32_C(0x00928F80);
+    sub_004170E3();
+    check("CRT 170E3 maps the first exception flag independently",
+          MEM32(context + 4U) == 1U &&
+          MEM32(STACK_VA + 12U) == UINT32_C(0xC000008F) &&
+          mock_raise_exception_args[0] == UINT32_C(0xC000008F) &&
+          MEM32(context + 0x0CU) == 0U);
+
+    mock_float_exception_active = (int)old_active;
+    mock_float_exception_status = old_status;
+    mock_float_exception_clear_status = old_clear_status;
+    mock_raise_exception_result = old_raise_result;
+    mock_raise_exception_call_count = old_raise_count;
+    memcpy(mock_raise_exception_args, old_raise_args, sizeof old_raise_args);
+    memcpy(saved_context, guest_ptr(context), sizeof saved_context);
+    memcpy(guest_ptr(context), saved_context, sizeof saved_context);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    memcpy(guest_ptr(context), saved_context, sizeof saved_context);
+    memcpy(guest_ptr(status_pointer), saved_status, sizeof saved_status);
+    MEM32(iat) = old_iat;
+    g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
+    g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp; g_fs_base = old_fs_base;
+    g_fp_top = (int)old_fp_top; g_fpu_cw = old_fpu_cw;
+    memcpy(g_st, old_st, sizeof old_st);
+    memcpy(g_st_i64, old_st_i64, sizeof old_st_i64);
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_float_exception_helpers(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_variadic_printf_parser(void);
@@ -12325,6 +12507,7 @@ int main(void)
     test_crt_exception_success_callback();
     test_crt_float_error_report_wrapper();
     test_crt_float_operation_error_wrapper();
+    test_crt_x87_exception_translator();
     test_crt_matherr_callback_bridge();
     test_crt_float_exception_epilogue();
     test_crt_frexp_converter();
