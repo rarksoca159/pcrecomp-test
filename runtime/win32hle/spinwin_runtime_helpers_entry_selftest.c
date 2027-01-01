@@ -1,6 +1,7 @@
 #include "recomp_types.h"
 
 #include <math.h>
+#include <float.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -45,6 +46,7 @@ void sub_00416FDF(void);
 void sub_00416ED2(void);
 void sub_00416FF8(void);
 void sub_0041704B(void);
+void sub_00417396(void);
 void sub_004170E3(void);
 void sub_0041758B(void);
 void sub_004175AD(void);
