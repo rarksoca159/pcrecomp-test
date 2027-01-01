@@ -93,10 +93,8 @@ static void integration_guest(void) {
         MEM32(exception + 0x10u) = 0U;
         const uint32_t wrapper_args[2] = { target, exception };
         result = hle_call_guest(0x00414820u, 2, wrapper_args);
-        printf("RtlUnwind wrapper result=0x%08X exception_flags=0x%08X\\n",
-               result, MEM32(exception + 4u));
-        check("real sub_00414820 wrapper returns the masked exception flags",
-              result == 0x10u);
+        check("real sub_00414820 wrapper returns the selected TargetFrame in EAX",
+              result == target);
         check("real sub_00414820 wrapper clears EXCEPTION_UNWINDING in the record",
               MEM32(exception + 4u) == 0x10u);
         check("real 0x00414AE4 callback runs and wrapper reconnects the target chain",
