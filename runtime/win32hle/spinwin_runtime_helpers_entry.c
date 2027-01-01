@@ -9503,6 +9503,122 @@ void sub_004169E5(void)
 
 
 /*
+ * sub_00416AF6: invoke the selected C++ catch-object handler.
+ *
+ * The caller supplies the current exception, frame/context records, the
+ * HandlerType and CatchableType records, the active try-block, and the
+ * nested/handler contexts. The original eleven-argument entry uses the
+ * HandlerType callback at +0x0C and advances the establisher's try state
+ * before asking the protected copy helper to construct the catch object.
+ */
+void sub_00416AF6(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_TEST;
+    uint32_t result = 0U;
+
+    RECOMP_ENTER(UINT32_C(0x00416AF6));
+    mach_enter();
+
+    if (stack_range(entry_esp, 0x34U)) {
+        const uint32_t exception_record = MEM32(entry_esp + 4U);
+        const uint32_t establisher_frame = MEM32(entry_esp + 8U);
+        const uint32_t context_record = MEM32(entry_esp + 12U);
+        const uint32_t dispatcher_context = MEM32(entry_esp + 16U);
+        const uint32_t eh_registration = MEM32(entry_esp + 20U);
+        const uint32_t handler_type = MEM32(entry_esp + 24U);
+        const uint32_t catchable_type = MEM32(entry_esp + 28U);
+        const uint32_t try_block = MEM32(entry_esp + 32U);
+        const uint32_t nested_frame = MEM32(entry_esp + 36U);
+        const uint32_t handler_context = MEM32(entry_esp + 40U);
+
+        if (establisher_frame <= UINT32_MAX - 8U &&
+            stack_range(establisher_frame + 8U, 4U) &&
+            stack_range(handler_type, 0x10U) &&
+            stack_range(try_block, 8U)) {
+            if (catchable_type != 0U) {
+                const uint32_t adjust_args[4] = {
+                    exception_record,
+                    establisher_frame,
+                    handler_type,
+                    catchable_type
+                };
+                (void)hle_call_guest(UINT32_C(0x00416CA7), 4, adjust_args);
+                RECOMP_FLAGS_IN();
+            }
+
+            /*
+             * sub_00414820 is stdcall: it receives the selected handler
+             * context (or the establisher frame when none was supplied),
+             * followed by the exception record.
+             */
+            const uint32_t context_args[2] = {
+                handler_context != 0U ? handler_context : establisher_frame,
+                exception_record
+            };
+            (void)hle_call_guest(UINT32_C(0x00414820), 2, context_args);
+            RECOMP_FLAGS_IN();
+
+            const uint32_t frame_handler_args[4] = {
+                establisher_frame,
+                dispatcher_context,
+                eh_registration,
+                MEM32(try_block)
+            };
+            (void)hle_call_guest(UINT32_C(0x00416A42), 4,
+                                 frame_handler_args);
+            RECOMP_FLAGS_IN();
+
+            /* The active frame resumes at the state immediately after this try. */
+            MEM32(establisher_frame + 8U) = MEM32(try_block + 4U) + 1U;
+
+            const uint32_t copy_args[7] = {
+                exception_record,
+                establisher_frame,
+                context_record,
+                eh_registration,
+                MEM32(handler_type + 0x0CU),
+                nested_frame,
+                UINT32_C(0x100)
+            };
+            result = hle_call_guest(UINT32_C(0x00416B71), 7, copy_args);
+            RECOMP_FLAGS_IN();
+
+            /* TEST EAX,EAX selects the catch-object transfer only when nonzero. */
+            _flag_a = result;
+            _flag_b = result;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            if (result != 0U) {
+                const uint32_t transfer_args[2] = {
+                    result,
+                    establisher_frame
+                };
+                result = hle_call_guest(UINT32_C(0x004147DE), 2,
+                                        transfer_args);
+                RECOMP_FLAGS_IN();
+            }
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
  * sub_00416C7D: identify the game's Microsoft C++ exception records.
  * The argument points to EXCEPTION_POINTERS, whose first field is the
  * EXCEPTION_RECORD pointer. The accepted record has code 0xE06D7363,
