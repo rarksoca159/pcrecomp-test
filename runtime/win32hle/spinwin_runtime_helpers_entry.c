@@ -7833,7 +7833,7 @@ void sub_00416796(void)
         MEM32(entry_esp - 0x20U) = saved_ebx;
         MEM32(entry_esp - 0x24U) = saved_esi;
         MEM32(entry_esp - 0x28U) = saved_edi;
-        MEM32(entry_esp - 0x14U) = 0U;
+        MEM32(entry_esp - 0x18U) = 0U;
         g_ebp = frame_ebp;
         g_esp = entry_esp - 0x28U;
 
@@ -7861,7 +7861,7 @@ void sub_00416796(void)
             _flag_k = FK_TEST;
         } else {
             try_level = MEM32(establisher_frame + 8U);
-            MEM32(entry_esp - 0x10U) = try_level;
+            MEM32(entry_esp - 0x14U) = try_level;
             _flag_a = try_level;
             _flag_b = UINT32_MAX;
             _cf = 0U;
@@ -7924,7 +7924,7 @@ void sub_00416796(void)
                         /* mov [EBP+10h], [00918850]; mark active state. */
                         context_record = MEM32(UINT32_C(0x00918850));
                         MEM32(entry_esp + 12U) = context_record;
-                        MEM32(entry_esp - 0x14U) = 1U;
+                        MEM32(entry_esp - 0x18U) = 1U;
 
                         exception_code = MEM32(exception_record);
                         exception_parameters =
@@ -8082,7 +8082,7 @@ void sub_00416796(void)
                                                         handler_record,
                                                         nested_frame,
                                                         handler_context,
-                                                        MEM32(entry_esp - 0x14U)
+                                                        MEM32(entry_esp - 0x18U)
                                                     };
                                                     (void)hle_call_guest(
                                                         UINT32_C(0x00416AF6),
