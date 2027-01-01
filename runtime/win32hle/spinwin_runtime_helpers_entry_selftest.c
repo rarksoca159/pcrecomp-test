@@ -36,6 +36,7 @@ void sub_004169E5(void);
 void sub_00416AF6(void);
 void sub_00416CA7(void);
 void sub_00416B71(void);
+void sub_00416E6B(void);
 void sub_00416C7D(void);
 void sub_00416E5F(void);
 void sub_00416F89(void);
@@ -890,6 +891,19 @@ static uint32_t mock_cpp_protected_copy_local_object;
 static unsigned int mock_cpp_protected_copy_calls;
 static uint32_t mock_cpp_protected_cleanup_args[2];
 static unsigned int mock_cpp_protected_cleanup_calls;
+static int mock_cpp_protected_cleanup_method_active;
+static uint32_t mock_cpp_protected_cleanup_method_target;
+static uint32_t mock_cpp_protected_cleanup_method_result;
+static uint32_t mock_cpp_protected_cleanup_method_ecx;
+static uint32_t mock_cpp_protected_cleanup_method_frame_ebp;
+static uint32_t mock_cpp_protected_cleanup_method_frame_esp;
+static uint32_t mock_cpp_protected_cleanup_method_fs_head;
+static uint32_t mock_cpp_protected_cleanup_method_try_state;
+static uint32_t mock_cpp_protected_cleanup_method_scope;
+static uint32_t mock_cpp_protected_cleanup_method_handler;
+static uint32_t mock_cpp_protected_cleanup_method_previous_fs;
+static uint32_t mock_cpp_protected_cleanup_method_saved_esp;
+static unsigned int mock_cpp_protected_cleanup_method_calls;
 
 
 static uint32_t mock_float_translate_result = 1U;
@@ -1112,6 +1126,31 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             ++mock_cpp_protected_cleanup_calls;
             return 0U;
         }
+    }
+
+    if (mock_cpp_protected_cleanup_method_active &&
+        target == mock_cpp_protected_cleanup_method_target &&
+        nargs == 0 && args == NULL) {
+        mock_cpp_protected_cleanup_method_ecx = g_ecx;
+        mock_cpp_protected_cleanup_method_frame_ebp = g_ebp;
+        mock_cpp_protected_cleanup_method_frame_esp = g_esp;
+        mock_cpp_protected_cleanup_method_fs_head =
+            hle_vm_accessible(g_fs_base, 4U) ? MEM32(g_fs_base) : 0U;
+        mock_cpp_protected_cleanup_method_try_state =
+            hle_vm_accessible(g_ebp - 4U, 4U) ? MEM32(g_ebp - 4U) : 0U;
+        mock_cpp_protected_cleanup_method_scope =
+            hle_vm_accessible(g_ebp - 8U, 4U) ? MEM32(g_ebp - 8U) : 0U;
+        mock_cpp_protected_cleanup_method_handler =
+            hle_vm_accessible(g_ebp - 0x0CU, 4U)
+                ? MEM32(g_ebp - 0x0CU) : 0U;
+        mock_cpp_protected_cleanup_method_previous_fs =
+            hle_vm_accessible(g_ebp - 0x10U, 4U)
+                ? MEM32(g_ebp - 0x10U) : 0U;
+        mock_cpp_protected_cleanup_method_saved_esp =
+            hle_vm_accessible(g_ebp - 0x18U, 4U)
+                ? MEM32(g_ebp - 0x18U) : 0U;
+        ++mock_cpp_protected_cleanup_method_calls;
+        return mock_cpp_protected_cleanup_method_result;
     }
 
     if (mock_cpp_catch_object_active && args != NULL) {
@@ -7628,6 +7667,7 @@ static void test_crt_cpp_exception_handler_table_search(void);
 static void test_crt_cpp_exception_object_invoker(void);
 static void test_crt_cpp_catch_object_construction(void);
 static void test_crt_cpp_protected_copy_wrapper(void);
+static void test_crt_cpp_protected_cleanup_helper(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -11394,6 +11434,174 @@ static void test_crt_descriptor_close(void)
 }
 
 
+
+static void test_crt_cpp_protected_cleanup_helper(void)
+{
+    const uint32_t region = UINT32_C(0x0092E000);
+    const uint32_t object_descriptor = region + 0x40U;
+    const uint32_t type_record = region + 0x80U;
+    const uint32_t object = region + 0xC0U;
+    const uint32_t destructor = UINT32_C(0x0041F00D);
+    const uint32_t old_fs_head = UINT32_C(0x0092D300);
+    const uint32_t frame_ebp = STACK_VA - 4U;
+    const uint32_t frame_esp = STACK_VA - 0x28U;
+    const uint32_t initial_ecx = UINT32_C(0x13579BDF);
+    const uint32_t ignored_second_argument = UINT32_C(0xA5A55A5A);
+    const uint32_t method_result = UINT32_C(0x1122AABB);
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const int old_method_active = mock_cpp_protected_cleanup_method_active;
+    const uint32_t old_method_target =
+        mock_cpp_protected_cleanup_method_target;
+    const uint32_t old_method_result =
+        mock_cpp_protected_cleanup_method_result;
+    const uint32_t old_method_ecx = mock_cpp_protected_cleanup_method_ecx;
+    const uint32_t old_method_ebp =
+        mock_cpp_protected_cleanup_method_frame_ebp;
+    const uint32_t old_method_esp =
+        mock_cpp_protected_cleanup_method_frame_esp;
+    const uint32_t old_method_fs =
+        mock_cpp_protected_cleanup_method_fs_head;
+    const uint32_t old_method_try_state =
+        mock_cpp_protected_cleanup_method_try_state;
+    const uint32_t old_method_scope =
+        mock_cpp_protected_cleanup_method_scope;
+    const uint32_t old_method_handler =
+        mock_cpp_protected_cleanup_method_handler;
+    const uint32_t old_method_previous_fs =
+        mock_cpp_protected_cleanup_method_previous_fs;
+    const uint32_t old_method_saved_esp =
+        mock_cpp_protected_cleanup_method_saved_esp;
+    const unsigned int old_method_calls =
+        mock_cpp_protected_cleanup_method_calls;
+    const uint32_t old_fs_value = MEM32(CRT_SEH_TIB_VA);
+    uint8_t saved_region[0x100];
+    uint8_t saved_stack[0x80];
+
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x40U), sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    g_fs_base = CRT_SEH_TIB_VA;
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
+    MEM32(object_descriptor + 0x18U) = object;
+    MEM32(object_descriptor + 0x1CU) = type_record;
+    MEM32(type_record + 4U) = destructor;
+
+    mock_cpp_protected_cleanup_method_active = 1;
+    mock_cpp_protected_cleanup_method_target = destructor;
+    mock_cpp_protected_cleanup_method_result = method_result;
+    mock_cpp_protected_cleanup_method_calls = 0U;
+
+    /* The second cdecl argument is present at the call site but unused. */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object_descriptor);
+    write_u32(STACK_VA + 8U, ignored_second_argument);
+    g_ecx = initial_ecx;
+    g_ebx = UINT32_C(0xB16B16B7);
+    g_esi = UINT32_C(0xE51116E6);
+    g_edi = UINT32_C(0xED1A16E6);
+    g_ebp = UINT32_C(0xEBFE16E6);
+    reset_calls();
+    sub_00416E6B();
+
+    check("CRT protected cleanup invokes the descriptor destructor as a zero-argument thiscall",
+          call_count == 1U && calls[0][0] == destructor &&
+          calls[0][1] == 0U && call_ecx[0] == object &&
+          mock_cpp_protected_cleanup_method_calls == 1U &&
+          mock_cpp_protected_cleanup_method_ecx == object);
+    check("CRT protected cleanup exposes its SEH scope and active try-state during the destructor",
+          mock_cpp_protected_cleanup_method_frame_ebp == frame_ebp &&
+          mock_cpp_protected_cleanup_method_frame_esp == frame_esp &&
+          mock_cpp_protected_cleanup_method_fs_head == frame_ebp - 0x10U &&
+          mock_cpp_protected_cleanup_method_try_state == 0U &&
+          mock_cpp_protected_cleanup_method_scope == UINT32_C(0x0041D568) &&
+          mock_cpp_protected_cleanup_method_handler == UINT32_C(0x004196CC) &&
+          mock_cpp_protected_cleanup_method_previous_fs == old_fs_head &&
+          mock_cpp_protected_cleanup_method_saved_esp == frame_esp);
+    check("CRT protected cleanup restores FS, nonvolatile registers, and cdecl stack ownership",
+          MEM32(CRT_SEH_TIB_VA) == old_fs_head &&
+          g_ecx == old_fs_head && g_ebx == UINT32_C(0xB16B16B7) &&
+          g_esi == UINT32_C(0xE51116E6) &&
+          g_edi == UINT32_C(0xED1A16E6) &&
+          g_ebp == UINT32_C(0xEBFE16E6) &&
+          g_esp == STACK_VA + 4U &&
+          MEM32(frame_ebp - 4U) == UINT32_MAX &&
+          MEM32(STACK_VA + 8U) == ignored_second_argument &&
+          g_eax == method_result);
+
+    /* A null descriptor still creates and unlinks the helper's own SEH frame. */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    reset_calls();
+    sub_00416E6B();
+    check("CRT protected cleanup skips a null object descriptor",
+          call_count == 0U &&
+          mock_cpp_protected_cleanup_method_calls == 1U &&
+          g_eax == 0U && MEM32(CRT_SEH_TIB_VA) == old_fs_head &&
+          g_esp == STACK_VA + 4U);
+
+    /* A null destructor is the other native no-op branch. */
+    MEM32(type_record + 4U) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object_descriptor);
+    reset_calls();
+    sub_00416E6B();
+    check("CRT protected cleanup skips a null destructor callback",
+          call_count == 0U &&
+          mock_cpp_protected_cleanup_method_calls == 1U &&
+          g_eax == object_descriptor &&
+          MEM32(CRT_SEH_TIB_VA) == old_fs_head &&
+          g_esp == STACK_VA + 4U);
+
+    /* The native thunk does not validate ECX; a null object is still forwarded. */
+    MEM32(type_record + 4U) = destructor;
+    MEM32(object_descriptor + 0x18U) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, object_descriptor);
+    reset_calls();
+    sub_00416E6B();
+    check("CRT protected cleanup forwards a null object pointer to a nonnull destructor",
+          call_count == 1U && calls[0][0] == destructor &&
+          calls[0][1] == 0U && call_ecx[0] == 0U &&
+          mock_cpp_protected_cleanup_method_calls == 2U &&
+          mock_cpp_protected_cleanup_method_ecx == 0U &&
+          g_eax == method_result &&
+          MEM32(CRT_SEH_TIB_VA) == old_fs_head &&
+          g_esp == STACK_VA + 4U);
+
+    mock_cpp_protected_cleanup_method_active = old_method_active;
+    mock_cpp_protected_cleanup_method_target = old_method_target;
+    mock_cpp_protected_cleanup_method_result = old_method_result;
+    mock_cpp_protected_cleanup_method_ecx = old_method_ecx;
+    mock_cpp_protected_cleanup_method_frame_ebp = old_method_ebp;
+    mock_cpp_protected_cleanup_method_frame_esp = old_method_esp;
+    mock_cpp_protected_cleanup_method_fs_head = old_method_fs;
+    mock_cpp_protected_cleanup_method_try_state = old_method_try_state;
+    mock_cpp_protected_cleanup_method_scope = old_method_scope;
+    mock_cpp_protected_cleanup_method_handler = old_method_handler;
+    mock_cpp_protected_cleanup_method_previous_fs = old_method_previous_fs;
+    mock_cpp_protected_cleanup_method_saved_esp = old_method_saved_esp;
+    mock_cpp_protected_cleanup_method_calls = old_method_calls;
+
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA - 0x40U), saved_stack, sizeof saved_stack);
+    MEM32(CRT_SEH_TIB_VA) = old_fs_value;
+    g_fs_base = old_fs_base;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -11481,6 +11689,7 @@ int main(void)
     test_crt_cpp_exception_object_invoker();
     test_crt_cpp_catch_object_construction();
     test_crt_cpp_protected_copy_wrapper();
+    test_crt_cpp_protected_cleanup_helper();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
