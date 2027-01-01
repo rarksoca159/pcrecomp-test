@@ -121,3 +121,101 @@ The register save/restore in hle_call_guest is the architectural boundary: a gue
 5. Test ordinary search, continue-execution, no-handler search, invalid/cyclic chains, nested exceptions, termination handlers, collided unwind, and the exact landing registers/stack.
 
 Until that host transfer primitive exists, the RaiseException and RtlUnwind stubs remain intentionally unimplemented; replacing them with ordinary callbacks would create misleading but incorrect behavior.
+
+
+## RtlUnwind call-site audit and collided-unwind requirements
+
+A fresh byte-level reference scan of the supplied image found exactly two direct
+calls to the IAT thunk at `0x0041C440`:
+
+| Caller | TargetFrame argument | TargetIp argument | ExceptionRecord | ReturnValue |
+|---|---|---|---|---:|
+| `sub_00414820`, call at `0x00414843` | `[EBP+8]` | `0x00414848` (the instruction after the call) | `[EBP+0x0C]` | 0 |
+| `sub_00414AC4`, call at `0x00414AD7` | `[EBP+8]` | `0x00414ADC` (the instruction after the call) | NULL | 0 |
+
+Both callers pass an explicit post-call continuation as TargetIp. This is
+important evidence for modelling the guest instruction continuation, but it
+does **not** make RtlUnwind an ordinary returning API: its job is still to
+process the intervening guest registration records and arrange the requested
+target-frame continuation. The Microsoft API contract describes TargetFrame
+as the call frame being targeted and TargetIp as the continuation address;
+when TargetFrame is NULL it is an exit unwind
+([Microsoft Learn: RtlUnwind](https://learn.microsoft.com/en-us/windows/win32/api/winnt/nf-winnt-rtlunwind)).
+
+The second call is nested inside handler `0x004196CC`. The setup at
+`sub_00416A42` (and a second instance at `0x00416E6B`) pushes the following
+words before publishing FS:[0]:
+
+| Address relative to its EBP | Value |
+|---:|---|
+| EBP-0x04 | initial state `-1` |
+| EBP-0x08 | scope/unwind table pointer |
+| EBP-0x0C | handler `0x004196CC` |
+| EBP-0x10 | previous FS:[0] head; this is the registration-record address |
+
+The handler receives that registration-record address as its establisher
+frame. Its use of `[EstablisherFrame+8]` and
+`[EstablisherFrame+0x0C]` matches the scope-table pointer and state stored
+above. It passes that same establisher-frame value to `sub_00414AC4`, so the
+second RtlUnwind call targets the record associated with the active cleanup
+frame rather than an arbitrary EBP value.
+
+The unwind disposition path is observable in the binary: handler
+`0x00414AE4` returns disposition 1 when neither
+`EXCEPTION_UNWINDING` nor `EXCEPTION_EXIT_UNWIND` is set; when either is
+set, it writes the establisher frame through the dispatcher-context pointer
+and returns disposition 3 (`ExceptionCollidedUnwind`). A correct unwind
+walker therefore cannot treat every handler return as ContinueSearch or
+simply set FS:[0] to TargetFrame. It must honor the dispatcher-context frame
+selected by a collided unwind.
+
+For the x86 registration-chain algorithm, the ReactOS IA-32 implementation
+is a useful independently readable reference: it creates STATUS_UNWIND when
+the caller supplies no EXCEPTION_RECORD, sets EXCEPTION_UNWINDING (and
+EXCEPTION_EXIT_UNWIND for a NULL target), invokes handlers for records before
+the target, handles ExceptionCollidedUnwind via the registration pointer in
+the dispatcher context, and stops when the target registration record is
+reached. See
+[ReactOS i386 except.c](https://doxygen.reactos.org/da/d4d/sdk_2lib_2rtl_2i386_2except_8c_source.html).
+This reference informs the implementation plan; it is not evidence that the
+portable host already implements those semantics.
+
+## Generated-code continuation audit
+
+The shared lift header contains the optional `RECOMP_EH_ENTER` /
+`RECOMP_EH_LEAVE` landing-pad mechanism used by
+`runtime/native32/eh32.c`, and `tools/lift/generate.py` can emit those
+macros when per-function `eh_resume` points are supplied. However, an
+explicit audit of all 22 generated Spin & Win split C files
+(`recomp_0000_part00.c` through `recomp_0000_part21.c`) found:
+
+- zero `RECOMP_EH_ENTER()` occurrences;
+- zero `RECOMP_EH_LEAVE()` occurrences; and
+- no references to `recomp_eh_push`, `recomp_eh_owner`, or
+  `recomp_eh_resume`.
+
+Consequently, the generated Spin & Win code currently has no per-function
+setjmp landing pads to receive a non-local transfer. The `native32/eh32.c`
+implementation is therefore an architectural example, not a drop-in
+implementation for this Android/host_lite target. In addition,
+`hle_call_guest` restores the register snapshot on ordinary callback return,
+and lifted `RECOMP_CALL` / `RECOMP_ICALL` sites return through their host C
+call frames. Merely changing guest ESP/EBP or FS:[0] in a shim cannot by itself
+discard those host frames and resume an arbitrary guest continuation.
+
+The unresolved implementation boundary is now more precise:
+
+1. Implement an x86 guest registration-chain unwind that validates each
+   record against the per-thread TIB stack bounds, calls its guest handler,
+   honors ContinueSearch and CollidedUnwind, updates FS:[0], and stops at the
+   exact TargetFrame (or the end marker for exit unwind).
+2. Choose and implement a portable host-stack escape/continuation design for
+   the Android host. It must bypass ordinary `hle_call_guest` snapshot
+   restoration only for a deliberate unwind transfer, preserve nested
+   `mach_enter/mach_leave` accounting, and resume the proper guest code.
+3. Test both observed RtlUnwind call sites, including the nested cleanup
+   invocation from `0x004196CC`, as well as invalid targets, malformed/cyclic
+   chains, and collided-unwind frame redirection.
+
+Until those two pieces are implemented and tested, the existing
+`RaiseException` and `RtlUnwind` stubs remain intentionally incomplete.
