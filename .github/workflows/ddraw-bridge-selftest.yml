@@ -168,7 +168,7 @@ jobs:
       - name: Build DirectDraw HLE selftest
         working-directory: runtime/win32hle
         run: |
-          CORE=$(ls *.c | grep -v _selftest.c)
+          CORE=$(ls *.c | grep -v _selftest.c | grep -v guest_seh_part10_fixture.c)
           SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
           MANUAL_C=../../docs/analysis/manual_c
           cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \

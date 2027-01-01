@@ -13,4 +13,11 @@
 #define sub_004154DC sub_004154DC_part10_fixture
 #define sub_004158A6 sub_004158A6_part10_fixture
 #define sub_00415A97 sub_00415A97_part10_fixture
+#include "win32hle.h"
+
+/* The tested unwind branch must not call the nested RtlUnwind thunk. */
+void sub_0041C440(void) {
+    hle_fatal("unexpected nested RtlUnwind in guest SEH integration test");
+}
+
 #include "../../android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part10.c"
