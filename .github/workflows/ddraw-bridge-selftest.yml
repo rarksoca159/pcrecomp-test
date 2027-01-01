@@ -184,13 +184,10 @@ jobs:
       - name: Build and run guest transfer selftest
         working-directory: runtime/win32hle
         run: |
-          CORE=$(ls *.c | grep -v _selftest.c)
-          SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
-          MANUAL_C=../../docs/analysis/manual_c
           cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
-            -I../recomp32 -I. -I$MANUAL_C $CORE guest_transfer_selftest.c \
-            $SDL_FLAGS -lpthread -lm -o /tmp/guest-transfer-selftest
-          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy /tmp/guest-transfer-selftest
+            -I../recomp32 -I. host_lite.c guest_mem.c guest_transfer_selftest.c \
+            -lpthread -lm -o /tmp/guest-transfer-selftest
+          /tmp/guest-transfer-selftest
 
       - name: Build and run Spin & Win window-entry tests
         working-directory: runtime/win32hle
