@@ -18,6 +18,8 @@
 
 extern void sub_004149D2(void);
 extern void sub_00414AE4(void);
+extern void sub_00414B06(void);
+extern void sub_004196CC(void);
 
 /* The unwind branch under test must not enter first-pass search or the
  * RtlUnwind thunk. These dispatch guards fail if either path is reached. */
@@ -27,6 +29,15 @@ static void unexpected_dispatch(void) {
 extern int hle_debug_machine_depth(void);
 
 static unsigned int failures;
+static uint32_t scope_cleanup_calls;
+static uint32_t scope_cleanup_ebp;
+
+static void scope_cleanup_funclet(void) {
+    ++scope_cleanup_calls;
+    scope_cleanup_ebp = g_ebp;
+    /* The generated indirect CALL pushed only its synthetic return address. */
+    g_esp += 4U;
+}
 
 static void check(const char *name, int condition) {
     if (condition) printf("ok    %s\n", name);
@@ -73,6 +84,45 @@ static void integration_guest(void) {
           g_eax == expected_return);
     check("nested callback and import path leave the outer machine lock depth intact",
           hle_debug_machine_depth() == 1);
+
+    /* Exercise the actual C++ frame cleanup handler. It calls generated
+     * __local_unwind2 (0x00414B06), which walks the three-DWORD scope entry
+     * and calls its cleanup funclet through the guest dispatch table. */
+    {
+        const uint32_t cpp_scope_frame = frame;
+        const uint32_t scope_target = frame + 0x80u;
+        const uint32_t scope_table = frame + 0x100u;
+        const uint32_t cleanup_va = 0x00401000u;
+
+        MEM32(cpp_scope_frame) = scope_target;
+        MEM32(cpp_scope_frame + 4u) = 0x004196CCu;
+        MEM32(cpp_scope_frame + 8u) = scope_table;
+        MEM32(cpp_scope_frame + 0x0Cu) = 0U;
+        MEM32(scope_target) = SEH_END;
+        MEM32(scope_target + 4u) = SPINWIN_FILTER;
+        MEM32(scope_table) = SEH_END;
+        MEM32(scope_table + 4u) = 0U;
+        MEM32(scope_table + 8u) = cleanup_va;
+        MEM32(fs) = cpp_scope_frame;
+        scope_cleanup_calls = 0U;
+        scope_cleanup_ebp = 0U;
+        handlers_called = 0U;
+        g_esp = api_esp;
+        status = hle_guest_seh_run_unwind_handlers(
+            scope_target, 0x00408888u, 0U, 0x56473829u,
+            &handlers_called);
+
+        check("real 0x004196CC handler and generated 0x00414B06 cleanup run",
+              status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 1U &&
+              scope_cleanup_calls == 1U);
+        check("real local-unwind updates the C++ frame to state -1",
+              MEM32(cpp_scope_frame + 0x0Cu) == SEH_END);
+        check("cleanup funclet runs with EBP at establisher plus 0x10",
+              scope_cleanup_ebp == cpp_scope_frame + 0x10u);
+        check("C++ cleanup path preserves target registration and ReturnValue",
+              MEM32(fs) == scope_target && g_eax == 0x56473829u &&
+              hle_debug_machine_depth() == 1);
+    }
 
     /* The game's C++ handler uses EXCEPTION_UNWINDING to take its
      * disposition-1 path and marks the establisher's +0x24 completion field.
@@ -132,12 +182,15 @@ static void integration_guest(void) {
 
 const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { TEST_VA, integration_guest },
+    { 0x00401000u, scope_cleanup_funclet },
     { SPINWIN_CPP_HANDLER, sub_004149D2 },
     { SPINWIN_FILTER, sub_00414AE4 },
+    { 0x00414B06u, sub_00414B06 },
     { 0x004166FBu, unexpected_dispatch },
+    { 0x004196CCu, sub_004196CC },
     { 0x0041C440u, unexpected_dispatch }
 };
-const uint32_t recomp_dispatch_count = 5U;
+const uint32_t recomp_dispatch_count = 8U;
 
 int main(void) {
     uint32_t result;

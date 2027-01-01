@@ -160,3 +160,26 @@ The existing real-filter exit-unwind test remains and still invokes
 real game handlers on the targeted second-pass path and the real collided
 filter on a NULL-target exit unwind. This does not implement the nested
 RtlUnwind path taken when `sub_004149D2` accepts a first-pass exception.
+
+
+## Real C++ scope cleanup integration
+
+The guest SEH integration test now also calls the actual manual
+`sub_004196CC` C++ frame handler with an unwind record. Its unwind branch
+calls the generated `sub_00414B06` local-unwind routine using the C++ frame's
+scope-table pointer and current-state field. The test supplies one real-format
+three-DWORD scope entry: next state `-1`, null filter, and an instrumented
+cleanup funclet address. The generated routine updates the C++ frame state,
+calls `sub_00414B9A` to publish cleanup metadata, then dispatches the
+cleanup funclet.
+
+Assertions verify that the actual C++ handler runs once, the scope state is
+changed to `-1`, the cleanup funclet runs once with EBP equal to
+`EstablisherFrame+0x10`, FS:[0] advances to the selected target, ReturnValue
+survives, and the host machine-lock nesting remains balanced. This exercises
+the real scope-table unwind order rather than testing only the language
+handler's disposition.
+
+The path is still a bounded second-pass unwind test. It does not invoke the
+C++ handler's first-pass filter/catch path and does not support its nested
+`RtlUnwind` call or the final catch/landing continuation transfer.
