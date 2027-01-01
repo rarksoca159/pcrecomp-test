@@ -1581,10 +1581,11 @@ cleanup.
      shared by the stream-position calculator and its direct-entry tests.
 
 212. **sub_00418244 — optional CRT callback predicate.** Invokes the callback
-     stored at 0x00918860 with its stack argument when present, and returns
-     one for a nonzero callback result or zero otherwise. It remains lifted
-     because callback dispatch is indirect and shares incoming condition
-     state.
+     stored at 0x00918860 through the guest-call bridge when present, restores
+     the forwarded argument into ECX, and normalizes EAX to zero or one. Its
+     readable HLE preserves the callback TEST state and plain-RET stack
+     behavior. Regression tests cover absent, false, and nonzero callbacks,
+     forwarded arguments, ECX restoration, and stack balance.
 
 213. **sub_0041825F — process memory-manager initialization wrapper.**
      Requests the initial 0x1000-byte memory/section resource through the
@@ -1957,11 +1958,13 @@ count overflow, callee-saved register preservation, and cdecl stack cleanup.
      EBX, and EBP and returns the conversion result from the parent
      locale-conversion frame. It remains lifted.
 
-257. **sub_00419BD6 — bitmap span/edge test.** Divides the supplied
-     horizontal and vertical coordinates into 32-bit bitmap word and bit
-     positions, tests the selected edge mask, and checks up to three
-     neighboring words. It remains lifted pending explicit bitmap-layout
-     test coverage.
+257. **sub_00419BD6 — bitmap span/edge test.** Uses signed division by 32
+     to select the bitmap DWORD and MSB-first bit position, tests the
+     coordinate's lower-bit mask, then checks the following DWORDs for an
+     empty three-cell run. Its readable HLE has direct regression coverage
+     for empty runs, occupied masked bits, ignored out-of-mask bits,
+     following-word occupancy, coordinate-to-cell indexing, saved ESI, and
+     cdecl stack balance.
 
 258. **sub_00419C1F — bitmap span update helper.** Uses signed division
      by 32 to select the word and constructs the coordinate's MSB-first bit.
