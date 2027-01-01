@@ -3533,3 +3533,6 @@ The focused tests cover ordinary formatting, negative values and negative expone
 The new entry tests cover integral and fractional values, masked versus unmasked precision, both infinity signs, quiet NaN, signalling NaN, helper argument order, x87 ST0 result depth, caller stack cleanup, and preserved registers.
 
 This does **not** implement general guest `#MF` delivery or the Windows SEH chain. `kernel32_crt.c` still has explicit `RaiseException`/`RtlUnwind` stubs; those remain a separate host-runtime limitation.
+
+
+See [SPINWIN_GUEST_SEH.md](SPINWIN_GUEST_SEH.md) for the byte-verified guest FS:[0] registration-record layouts, the executable's distinct translator/C++/scope-filter handlers, and the control-transfer work required before RaiseException and RtlUnwind can be implemented safely.

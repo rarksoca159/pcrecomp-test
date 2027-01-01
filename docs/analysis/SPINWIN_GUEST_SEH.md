@@ -1,0 +1,121 @@
+# Spin & Win — guest x86 SEH map
+
+## Scope and binary identity
+
+This note records the exception-chain structures used by the supplied PE32 image and the current portable host boundary. It does not claim that guest Windows SEH is implemented.
+
+Binary checked directly:
+- File: SpinWin.exe
+- Size: 159,744 bytes
+- SHA-256: 67849b5d01c48402d2fc4920f864934466e2b45b60410abeb0669446f1d90df2
+- PE32/i386, image base 0x00400000
+
+Disassembly ranges checked include 0x004147DE–0x00414B90, 0x004166FB–0x00416A42, and 0x00416F00–0x00416F49.
+
+## Per-thread TIB
+
+The host creates a guest TIB in runtime/win32hle/host_lite.c:make_tib. For each guest thread it allocates a 4 KiB block and initializes:
+
+| Offset | Meaning | Initial value |
+|---:|---|---|
+| FS:[0x00] | ExceptionList | 0xFFFFFFFF (end of chain) |
+| FS:[0x04] | StackBase | guest stack high address |
+| FS:[0x08] | StackLimit | guest stack low address |
+| FS:[0x18] | Self | TIB guest VA |
+
+Lifted code accesses this memory as MEM32(g_fs_base + offset). The guest chain is separate from the host operating system's own thread-local SEH chain.
+
+## Registration records found in the executable
+
+The common x86 registration prefix is two DWORDs:
+
+| Offset | Meaning |
+|---:|---|
+| +0x00 | Next registration record |
+| +0x04 | Handler address |
+
+The records below contain additional frame-specific state after that prefix. Those extra words must not be interpreted as part of a generic two-field record.
+
+### Translator frame: 0x004148A5
+
+The routine allocates a local record at EBP-0x14:
+
+- [EBP-0x14] receives the previous FS:[0] head.
+- [EBP-0x10] receives handler address 0x004148F9.
+- It publishes EBP-0x14 to FS:[0].
+- It calls 0x00416F00 with the translator inputs, then restores the saved chain head on its normal return.
+
+The handler at 0x004148F9 reshapes its incoming exception arguments and calls 0x004166FB. The frame is therefore coupled to the CRT/C++ exception dispatcher, not merely a pass-through filter.
+
+### C++ exception frame: 0x0041491E
+
+This routine uses a larger frame with a registration prefix at EBP-0x28:
+
+- [EBP-0x28] stores the previous FS:[0] head.
+- [EBP-0x24] stores handler address 0x004149D2.
+- Additional words capture a cleanup target, saved ESP/EBP, function-local state, and callback inputs.
+- The frame is published to FS:[0] before invoking the callback pointer stored at 0x00918854.
+
+Handler 0x004149D2 checks the exception flags and calls 0x004166FB. When its local filter accepts an exception, it calls 0x00414820, which in turn calls the RtlUnwind import thunk at 0x0041C440. The handler then restores ESP/EBP from its frame and jumps to a saved continuation. This is a non-local transfer, not an ordinary returning callback.
+
+### Scoped filter frame: 0x00414B06
+
+This function pushes a registration record and publishes its address in FS:[0]. The record starts at the new ESP:
+
+| Offset from record | Value |
+|---:|---|
+| +0x00 | previous exception-chain head |
+| +0x04 | handler 0x00414AE4 |
+| +0x08 | state sentinel -2 |
+| +0x0C | frame/scope state supplied by the caller |
+
+The body reads a scope table containing three-DWORD entries, changes the active scope state as it advances, and invokes filter/handler functions indirectly. The handler at 0x00414AE4 returns 1 when the exception flags do not have bits 0x2 or 0x4; when either bit is set it writes the establisher-frame value through the supplied dispatcher pointer and returns 3. These are distinct exception dispositions and are part of the compiler-generated unwind protocol.
+
+## CRT and C++ dispatcher path
+
+### sub_004166FB
+
+This frame handler validates the C++ exception-registration signature 0x19930520. It examines EXCEPTION_RECORD.ExceptionFlags:
+
+- With unwind-related flags (flags & 0x66), it may call sub_00416A42 to process the registered unwind/destructor state.
+- For a C++ exception (ExceptionCode == 0xE06D7363) with matching throw metadata, it obtains a language-handler function from the throw-info block and calls it.
+- Otherwise it falls through to the catch-table search beginning at sub_00416796.
+
+The language-handler call receives the exception record, establisher frame, context record, dispatcher context, and the C++ registration metadata/state. The handler's return disposition is propagated back to the exception walker.
+
+### sub_00416796 and sub_00416A42
+
+sub_00416796 searches C++ catchable-type metadata and applies the executable's type/PMD matching and handler-selection logic. sub_00416A42 is the associated unwind path; it walks the registered cleanup state and invokes destructor funclets before restoring the parent frame.
+
+### sub_00416F00
+
+This is a dynamic callback wrapper used by the translator/C++ path. It invokes the supplied guest callback and records the active callback/unwind metadata through sub_00414B91 / sub_00414B9A, which write the shared state at 0x00424CF0. That state is later consulted by the executable's cleanup path; it is not a Windows exception record.
+
+## Non-local transfer evidence
+
+- sub_004147DE removes the current FS:[0] record, restores ESP from a frame-relative saved slot, restores EBP from its associated frame state, and tail-jumps to the supplied target address.
+- sub_00414820 calls the RtlUnwind import through thunk 0x0041C440. The thunk itself is a six-byte indirect jump through IAT slot 0x0041D10C.
+- sub_004149D2 and the scope-table path can continue by restoring a saved ESP/EBP and jumping through a saved target pointer. The intended landing address is therefore part of the exception frame's live state.
+
+These instructions establish why a first-pass “walk the list and call each handler” implementation is not sufficient: the unwind phase must run cleanup handlers and then resume the guest at the selected target frame/IP.
+
+## Current host limitation
+
+The portable runtime currently has these behaviors:
+
+- make_tib creates a per-thread guest TIB with an empty exception chain.
+- hle_call_guest saves the guest register file, invokes one guest function, then restores the saved register file on ordinary return.
+- k_RaiseException in kernel32_crt.c reports the exception and terminates the host process.
+- k_RtlUnwind is a stack-pop stub; it does not traverse the guest chain or invoke unwind handlers.
+
+The register save/restore in hle_call_guest is the architectural boundary: a guest unwind cannot simply set ESP/EBP and return from the callback, because the outer hle_call_guest restores its saved registers. A correct solution needs an explicit non-local guest-transfer mechanism that escapes the hle_call_guest nesting to the active guest execution boundary, carrying at least the target EIP, ESP, EBP, EAX/return value, and resulting FS:[0] head.
+
+## Safe implementation sequence
+
+1. Add a guest-transfer result/escape boundary to the host call loop. Ordinary guest calls must retain their current save/restore behavior; only an explicit unwind transfer may bypass it.
+2. Build and validate guest EXCEPTION_RECORD, x86 CONTEXT, and dispatcher arguments inside guest memory. Bound all record pointers by the guest stack or mapped image ranges, detect cycles, and reject non-monotonic/corrupt Next links.
+3. Implement first-pass search with the documented dispositions: ExceptionContinueExecution (0), ExceptionContinueSearch (1), ExceptionNestedException (2), and ExceptionCollidedUnwind (3).
+4. Implement RtlUnwind as a second pass: invoke termination handlers from the current head up to (but not past) the target frame, set unwind flags, update FS:[0], then transfer to the recorded guest target IP/stack.
+5. Test ordinary search, continue-execution, no-handler search, invalid/cyclic chains, nested exceptions, termination handlers, collided unwind, and the exact landing registers/stack.
+
+Until that host transfer primitive exists, the RaiseException and RtlUnwind stubs remain intentionally unimplemented; replacing them with ordinary callbacks would create misleading but incorrect behavior.
