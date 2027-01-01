@@ -50,8 +50,8 @@ CMake source list includes `guest_seh.c`.
 This is only a chain-shape and memory-bounds validator. It does not call guest
 exception handlers, construct an `EXCEPTION_RECORD` or x86 `CONTEXT`, perform
 first-pass search, execute termination handlers, implement collided unwind,
-or transfer to a target IP. Consequently `k_RtlUnwind` remains a stub and
-`k_RaiseException` remains unsupported. The synthetic test does not run
+or transfer to a target IP. `k_RtlUnwind` was previously a stub; the bounded second-pass implementation
+is documented below. `k_RaiseException` remains unsupported. The synthetic test does not run
 Spin & Win's actual handler functions.
 
 The next step is to build the handler-call ABI and dispatcher-context state
@@ -86,9 +86,9 @@ existing guest SEH selftest.
 This stage is intentionally a handler-walk prototype, not the Windows API:
 it does not perform the final target-IP transfer or restore the target frame's
 full register/stack state. Nested `RtlUnwind` from inside a callback is not
-yet supported by the first-pass implementation. Therefore `k_RtlUnwind`
-remains a stub until the nested-handler and cleanup continuations from the
-actual binary are covered by further byte-verified tests. `k_RaiseException`
+yet supported by the first-pass implementation. The import is now enabled for the tested second-pass cases after the real
+handler and local-cleanup integration tests documented below. First-pass
+catch/search and nested-exception paths remain unsupported. `k_RaiseException`
 also remains unsupported.
 
 
@@ -102,10 +102,9 @@ before the first handler is called. If a callback changes FS:[0] during this
 non-nested prototype, the prior active head is restored before returning the
 unsupported-chain-change status.
 
-The current context builder still intentionally synthesizes EFLAGS as
-`0x202` and zeroes the debug/floating-save portions; it does not yet capture
-the full emulated x86 flags/FPU state. This is another reason the prototype
-is not wired to the `RtlUnwind` import.
+The context builder now derives EFLAGS from the published lazy arithmetic
+tuple; DF is still assumed clear, and the debug/floating-save portions are
+zeroed. These fields are not fully faithful to native x86 state.
 
 
 ## Integration test with the real game callback
@@ -205,3 +204,35 @@ own binary-backed test. Reference implementation: ReactOS IA-32
 especially the `ExceptionCollidedUnwind` case and subsequent registration
 advance. This is an implementation cross-check, not a claim that ReactOS is
 the official Windows source.
+
+
+## RtlUnwind shim integration
+
+The bounded second-pass runner is now wired to the Kernel32 `RtlUnwind`
+import. `k_RtlUnwind` delegates to `hle_guest_seh_rtl_unwind`, which reads
+the four stdcall arguments directly from the guest stack, invokes the tested
+handler walker, fails closed with the precise validation/dispatch error on
+unsupported cases, and returns `ReturnValue` while popping all four
+arguments.
+
+This matches the two byte-verified Spin & Win call wrappers:
+`sub_00414820` passes TargetIp `0x00414848`, and
+`sub_00414AC4` passes TargetIp `0x00414ADC`. The import returns to each
+wrapper's instruction after the call; the wrapper then performs its own
+exception-flag adjustment, saved-register restoration, and cleanup. The
+implementation does not jump directly to either TargetIp.
+
+The integration executable now calls the shim body through
+`hle_call_guest` using the x86 stdcall stack layout. It covers a caller-owned
+exception record, the actual `0x00414AE4` filter, the actual `0x004149D2`
+C++ handler, the actual `0x004196CC` scope-cleanup handler and generated
+`0x00414B06` local-unwind routine, as well as a NULL-TargetFrame exit unwind.
+The tests use the two actual post-call TargetIp values and assert the returned
+EAX value, the final FS:[0] head, scope cleanup, and balanced machine-lock
+nesting.
+
+This enables the tested Spin & Win **second-pass unwind subset**. It is not a
+general Windows exception runtime: first-pass RaiseException/search/catch,
+continue-execution, nested exceptions, redirected collided unwind, full
+CONTEXT restoration, and arbitrary untested registrations remain unsupported.
+The `RaiseException` import is still a terminating stub.

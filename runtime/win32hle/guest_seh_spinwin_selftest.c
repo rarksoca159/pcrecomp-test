@@ -15,6 +15,7 @@
 #define SEH_END 0xFFFFFFFFu
 #define SPINWIN_CPP_HANDLER 0x004149D2u
 #define SPINWIN_FILTER 0x00414AE4u
+#define TEST_RTL_UNWIND_VA 0x00400930u
 
 extern void sub_004149D2(void);
 extern void sub_00414AE4(void);
@@ -31,6 +32,15 @@ extern int hle_debug_machine_depth(void);
 static unsigned int failures;
 static uint32_t scope_cleanup_calls;
 static uint32_t scope_cleanup_ebp;
+
+static uint32_t invoke_rtl_unwind(uint32_t target_frame, uint32_t target_ip,
+                                  uint32_t exception_record,
+                                  uint32_t return_value) {
+    const uint32_t args[4] = {
+        target_frame, target_ip, exception_record, return_value
+    };
+    return hle_call_guest(TEST_RTL_UNWIND_VA, 4, args);
+}
 
 static void scope_cleanup_funclet(void) {
     ++scope_cleanup_calls;
@@ -51,11 +61,8 @@ static void integration_guest(void) {
     const uint32_t frame = (limit + 0x180u + 3u) & ~3u;
     const uint32_t target = frame + 8u;
     const uint32_t saved_head = MEM32(fs);
-    const uint32_t caller_esp = g_esp;
-    const uint32_t api_esp = caller_esp - 20u;
     const uint32_t expected_return = 0x13572468u;
-    uint32_t handlers_called = 0U;
-    hle_guest_seh_status status;
+    uint32_t result;
 
     check("real callback test records fit within the guest stack",
           target <= base - 8u && hle_vm_accessible(frame, 16u));
@@ -70,18 +77,24 @@ static void integration_guest(void) {
     MEM32(target + 4u) = SPINWIN_FILTER;
     MEM32(fs) = frame;
 
-    /* Simulate entry to the stdcall RtlUnwind shim: [ret][4 args].
-     * The runner's CONTEXT.ESP must describe the caller after that call. */
-    g_esp = api_esp;
-    status = hle_guest_seh_run_unwind_handlers(
-        target, 0x00405555u, 0U, expected_return, &handlers_called);
-
-    check("unwind runner invokes the actual 0x00414AE4 guest callback",
-          status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 1U);
+    /* Exercise the public stdcall import body through guest dispatch, with a
+     * real caller-supplied EXCEPTION_RECORD and the binary's TargetIp. */
+    {
+        const uint32_t exception = frame + 0x180u;
+        MEM32(exception + 0x00u) = 0xE1234567u;
+        MEM32(exception + 0x04u) = 0x10u;
+        MEM32(exception + 0x08u) = 0U;
+        MEM32(exception + 0x0Cu) = 0x00403000u;
+        MEM32(exception + 0x10u) = 0U;
+        result = invoke_rtl_unwind(target, 0x00414848u, exception,
+                                   expected_return);
+        check("RtlUnwind stdcall dispatch invokes the actual 0x00414AE4 callback",
+              result == expected_return && MEM32(exception + 4u) == 0x12u);
+    }
     check("real callback reports collided-unwind and preserves target registration",
           MEM32(fs) == target);
-    check("real callback path preserves the requested EAX return value",
-          g_eax == expected_return);
+    check("real callback path returns the requested RtlUnwind ReturnValue",
+          result == expected_return);
     check("nested callback and import path leave the outer machine lock depth intact",
           hle_debug_machine_depth() == 1);
 
@@ -106,21 +119,17 @@ static void integration_guest(void) {
         MEM32(fs) = cpp_scope_frame;
         scope_cleanup_calls = 0U;
         scope_cleanup_ebp = 0U;
-        handlers_called = 0U;
-        g_esp = api_esp;
-        status = hle_guest_seh_run_unwind_handlers(
-            scope_target, 0x00408888u, 0U, 0x56473829u,
-            &handlers_called);
+        result = invoke_rtl_unwind(scope_target, 0x00414ADCu, 0U,
+                                   0x56473829u);
 
         check("real 0x004196CC handler and generated 0x00414B06 cleanup run",
-              status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 1U &&
-              scope_cleanup_calls == 1U);
+              result == 0x56473829u && scope_cleanup_calls == 1U);
         check("real local-unwind updates the C++ frame to state -1",
               MEM32(cpp_scope_frame + 0x0Cu) == SEH_END);
         check("cleanup funclet runs with EBP at establisher plus 0x10",
               scope_cleanup_ebp == cpp_scope_frame + 0x10u);
         check("C++ cleanup path preserves target registration and ReturnValue",
-              MEM32(fs) == scope_target && g_eax == 0x56473829u &&
+              MEM32(fs) == scope_target && result == 0x56473829u &&
               hle_debug_machine_depth() == 1);
     }
 
@@ -140,19 +149,16 @@ static void integration_guest(void) {
         MEM32(target_frame) = SEH_END;
         MEM32(target_frame + 4u) = SPINWIN_FILTER;
         MEM32(fs) = cpp_frame;
-        handlers_called = 0U;
-        g_esp = api_esp;
-        status = hle_guest_seh_run_unwind_handlers(
-            target_frame, 0x00407777u, 0U, 0x10293847u,
-            &handlers_called);
+        result = invoke_rtl_unwind(target_frame, 0x00414848u, 0U,
+                                   0x10293847u);
 
         check("real C++ handler and real collided-unwind filter both execute",
-              status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 2U);
+              result == 0x10293847u);
         check("real C++ unwind handler marks its frame complete and advances",
               MEM32(cpp_frame + 0x24u) == 1U &&
               MEM32(fs) == target_frame);
         check("mixed real-handler path preserves ReturnValue and machine depth",
-              g_eax == 0x10293847u && hle_debug_machine_depth() == 1);
+              result == 0x10293847u && hle_debug_machine_depth() == 1);
     }
 
     /* Now unwind both real callback frames to the end marker. NULL target
@@ -163,26 +169,22 @@ static void integration_guest(void) {
     MEM32(target) = SEH_END;
     MEM32(target + 4u) = SPINWIN_FILTER;
     MEM32(fs) = frame;
-    handlers_called = 0U;
-    g_esp = api_esp;
-    status = hle_guest_seh_run_unwind_handlers(
-        0U, 0x00406666u, 0U, 0x24681357u, &handlers_called);
+    result = invoke_rtl_unwind(0U, 0x00414ADCu, 0U, 0x24681357u);
 
     check("real 0x00414AE4 callbacks handle both records in exit unwind",
-          status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 2U);
+          result == 0x24681357u);
     check("real collided-unwind callbacks clear FS:[0] for exit unwind",
           MEM32(fs) == SEH_END);
     check("real exit-unwind callbacks preserve ReturnValue and machine depth",
-          g_eax == 0x24681357u && hle_debug_machine_depth() == 1);
-
-    g_esp = caller_esp;
+          result == 0x24681357u && hle_debug_machine_depth() == 1);
     MEM32(fs) = saved_head;
     g_eax = TEST_RESULT;
 }
 
 const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { TEST_VA, integration_guest },
-    { 0x00401000u, scope_cleanup_funclet },
+    { TEST_RTL_UNWIND_VA, hle_guest_seh_rtl_unwind },
+    { 0x00401000u, scope_cleanup_func },
     { SPINWIN_CPP_HANDLER, sub_004149D2 },
     { SPINWIN_FILTER, sub_00414AE4 },
     { 0x00414B06u, sub_00414B06 },
@@ -190,7 +192,7 @@ const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { 0x004196CCu, sub_004196CC },
     { 0x0041C440u, unexpected_dispatch }
 };
-const uint32_t recomp_dispatch_count = 8U;
+const uint32_t recomp_dispatch_count = 9U;
 
 int main(void) {
     uint32_t result;

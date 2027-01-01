@@ -115,6 +115,8 @@ const char *hle_guest_seh_status_name(hle_guest_seh_status status);
 hle_guest_seh_status hle_guest_seh_run_unwind_handlers(
     uint32_t target_frame, uint32_t target_ip, uint32_t exception_record,
     uint32_t return_value, uint32_t *handlers_called);
+/* Win32 stdcall shim body for RtlUnwind (four 32-bit arguments). */
+void hle_guest_seh_rtl_unwind(void);
 void     hle_vm_release(uint32_t va, uint32_t size);
 void     hle_vm_zero(uint32_t va, uint32_t size);       /* decommit: reads as zero again */
 /* The heap every Heap/Local/Global block comes from: a 16-byte header before

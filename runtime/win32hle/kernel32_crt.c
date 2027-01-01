@@ -478,7 +478,7 @@ static void k_GetComputerNameA(void) { if (A32(1) && MEM32(A32(1)) > 5) { strcpy
 /* --- SEH / error hooks: the startup installs these --- */
 static void k_SetUnhandledExceptionFilter(void) { RET(0, 1); }
 static void k_UnhandledExceptionFilter(void)    { RET(0, 1); }  /* EXCEPTION_CONTINUE_SEARCH */
-static void k_RtlUnwind(void)      { RETV(4); }                 /* no guest SEH unwinding yet */
+static void k_RtlUnwind(void)      { hle_guest_seh_rtl_unwind(); }
 static void k_RaiseException(void) {
     fprintf(stderr, "[win32hle] RaiseException(0x%08X) from guest 0x%08X: guest exceptions are not handled\n",
             A32(0), g_cur_func);

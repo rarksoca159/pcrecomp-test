@@ -300,3 +300,28 @@ hle_guest_seh_status hle_guest_seh_run_unwind_handlers(
     hle_vm_release(scratch, GUEST_SEH_SCRATCH_SIZE);
     return status;
 }
+
+
+/* Win32 RtlUnwind import body. Entry ESP is [ret][TargetFrame][TargetIp]
+ * [ExceptionRecord][ReturnValue]. The two observed Spin & Win call sites use
+ * the post-call TargetIp values 0x00414848 and 0x00414ADC; after the bounded
+ * second-pass walk, an ordinary stdcall return resumes those exact lifted
+ * wrapper continuations, which perform their own saved-frame/cleanup work. */
+void hle_guest_seh_rtl_unwind(void) {
+    const uint32_t target_frame = A32(0);
+    const uint32_t target_ip = A32(1);
+    const uint32_t exception_record = A32(2);
+    const uint32_t return_value = A32(3);
+    uint32_t handlers_called = 0U;
+    const hle_guest_seh_status status = hle_guest_seh_run_unwind_handlers(
+        target_frame, target_ip, exception_record, return_value,
+        &handlers_called);
+
+    if (status != HLE_GUEST_SEH_CHAIN_VALID) {
+        hle_fatal("RtlUnwind failed: %s (target=0x%08X, ip=0x%08X, caller=0x%08X, handlers=%u)",
+                  hle_guest_seh_status_name(status), target_frame, target_ip,
+                  g_cur_func, handlers_called);
+    }
+
+    RET(return_value, 4);
+}

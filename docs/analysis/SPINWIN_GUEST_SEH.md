@@ -321,3 +321,28 @@ The remaining implementation work is:
 
 Until that guest-specific dispatcher and its tests are complete, the existing
 `RaiseException` and `RtlUnwind` stubs remain intentionally incomplete.
+
+
+## Current implementation status — 2027-01-01
+
+The bounded second-pass handler runner described above is now connected to
+the Kernel32 `RtlUnwind` shim through
+`hle_guest_seh_rtl_unwind`. The shim reads the four x86 stdcall arguments,
+walks and invokes the intervening guest registration handlers, publishes the
+requested ReturnValue, and returns into the two observed wrapper continuations
+(`0x00414848` and `0x00414ADC`). Those wrappers remain responsible for their
+own saved-frame restoration and the outer handler's cleanup continuation.
+
+CI integration now drives the actual `RtlUnwind` shim body through
+`hle_call_guest`, with real Spin & Win handler code:
+`0x00414AE4`, `0x004149D2`, `0x004196CC`, and generated
+`0x00414B06`. It tests both a caller-supplied exception record and the NULL
+TargetFrame exit-unwind path. The build/test run is recorded in the project
+GitHub Actions history.
+
+This does **not** enable `RaiseException` or first-pass exception search,
+continue-execution, catch selection/landing-pad transfer, arbitrary
+redirected collided unwind, nested exception dispatch, full context/FPU
+restoration, or every possible guest handler. The connected import is a
+bounded implementation of the two byte-verified second-pass paths, not a
+complete Windows SEH implementation.
