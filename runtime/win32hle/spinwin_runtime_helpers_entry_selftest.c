@@ -1127,9 +1127,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (mock_crt_fp_rounding_active && args != NULL) {
         if (target == UINT32_C(0x004176AD) && nargs == 2) {
             if (g_fp_top >= 0 && g_fp_top < 8) {
-                g_st[g_fp_top] = mock_crt_fp_rounded;
-                g_st_i64[g_fp_top] = 0;
-                ++g_fp_top;
+                fp_push_impl(g_st, &g_fp_top, mock_crt_fp_rounded);
             }
             return 0U;
         }
@@ -1141,9 +1139,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
                    sizeof mock_crt_fp_matherr_args);
             ++mock_crt_fp_matherr_calls;
             if (g_fp_top >= 0 && g_fp_top < 8) {
-                g_st[g_fp_top] = mock_crt_fp_matherr_output;
-                g_st_i64[g_fp_top] = 0;
-                ++g_fp_top;
+                fp_push_impl(g_st, &g_fp_top, mock_crt_fp_matherr_output);
             }
             return mock_crt_fp_matherr_result;
         }
@@ -1154,9 +1150,7 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
             /* The helper applies its seventh argument as the restored CW. */
             g_fpu_cw = (uint16_t)args[6];
             if (g_fp_top >= 0 && g_fp_top < 8) {
-                g_st[g_fp_top] = mock_crt_fp_float_error_output;
-                g_st_i64[g_fp_top] = 0;
-                ++g_fp_top;
+                fp_push_impl(g_st, &g_fp_top, mock_crt_fp_float_error_output);
             }
             return mock_crt_fp_float_error_result;
         }
@@ -15497,7 +15491,7 @@ static void test_crt_fp_rounding_dispatcher(void)
         mock_crt_fp_classification = 0U;
         sub_00414BB2();
         check("CRT 14BB2 returns an integral finite value in ST0",
-              g_fp_top == 3 && g_st[2] == 4.0);
+              g_fp_top == 3 && g_st[0] == 4.0);
         check("CRT 14BB2 installs then restores the caller's x87 control word",
               g_fpu_cw == masked_precision);
         check("CRT 14BB2 passes requested CW then full-word mask to helper",
@@ -15523,7 +15517,7 @@ static void test_crt_fp_rounding_dispatcher(void)
         mock_crt_fp_rounded = 3.0;
         sub_00414BB2();
         check("CRT 14BB2 returns FRNDINT for a masked precision exception",
-              g_fp_top == 3 && g_st[2] == 3.0);
+              g_fp_top == 3 && g_st[0] == 3.0);
         check("CRT 14BB2 suppresses the precision error callback when PE is masked",
               mock_crt_fp_float_error_calls == 0U &&
               call_count == 3U && calls[2][0] == UINT32_C(0x00417820));
@@ -15552,7 +15546,7 @@ static void test_crt_fp_rounding_dispatcher(void)
               mock_crt_fp_float_error_args[5] == rounded_words[1] &&
               mock_crt_fp_float_error_args[6] == unmasked_precision);
         check("CRT 14BB2 returns the translated float-error value in ST0",
-              g_fp_top == 3 && g_st[2] == mock_crt_fp_float_error_output &&
+              g_fp_top == 3 && g_st[0] == mock_crt_fp_float_error_output &&
               g_eax == mock_crt_fp_float_error_result);
         check("CRT 14BB2 restores CW through the float-error helper",
               g_fpu_cw == unmasked_precision);
@@ -15566,8 +15560,8 @@ static void test_crt_fp_rounding_dispatcher(void)
         const unsigned int before_errors = mock_crt_fp_float_error_calls;
         sub_00414BB2();
         check("CRT 14BB2 returns infinity unchanged",
-              g_fp_top == 3 && isinf(g_st[2]) &&
-              (sign == 0U ? g_st[2] > 0.0 : g_st[2] < 0.0));
+              g_fp_top == 3 && isinf(g_st[0]) &&
+              (sign == 0U ? g_st[0] > 0.0 : g_st[0] < 0.0));
         check("CRT 14BB2 restores CW and avoids NaN/error callbacks for infinity",
               g_fpu_cw == masked_precision &&
               mock_crt_fp_float_error_calls == before_errors &&
@@ -15597,7 +15591,7 @@ static void test_crt_fp_rounding_dispatcher(void)
               mock_crt_fp_matherr_args[2] == words[1] &&
               mock_crt_fp_matherr_args[3] == masked_precision);
         check("CRT 14BB2 returns the matherr replacement value in ST0",
-              g_fp_top == 3 && g_st[2] == mock_crt_fp_matherr_output &&
+              g_fp_top == 3 && g_st[0] == mock_crt_fp_matherr_output &&
               g_eax == mock_crt_fp_matherr_result);
     }
 
@@ -15612,6 +15606,7 @@ static void test_crt_fp_rounding_dispatcher(void)
         memcpy(adjusted_words, &adjusted, sizeof adjusted_words);
         PREPARE_FP_CASE(input, masked_precision);
         mock_crt_fp_classification = 4U;
+        mock_crt_fp_float_error_calls = 0U;
         sub_00414BB2();
         check("CRT 14BB2 routes a signalling NaN through float-error handling",
               mock_crt_fp_float_error_calls == 1U &&
@@ -15625,7 +15620,7 @@ static void test_crt_fp_rounding_dispatcher(void)
               mock_crt_fp_float_error_args[5] == adjusted_words[1] &&
               mock_crt_fp_float_error_args[6] == masked_precision);
         check("CRT 14BB2 returns the signalling-NaN replacement in ST0",
-              g_fp_top == 3 && g_st[2] == mock_crt_fp_float_error_output);
+              g_fp_top == 3 && g_st[0] == mock_crt_fp_float_error_output);
     }
 
 #undef PREPARE_FP_CASE

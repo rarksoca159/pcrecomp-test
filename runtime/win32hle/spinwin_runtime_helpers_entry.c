@@ -11008,10 +11008,8 @@ void sub_00414BB2(void)
             RECOMP_FLAGS_IN();
 
             double rounded = input;
-            if (g_fp_top > initial_fp_top) {
-                rounded = g_st[g_fp_top - 1];
-                --g_fp_top;
-            }
+            if (g_fp_top > initial_fp_top)
+                rounded = fp_pop_impl(g_st, &g_fp_top);
 
             if (rounded == input || (old_control & UINT32_C(0x20)) != 0U) {
                 const uint32_t restore_control_args[2] = {
