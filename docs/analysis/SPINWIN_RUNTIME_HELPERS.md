@@ -254,18 +254,23 @@ stack balance.
     global stores and restores ECX/EBX from the shared frame. It remains
     lifted because both preceding entries branch into this live epilogue.
 
-47. **sub_00414BB2 — CRT floating-point exception conversion.** Uses the
-    current CRT floating-point context and x87 value to classify exceptional
-    values, then selects the original math-error and conversion paths through
-    the helpers at `0x004176E8`, `0x004176AD`, `0x00416FF8`, and
-    `0x0041704B`. It remains lifted to preserve the x87 stack and status-word
-    branches.
+47. **sub_00414BB2 — CRT floating-point exception conversion.** This
+    entry now has a readable HLE implementation. It installs the process CRT
+    control word, classifies infinities/NaNs, rounds finite values with
+    `sub_004176AD`, and routes unmasked errors through `sub_00416FF8` or
+    `sub_0041704B`. Its tests cover ST(0), control-word save/restore, helper
+    argument order, infinities, quiet/signalling NaNs, and masked/unmasked
+    precision exceptions. The generated duplicate body was removed so only
+    the HLE implementation defines this entry.
 
 48. **sub_00414C90 — signed 64-bit division helper.** Computes a signed
     64-bit quotient from two stack-passed 64-bit operands, returns the
     quotient in EDX:EAX, and uses an unsigned magnitude-division path with
     correction for a high divisor. It remains lifted to preserve x86 divide
-    fault and signed-overflow behavior.
+    fault and signed-overflow behavior. The original timer routine
+    `sub_0040F3B0` calls this after scaling its performance-counter delta by
+    1000; the timer HLE performs the equivalent 64-bit scaling/division
+    directly, so this low-level helper need not be separately HLE-dispatched.
 
 49. **sub_00414D40 — 64-bit multiplication helper.** Multiplies two unsigned
     64-bit stack arguments and returns the low/high DWORDs in EDX:EAX. The
