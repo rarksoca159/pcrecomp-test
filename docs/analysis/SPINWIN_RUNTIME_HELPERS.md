@@ -863,12 +863,23 @@ argument narrowing, unwind delegation, null-scope and nested-frame unwind
 suppression, empty scope state, invalid EH signature handling, nonvolatile
 register restoration, and cdecl stack balance.
 
-132. **sub_00416796 — C++ exception-search routine.** Validates the thrown
-     exception record and its catchable-type array, locates the relevant
-     image/function metadata, and walks candidate catchable types. Matching
-     entries are passed to the handler-invocation path. It remains lifted
-     because the search state, exception record, and local handler frame
-     are shared across multiple continuations.
+132. **sub_00416796 — C++ exception-search routine.** Validates the
+     MSVC exception record, resolves the active function's try-block table,
+     and walks its 20-byte try-block records. For each eligible record it
+     checks the 16-byte HandlerType entries against the thrown object's
+     CatchableTypeArray through sub_004169E5. A match is forwarded with the
+     original frame/context arguments to sub_00416AF6; unmatched records
+     continue through the table. The zero-third-parameter active-exception
+     form is resolved through the CRT exception globals, while non-C++
+     records are delegated to sub_0041693D. This is now readable HLE.
+
+## C++ exception-search tests
+
+The tests cover try-level range filtering, multiple HandlerType and
+CatchableType candidates, the exact 11-argument object-handler call,
+no-match traversal, post-search exception cleanup, generic SEH fallback,
+active-exception global lookup, nonvolatile register restoration, and
+cdecl stack balance.
 
 133. **sub_00416866 — catchable-type search continuation.** Advances through
      the function's handler metadata and catchable-type records, then either
