@@ -1022,12 +1022,19 @@ preservation, and stack balance.
      rejected filter paths, cleanup-state and exception-code gates, compare
      flags, register results, and stack balance.
 
-150. **sub_00416C37 — interior exception-dispatch continuation.** This
-     address is the first instruction after the three-register/argument
-     setup at 0x00416C2F, not a distinct native prologue. It re-enters the
-     same metadata publication and validation tail with EBP/ESI/EDI already
-     established by the parent path. The generated lifted entry remains
-     available for callers that enter at this interior address.
+150. **sub_00416C37 — interior C++ exception-dispatch continuation.**
+     Its 70-byte body at VA/file offset 0x00416C37/0x16C37 begins
+     `8B 45 D8 89 46 FC 8B 45 E4 A3 4C 88 91 00 8B 45 E0 A3 50 88 91 00`.
+     It is the first instruction after the three-register setup at
+     0x00416C2F, not a separate native prologue: EBX is the inherited zero
+     comparison value, ESI is the output slot, and EDI is the EXCEPTION_RECORD.
+     The readable HLE implements the continuation using those inherited
+     registers, publishes the object/type/catch metadata, validates the MSVC
+     exception signature and parent-state gates, and conditionally runs the
+     filter and protected cleanup helpers. It deliberately does not recreate
+     the preceding XOR/MOV setup. Its regression tests exercise the accepted
+     record, false filter result, both parent-state gates, register contract,
+     comparison flags, and RET stack balance.
 
 151. **sub_00416C7D — Microsoft C++ exception-record validator.** Accepts
      an EXCEPTION_POINTERS structure and validates its EXCEPTION_RECORD:
@@ -1125,17 +1132,18 @@ preservation, and stack balance.
      frame.
 
 For this exception-runtime subrange, readable HLE replacements now
-include sub_00416C2F, sub_00416C7D, sub_00416CA7, sub_00416EC1,
+include sub_00416C2F, sub_00416C37, sub_00416C7D, sub_00416CA7,
+sub_00416EC1,
 sub_00416E4C,
-sub_00416E5F, and sub_00416ED2. The remaining lifted entries include the
-interior continuation at 0x00416C37, exception unwind/stack continuations,
+sub_00416E5F, and sub_00416ED2. The remaining lifted entries include exception unwind/stack continuations,
 and the indirect handler-dispatch path.
 
 ## C++ exception-record, catch-object, and RTTI PMD tests
 
 The tests verify every field in the Microsoft C++ exception-record signature,
 the sub_00416EC1 byte predicate across all 256 input values and its narrow CMP
-flags, non-virtual PMD member adjustment, virtual-base vbtable lookup and
+flags, the separate sub_00416C37 inherited-register continuation, non-virtual
+PMD member adjustment, virtual-base vbtable lookup and
 displacement, and constant-success callback behavior. Catch-object tests
 exercise reference and simple-pointer catches, PMD-adjusted raw copies,
 scalar and array copy-callback ABI, source/destination/code-pointer
