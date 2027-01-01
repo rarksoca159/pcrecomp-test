@@ -114,11 +114,11 @@ static void integration_guest(void) {
      * the scope cleanup and accepted funclet continue.
      */
     {
-        const cpp_frame = frame;
-        const scope_table = frame + 0x100u;
-        const exception = frame + 0x180u;
-        const context = frame + 0x1A0u;
-        const call_args[3] = { exception, cpp_frame, context };
+        const uint32_t cpp_frame = frame;
+        const uint32_t scope_table = frame + 0x100u;
+        const uint32_t exception = frame + 0x180u;
+        const uint32_t context = frame + 0x1A0u;
+        const uint32_t call_args[3] = { exception, cpp_frame, context };
 
         MEM32(cpp_frame) = SEH_END;
         MEM32(cpp_frame + 4u) = 0x004196CCu;
