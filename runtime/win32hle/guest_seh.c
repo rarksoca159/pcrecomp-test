@@ -194,9 +194,18 @@ hle_guest_seh_status hle_guest_seh_run_unwind_handlers(
 
     if (g_esp > UINT32_MAX - 20U)
         return HLE_GUEST_SEH_BAD_STACK_BOUNDS;
-    if (exception_record != 0U &&
-        !hle_vm_accessible(exception_record, 0x20u))
-        return HLE_GUEST_SEH_BAD_EXCEPTION_RECORD;
+    if (exception_record != 0U) {
+        uint32_t parameter_count;
+        uint32_t record_size;
+        if (!hle_vm_accessible(exception_record, 0x14u))
+            return HLE_GUEST_SEH_BAD_EXCEPTION_RECORD;
+        parameter_count = MEM32(exception_record + 0x10u);
+        if (parameter_count > 15u)
+            return HLE_GUEST_SEH_BAD_EXCEPTION_RECORD;
+        record_size = 0x14u + parameter_count * 4u;
+        if (!hle_vm_accessible(exception_record, record_size))
+            return HLE_GUEST_SEH_BAD_EXCEPTION_RECORD;
+    }
 
     scratch = hle_vm_reserve(0U, GUEST_SEH_SCRATCH_SIZE);
     if (scratch == 0U) return HLE_GUEST_SEH_SCRATCH_UNAVAILABLE;
@@ -251,6 +260,10 @@ hle_guest_seh_status hle_guest_seh_run_unwind_handlers(
          * restore this active registration before it returns. Nested
          * RtlUnwind is intentionally unsupported in this first pass. */
         if (MEM32(g_fs_base) != current) {
+            /* This first pass has no nested-unwind dispatcher state. Restore
+             * the active record before failing so a callback cannot leave a
+             * malformed head behind. */
+            MEM32(g_fs_base) = current;
             status = HLE_GUEST_SEH_HANDLER_CHANGED_CHAIN;
             break;
         }

@@ -152,6 +152,18 @@ static void seh_test_guest(void) {
         MEM32(exception + 16u) = 0U;
         MEM32(fs) = first;
 
+        /* NumberParameters is bounded by the x86 EXCEPTION_RECORD's
+         * fifteen-entry ExceptionInformation array. */
+        MEM32(exception + 0x10u) = 16u;
+        called = 99U;
+        g_esp = api_entry_esp;
+        status = hle_guest_seh_run_unwind_handlers(
+            third, 0x00402000u, exception, 0U, &called);
+        check("malformed exception parameter counts are rejected before callbacks",
+              status == HLE_GUEST_SEH_BAD_EXCEPTION_RECORD &&
+              called == 0U && MEM32(fs) == first);
+        MEM32(exception + 0x10u) = 0U;
+
         collision_calls = continue_calls = target_calls = 0U;
         collision_override = 0U;
         seen_exception_code = seen_exception_flags = 0U;

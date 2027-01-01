@@ -90,3 +90,19 @@ yet supported by the first-pass implementation. Therefore `k_RtlUnwind`
 remains a stub until the nested-handler and cleanup continuations from the
 actual binary are covered by further byte-verified tests. `k_RaiseException`
 also remains unsupported.
+
+
+## Exception-record bounds hardening
+
+Before dispatch, a caller-supplied x86 `EXCEPTION_RECORD` must expose the
+fixed 20-byte header, declare no more than the architectural 15
+`ExceptionInformation` DWORDs, and have the entire declared record inside a
+live guest-memory reservation. A malformed parameter count is rejected
+before the first handler is called. If a callback changes FS:[0] during this
+non-nested prototype, the prior active head is restored before returning the
+unsupported-chain-change status.
+
+The current context builder still intentionally synthesizes EFLAGS as
+`0x202` and zeroes the debug/floating-save portions; it does not yet capture
+the full emulated x86 flags/FPU state. This is another reason the prototype
+is not wired to the `RtlUnwind` import.
