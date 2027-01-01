@@ -1009,17 +1009,25 @@ preservation, and stack balance.
      asynchronously by scope callbacks still cannot unwind through the
      portable host's guest SEH chain.
 
-149. **sub_00416C2F — C++ exception dispatch continuation.** Initializes
-     the exception-dispatch locals and writes the current object/type
-     metadata to globals at 0x0091884C and 0x00918850. It then validates
-     the exception record and enters the object-handler path when the
-     expected conditions are satisfied. It remains lifted as a continuation
-     of the parent dispatch frame.
+149. **sub_00416C2F — C++ exception dispatch continuation.** The 78-byte
+     body at VA/file offset 0x00416C2F/0x16C2F clears EBX, loads the exception
+     record/output pointers from the inherited EBP frame, publishes the
+     object slot from [EBP-0x28] and the two metadata globals at 0x0091884C
+     and 0x00918850, then checks exception code 0xE06D7363, parameter count
+     3, and MSVC magic 0x19930520. It also gates on [EBP-0x24] == 0 and
+     [EBP-0x2C] != 0 before calling the CRT filter at 0x00414B6E and the
+     protected cleanup helper at 0x00416E6B. The filter result is passed as
+     the cleanup helper's ignored second cdecl argument. This is now a
+     readable HLE. Tests cover metadata publication, the accepted and
+     rejected filter paths, cleanup-state and exception-code gates, compare
+     flags, register results, and stack balance.
 
-150. **sub_00416C37 — exception metadata publication continuation.** Stores
-     the current catchable-type and handler state into the runtime globals
-     and continues the exception-dispatch path. It remains lifted because
-     it uses parent-frame registers and local state.
+150. **sub_00416C37 — interior exception-dispatch continuation.** This
+     address is the first instruction after the three-register/argument
+     setup at 0x00416C2F, not a distinct native prologue. It re-enters the
+     same metadata publication and validation tail with EBP/ESI/EDI already
+     established by the parent path. The generated lifted entry remains
+     available for callers that enter at this interior address.
 
 151. **sub_00416C7D — Microsoft C++ exception-record validator.** Accepts
      an EXCEPTION_POINTERS structure and validates its EXCEPTION_RECORD:
