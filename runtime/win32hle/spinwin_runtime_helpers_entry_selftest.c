@@ -7561,6 +7561,7 @@ static void test_crt_cpp_exception_handler_entry(void);
 static void test_crt_cpp_exception_search(void);
 static void test_crt_cpp_exception_handler_table_search(void);
 static void test_crt_cpp_exception_object_invoker(void);
+static void test_crt_cpp_catch_object_construction(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -10012,6 +10013,279 @@ static void test_crt_cpp_exception_object_invoker(void)
 
 
 
+static void test_crt_cpp_catch_object_construction(void)
+{
+    const uint32_t region = UINT32_C(0x0092A000);
+    const uint32_t handler_type = region + 0x80U;
+    const uint32_t catchable_type = region + 0x100U;
+    const uint32_t descriptor = region + 0x200U;
+    const uint32_t exception_record = region + 0x240U;
+    const uint32_t establisher_frame = region + 0x280U;
+    const uint32_t source = region + 0x380U;
+    const uint32_t destination = establisher_frame + 0x2CU;
+    const uint32_t copy_function = UINT32_C(0x0042BEEF);
+    const uint32_t copy_result = UINT32_C(0xC0DEC0DE);
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(CRT_SEH_TIB_VA);
+    const int old_active = mock_cpp_catch_object_active;
+    const int old_pointer_valid = mock_cpp_catch_object_pointer_valid;
+    const int old_code_valid = mock_cpp_catch_object_code_valid;
+    const uint32_t old_copy_target = mock_cpp_catch_object_copy_target;
+    const uint32_t old_copy_result = mock_cpp_catch_object_copy_result;
+    const uint32_t old_copy_ecx = mock_cpp_catch_object_copy_ecx;
+    const uint32_t old_copy_args[2] = {
+        mock_cpp_catch_object_copy_args[0],
+        mock_cpp_catch_object_copy_args[1]
+    };
+    const unsigned int old_copy_nargs = mock_cpp_catch_object_copy_nargs;
+    const unsigned int old_copy_calls = mock_cpp_catch_object_copy_calls;
+    const uint32_t old_cleanup_fs = mock_cpp_catch_object_cleanup_fs_head;
+    const unsigned int old_cleanup_calls = mock_cpp_catch_object_cleanup_calls;
+    const unsigned int old_invalid_parameter_count = mock_invalid_parameter_count;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_region[0x500];
+    uint8_t saved_stack[0x80];
+
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x40U), sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    g_fs_base = CRT_SEH_TIB_VA;
+    MEM32(CRT_SEH_TIB_VA) = UINT32_C(0x00921F00);
+    mock_cpp_catch_object_active = 1;
+    mock_cpp_catch_object_pointer_valid = 1;
+    mock_cpp_catch_object_code_valid = 1;
+    mock_cpp_catch_object_copy_target = copy_function;
+    mock_cpp_catch_object_copy_result = copy_result;
+    mock_cpp_catch_object_copy_calls = 0U;
+    mock_cpp_catch_object_cleanup_calls = 0U;
+    mock_cpp_catch_object_cleanup_fs_head = 0U;
+
+    MEM32(handler_type + 4U) = descriptor;
+    MEM32(handler_type + 8U) = 0x20U;
+    MEM32(handler_type + 0x0CU) = copy_function;
+    MEM8(descriptor + 8U) = (uint8_t)'A';
+    MEM32(exception_record + 0x18U) = source;
+    MEM32(catchable_type + 4U) = descriptor;
+    MEM32(catchable_type + 8U) = 0x10U;       /* PMD.mdisp */
+    MEM32(catchable_type + 0x0CU) = UINT32_MAX; /* PMD.pdisp: non-virtual */
+    MEM32(catchable_type + 0x10U) = 0U;       /* PMD.vdisp */
+
+    /* Catch-by-reference stores the adjusted object pointer in the frame. */
+    MEM8(handler_type) = UINT8_C(0x08);
+    MEM8(catchable_type) = 0U;
+    MEM32(catchable_type + 0x14U) = 8U;
+    MEM32(catchable_type + 0x18U) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, establisher_frame);
+    write_u32(STACK_VA + 12U, handler_type);
+    write_u32(STACK_VA + 16U, catchable_type);
+    g_ebx = UINT32_C(0xB16B00B5);
+    g_esi = UINT32_C(0xE5116CA7);
+    g_edi = UINT32_C(0xED1A6CA7);
+    g_ebp = UINT32_C(0xEBF06CA7);
+    reset_calls();
+    sub_00416CA7();
+
+    check("CRT catch-object handler validates and stores a reference catch pointer with PMD adjustment",
+          g_eax == source + 0x10U &&
+          MEM32(destination) == source + 0x10U &&
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x0041AA93) &&
+          calls[0][2] == source && calls[0][3] == 1U &&
+          calls[1][0] == UINT32_C(0x0041AAAF) &&
+          calls[1][2] == destination && calls[1][3] == 1U &&
+          calls[2][0] == UINT32_C(0x00416ED2) &&
+          calls[2][2] == source &&
+          calls[2][3] == catchable_type + 8U);
+    check("CRT catch-object handler restores its SEH link, saved registers and caller stack",
+          MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x00921F00) &&
+          MEM32(STACK_VA - 0x14U) == UINT32_C(0x00921F00) &&
+          MEM32(STACK_VA - 0x08U) == UINT32_C(0x0041D558) &&
+          MEM32(STACK_VA - 0x0CU) == UINT32_C(0x004196CC) &&
+          MEM32(STACK_VA - 0x18U) == STACK_VA - 0x2CU &&
+          g_ecx == UINT32_C(0x00921F00) &&
+          g_ebx == UINT32_C(0xB16B00B5) &&
+          g_esi == UINT32_C(0xE5116CA7) &&
+          g_edi == UINT32_C(0xED1A6CA7) &&
+          g_ebp == UINT32_C(0xEBF06CA7) &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_TEST &&
+          g_flag_a == UINT32_MAX && g_flag_b == UINT32_MAX &&
+          g_flag_cf == 0U);
+
+    /* A simple four-byte catch copies the pointer and adjusts its base. */
+    {
+        const uint32_t object_pointer = region + 0x450U;
+        MEM8(handler_type) = 0U;
+        MEM8(catchable_type) = UINT8_C(0x01);
+        MEM32(catchable_type + 0x14U) = 4U;
+        MEM32(catchable_type + 8U) = 8U;
+        MEM32(source) = object_pointer;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, exception_record);
+        write_u32(STACK_VA + 8U, establisher_frame);
+        write_u32(STACK_VA + 12U, handler_type);
+        write_u32(STACK_VA + 16U, catchable_type);
+        reset_calls();
+        sub_00416CA7();
+        check("CRT catch-object handler copies simple pointer catches and adjusts the copied pointer",
+              g_eax == object_pointer + 8U &&
+              MEM32(destination) == object_pointer + 8U &&
+              calls[0][0] == UINT32_C(0x0041AA93) &&
+              calls[1][0] == UINT32_C(0x0041AAAF) &&
+              calls[2][0] == UINT32_C(0x00414320) &&
+              calls[2][2] == destination &&
+              calls[2][3] == source && calls[2][4] == 4U &&
+              calls[3][0] == UINT32_C(0x00416ED2));
+    }
+
+    /* A non-simple type without a copy callback uses PMD adjustment + raw copy. */
+    {
+        const uint8_t object_bytes[8] = {
+            0x10U, 0x21U, 0x32U, 0x43U, 0x54U, 0x65U, 0x76U, 0x87U
+        };
+        MEM8(catchable_type) = 0U;
+        MEM32(catchable_type + 0x14U) = 8U;
+        MEM32(catchable_type + 0x18U) = 0U;
+        MEM32(catchable_type + 8U) = 4U;
+        memcpy(guest_ptr(source + 4U), object_bytes, sizeof object_bytes);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, exception_record);
+        write_u32(STACK_VA + 8U, establisher_frame);
+        write_u32(STACK_VA + 12U, handler_type);
+        write_u32(STACK_VA + 16U, catchable_type);
+        reset_calls();
+        sub_00416CA7();
+        check("CRT catch-object handler uses PMD-adjusted raw copy for a non-simple catch",
+              g_eax == destination &&
+              memcmp(guest_ptr(destination), object_bytes, sizeof object_bytes) == 0 &&
+              calls[2][0] == UINT32_C(0x00416ED2) &&
+              calls[3][0] == UINT32_C(0x00414320) &&
+              calls[3][2] == destination &&
+              calls[3][3] == source + 4U &&
+              calls[3][4] == 8U);
+    }
+
+    /* A user copy callback receives destination in ECX; the array form gets count one. */
+    {
+        MEM8(catchable_type) = UINT8_C(0x04);
+        MEM32(catchable_type + 0x14U) = 8U;
+        MEM32(catchable_type + 0x18U) = copy_function;
+        mock_cpp_catch_object_copy_calls = 0U;
+        mock_cpp_catch_object_copy_result = copy_result;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, exception_record);
+        write_u32(STACK_VA + 8U, establisher_frame);
+        write_u32(STACK_VA + 12U, handler_type);
+        write_u32(STACK_VA + 16U, catchable_type);
+        reset_calls();
+        sub_00416CA7();
+        check("CRT catch-object handler dispatches array copy callbacks with destination in ECX",
+              g_eax == copy_result &&
+              mock_cpp_catch_object_copy_calls == 1U &&
+              mock_cpp_catch_object_copy_ecx == destination &&
+              mock_cpp_catch_object_copy_nargs == 2U &&
+              mock_cpp_catch_object_copy_args[0] == source + 4U &&
+              mock_cpp_catch_object_copy_args[1] == 1U &&
+              calls[2][0] == UINT32_C(0x0041AACB) &&
+              calls[3][0] == UINT32_C(0x00416ED2) &&
+              calls[4][0] == copy_function);
+    }
+
+    /* The scalar callback form has one stack argument rather than the array count. */
+    {
+        MEM8(catchable_type) = 0U;
+        mock_cpp_catch_object_copy_calls = 0U;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, exception_record);
+        write_u32(STACK_VA + 8U, establisher_frame);
+        write_u32(STACK_VA + 12U, handler_type);
+        write_u32(STACK_VA + 16U, catchable_type);
+        reset_calls();
+        sub_00416CA7();
+        check("CRT catch-object handler calls scalar copy callbacks with one adjusted-source argument",
+              g_eax == copy_result &&
+              mock_cpp_catch_object_copy_calls == 1U &&
+              mock_cpp_catch_object_copy_ecx == destination &&
+              mock_cpp_catch_object_copy_nargs == 1U &&
+              mock_cpp_catch_object_copy_args[0] == source + 4U &&
+              calls[4][0] == copy_function);
+    }
+
+    /* Failed IsBadReadPtr validation enters the helper's registered SEH cleanup path. */
+    {
+        const uint32_t before_invalid = mock_invalid_parameter_count;
+        mock_cpp_catch_object_pointer_valid = 0;
+        MEM8(handler_type) = UINT8_C(0x08);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, exception_record);
+        write_u32(STACK_VA + 8U, establisher_frame);
+        write_u32(STACK_VA + 12U, handler_type);
+        write_u32(STACK_VA + 16U, catchable_type);
+        reset_calls();
+        sub_00416CA7();
+        check("CRT catch-object handler routes failed pointer validation through its SEH cleanup callback",
+              mock_invalid_parameter_count == before_invalid + 1U &&
+              mock_cpp_catch_object_cleanup_calls == 1U &&
+              mock_cpp_catch_object_cleanup_fs_head == STACK_VA - 0x14U &&
+              g_eax == 0U &&
+              MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x00921F00) &&
+              g_esp == STACK_VA + 4U);
+        mock_cpp_catch_object_pointer_valid = 1;
+    }
+
+    /* Null TypeDescriptor is the native no-object fast path, not an SEH failure. */
+    {
+        const unsigned int before_cleanup = mock_cpp_catch_object_cleanup_calls;
+        MEM32(handler_type + 4U) = 0U;
+        prepare_stack();
+        write_u32(STACK_VA + 4U, exception_record);
+        write_u32(STACK_VA + 8U, establisher_frame);
+        write_u32(STACK_VA + 12U, handler_type);
+        write_u32(STACK_VA + 16U, catchable_type);
+        reset_calls();
+        sub_00416CA7();
+        check("CRT catch-object handler skips a null TypeDescriptor without invoking cleanup",
+              g_eax == 0U && call_count == 0U &&
+              mock_cpp_catch_object_cleanup_calls == before_cleanup &&
+              MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x00921F00) &&
+              g_esp == STACK_VA + 4U);
+    }
+
+    mock_cpp_catch_object_active = old_active;
+    mock_cpp_catch_object_pointer_valid = old_pointer_valid;
+    mock_cpp_catch_object_code_valid = old_code_valid;
+    mock_cpp_catch_object_copy_target = old_copy_target;
+    mock_cpp_catch_object_copy_result = old_copy_result;
+    mock_cpp_catch_object_copy_ecx = old_copy_ecx;
+    mock_cpp_catch_object_copy_args[0] = old_copy_args[0];
+    mock_cpp_catch_object_copy_args[1] = old_copy_args[1];
+    mock_cpp_catch_object_copy_nargs = old_copy_nargs;
+    mock_cpp_catch_object_copy_calls = old_copy_calls;
+    mock_cpp_catch_object_cleanup_fs_head = old_cleanup_fs;
+    mock_cpp_catch_object_cleanup_calls = old_cleanup_calls;
+    mock_invalid_parameter_count = old_invalid_parameter_count;
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA - 0x40U), saved_stack, sizeof saved_stack);
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
+    g_fs_base = old_fs_base;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
 static void test_crt_file_slot_acquisition(void)
 {
     const uint32_t table = UINT32_C(0x00923F00);
@@ -10933,6 +11207,7 @@ int main(void)
     test_crt_cpp_exception_search();
     test_crt_cpp_exception_handler_table_search();
     test_crt_cpp_exception_object_invoker();
+    test_crt_cpp_catch_object_construction();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
