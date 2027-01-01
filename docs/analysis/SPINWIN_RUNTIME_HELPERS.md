@@ -891,11 +891,16 @@ cdecl stack balance.
      lifted because it uses the parent routine's EBP locals and saved
      registers.
 
-135. **sub_0041693D — catchable-handler table search.** Walks the current
-     function's handler entries, checks address ranges, and uses the
-     catchable-type metadata to select a matching handler. It remains lifted
-     because the loop depends on the process-wide exception-handler state
-     and dispatches into the active parent frame.
+135. **sub_0041693D — catchable-handler table search.** Gives the
+     optional CRT exception callback a seven-argument precheck, then obtains
+     the active try-block range through sub_00414A47. It walks 20-byte
+     try-block records, filters by the active try level, and inspects the
+     final 16-byte HandlerType entry. A missing TypeDescriptor or an empty
+     decorated name dispatches through sub_00416AF6 with the native eleven
+     arguments. It now has a readable HLE; tests cover precheck short-circuit,
+     precheck fall-through, table bounds, level filtering, descriptor-name
+     filtering, exact invoker arguments, register restoration, and stack
+     balance.
 
 136. **sub_004169E5 — catchable-type compatibility test.** Compares the
      thrown and requested TypeDescriptors, using the CRT type-name
