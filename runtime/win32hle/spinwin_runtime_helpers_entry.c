@@ -9936,7 +9936,7 @@ void sub_00416EC1(void)
     const uint32_t frame_ebp = g_ebp;
     uint8_t value = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
-    uint32_t _flag_k = FK_NARROW(FK_CMP, 24);
+    uint32_t _flag_k = FK_NONE;
 
     RECOMP_ENTER(UINT32_C(0x00416EC1));
     mach_enter();
@@ -9946,9 +9946,11 @@ void sub_00416EC1(void)
         value = MEM8(frame_ebp + 0x0CU);
     }
 
-    _flag_a = (uint32_t)value << 24;
+    /* RECOMP_ENTER reloads the incoming flags; replace them with CMP's byte tuple. */
+    _flag_a = (uint32_t)value << 24U;
     _flag_b = 0U;
     _cf = 0U; /* Unsigned comparison against zero cannot borrow. */
+    _flag_k = FK_NARROW(FK_CMP, 24);
     g_eax = value != 0U ? 1U : 0U;
 
     mach_leave();
