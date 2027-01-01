@@ -827,6 +827,20 @@ static uint32_t mock_cpp_handler_target;
 static uint32_t mock_cpp_handler_result;
 static uint32_t mock_cpp_handler_arguments[8];
 static unsigned int mock_cpp_handler_call_count;
+static int mock_cpp_search_active;
+static uint32_t mock_cpp_search_table;
+static uint32_t mock_cpp_search_first;
+static uint32_t mock_cpp_search_limit;
+static uint32_t mock_cpp_search_type_results[16];
+static unsigned int mock_cpp_search_type_result_count;
+static unsigned int mock_cpp_search_type_result_index;
+static uint32_t mock_cpp_search_handler_result;
+static uint32_t mock_cpp_search_handler_arguments[11];
+static unsigned int mock_cpp_search_handler_call_count;
+static uint32_t mock_cpp_search_cleanup_result;
+static uint32_t mock_cpp_search_generic_result;
+static uint32_t mock_cpp_search_validation_result;
+
 static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
 static double mock_float_exception_output = -9.5;
@@ -1763,6 +1777,38 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         ++mock_cpp_handler_call_count;
         return mock_cpp_handler_result;
     }
+    if (mock_cpp_search_active && target == UINT32_C(0x00414A47) &&
+        nargs == 5 && args != NULL) {
+        if (args[3] != 0U && args[4] != 0U) {
+            MEM32(args[3]) = mock_cpp_search_first;
+            MEM32(args[4]) = mock_cpp_search_limit;
+        }
+        return mock_cpp_search_table;
+    }
+    if (mock_cpp_search_active && target == UINT32_C(0x004169E5) &&
+        nargs == 3 && args != NULL) {
+        const unsigned int index = mock_cpp_search_type_result_index++;
+        return index < mock_cpp_search_type_result_count
+            ? mock_cpp_search_type_results[index] : 0U;
+    }
+    if (mock_cpp_search_active && target == UINT32_C(0x00416AF6) &&
+        nargs == 11 && args != NULL) {
+        memcpy(mock_cpp_search_handler_arguments, args,
+               sizeof mock_cpp_search_handler_arguments);
+        ++mock_cpp_search_handler_call_count;
+        return mock_cpp_search_handler_result;
+    }
+    if (mock_cpp_search_active && target == UINT32_C(0x00416E6B) &&
+        nargs == 2 && args != NULL)
+        return mock_cpp_search_cleanup_result;
+    if (mock_cpp_search_active && target == UINT32_C(0x0041693D) &&
+        nargs == 8 && args != NULL)
+        return mock_cpp_search_generic_result;
+    if (mock_cpp_search_active && target == UINT32_C(0x0041AA93) &&
+        nargs == 2 && args != NULL)
+        return mock_cpp_search_validation_result;
+
+
     if (target == UINT32_C(0x00416796) && nargs == 8 && args != NULL)
         return mock_exception_dispatch_result;
     if (target == UINT32_C(0x00416A42) && nargs == 4 && args != NULL)
@@ -7407,6 +7453,7 @@ static void test_crt_stream_table_dispatcher(void);
 static void test_crt_fopen_mode_parser(void);
 static void test_crt_file_slot_acquisition(void);
 static void test_crt_cpp_exception_handler_entry(void);
+static void test_crt_cpp_exception_search(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -9243,6 +9290,264 @@ static void test_crt_cpp_exception_handler_entry(void)
     reset_calls();
 }
 
+
+static void test_crt_cpp_exception_search(void)
+{
+    const uint32_t region = UINT32_C(0x00925000);
+    const uint32_t exception = region;
+    const uint32_t establisher = region + 0x100U;
+    const uint32_t registration = region + 0x140U;
+    const uint32_t throw_info = region + 0x180U;
+    const uint32_t catchable_array = region + 0x1C0U;
+    const uint32_t catchable0 = region + 0x200U;
+    const uint32_t catchable1 = region + 0x220U;
+    const uint32_t try_table = region + 0x280U;
+    const uint32_t handler_types = region + 0x2C0U;
+    const uint32_t requested0 = region + 0x340U;
+    const uint32_t requested1 = region + 0x360U;
+    const uint32_t context = region + 0x400U;
+    const uint32_t dispatcher = region + 0x420U;
+    const uint32_t nested = region + 0x440U;
+    const uint32_t handler_context = region + 0x460U;
+    const uint32_t old_exception_global = MEM32(UINT32_C(0x0091884C));
+    const uint32_t old_context_global = MEM32(UINT32_C(0x00918850));
+    const int old_active = mock_cpp_search_active;
+    const uint32_t old_table = mock_cpp_search_table;
+    const uint32_t old_first = mock_cpp_search_first;
+    const uint32_t old_limit = mock_cpp_search_limit;
+    const unsigned int old_result_count =
+        mock_cpp_search_type_result_count;
+    const unsigned int old_result_index =
+        mock_cpp_search_type_result_index;
+    const uint32_t old_handler_result = mock_cpp_search_handler_result;
+    const unsigned int old_handler_calls =
+        mock_cpp_search_handler_call_count;
+    const uint32_t old_cleanup_result = mock_cpp_search_cleanup_result;
+    const uint32_t old_generic_result = mock_cpp_search_generic_result;
+    const uint32_t old_validation_result =
+        mock_cpp_search_validation_result;
+    uint32_t old_type_results[16];
+    uint32_t old_handler_arguments[11];
+    uint8_t saved_region[0x500];
+    uint8_t saved_stack[64];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memcpy(old_type_results, mock_cpp_search_type_results,
+           sizeof old_type_results);
+    memcpy(old_handler_arguments, mock_cpp_search_handler_arguments,
+           sizeof old_handler_arguments);
+
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    MEM32(exception) = UINT32_C(0xE06D7363);
+    MEM32(exception + 0x10U) = 3U;
+    MEM32(exception + 0x14U) = UINT32_C(0x19930520);
+    MEM32(exception + 0x1CU) = throw_info;
+    MEM32(establisher + 8U) = 1U;
+    MEM32(registration + 4U) = 5U;
+    MEM32(throw_info + 0x0CU) = catchable_array;
+    MEM32(catchable_array) = 2U;
+    MEM32(catchable_array + 4U) = catchable0;
+    MEM32(catchable_array + 8U) = catchable1;
+    MEM32(try_table) = 0U;
+    MEM32(try_table + 4U) = 3U;
+    MEM32(try_table + 0x0CU) = 2U;
+    MEM32(try_table + 0x10U) = handler_types;
+    MEM32(handler_types) = requested0;
+    MEM32(handler_types + 0x10U) = requested1;
+
+    mock_cpp_search_active = 1;
+    mock_cpp_search_table = try_table;
+    mock_cpp_search_first = 0U;
+    mock_cpp_search_limit = 1U;
+    mock_cpp_search_type_results[0] = 0U;
+    mock_cpp_search_type_results[1] = 0U;
+    mock_cpp_search_type_results[2] = 1U;
+    mock_cpp_search_type_result_count = 3U;
+    mock_cpp_search_type_result_index = 0U;
+    mock_cpp_search_handler_result = UINT32_C(0xA16AF600);
+    mock_cpp_search_handler_call_count = 0U;
+    mock_cpp_search_cleanup_result = UINT32_C(0xA16E6B00);
+    mock_cpp_search_generic_result = UINT32_C(0xA1693D00);
+    mock_cpp_search_validation_result = 1U;
+    MEM32(UINT32_C(0x0091884C)) = 0U;
+    MEM32(UINT32_C(0x00918850)) = context;
+
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception);
+    write_u32(STACK_VA + 8U, establisher);
+    write_u32(STACK_VA + 12U, context);
+    write_u32(STACK_VA + 16U, dispatcher);
+    write_u32(STACK_VA + 20U, registration);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, nested);
+    write_u32(STACK_VA + 32U, handler_context);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x77778888);
+    reset_calls();
+    sub_00416796();
+
+    check("CRT C++ catch search walks 20-byte try records and 16-byte handler types",
+          g_eax == 1U && call_count == 5U &&
+          calls[0][0] == UINT32_C(0x00414A47) &&
+          calls[0][1] == 5U &&
+          calls[0][2] == registration &&
+          calls[0][3] == nested &&
+          calls[0][4] == 1U &&
+          calls[1][0] == UINT32_C(0x004169E5) &&
+          calls[1][2] == requested0 &&
+          calls[1][3] == catchable0 &&
+          calls[2][0] == UINT32_C(0x004169E5) &&
+          calls[2][2] == requested0 &&
+          calls[2][3] == catchable1 &&
+          calls[3][0] == UINT32_C(0x004169E5) &&
+          calls[3][2] == requested1 &&
+          calls[3][3] == catchable0 &&
+          calls[4][0] == UINT32_C(0x00416AF6) &&
+          calls[4][1] == 11U);
+    check("CRT C++ catch search forwards the matching handler context and restores its frame",
+          mock_cpp_search_handler_call_count == 1U &&
+          mock_cpp_search_handler_arguments[0] == exception &&
+          mock_cpp_search_handler_arguments[1] == establisher &&
+          mock_cpp_search_handler_arguments[2] == context &&
+          mock_cpp_search_handler_arguments[3] == dispatcher &&
+          mock_cpp_search_handler_arguments[4] == registration &&
+          mock_cpp_search_handler_arguments[5] == requested1 &&
+          mock_cpp_search_handler_arguments[6] == catchable0 &&
+          mock_cpp_search_handler_arguments[7] == try_table &&
+          mock_cpp_search_handler_arguments[8] == nested &&
+          mock_cpp_search_handler_arguments[9] == handler_context &&
+          mock_cpp_search_handler_arguments[10] == 0U &&
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    mock_cpp_search_type_results[0] = 0U;
+    mock_cpp_search_type_results[1] = 0U;
+    mock_cpp_search_type_results[2] = 0U;
+    mock_cpp_search_type_results[3] = 0U;
+    mock_cpp_search_type_result_count = 4U;
+    mock_cpp_search_type_result_index = 0U;
+    mock_cpp_search_handler_call_count = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception);
+    write_u32(STACK_VA + 8U, establisher);
+    write_u32(STACK_VA + 12U, context);
+    write_u32(STACK_VA + 16U, dispatcher);
+    write_u32(STACK_VA + 20U, registration);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, nested);
+    write_u32(STACK_VA + 32U, handler_context);
+    sub_00416796();
+    check("CRT C++ catch search continues when no candidate type matches",
+          g_eax == 1U && mock_cpp_search_type_result_index == 4U &&
+          mock_cpp_search_handler_call_count == 0U);
+
+    mock_cpp_search_first = 0U;
+    mock_cpp_search_limit = 0U;
+    mock_cpp_search_cleanup_result = UINT32_C(0xA16E6B00);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception);
+    write_u32(STACK_VA + 8U, establisher);
+    write_u32(STACK_VA + 12U, context);
+    write_u32(STACK_VA + 16U, dispatcher);
+    write_u32(STACK_VA + 20U, registration);
+    write_u32(STACK_VA + 24U, 1U);
+    write_u32(STACK_VA + 28U, nested);
+    write_u32(STACK_VA + 32U, handler_context);
+    sub_00416796();
+    check("CRT C++ catch search performs the pending exception-state cleanup",
+          g_eax == mock_cpp_search_cleanup_result && call_count == 2U &&
+          calls[1][0] == UINT32_C(0x00416E6B) &&
+          calls[1][1] == 2U &&
+          calls[1][2] == 1U &&
+          calls[1][3] == exception);
+
+    MEM32(exception) = UINT32_C(0xC0000005);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception);
+    write_u32(STACK_VA + 8U, establisher);
+    write_u32(STACK_VA + 12U, context);
+    write_u32(STACK_VA + 16U, dispatcher);
+    write_u32(STACK_VA + 20U, registration);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, nested);
+    write_u32(STACK_VA + 32U, handler_context);
+    sub_00416796();
+    check("CRT C++ catch search delegates non-C++ records to the generic SEH search",
+          g_eax == mock_cpp_search_generic_result && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041693D) &&
+          calls[0][1] == 8U &&
+          calls[0][2] == exception &&
+          calls[0][3] == establisher &&
+          calls[0][4] == context &&
+          calls[0][5] == dispatcher &&
+          calls[0][6] == registration &&
+          calls[0][7] == 1U &&
+          calls[0][8] == nested &&
+          calls[0][9] == handler_context);
+
+    MEM32(exception) = UINT32_C(0xE06D7363);
+    MEM32(exception + 0x10U) = 3U;
+    MEM32(exception + 0x14U) = UINT32_C(0x19930520);
+    MEM32(exception + 0x1CU) = 0U;
+    MEM32(UINT32_C(0x0091884C)) = 0U;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception);
+    write_u32(STACK_VA + 8U, establisher);
+    write_u32(STACK_VA + 12U, context);
+    write_u32(STACK_VA + 16U, dispatcher);
+    write_u32(STACK_VA + 20U, registration);
+    write_u32(STACK_VA + 24U, 0U);
+    write_u32(STACK_VA + 28U, nested);
+    write_u32(STACK_VA + 32U, handler_context);
+    sub_00416796();
+    check("CRT C++ catch search returns zero when the active exception record is absent",
+          g_eax == 0U && call_count == 0U);
+
+    mock_cpp_search_active = old_active;
+    mock_cpp_search_table = old_table;
+    mock_cpp_search_first = old_first;
+    mock_cpp_search_limit = old_limit;
+    memcpy(mock_cpp_search_type_results, old_type_results,
+           sizeof old_type_results);
+    mock_cpp_search_type_result_count = old_result_count;
+    mock_cpp_search_type_result_index = old_result_index;
+    mock_cpp_search_handler_result = old_handler_result;
+    memcpy(mock_cpp_search_handler_arguments, old_handler_arguments,
+           sizeof old_handler_arguments);
+    mock_cpp_search_handler_call_count = old_handler_calls;
+    mock_cpp_search_cleanup_result = old_cleanup_result;
+    mock_cpp_search_generic_result = old_generic_result;
+    mock_cpp_search_validation_result = old_validation_result;
+    MEM32(UINT32_C(0x0091884C)) = old_exception_global;
+    MEM32(UINT32_C(0x00918850)) = old_context_global;
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
 static void test_crt_file_slot_acquisition(void)
 {
     const uint32_t table = UINT32_C(0x00923F00);
@@ -10161,6 +10466,7 @@ int main(void)
     test_crt_fopen_mode_parser();
     test_crt_file_slot_acquisition();
     test_crt_cpp_exception_handler_entry();
+    test_crt_cpp_exception_search();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
