@@ -15500,6 +15500,11 @@ static void test_crt_fp_rounding_dispatcher(void)
               g_fp_top == 3 && g_st[2] == 4.0);
         check("CRT 14BB2 installs then restores the caller's x87 control word",
               g_fpu_cw == masked_precision);
+        check("CRT 14BB2 passes requested CW then full-word mask to helper",
+              calls[0][2] == (uint32_t)crt_control &&
+              calls[0][3] == UINT32_C(0xFFFF) &&
+              calls[2][2] == (uint32_t)masked_precision &&
+              calls[2][3] == UINT32_C(0xFFFF));
         check("CRT 14BB2 integral branch calls CW setup, FRNDINT and CW restore",
               call_count == 3U &&
               calls[0][0] == UINT32_C(0x00417820) &&

@@ -10941,7 +10941,7 @@ void sub_00414BB2(void)
 
         /* Save the caller's CW while selecting the executable's CRT CW. */
         const uint32_t install_control_args[2] = {
-            UINT32_C(0xFFFF), MEM32(UINT32_C(0x00424D00))
+            MEM32(UINT32_C(0x00424D00)), UINT32_C(0xFFFF)
         };
         const uint32_t old_control =
             hle_call_guest(UINT32_C(0x00417820), 2, install_control_args);
@@ -10959,7 +10959,7 @@ void sub_00414BB2(void)
 
             if (classification == 1U || classification == 2U) {
                 const uint32_t restore_control_args[2] = {
-                    UINT32_C(0xFFFF), old_control
+                    old_control, UINT32_C(0xFFFF)
                 };
                 g_eax = hle_call_guest(
                     UINT32_C(0x00417820), 2, restore_control_args);
@@ -11013,7 +11013,7 @@ void sub_00414BB2(void)
 
             if (rounded == input || (old_control & UINT32_C(0x20)) != 0U) {
                 const uint32_t restore_control_args[2] = {
-                    UINT32_C(0xFFFF), old_control
+                    old_control, UINT32_C(0xFFFF)
                 };
                 g_eax = hle_call_guest(
                     UINT32_C(0x00417820), 2, restore_control_args);
