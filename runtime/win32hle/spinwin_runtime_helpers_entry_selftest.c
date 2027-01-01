@@ -15544,6 +15544,7 @@ static void test_crt_fp_result_translator(void)
                     sign == 0U ? cases[i].positive : cases[i].negative;
                 double observed = 0.0;
                 uint16_t status;
+                uint32_t translator_result;
 
                 prepare_stack();
                 sub_00417811(); /* Begin from the quiet 0x4000 status baseline. */
@@ -15557,15 +15558,14 @@ static void test_crt_fp_result_translator(void)
                 g_edi = UINT32_C(0x33334444);
                 g_esi = UINT32_C(0x55556666);
                 sub_00417396();
+                translator_result = g_eax;
                 memcpy(&observed, guest_ptr(output), sizeof observed);
 
                 prepare_stack();
                 sub_00417803();
                 status = (uint16_t)g_eax;
                 check("CRT 17396 maps overflow through each rounding-control mode",
-                      g_eax == (uint32_t)status &&
-                      ((isinf(expected) && observed == expected) ||
-                       observed == expected) &&
+                      translator_result == 1U && observed == expected &&
                       status == UINT16_C(0x4028));
                 check("CRT 17396 overflow path restores nonvolatile registers and stack",
                       g_ebx == UINT32_C(0x11112222) &&
@@ -15600,6 +15600,7 @@ static void test_crt_fp_result_translator(void)
         for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
             uint64_t observed_bits = 0U;
             uint16_t status;
+            uint32_t translator_result;
 
             prepare_stack();
             sub_00417811();
@@ -15614,12 +15615,14 @@ static void test_crt_fp_result_translator(void)
             memcpy(g_st, saved_st, sizeof g_st);
             memcpy(g_st_i64, saved_st_i64, sizeof g_st_i64);
             sub_00417396();
+            translator_result = g_eax;
             memcpy(&observed_bits, guest_ptr(output), sizeof observed_bits);
 
             prepare_stack();
             sub_00417803();
             status = (uint16_t)g_eax;
             check("CRT 17396 produces the byte-exact subnormal/underflow result",
+                  translator_result == 1U &&
                   observed_bits == cases[i].expected_bits);
             check("CRT 17396 derives underflow and precision status from discarded bits",
                   status == cases[i].expected_status);
@@ -15633,6 +15636,7 @@ static void test_crt_fp_result_translator(void)
     {
         const uint64_t negative_zero = UINT64_C(0x8000000000000000);
         uint64_t observed = 0U;
+        uint32_t translator_result;
         memcpy(guest_ptr(output), &negative_zero, sizeof negative_zero);
         prepare_stack();
         sub_00417811();
@@ -15642,11 +15646,12 @@ static void test_crt_fp_result_translator(void)
         write_u32(STACK_VA + 12U, 0x10U);
         g_ebp = caller_ebp;
         sub_00417396();
+        translator_result = g_eax;
         memcpy(&observed, guest_ptr(output), sizeof observed);
         prepare_stack();
         sub_00417803();
         check("CRT 17396 leaves an input negative zero untouched",
-              observed == negative_zero);
+              translator_result == 1U && observed == negative_zero);
         check("CRT 17396 zero path still raises the modeled underflow/precision status",
               (uint16_t)g_eax == UINT16_C(0x4030));
     }
@@ -15687,10 +15692,14 @@ static void test_crt_fp_result_translator(void)
         write_u32(STACK_VA + 12U, 0x20U);
         g_ebp = caller_ebp;
         sub_00417396();
-        prepare_stack();
-        sub_00417803();
-        check("CRT 17396 handles the final precision-enable bit",
-              g_eax == 1U && g_esp == STACK_VA + 4U);
+        {
+            const uint32_t translator_result = g_eax;
+            prepare_stack();
+            sub_00417803();
+            check("CRT 17396 handles the final precision-enable bit",
+                  translator_result == 1U &&
+                  (uint16_t)g_eax == UINT16_C(0x4020));
+        }
     }
 
     /* Leave the shared status word at its documented quiet baseline. */
