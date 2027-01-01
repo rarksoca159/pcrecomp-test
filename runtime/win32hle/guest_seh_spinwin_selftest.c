@@ -184,7 +184,7 @@ static void integration_guest(void) {
 const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { TEST_VA, integration_guest },
     { TEST_RTL_UNWIND_VA, hle_guest_seh_rtl_unwind },
-    { 0x00401000u, scope_cleanup_func },
+    { 0x00401000u, scope_cleanup_funclet },
     { SPINWIN_CPP_HANDLER, sub_004149D2 },
     { SPINWIN_FILTER, sub_00414AE4 },
     { 0x00414B06u, sub_00414B06 },
