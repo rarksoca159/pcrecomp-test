@@ -11178,10 +11178,12 @@ void sub_00417843(void)
 
     if (entry_esp >= 12U &&
         stack_range(entry_esp - 12U, 8U) &&
+        stack_range(entry_esp - 4U, 4U) &&
         stack_range(entry_esp, 8U)) {
         const uint8_t control = MEM8(entry_esp + 4U);
         const uint32_t scratch = entry_esp - 12U;
 
+        MEM32(entry_esp - 4U) = saved_ebp; /* PUSH EBP */
         g_ebp = entry_esp - 4U;
         g_ecx = (g_ecx & UINT32_C(0xFFFFFF00)) | control;
 
@@ -11226,7 +11228,7 @@ void sub_00417843(void)
             spinwin_fpu_record_exceptions(UINT16_C(0x0020));
         }
 
-        g_ebp = saved_ebp;
+        g_ebp = MEM32(entry_esp - 4U); /* LEAVE restores the saved frame. */
         g_esp = entry_esp + 4U;
 
         /* The last native instruction is TEST CL,20h. */

@@ -15287,6 +15287,7 @@ static void test_crt_x87_constant_helper(void)
 
         check("CRT 17843 preserves x87 stack depth/control and restores its cdecl frame",
               g_fp_top == 3 && g_fpu_cw == UINT16_C(0x037F) &&
+              MEM32(STACK_VA - 4U) == caller_ebp &&
               g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
         check("CRT 17843 loads CL and preserves unrelated general registers",
               (g_ecx & UINT32_C(0xFFFFFF00)) == UINT32_C(0x55667700) &&
