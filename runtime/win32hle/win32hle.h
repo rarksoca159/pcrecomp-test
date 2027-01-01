@@ -77,6 +77,33 @@ static inline uint32_t hle_a32(int i) {
 void     hle_mem_init(void);                            /* map the guest block; idempotent */
 uint32_t hle_vm_reserve(uint32_t va, uint32_t size);
 int      hle_vm_accessible(uint32_t va, uint32_t size);  /* entire range is in a live guest reservation */
+
+/* Validate the x86 FS:[0] registration chain without invoking handlers.
+ * target_frame == 0 means validate the complete chain for an exit unwind;
+ * otherwise the exact target record must be present in the chain. */
+typedef enum {
+    HLE_GUEST_SEH_CHAIN_VALID = 0,
+    HLE_GUEST_SEH_BAD_TIB,
+    HLE_GUEST_SEH_BAD_STACK_BOUNDS,
+    HLE_GUEST_SEH_BAD_RECORD_ADDRESS,
+    HLE_GUEST_SEH_BAD_NEXT_ADDRESS,
+    HLE_GUEST_SEH_NON_MONOTONIC_CHAIN,
+    HLE_GUEST_SEH_BAD_TARGET_ADDRESS,
+    HLE_GUEST_SEH_TARGET_NOT_FOUND
+} hle_guest_seh_status;
+
+typedef struct {
+    uint32_t head;
+    uint32_t tail;
+    uint32_t target_previous;
+    uint32_t record_count;
+    uint32_t stack_limit;
+    uint32_t stack_base;
+} hle_guest_seh_chain_info;
+
+hle_guest_seh_status hle_guest_seh_validate_chain(
+    uint32_t target_frame, hle_guest_seh_chain_info *info);
+const char *hle_guest_seh_status_name(hle_guest_seh_status status);
 void     hle_vm_release(uint32_t va, uint32_t size);
 void     hle_vm_zero(uint32_t va, uint32_t size);       /* decommit: reads as zero again */
 /* The heap every Heap/Local/Global block comes from: a 16-byte header before

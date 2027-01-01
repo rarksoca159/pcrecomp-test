@@ -83,6 +83,7 @@ set(SPINWIN_HLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../runtime/win32hle)
 add_library(spinwin_win32hle OBJECT
     ${SPINWIN_HLE_DIR}/host_lite.c
     ${SPINWIN_HLE_DIR}/guest_mem.c
+    ${SPINWIN_HLE_DIR}/guest_seh.c
     ${SPINWIN_HLE_DIR}/pe_loader.c
     ${SPINWIN_HLE_DIR}/host.c
     ${SPINWIN_HLE_DIR}/hle_path.c
