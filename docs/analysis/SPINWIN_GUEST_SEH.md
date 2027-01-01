@@ -276,9 +276,10 @@ runtime-helper, window, resource, pixel, planar, ByteRun, and strict-C11 blit
 tests.
 
 This is the host-side escape primitive only. The test uses synthetic lifted
-functions and explicitly requests the transfer; it does not yet execute the
-Spin & Win exception handlers or interpret a Windows `EXCEPTION_RECORD`.
-No claim is made that `RaiseException` or `RtlUnwind` is implemented.
+functions and explicitly requests the transfer; it does not execute Spin &
+Win exception handlers or interpret a Windows `EXCEPTION_RECORD`. It remains
+separate from the guest registration-chain walker: the bounded second-pass
+`RtlUnwind` path described later does not yet use this landing-pad primitive.
 
 ## Generated-code continuation audit
 
@@ -303,24 +304,25 @@ dispatcher, and the Spin & Win generated functions still need the landing pads
 and continuation labels appropriate to their exception paths. The synthetic
 self-test does not resolve either of those guest-specific tasks.
 
-The remaining implementation work is:
+The remaining implementation work is now focused on:
 
-1. Add/generate landing pads for the actual Spin & Win functions that own catch
-   continuations, and identify the functions that participate in its
-   `__try/__except` and cleanup paths.
-2. Implement the x86 guest registration-chain search and unwind phases. Check
-   each registration pointer against the guest stack bounds, detect malformed
-   or cyclic chains, invoke guest handlers, honor ContinueExecution (0),
-   ContinueSearch (1), NestedException (2), and CollidedUnwind (3), update
-   FS:[0], and run termination handlers up to the exact TargetFrame (or the
-   end marker for exit unwind).
-3. Wire the implementation to the two observed RtlUnwind call sites and test
-   the normal unwind, NULL-target exit unwind, nested cleanup from
-   `0x004196CC`, invalid targets, corrupt chains, and collided-unwind frame
-   redirection.
+1. Implement first-pass `RaiseException` search for the observed floating-point
+   translation caller at `0x004170E3`, including a bounded x86
+   `EXCEPTION_RECORD` with its single `EXCEPTION_INFORMATION[0]` pointer,
+   invoking the registered language handlers with the correct disposition
+   rules, and safely reporting unhandled exceptions.
+2. Add/generate landing pads for actual Spin & Win catch continuations where
+   the byte-level handler path requires a non-local transfer. The generic
+   host-side setjmp primitive has not yet been emitted in the generated parts.
+3. Expand the bounded second-pass path beyond the specific handlers and
+   same-frame collided-unwind case currently covered; investigate redirected
+   collided frames and any cleanup handler families not yet mapped.
+4. Restore the full guest x86 CONTEXT/EFLAGS/FPU state with the fidelity
+   required by the actual exception paths.
 
-Until that guest-specific dispatcher and its tests are complete, the existing
-`RaiseException` and `RtlUnwind` stubs remain intentionally incomplete.
+The `RtlUnwind` import is now enabled for the tested second-pass subset. The
+`RaiseException` import remains a terminating stub until first-pass search
+and handler integration are verified.
 
 
 ## Current implementation status — 2027-01-01
@@ -346,3 +348,29 @@ redirected collided unwind, nested exception dispatch, full context/FPU
 restoration, or every possible guest handler. The connected import is a
 bounded implementation of the two byte-verified second-pass paths, not a
 complete Windows SEH implementation.
+
+
+## Current status update — 2027-01-01 (wrapper integration)
+
+The Kernel32 `RtlUnwind` shim now runs the bounded guest second-pass handler
+walk and is tested through both actual generated wrappers:
+
+- `sub_00414820` uses TargetIp `0x00414848`, clears the unwind bit in the
+  caller-owned ExceptionRecord, reconnects the saved outer registration, and
+  returns the selected TargetFrame in EAX.
+- `sub_00414AC4` uses TargetIp `0x00414ADC`; the generated IAT thunk
+  `sub_0041C440` routes to the same bounded shim.
+- The actual `sub_004196CC` C++ handler is exercised in its accepted-scope
+  filter branch with a synthetic positive filter result. That branch makes
+  nested `RtlUnwind` to its own registration, then runs generated
+  `sub_00414B06` and the selected cleanup funclet.
+
+The test does not call the binary's real first-pass dispatcher. The
+`RaiseException` call site at `0x004172F8` is in the floating-point
+translation path (`sub_004170E3`); it supplies one exception-information
+parameter pointing at the CRT floating-point record. The import remains
+unsupported until that first-pass search path is implemented.
+
+The complete CI workflow passed in run
+[53146285545](https://github.com/rarksoca159/pcrecomp-test/actions/runs/53146285545),
+commit [`23b90f8`](https://github.com/rarksoca159/pcrecomp-test/commit/23b90f8f33eaa19ee1b58ef355b3a1934f4ab26a).

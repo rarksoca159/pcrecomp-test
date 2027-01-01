@@ -125,9 +125,11 @@ preservation of the selected target registration, ReturnValue in EAX, and
 restoration of the enclosing machine-lock depth. The second record's handler
 is not invoked because it is the selected target.
 
-This integration test does not imply support for nested `RtlUnwind`,
-redirected collided unwind, full target-context restoration, or
-`RaiseException`. The import remains intentionally stubbed.
+This integration stage covers the second-pass path only. At the time of this
+older test, the import was still a stub; the shim and real-wrapper integration
+added later are documented in the sections below. It does not establish
+first-pass search, catch transfer, redirected collided unwind, or full target
+context restoration.
 
 
 The real-callback integration test also exercises a NULL-target exit unwind
@@ -179,9 +181,11 @@ survives, and the host machine-lock nesting remains balanced. This exercises
 the real scope-table unwind order rather than testing only the language
 handler's disposition.
 
-The path is still a bounded second-pass unwind test. It does not invoke the
-C++ handler's first-pass filter/catch path and does not support its nested
-`RtlUnwind` call or the final catch/landing continuation transfer.
+This section tests the C++ handler's second-pass unwind branch. Its
+first-pass accepted-filter branch and the nested `RtlUnwind` it issues are
+covered by the additional wrapper integration test below. This does not
+amount to a general first-pass search dispatcher or catch/landing continuation
+transfer.
 
 
 ## CONTEXT.EFlags fidelity
@@ -236,3 +240,52 @@ general Windows exception runtime: first-pass RaiseException/search/catch,
 continue-execution, nested exceptions, redirected collided unwind, full
 CONTEXT restoration, and arbitrary untested registrations remain unsupported.
 The `RaiseException` import is still a terminating stub.
+
+
+## Real RtlUnwind wrapper and nested-call integration
+
+The integration test now invokes the generated `sub_00414820` wrapper rather
+than only calling the host shim body. The wrapper pushes the binary's actual
+TargetIp (`0x00414848`), dispatches through the generated `0x0041C440` IAT
+thunk, and resumes at the real post-call continuation. The byte-level
+continuation then clears `EXCEPTION_UNWINDING` in the caller-owned
+`EXCEPTION_RECORD`, reconnects the saved outer registration to the selected
+TargetFrame, and reinstalls that outer registration as FS:[0]. The wrapper's
+EAX result is the selected target-frame pointer, because the continuation
+reloads FS:[0] into EAX after its record update.
+
+The fixture's `sub_0041C440` thunk now routes to the same bounded
+`hle_guest_seh_rtl_unwind` implementation used by the Kernel32 import. This
+also enables a direct test of `sub_00414AC4` at the other observed call site:
+TargetIp `0x00414ADC`.
+
+A second test drives the real `sub_004196CC` handler with a synthetic scope
+table whose filter callback accepts. This exercises the handler's accepted
+filter branch and its nested `sub_00414AC4` call to RtlUnwind, followed by
+`sub_00414B06` local-unwind and the selected cleanup funclet. It verifies
+that the scope state reaches `-1`, the cleanup funclet runs with EBP equal to
+EstablisherFrame+0x10, FS:[0] remains at the C++ frame, and machine lock
+nesting is balanced. The filter callback in this test is a small synthetic
+positive-return fixture; the top-level `RaiseException` search loop is not
+being exercised.
+
+The generated wrapper/real-handler integration is covered by CI run
+[53146285545](https://github.com/rarksoca159/pcrecomp-test/actions/runs/53146285545)
+at commit
+[`23b90f8`](https://github.com/rarksoca159/pcrecomp-test/commit/23b90f8f33eaa19ee1b58ef355b3a1934f4ab26a).
+All 37 workflow steps passed.
+
+## Current boundary
+
+`RtlUnwind` is no longer a stub: the Kernel32 shim enables the verified
+second-pass handler-walk subset described above. It fails closed on unknown
+handlers, unsupported dispositions, redirected collided-unwind frames, and
+malformed registration/exception-record memory. It is not a complete Windows
+unwind implementation.
+
+`RaiseException` remains unsupported. First-pass registration search,
+catch selection, continue-execution, arbitrary nested exceptions, catch
+landing-pad transfer, complete x86 CONTEXT/FPU restoration, and all
+unmapped/unknown handler families remain open work. The separate guest
+setjmp/longjmp landing-pad primitive has only been tested synthetically and
+is not yet emitted in the generated Spin & Win split C files.
