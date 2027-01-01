@@ -4622,6 +4622,7 @@ void sub_00416354(void);
 void sub_004163BA(void);
 void sub_004165FC(void);
 void sub_004166FB(void);
+void sub_0041693D(void);
 void sub_00416796(void);
 void sub_0041648C(void);
 void sub_00416416(void);
@@ -9206,6 +9207,218 @@ void sub_00416BFE(void)
     mach_leave();
     RECOMP_FLAGS_OUT();
 }
+
+
+/*
+ * sub_0041693D: walk the active function's try-block table and invoke the
+ * exception-object handler for entries whose handler TypeDescriptor is
+ * absent or has an empty decorated name. The actual table bounds and search
+ * cursor are produced by sub_00414A47.
+ */
+void sub_0041693D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    const uint32_t saved_esi_address = entry_esp - 16U;
+    const uint32_t saved_edi_address = entry_esp - 20U;
+    uint32_t exception_record = 0U;
+    uint32_t establisher_frame = 0U;
+    uint32_t context_record = 0U;
+    uint32_t dispatcher_context = 0U;
+    uint32_t eh_registration = 0U;
+    uint32_t try_level = 0U;
+    uint32_t nested_frame = 0U;
+    uint32_t handler_context = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const int valid_frame =
+        entry_esp >= 20U &&
+        stack_range(entry_esp - 20U, 20U) &&
+        stack_range(entry_esp, 36U) &&
+        stack_range(frame_ebp, 4U);
+
+    RECOMP_ENTER(UINT32_C(0x0041693D));
+    mach_enter();
+
+    if (valid_frame) {
+        /* push EBP; reserve two DWORD locals; save ESI and EDI. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(entry_esp - 8U) = 0U;   /* [EBP-4]: first try-block index */
+        MEM32(entry_esp - 12U) = 0U;  /* [EBP-8]: exclusive end index */
+        MEM32(saved_esi_address) = g_esi;
+        MEM32(saved_edi_address) = g_edi;
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 20U;
+
+        exception_record = MEM32(frame_ebp + 8U);
+        establisher_frame = MEM32(frame_ebp + 0x0CU);
+        context_record = MEM32(frame_ebp + 0x10U);
+        dispatcher_context = MEM32(frame_ebp + 0x14U);
+        eh_registration = MEM32(frame_ebp + 0x18U);
+        try_level = MEM32(frame_ebp + 0x1CU);
+        nested_frame = MEM32(frame_ebp + 0x20U);
+        handler_context = MEM32(frame_ebp + 0x24U);
+
+        /*
+         * When the optional CRT exception callback is installed, it gets
+         * first refusal. Its seven arguments deliberately omit try_level.
+         */
+        if (stack_range(UINT32_C(0x00918854), 4U) &&
+            MEM32(UINT32_C(0x00918854)) != 0U) {
+            const uint32_t precheck_args[7] = {
+                exception_record, establisher_frame, context_record,
+                dispatcher_context, eh_registration,
+                nested_frame, handler_context
+            };
+            const uint32_t precheck = hle_call_guest(
+                UINT32_C(0x0041491E), 7, precheck_args);
+            RECOMP_FLAGS_IN();
+            _flag_a = precheck;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+            if (precheck != 0U) {
+                result = precheck;
+                goto sub_0041693D_epilogue;
+            }
+        }
+
+        /*
+         * This helper computes the inclusive search cursor and exclusive
+         * bound, returning the corresponding 20-byte try-block record.
+         * Its out-parameters are the two local DWORDs reserved above.
+         */
+        {
+            const uint32_t table_args[5] = {
+                eh_registration, nested_frame, try_level,
+                entry_esp - 8U, entry_esp - 12U
+            };
+            const uint32_t table = hle_call_guest(
+                UINT32_C(0x00414A47), 5, table_args);
+            RECOMP_FLAGS_IN();
+            g_esi = table;
+            g_edi = try_level;
+
+            {
+                uint32_t handler_index = MEM32(entry_esp - 8U);
+                const uint32_t handler_limit = MEM32(entry_esp - 12U);
+                uint32_t visited = 0U;
+                int valid_table =
+                    handler_limit >= handler_index &&
+                    handler_limit - handler_index <= 0x1000U;
+
+                while (valid_table && handler_index < handler_limit) {
+                    uint32_t handler_count;
+                    uint32_t handler_types;
+                    uint32_t handler_record;
+
+                    _flag_a = handler_index;
+                    _flag_b = handler_limit;
+                    _cf = handler_index < handler_limit ? 1U : 0U;
+                    _flag_k = FK_CMP;
+
+                    if (!stack_range(g_esi, 0x14U)) {
+                        valid_table = 0;
+                        break;
+                    }
+
+                    if ((int32_t)try_level <
+                            (int32_t)MEM32(g_esi) ||
+                        (int32_t)try_level >
+                            (int32_t)MEM32(g_esi + 4U)) {
+                        _flag_a = try_level;
+                        _flag_b = MEM32(g_esi + 4U);
+                        _cf = (uint32_t)(
+                            (int32_t)try_level <
+                            (int32_t)MEM32(g_esi + 4U));
+                        _flag_k = FK_CMP;
+                    } else {
+                        handler_count = MEM32(g_esi + 0x0CU);
+                        handler_types = MEM32(g_esi + 0x10U);
+
+                        /*
+                         * Native code examines the final 16-byte handler
+                         * entry in this try-block record.
+                         */
+                        if (handler_count != 0U &&
+                            handler_count <= 0x1000U &&
+                            stack_range(handler_types,
+                                        handler_count * 0x10U)) {
+                            const uint64_t descriptor_slot =
+                                (uint64_t)handler_types +
+                                (uint64_t)handler_count * 0x10U - 0x0CU;
+                            uint32_t type_descriptor = 0U;
+                            int eligible = 0;
+
+                            if (descriptor_slot <= UINT32_MAX &&
+                                stack_range((uint32_t)descriptor_slot, 4U)) {
+                                type_descriptor =
+                                    MEM32((uint32_t)descriptor_slot);
+                                eligible = type_descriptor == 0U ||
+                                    (stack_range(type_descriptor + 8U, 1U) &&
+                                     MEM8(type_descriptor + 8U) == 0U);
+                            }
+
+                            if (eligible) {
+                                handler_record = handler_types +
+                                    handler_count * 0x10U - 0x10U;
+                                const uint32_t invoke_args[11] = {
+                                    exception_record,
+                                    establisher_frame,
+                                    context_record,
+                                    dispatcher_context,
+                                    eh_registration,
+                                    handler_record,
+                                    0U,
+                                    g_esi,
+                                    nested_frame,
+                                    handler_context,
+                                    1U
+                                };
+                                (void)hle_call_guest(
+                                    UINT32_C(0x00416AF6), 11, invoke_args);
+                                RECOMP_FLAGS_IN();
+                            }
+                        }
+                    }
+
+                    ++handler_index;
+                    MEM32(entry_esp - 8U) = handler_index;
+                    g_esi += 0x14U;
+                    ++visited;
+                    if (visited > 0x1000U)
+                        valid_table = 0;
+                }
+
+                result = handler_index;
+                _flag_a = handler_index;
+                _flag_b = handler_limit;
+                _cf = (uint32_t)(handler_index < handler_limit);
+                _flag_k = FK_CMP;
+            }
+        }
+
+sub_0041693D_epilogue:
+        g_eax = result;
+        g_edi = MEM32(saved_edi_address);
+        g_esi = MEM32(saved_esi_address);
+        g_ebp = MEM32(frame_ebp);
+        g_esp = entry_esp + 4U;
+    } else {
+        /* Malformed harness frame: avoid dereferencing untrusted guest data. */
+        g_eax = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        g_esp = entry_esp + 4U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 
 /*
  * sub_004169E5: test whether a thrown object's catchable type is compatible
