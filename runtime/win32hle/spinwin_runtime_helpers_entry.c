@@ -10907,6 +10907,149 @@ void sub_00417680(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_00414BB2: convert the CRT's floating-point rounding exception.
+ *
+ * The executable first installs the process x87 control word, then examines
+ * the input double. Infinities are returned unchanged; quiet NaNs use the
+ * matherr callback; other exceptional values use the CRT float-error bridge.
+ * Finite values are rounded with FRNDINT. An inexact result is reported only
+ * when the caller's previous precision-exception mask was clear.
+ *
+ * This wrapper deliberately delegates classification, rounding and error
+ * translation to the neighbouring byte-verified CRT helpers.
+ */
+void sub_00414BB2(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414BB2));
+    mach_enter();
+
+    if (entry_esp <= UINT32_MAX - 12U && stack_range(entry_esp, 12U)) {
+        const uint32_t input_words[2] = {
+            MEM32(entry_esp + 4U), MEM32(entry_esp + 8U)
+        };
+        double input;
+        memcpy(&input, input_words, sizeof input);
+
+        /* Save the caller's CW while selecting the executable's CRT CW. */
+        const uint32_t install_control_args[2] = {
+            UINT32_C(0xFFFF), MEM32(UINT32_C(0x00424D00))
+        };
+        const uint32_t old_control =
+            hle_call_guest(UINT32_C(0x00417820), 2, install_control_args);
+        RECOMP_FLAGS_IN();
+        g_eax = old_control;
+
+        if ((input_words[1] & UINT32_C(0x7FF00000)) ==
+            UINT32_C(0x7FF00000)) {
+            const uint32_t classification =
+                hle_call_guest(UINT32_C(0x004176E8), 2, input_words);
+            RECOMP_FLAGS_IN();
+            g_eax = classification;
+            g_edx = 0U; /* sub_004176E8 zeros EDX; the caller restores ECX. */
+            g_ecx = saved_ecx;
+
+            if (classification == 1U || classification == 2U) {
+                const uint32_t restore_control_args[2] = {
+                    UINT32_C(0xFFFF), old_control
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x00417820), 2, restore_control_args);
+                RECOMP_FLAGS_IN();
+                push_x87_result(input);
+            } else if (classification == 3U) {
+                const uint32_t matherr_args[4] = {
+                    UINT32_C(0x0B), input_words[0], input_words[1],
+                    old_control
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x00416FF8), 4, matherr_args);
+                RECOMP_FLAGS_IN();
+
+                /* The native caller's final instruction is ADD ESP,10h. */
+                _flag_a = entry_esp - 36U;
+                _flag_b = UINT32_C(0x10);
+                _cf = (uint32_t)(_flag_a + _flag_b < _flag_a);
+                _flag_k = FK_ADD;
+            } else {
+                double adjustment = 1.0;
+                if (stack_range(UINT32_C(0x0041D448), 8U))
+                    memcpy(&adjustment, hle_ptr(UINT32_C(0x0041D448)),
+                           sizeof adjustment);
+                const double adjusted = input + adjustment;
+                uint32_t adjusted_words[2];
+                memcpy(adjusted_words, &adjusted, sizeof adjusted_words);
+                const uint32_t float_error_args[7] = {
+                    UINT32_C(0x08), UINT32_C(0x0B),
+                    input_words[0], input_words[1],
+                    adjusted_words[0], adjusted_words[1], old_control
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x0041704B), 7, float_error_args);
+                RECOMP_FLAGS_IN();
+
+                /* The native caller's final instruction is ADD ESP,1Ch. */
+                _flag_a = entry_esp - 48U;
+                _flag_b = UINT32_C(0x1C);
+                _cf = (uint32_t)(_flag_a + _flag_b < _flag_a);
+                _flag_k = FK_ADD;
+            }
+        } else {
+            const int initial_fp_top = g_fp_top;
+            (void)hle_call_guest(UINT32_C(0x004176AD), 2, input_words);
+            RECOMP_FLAGS_IN();
+
+            double rounded = input;
+            if (g_fp_top > initial_fp_top)
+                rounded = fp_pop();
+
+            if (rounded == input || (old_control & UINT32_C(0x20)) != 0U) {
+                const uint32_t restore_control_args[2] = {
+                    UINT32_C(0xFFFF), old_control
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x00417820), 2, restore_control_args);
+                RECOMP_FLAGS_IN();
+                push_x87_result(rounded);
+            } else {
+                uint32_t rounded_words[2];
+                memcpy(rounded_words, &rounded, sizeof rounded_words);
+                const uint32_t float_error_args[7] = {
+                    UINT32_C(0x10), UINT32_C(0x0B),
+                    input_words[0], input_words[1],
+                    rounded_words[0], rounded_words[1], old_control
+                };
+                g_eax = hle_call_guest(
+                    UINT32_C(0x0041704B), 7, float_error_args);
+                RECOMP_FLAGS_IN();
+
+                /* The native caller's final instruction is ADD ESP,1Ch. */
+                _flag_a = entry_esp - 48U;
+                _flag_b = UINT32_C(0x1C);
+                _cf = (uint32_t)(_flag_a + _flag_b < _flag_a);
+                _flag_k = FK_ADD;
+            }
+        }
+    }
+
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_esi = saved_esi;
+    g_ebp = saved_ebp;
+    g_esp = entry_esp + 4U; /* cdecl: RET consumes only the return address. */
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 /* sub_004176AD: FRNDINT using the active x87 control-word rounding mode. */
 void sub_004176AD(void)
 {

@@ -3511,3 +3511,16 @@ The focused self-test covers a digit run followed by an exponent suffix, the ini
 When the recursion flag is set, the formatter reuses the decimal record at `0x009187F0`, shifts the existing digit string when a fractional part is requested, and inserts the separator after the leading digit. Both paths append the executable's `e+000` template, select lowercase or uppercase E from the fourth argument, and write the signed three-digit exponent from record scale minus one. A zero digit record leaves the exponent template at `+000`.
 
 The focused tests cover ordinary formatting, negative values and negative exponents, uppercase E, all-nines rounding and exponent carry, zero, zero precision, the recursive digit-string path, buffer validation, helper argument order, callee-saved registers, and cdecl stack balance.
+
+## CRT floating-point rounding entry: `sub_00414BB2`
+
+`sub_00414BB2` is now a readable HLE wrapper, with its machine-code control flow checked against the supplied PE at `0x00414BB2–0x00414C80`. It reuses the existing CRT helpers rather than duplicating their implementation:
+
+- The process CRT control word at `0x00424D00` is installed while preserving the caller's original x87 control word.
+- Finite inputs go through `sub_004176AD` (`FRNDINT`). Equal results, or an input whose previous precision mask (`0x20`) was set, return the rounded value after restoring the old control word.
+- An inexact result with precision unmasked is sent to `sub_0041704B` with exception flag `0x10`, CRT operation code `0x0B`, the original double, the rounded double, and the old control word.
+- Positive and negative infinity return unchanged. Quiet NaNs are classified by `sub_004176E8` and routed to `sub_00416FF8`; the remaining all-ones-exponent cases use `sub_0041704B` with flag `0x08` and the original value plus the executable's `1.0` constant at `0x0041D448`.
+
+The new entry tests cover integral and fractional values, masked versus unmasked precision, both infinity signs, quiet NaN, signalling NaN, helper argument order, x87 ST0 result depth, caller stack cleanup, and preserved registers.
+
+This does **not** implement general guest `#MF` delivery or the Windows SEH chain. `kernel32_crt.c` still has explicit `RaiseException`/`RtlUnwind` stubs; those remain a separate host-runtime limitation.
