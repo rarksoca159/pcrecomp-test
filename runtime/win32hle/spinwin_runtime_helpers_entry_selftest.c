@@ -5909,28 +5909,72 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
         write_u32(fs_head, saved_fs_link);
     }
 
-    /* 0x416EC1 compares one byte in the parent frame to zero and returns AL. */
+    /* 0x416EC1 compares one byte in the inherited parent frame and returns AL. */
     {
         const uint32_t frame = UINT32_C(0x00928E00);
+        const uint32_t argument = frame + 0x0CU;
         const uint32_t return_value = UINT32_C(0x13579BDF);
-        g_ebp = frame;
-        guest_ptr(frame + 0x0CU)[0] = 0x7FU;
-        prepare_stack();
-        g_ebp = frame;
-        g_edx = return_value;
-        sub_00416EC1();
-        check("CRT exception byte predicate returns one for a nonzero frame byte",
-              g_eax == 1U && g_edx == return_value);
-        check("CRT exception byte predicate preserves EBP and consumes its return address",
-              g_ebp == frame && g_esp == STACK_VA + 4U);
+        uint8_t saved_return_stack[40U];
+        const uint32_t saved_argument = MEM32(argument);
+        int return_and_stack_ok = 1;
+        int comparison_flags_ok = 1;
+        int other_registers_ok = 1;
 
-        guest_ptr(frame + 0x0CU)[0] = 0U;
-        prepare_stack();
-        g_ebp = frame;
-        sub_00416EC1();
-        check("CRT exception byte predicate returns zero for a zero frame byte",
-              g_eax == 0U && g_ebp == frame &&
-              g_esp == STACK_VA + 4U);
+        memcpy(saved_return_stack, guest_ptr(STACK_VA), sizeof saved_return_stack);
+        g_ebx = UINT32_C(0x11223344);
+        g_ecx = UINT32_C(0x22334455);
+        g_edx = return_value;
+        g_esi = UINT32_C(0x33445566);
+        g_edi = UINT32_C(0x44556677);
+
+        for (uint32_t value = 0U; value <= 0xFFU; ++value) {
+            const uint32_t expected_flags =
+                RECOMP_EFLAGS_FIXED |
+                ((value == 0U) ? UINT32_C(0x40) : 0U) |
+                ((value & 0x80U) ? UINT32_C(0x80) : 0U) |
+                (recomp_parity8((uint8_t)value) << 2U);
+
+            /* The high bytes are deliberately nonzero: the machine compares BYTE, not DWORD. */
+            write_u32(argument, UINT32_C(0xA1B2C300) | value);
+            prepare_stack();
+            g_ebp = frame;
+            g_edx = return_value;
+            sub_00416EC1();
+
+            if (g_eax != (value != 0U ? 1U : 0U) ||
+                g_ebp != frame || g_esp != STACK_VA + 4U ||
+                MEM32(STACK_VA) != UINT32_C(0xDEADBEEF)) {
+                return_and_stack_ok = 0;
+            }
+
+            if (g_flag_k != FK_NARROW(FK_CMP, 24) ||
+                g_flag_a != (value << 24U) ||
+                g_flag_b != 0U || g_flag_cf != 0U ||
+                recomp_eflags(g_flag_k, g_flag_a, g_flag_b,
+                              g_flag_cf, 1) != expected_flags ||
+                recomp_cond(g_flag_k, g_flag_a, g_flag_b, CC_NE) !=
+                    (value != 0U)) {
+                comparison_flags_ok = 0;
+            }
+
+            if (g_ebx != UINT32_C(0x11223344) ||
+                g_ecx != UINT32_C(0x22334455) ||
+                g_edx != return_value ||
+                g_esi != UINT32_C(0x33445566) ||
+                g_edi != UINT32_C(0x44556677)) {
+                other_registers_ok = 0;
+            }
+        }
+
+        check("CRT EC1 compares all 256 parent-frame byte values and returns SETNE AL",
+              return_and_stack_ok);
+        check("CRT EC1 publishes exact 8-bit CMP flags, including parity and sign",
+              comparison_flags_ok);
+        check("CRT EC1 preserves every register except EAX and the RET stack advance",
+              other_registers_ok);
+
+        write_u32(argument, saved_argument);
+        memcpy(guest_ptr(STACK_VA), saved_return_stack, sizeof saved_return_stack);
     }
 
     g_eax = saved_eax;
@@ -5942,6 +5986,10 @@ static void test_crt_exception_validator_wrapper_and_leaf_helpers(void)
     g_edi = saved_edi;
     g_ebp = saved_ebp;
     g_fs_base = saved_fs_base;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
     write_u32(fs_head, saved_fs_link);
 }
 
