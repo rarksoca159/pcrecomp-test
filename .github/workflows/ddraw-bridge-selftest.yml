@@ -186,8 +186,9 @@ jobs:
         run: |
           CORE=$(ls *.c | grep -v _selftest.c)
           SDL_FLAGS=$(pkg-config --cflags --libs sdl2 SDL2_ttf)
+          MANUAL_C=../../docs/analysis/manual_c
           cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
-            -I../recomp32 -I. $CORE guest_transfer_selftest.c \
+            -I../recomp32 -I. -I$MANUAL_C $CORE guest_transfer_selftest.c \
             $SDL_FLAGS -lpthread -lm -o /tmp/guest-transfer-selftest
           SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy /tmp/guest-transfer-selftest
 
