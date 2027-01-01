@@ -66,6 +66,26 @@ static void integration_guest(void) {
     check("nested callback and import path leave the outer machine lock depth intact",
           hle_debug_machine_depth() == 1);
 
+    /* Now unwind both real callback frames to the end marker. NULL target
+     * must set EXIT_UNWIND as well as UNWINDING, so the real callback returns
+     * disposition 3 for both registrations. */
+    MEM32(frame) = target;
+    MEM32(frame + 4u) = SPINWIN_FILTER;
+    MEM32(target) = SEH_END;
+    MEM32(target + 4u) = SPINWIN_FILTER;
+    MEM32(fs) = frame;
+    handlers_called = 0U;
+    g_esp = api_esp;
+    status = hle_guest_seh_run_unwind_handlers(
+        0U, 0x00406666u, 0U, 0x24681357u, &handlers_called);
+
+    check("real 0x00414AE4 callbacks handle both records in exit unwind",
+          status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 2U);
+    check("real collided-unwind callbacks clear FS:[0] for exit unwind",
+          MEM32(fs) == SEH_END);
+    check("real exit-unwind callbacks preserve ReturnValue and machine depth",
+          g_eax == 0x24681357u && hle_debug_machine_depth() == 1);
+
     g_esp = caller_esp;
     MEM32(fs) = saved_head;
     g_eax = TEST_RESULT;

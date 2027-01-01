@@ -129,3 +129,11 @@ is not invoked because it is the selected target.
 This integration test does not imply support for nested `RtlUnwind`,
 redirected collided unwind, full target-context restoration, or
 `RaiseException`. The import remains intentionally stubbed.
+
+
+The real-callback integration test also exercises a NULL-target exit unwind
+through two actual `0x00414AE4` registrations. Both callbacks see the
+`EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND` flags (`0x6`), return
+disposition 3, publish their own establisher frame, and the walker advances
+to the end marker. The test verifies two real calls, FS:[0] reset to
+`0xFFFFFFFF`, the requested EAX value, and unchanged outer machine depth.
