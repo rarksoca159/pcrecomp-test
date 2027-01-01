@@ -9917,6 +9917,12 @@ void sub_00416E4C(void)
     }
 
     mach_leave();
+
+    /* OR [EBP-4], -1 sets an all-one TEST result and clears CF/OF. */
+    _flag_a = UINT32_MAX;
+    _flag_b = UINT32_MAX;
+    _cf = 0U;
+    _flag_k = FK_TEST;
     RECOMP_FLAGS_OUT();
 }
 
