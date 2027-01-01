@@ -9858,7 +9858,7 @@ static void test_crt_cpp_exception_object_invoker(void)
     g_ebx = UINT32_C(0xB16B00B5);
     g_esi = UINT32_C(0xE51116AF);
     g_edi = UINT32_C(0xED1A16AF);
-    g_ebp = UINT32_C(0xEBP016AF);
+    g_ebp = UINT32_C(0xEBF016AF);
     reset_calls();
     sub_00416AF6();
 
@@ -9890,7 +9890,7 @@ static void test_crt_cpp_exception_object_invoker(void)
           g_ebx == UINT32_C(0xB16B00B5) &&
           g_esi == UINT32_C(0xE51116AF) &&
           g_edi == UINT32_C(0xED1A16AF) &&
-          g_ebp == UINT32_C(0xEBP016AF) &&
+          g_ebp == UINT32_C(0xEBF016AF) &&
           g_esp == STACK_VA + 4U &&
           g_flag_k == FK_TEST &&
           g_flag_a == 0U && g_flag_b == 0U && g_flag_cf == 0U);
@@ -9946,7 +9946,7 @@ static void test_crt_cpp_exception_object_invoker(void)
           g_ebx == UINT32_C(0xB16B00B5) &&
           g_esi == UINT32_C(0xE51116AF) &&
           g_edi == UINT32_C(0xED1A16AF) &&
-          g_ebp == UINT32_C(0xEBP016AF));
+          g_ebp == UINT32_C(0xEBF016AF));
 
     mock_cpp_object_invoker_active = old_active;
     mock_cpp_object_invoker_copy_result = old_copy_result;
