@@ -35,6 +35,7 @@ void sub_00416680(void);
 void sub_004169E5(void);
 void sub_00416AF6(void);
 void sub_00416CA7(void);
+void sub_00416B71(void);
 void sub_00416C7D(void);
 void sub_00416E5F(void);
 void sub_00416F89(void);
@@ -869,6 +870,26 @@ static unsigned int mock_cpp_catch_object_copy_nargs;
 static unsigned int mock_cpp_catch_object_copy_calls;
 static uint32_t mock_cpp_catch_object_cleanup_fs_head;
 static unsigned int mock_cpp_catch_object_cleanup_calls;
+static int mock_cpp_protected_copy_active;
+static uint32_t mock_cpp_protected_copy_result;
+static uint32_t mock_cpp_protected_copy_active_result;
+static uint32_t mock_cpp_protected_copy_args[5];
+static uint32_t mock_cpp_protected_copy_frame_ebp;
+static uint32_t mock_cpp_protected_copy_frame_esp;
+static uint32_t mock_cpp_protected_copy_fs_head;
+static uint32_t mock_cpp_protected_copy_global_object;
+static uint32_t mock_cpp_protected_copy_global_type;
+static uint32_t mock_cpp_protected_copy_parent_try_state;
+static uint32_t mock_cpp_protected_copy_frame_try_state;
+static uint32_t mock_cpp_protected_copy_frame_scope;
+static uint32_t mock_cpp_protected_copy_frame_handler;
+static uint32_t mock_cpp_protected_copy_saved_esp;
+static uint32_t mock_cpp_protected_copy_saved_object;
+static uint32_t mock_cpp_protected_copy_saved_type;
+static uint32_t mock_cpp_protected_copy_local_object;
+static unsigned int mock_cpp_protected_copy_calls;
+static uint32_t mock_cpp_protected_cleanup_args[2];
+static unsigned int mock_cpp_protected_cleanup_calls;
 
 
 static uint32_t mock_float_translate_result = 1U;
@@ -1048,6 +1069,50 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_a = target;
     g_flag_b = target;
     g_flag_cf = 0U;
+
+    if (mock_cpp_protected_copy_active) {
+        if (target == UINT32_C(0x004148A5) && nargs == 5 &&
+            args != NULL) {
+            for (unsigned int i = 0U; i < 5U; ++i)
+                mock_cpp_protected_copy_args[i] = args[i];
+            mock_cpp_protected_copy_frame_ebp = g_ebp;
+            mock_cpp_protected_copy_frame_esp = g_esp;
+            mock_cpp_protected_copy_fs_head =
+                hle_vm_accessible(FS_BASE, 4U) ? MEM32(FS_BASE) : 0U;
+            mock_cpp_protected_copy_global_object =
+                MEM32(UINT32_C(0x0091884C));
+            mock_cpp_protected_copy_global_type =
+                MEM32(UINT32_C(0x00918850));
+            mock_cpp_protected_copy_parent_try_state =
+                hle_vm_accessible(args[0] - 4U, 4U)
+                    ? MEM32(args[0] - 4U) : 0U;
+            mock_cpp_protected_copy_frame_try_state =
+                MEM32(g_ebp - 4U);
+            mock_cpp_protected_copy_frame_scope =
+                MEM32(g_ebp - 8U);
+            mock_cpp_protected_copy_frame_handler =
+                MEM32(g_ebp - 0x0CU);
+            mock_cpp_protected_copy_saved_esp =
+                MEM32(g_ebp - 0x18U);
+            mock_cpp_protected_copy_saved_object =
+                MEM32(g_ebp - 0x1CU);
+            mock_cpp_protected_copy_saved_type =
+                MEM32(g_ebp - 0x20U);
+            mock_cpp_protected_copy_local_object =
+                MEM32(g_ebp - 0x2CU);
+            ++mock_cpp_protected_copy_calls;
+            return mock_cpp_protected_copy_result;
+        }
+        if (target == UINT32_C(0x00414B6E) && nargs == 0)
+            return mock_cpp_protected_copy_active_result;
+        if (target == UINT32_C(0x00416E6B) && nargs == 2 &&
+            args != NULL) {
+            mock_cpp_protected_cleanup_args[0] = args[0];
+            mock_cpp_protected_cleanup_args[1] = args[1];
+            ++mock_cpp_protected_cleanup_calls;
+            return 0U;
+        }
+    }
 
     if (mock_cpp_catch_object_active && args != NULL) {
         if (target == UINT32_C(0x0041AA93) && nargs == 2)
@@ -7562,6 +7627,7 @@ static void test_crt_cpp_exception_search(void);
 static void test_crt_cpp_exception_handler_table_search(void);
 static void test_crt_cpp_exception_object_invoker(void);
 static void test_crt_cpp_catch_object_construction(void);
+static void test_crt_cpp_protected_copy_wrapper(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -10286,6 +10352,206 @@ static void test_crt_cpp_catch_object_construction(void)
 
 
 
+static void test_crt_cpp_protected_copy_wrapper(void)
+{
+    const uint32_t region = UINT32_C(0x0092C000);
+    const uint32_t exception_record = region + 0x40U;
+    const uint32_t try_state_pointer = region + 0x100U;
+    const uint32_t dispatch_context = region + 0x180U;
+    const uint32_t bridge_arg4 = UINT32_C(0x11112222);
+    const uint32_t bridge_arg5 = UINT32_C(0x33334444);
+    const uint32_t bridge_arg6 = UINT32_C(0x55556666);
+    const uint32_t bridge_arg7 = UINT32_C(0x77778888);
+    const uint32_t old_global_object = UINT32_C(0x0092D100);
+    const uint32_t old_global_type = UINT32_C(0x0092D200);
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(CRT_SEH_TIB_VA);
+    const uint32_t old_global_object_value =
+        MEM32(UINT32_C(0x0091884C));
+    const uint32_t old_global_type_value =
+        MEM32(UINT32_C(0x00918850));
+    const int old_active = mock_cpp_protected_copy_active;
+    const uint32_t old_result = mock_cpp_protected_copy_result;
+    const uint32_t old_active_result =
+        mock_cpp_protected_copy_active_result;
+    const unsigned int old_bridge_calls = mock_cpp_protected_copy_calls;
+    const unsigned int old_cleanup_calls = mock_cpp_protected_cleanup_calls;
+    const uint32_t old_cleanup_arg0 = mock_cpp_protected_cleanup_args[0];
+    const uint32_t old_cleanup_arg1 = mock_cpp_protected_cleanup_args[1];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_region[0x240];
+    uint8_t saved_stack[0x80];
+
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x40U), sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    g_fs_base = CRT_SEH_TIB_VA;
+    MEM32(CRT_SEH_TIB_VA) = UINT32_C(0x0092D300);
+    MEM32(UINT32_C(0x0091884C)) = old_global_object;
+    MEM32(UINT32_C(0x00918850)) = old_global_type;
+    MEM32(try_state_pointer - 4U) = 7U;
+    mock_cpp_protected_copy_active = 1;
+    mock_cpp_protected_copy_result = UINT32_C(0xA1B2C3D4);
+    mock_cpp_protected_copy_active_result = 0U;
+    mock_cpp_protected_copy_calls = 0U;
+    mock_cpp_protected_cleanup_calls = 0U;
+
+    /* Seven cdecl inputs: exception record, try-state pointer, context,
+       and four bridge payload values. */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, try_state_pointer);
+    write_u32(STACK_VA + 12U, dispatch_context);
+    write_u32(STACK_VA + 16U, bridge_arg4);
+    write_u32(STACK_VA + 20U, bridge_arg5);
+    write_u32(STACK_VA + 24U, bridge_arg6);
+    write_u32(STACK_VA + 28U, bridge_arg7);
+    g_ebx = UINT32_C(0xB16B16B7);
+    g_esi = UINT32_C(0xE511B71B);
+    g_edi = UINT32_C(0xED1AB71B);
+    g_ebp = UINT32_C(0xEBFEB71B);
+    reset_calls();
+    sub_00416B71();
+
+    check("CRT protected-copy wrapper forwards the five native bridge arguments in stack order",
+          mock_cpp_protected_copy_calls == 1U &&
+          mock_cpp_protected_copy_args[0] == try_state_pointer &&
+          mock_cpp_protected_copy_args[1] == bridge_arg4 &&
+          mock_cpp_protected_copy_args[2] == bridge_arg5 &&
+          mock_cpp_protected_copy_args[3] == bridge_arg6 &&
+          mock_cpp_protected_copy_args[4] == bridge_arg7 &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x004148A5) &&
+          calls[0][1] == 5U);
+    check("CRT protected-copy wrapper publishes the exception context and try-state under its SEH record",
+          mock_cpp_protected_copy_frame_ebp == STACK_VA - 4U &&
+          mock_cpp_protected_copy_frame_esp == STACK_VA - 0x3CU &&
+          mock_cpp_protected_copy_fs_head == STACK_VA - 0x14U &&
+          mock_cpp_protected_copy_global_object == exception_record &&
+          mock_cpp_protected_copy_global_type == dispatch_context &&
+          mock_cpp_protected_copy_parent_try_state == 1U &&
+          mock_cpp_protected_copy_frame_try_state == 1U &&
+          mock_cpp_protected_copy_frame_scope == UINT32_C(0x0041D540) &&
+          mock_cpp_protected_copy_frame_handler == UINT32_C(0x004196CC) &&
+          mock_cpp_protected_copy_saved_esp == STACK_VA - 0x3CU &&
+          mock_cpp_protected_copy_saved_object == old_global_object &&
+          mock_cpp_protected_copy_saved_type == old_global_type &&
+          mock_cpp_protected_copy_local_object == bridge_arg5);
+    check("CRT protected-copy wrapper restores the parent state, globals, FS chain, and nonvolatile registers",
+          MEM32(try_state_pointer - 4U) == 7U &&
+          MEM32(UINT32_C(0x0091884C)) == old_global_object &&
+          MEM32(UINT32_C(0x00918850)) == old_global_type &&
+          MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x0092D300) &&
+          g_ecx == UINT32_C(0x0092D300) &&
+          g_eax == UINT32_C(0xA1B2C3D4) &&
+          g_ebx == UINT32_C(0xB16B16B7) &&
+          g_esi == UINT32_C(0xE511B71B) &&
+          g_edi == UINT32_C(0xED1AB71B) &&
+          g_ebp == UINT32_C(0xEBFEB71B) &&
+          g_esp == STACK_VA + 4U &&
+          mock_cpp_protected_cleanup_calls == 0U);
+
+    /* The C++ exception-signature branch probes the nested cleanup handler. */
+    MEM32(exception_record) = UINT32_C(0xE06D7363);
+    MEM32(exception_record + 0x10U) = 3U;
+    MEM32(exception_record + 0x14U) = UINT32_C(0x19930520);
+    MEM32(try_state_pointer - 4U) = 0U;
+    mock_cpp_protected_copy_active_result = 1U;
+    mock_cpp_protected_copy_result = UINT32_C(0x1122AABB);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, try_state_pointer);
+    write_u32(STACK_VA + 12U, dispatch_context);
+    write_u32(STACK_VA + 16U, bridge_arg4);
+    write_u32(STACK_VA + 20U, bridge_arg5);
+    write_u32(STACK_VA + 24U, bridge_arg6);
+    write_u32(STACK_VA + 28U, bridge_arg7);
+    reset_calls();
+    sub_00416B71();
+
+    check("CRT protected-copy wrapper recognizes the MSVC C++ exception signature and calls the nested cleanup probe",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004148A5) &&
+          calls[1][0] == UINT32_C(0x00414B6E) &&
+          calls[1][1] == 0U &&
+          calls[2][0] == UINT32_C(0x00416E6B) &&
+          calls[2][1] == 2U &&
+          calls[2][2] == exception_record &&
+          calls[2][3] == 1U &&
+          mock_cpp_protected_cleanup_calls == 1U &&
+          mock_cpp_protected_cleanup_args[0] == exception_record &&
+          mock_cpp_protected_cleanup_args[1] == 1U &&
+          g_eax == UINT32_C(0x1122AABB) &&
+          MEM32(try_state_pointer - 4U) == 0U &&
+          MEM32(UINT32_C(0x0091884C)) == old_global_object &&
+          MEM32(UINT32_C(0x00918850)) == old_global_type &&
+          MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x0092D300) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A matching C++ exception with no active nested probe skips cleanup. */
+    mock_cpp_protected_copy_active_result = 0U;
+    mock_cpp_protected_copy_result = UINT32_C(0xAABBCCDD);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, try_state_pointer);
+    write_u32(STACK_VA + 12U, dispatch_context);
+    write_u32(STACK_VA + 16U, bridge_arg4);
+    write_u32(STACK_VA + 20U, bridge_arg5);
+    write_u32(STACK_VA + 24U, bridge_arg6);
+    write_u32(STACK_VA + 28U, bridge_arg7);
+    reset_calls();
+    sub_00416B71();
+    check("CRT protected-copy wrapper leaves catch-object cleanup to the nested handler only when active",
+          call_count == 2U &&
+          calls[1][0] == UINT32_C(0x00414B6E) &&
+          mock_cpp_protected_cleanup_calls == 1U &&
+          g_eax == UINT32_C(0xAABBCCDD) &&
+          MEM32(try_state_pointer - 4U) == 0U &&
+          MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x0092D300) &&
+          g_esp == STACK_VA + 4U);
+
+    mock_cpp_protected_copy_active = old_active;
+    mock_cpp_protected_copy_result = old_result;
+    mock_cpp_protected_copy_active_result = old_active_result;
+    mock_cpp_protected_copy_calls = old_bridge_calls;
+    mock_cpp_protected_cleanup_calls = old_cleanup_calls;
+    mock_cpp_protected_cleanup_args[0] = old_cleanup_arg0;
+    mock_cpp_protected_cleanup_args[1] = old_cleanup_arg1;
+    mock_cpp_protected_copy_frame_ebp = 0U;
+    mock_cpp_protected_copy_frame_esp = 0U;
+    mock_cpp_protected_copy_fs_head = 0U;
+    mock_cpp_protected_copy_global_object = 0U;
+    mock_cpp_protected_copy_global_type = 0U;
+    mock_cpp_protected_copy_parent_try_state = 0U;
+    mock_cpp_protected_copy_frame_try_state = 0U;
+    mock_cpp_protected_copy_frame_scope = 0U;
+    mock_cpp_protected_copy_frame_handler = 0U;
+    mock_cpp_protected_copy_saved_esp = 0U;
+    mock_cpp_protected_copy_saved_object = 0U;
+    mock_cpp_protected_copy_saved_type = 0U;
+    mock_cpp_protected_copy_local_object = 0U;
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA - 0x40U), saved_stack, sizeof saved_stack);
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
+    MEM32(UINT32_C(0x0091884C)) = old_global_object_value;
+    MEM32(UINT32_C(0x00918850)) = old_global_type_value;
+    g_fs_base = old_fs_base;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
 static void test_crt_file_slot_acquisition(void)
 {
     const uint32_t table = UINT32_C(0x00923F00);
@@ -11208,6 +11474,7 @@ int main(void)
     test_crt_cpp_exception_handler_table_search();
     test_crt_cpp_exception_object_invoker();
     test_crt_cpp_catch_object_construction();
+    test_crt_cpp_protected_copy_wrapper();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
