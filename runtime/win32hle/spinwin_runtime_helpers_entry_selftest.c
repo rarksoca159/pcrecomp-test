@@ -34,6 +34,7 @@ void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
 void sub_00416AF6(void);
+void sub_00416CA7(void);
 void sub_00416C7D(void);
 void sub_00416E5F(void);
 void sub_00416F89(void);
@@ -857,6 +858,17 @@ static unsigned int mock_cpp_table_search_handler_calls;
 static int mock_cpp_object_invoker_active;
 static uint32_t mock_cpp_object_invoker_copy_result;
 static uint32_t mock_cpp_object_invoker_transfer_result;
+static int mock_cpp_catch_object_active;
+static int mock_cpp_catch_object_pointer_valid;
+static int mock_cpp_catch_object_code_valid;
+static uint32_t mock_cpp_catch_object_copy_target;
+static uint32_t mock_cpp_catch_object_copy_result;
+static uint32_t mock_cpp_catch_object_copy_ecx;
+static uint32_t mock_cpp_catch_object_copy_args[2];
+static unsigned int mock_cpp_catch_object_copy_nargs;
+static unsigned int mock_cpp_catch_object_copy_calls;
+static uint32_t mock_cpp_catch_object_cleanup_fs_head;
+static unsigned int mock_cpp_catch_object_cleanup_calls;
 
 
 static uint32_t mock_float_translate_result = 1U;
@@ -1036,6 +1048,34 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_a = target;
     g_flag_b = target;
     g_flag_cf = 0U;
+
+    if (mock_cpp_catch_object_active && args != NULL) {
+        if (target == UINT32_C(0x0041AA93) && nargs == 2)
+            return mock_cpp_catch_object_pointer_valid ? 1U : 0U;
+        if (target == UINT32_C(0x0041AAAF) && nargs == 2)
+            return mock_cpp_catch_object_pointer_valid ? 1U : 0U;
+        if (target == UINT32_C(0x0041AACB) && nargs == 1)
+            return mock_cpp_catch_object_code_valid ? 1U : 0U;
+        if (target == UINT32_C(0x00416ED2) && nargs == 2)
+            return test_invoke_guest2(sub_00416ED2, args[0], args[1]);
+        if (target == UINT32_C(0x00414320) && nargs == 3) {
+            if (args[2] != 0U &&
+                hle_vm_accessible(args[0], args[2]) &&
+                hle_vm_accessible(args[1], args[2])) {
+                memmove(guest_ptr(args[0]), guest_ptr(args[1]), args[2]);
+            }
+            return args[0];
+        }
+        if (target == mock_cpp_catch_object_copy_target &&
+            nargs <= 2 && mock_cpp_catch_object_copy_calls < 8U) {
+            mock_cpp_catch_object_copy_ecx = g_ecx;
+            mock_cpp_catch_object_copy_nargs = (unsigned int)nargs;
+            for (int i = 0; i < nargs; ++i)
+                mock_cpp_catch_object_copy_args[i] = args[i];
+            ++mock_cpp_catch_object_copy_calls;
+            return mock_cpp_catch_object_copy_result;
+        }
+    }
 
     if (target == MOCK_IS_PROCESSOR_FEATURE_PRESENT &&
         nargs == 1 && args != NULL && args[0] == 0U)
@@ -1930,7 +1970,15 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     if (target == UINT32_C(0x004162A1)) return (uint32_t)mock_stream_status_result;
     if (target == UINT32_C(0x0041648C)) return mock_stream_transfer_result;
     if (target == UINT32_C(0x004166FB)) return mock_exception_dispatch_result;
-    if (target == UINT32_C(0x00416FA2)) { ++mock_invalid_parameter_count; return 0U; }
+    if (target == UINT32_C(0x00416FA2)) {
+        if (mock_cpp_catch_object_active) {
+            mock_cpp_catch_object_cleanup_fs_head =
+                hle_vm_accessible(FS_BASE, 4U) ? MEM32(FS_BASE) : 0U;
+            ++mock_cpp_catch_object_cleanup_calls;
+        }
+        ++mock_invalid_parameter_count;
+        return 0U;
+    }
     if (target == UINT32_C(0x004182D9) && nargs == 1 && args != NULL)
         return mock_buffer_descriptor;
     if (target == UINT32_C(0x00418304) && nargs == 2 && args != NULL)
