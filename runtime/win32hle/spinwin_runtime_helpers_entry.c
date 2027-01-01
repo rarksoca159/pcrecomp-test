@@ -7851,7 +7851,7 @@ void sub_00416796(void)
         g_edi = UINT32_C(0x19930520);
 
         if (!stack_range(establisher_frame, 12U) ||
-            !stack_range(eh_registration, 8U)) {
+            !stack_range(eh_registration, 0x14U)) {
             const uint32_t invalid_args[1] = { 0U };
             (void)hle_call_guest(UINT32_C(0x00416FA2), 0, invalid_args);
             RECOMP_FLAGS_IN();
@@ -8005,6 +8005,8 @@ void sub_00416796(void)
                                 const uint32_t handler_table = hle_call_guest(
                                     UINT32_C(0x00414A47), 5, table_args);
                                 RECOMP_FLAGS_IN();
+                                g_ebx = handler_table;
+                                g_edi = try_level;
 
                                 uint32_t handler_index =
                                     MEM32(first_index_address);
@@ -8028,6 +8030,7 @@ void sub_00416796(void)
                                         break;
                                     }
 
+                                    g_ebx = handler_record;
                                     handler_matches_level =
                                         (int32_t)MEM32(handler_record) <=
                                             (int32_t)try_level &&
@@ -8056,9 +8059,10 @@ void sub_00416796(void)
                                                  catchable_index <
                                                      catchable_count;
                                                  ++catchable_index) {
+                                                g_edi = catchable_array + 4U +
+                                                         catchable_index * 4U;
                                                 const uint32_t catchable_type =
-                                                    MEM32(catchable_array + 4U +
-                                                          catchable_index * 4U);
+                                                    MEM32(g_edi);
                                                 const uint32_t match_args[3] = {
                                                     requested_type,
                                                     catchable_type,
@@ -8097,6 +8101,7 @@ void sub_00416796(void)
                                         }
                                     }
 
+                                    g_edi = try_level;
                                     ++handler_index;
                                     handler_record += 0x14U;
                                     ++visited;
