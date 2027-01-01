@@ -50,6 +50,7 @@ void sub_00417742(void);
 void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
+void sub_00416C17(void);
 void sub_00416ACE(void);
 void sub_00416BFE(void);
 void sub_00417635(void);
@@ -6824,6 +6825,11 @@ static void test_crt_exception_shared_epilogues(void)
     const uint32_t saved_ebp = g_ebp;
     const uint32_t saved_fs_base = g_fs_base;
     const uint32_t fs_head = UINT32_C(0x00927F00);
+    const uint32_t saved_fs_head_value = MEM32(fs_head);
+    const uint32_t saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf;
+    const uint32_t saved_flag_k = g_flag_k;
 
     /* 0x416ACE stores the final scope index before restoring the parent SEH frame. */
     {
@@ -6899,6 +6905,57 @@ static void test_crt_exception_shared_epilogues(void)
               g_ebp == caller_ebp && g_esp == frame + 8U);
     }
 
+    /* 0x416C17 clears the unwind state, calls __local_unwind2, then
+       enters the already-verified 0x416BFE shared epilogue. */
+    {
+        const uint32_t frame = UINT32_C(0x00928580);
+        const uint32_t unwind_esp = frame - 0x38U;
+        const uint32_t previous_fs = UINT32_C(0x00922070);
+        const uint32_t caller_ebp = UINT32_C(0x00928680);
+        const uint32_t saved_edi = UINT32_C(0x71727374);
+        const uint32_t saved_esi = UINT32_C(0x81828384);
+        const uint32_t saved_ebx = UINT32_C(0x91929394);
+        const uint32_t old_edx = UINT32_C(0xD00DC17E);
+
+        g_fs_base = fs_head;
+        write_u32(fs_head, UINT32_C(0x00922080));
+        write_u32(frame - 0x18U, unwind_esp);
+        write_u32(frame - 0x10U, previous_fs);
+        write_u32(frame - 0x2CU, UINT32_C(0xDEADBEEF));
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x0040789A));
+        write_u32(unwind_esp, saved_edi);
+        write_u32(unwind_esp + 4U, saved_esi);
+        write_u32(unwind_esp + 8U, saved_ebx);
+
+        g_ebp = frame;
+        g_esp = STACK_VA;
+        g_eax = UINT32_C(0xA1B2C3D4);
+        g_edx = old_edx;
+        g_ebx = UINT32_C(0xBBBB16C1);
+        g_esi = UINT32_C(0xEEEE16C1);
+        g_edi = UINT32_C(0xDDDD16C1);
+        reset_calls();
+        sub_00416C17();
+
+        check("CRT exception unwind continuation calls __local_unwind2 with the frame record and terminal state",
+              call_count == 1U &&
+              calls[0][0] == UINT32_C(0x00414B06) &&
+              calls[0][1] == 2U &&
+              calls[0][2] == frame - 0x10U &&
+              calls[0][3] == UINT32_MAX &&
+              call_ebp[0] == frame);
+        check("CRT exception unwind continuation clears its local unwind-state slot and returns zero",
+              MEM32(frame - 0x2CU) == 0U && g_eax == 0U &&
+              g_flag_a == 0U && g_flag_b == 0U &&
+              g_flag_cf == 0U && g_flag_k == FK_TEST);
+        check("CRT exception unwind continuation chains into the common FS/register/frame epilogue",
+              MEM32(fs_head) == previous_fs && g_ecx == previous_fs &&
+              g_edi == saved_edi && g_esi == saved_esi &&
+              g_ebx == saved_ebx && g_ebp == caller_ebp &&
+              g_esp == frame + 8U && g_edx == old_edx);
+    }
+
     g_eax = saved_eax;
     g_ecx = saved_ecx;
     g_edx = saved_edx;
@@ -6908,6 +6965,11 @@ static void test_crt_exception_shared_epilogues(void)
     g_edi = saved_edi;
     g_ebp = saved_ebp;
     g_fs_base = saved_fs_base;
+    write_u32(fs_head, saved_fs_head_value);
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
 }
 
 
