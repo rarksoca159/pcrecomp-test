@@ -33,6 +33,7 @@ void sub_004154DC(void);
 void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
+void sub_00416AF6(void);
 void sub_00416C7D(void);
 void sub_00416E5F(void);
 void sub_00416F89(void);
@@ -853,6 +854,9 @@ static uint32_t mock_cpp_table_search_table_args[5];
 static unsigned int mock_cpp_table_search_table_calls;
 static uint32_t mock_cpp_table_search_handler_args[11];
 static unsigned int mock_cpp_table_search_handler_calls;
+static int mock_cpp_object_invoker_active;
+static uint32_t mock_cpp_object_invoker_copy_result;
+static uint32_t mock_cpp_object_invoker_transfer_result;
 
 
 static uint32_t mock_float_translate_result = 1U;
@@ -1815,6 +1819,19 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
                sizeof mock_cpp_table_search_handler_args);
         ++mock_cpp_table_search_handler_calls;
         return 0U;
+    }
+
+    if (mock_cpp_object_invoker_active && args != NULL) {
+        if (target == UINT32_C(0x00416CA7) && nargs == 4)
+            return 0U;
+        if (target == UINT32_C(0x00414820) && nargs == 2)
+            return 0U;
+        if (target == UINT32_C(0x00416A42) && nargs == 4)
+            return 0U;
+        if (target == UINT32_C(0x00416B71) && nargs == 7)
+            return mock_cpp_object_invoker_copy_result;
+        if (target == UINT32_C(0x004147DE) && nargs == 2)
+            return mock_cpp_object_invoker_transfer_result;
     }
 
     if (mock_cpp_search_active && target == UINT32_C(0x00414A47) &&
@@ -7495,6 +7512,7 @@ static void test_crt_file_slot_acquisition(void);
 static void test_crt_cpp_exception_handler_entry(void);
 static void test_crt_cpp_exception_search(void);
 static void test_crt_cpp_exception_handler_table_search(void);
+static void test_crt_cpp_exception_object_invoker(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -9785,6 +9803,167 @@ static void test_crt_cpp_exception_handler_table_search(void)
 
 
 
+static void test_crt_cpp_exception_object_invoker(void)
+{
+    const uint32_t region = UINT32_C(0x00928000);
+    const uint32_t exception_record = region;
+    const uint32_t establisher_frame = region + 0x100U;
+    const uint32_t context_record = region + 0x140U;
+    const uint32_t dispatcher_context = region + 0x160U;
+    const uint32_t eh_registration = region + 0x180U;
+    const uint32_t handler_type = region + 0x1A0U;
+    const uint32_t try_block = region + 0x1C0U;
+    const uint32_t nested_frame = region + 0x1E0U;
+    const uint32_t handler_context = region + 0x200U;
+    const uint32_t catchable_type = region + 0x220U;
+    const uint32_t handler_entry = UINT32_C(0x0042BEEF);
+    const uint32_t returned_object = region + 0x280U;
+    const int old_active = mock_cpp_object_invoker_active;
+    const uint32_t old_copy_result = mock_cpp_object_invoker_copy_result;
+    const uint32_t old_transfer_result =
+        mock_cpp_object_invoker_transfer_result;
+    uint8_t saved_region[0x300];
+    uint8_t saved_stack[0x40];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    MEM32(handler_type + 0x0CU) = handler_entry;
+    MEM32(try_block) = 5U;
+    MEM32(try_block + 4U) = 9U;
+    MEM32(establisher_frame + 8U) = 0U;
+    mock_cpp_object_invoker_active = 1;
+    mock_cpp_object_invoker_copy_result = 0U;
+    mock_cpp_object_invoker_transfer_result = UINT32_C(0xD15EA5ED);
+
+    /* Null catchable type uses the establisher frame as handler context. */
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, establisher_frame);
+    write_u32(STACK_VA + 12U, context_record);
+    write_u32(STACK_VA + 16U, dispatcher_context);
+    write_u32(STACK_VA + 20U, eh_registration);
+    write_u32(STACK_VA + 24U, handler_type);
+    write_u32(STACK_VA + 28U, 0U);
+    write_u32(STACK_VA + 32U, try_block);
+    write_u32(STACK_VA + 36U, nested_frame);
+    write_u32(STACK_VA + 40U, 0U);
+    write_u32(STACK_VA + 44U, 1U);
+    g_ebx = UINT32_C(0xB16B00B5);
+    g_esi = UINT32_C(0xE51116AF);
+    g_edi = UINT32_C(0xED1A16AF);
+    g_ebp = UINT32_C(0xEBP016AF);
+    reset_calls();
+    sub_00416AF6();
+
+    check("CRT catch-object invoker uses the establisher frame when no handler context is supplied",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x00414820) &&
+          calls[0][1] == 2U &&
+          calls[0][2] == establisher_frame &&
+          calls[0][3] == exception_record);
+    check("CRT catch-object invoker forwards the frame-handler and protected-copy arguments",
+          calls[1][0] == UINT32_C(0x00416A42) &&
+          calls[1][1] == 4U &&
+          calls[1][2] == establisher_frame &&
+          calls[1][3] == dispatcher_context &&
+          calls[1][4] == eh_registration &&
+          calls[1][5] == 5U &&
+          calls[2][0] == UINT32_C(0x00416B71) &&
+          calls[2][1] == 7U &&
+          calls[2][2] == exception_record &&
+          calls[2][3] == establisher_frame &&
+          calls[2][4] == context_record &&
+          calls[2][5] == eh_registration &&
+          calls[2][6] == handler_entry &&
+          calls[2][7] == nested_frame &&
+          calls[2][8] == UINT32_C(0x100));
+    check("CRT catch-object invoker advances the frame state and preserves registers/stack on no object",
+          MEM32(establisher_frame + 8U) == 10U &&
+          g_eax == 0U &&
+          g_ebx == UINT32_C(0xB16B00B5) &&
+          g_esi == UINT32_C(0xE51116AF) &&
+          g_edi == UINT32_C(0xED1A16AF) &&
+          g_ebp == UINT32_C(0xEBP016AF) &&
+          g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_TEST &&
+          g_flag_a == 0U && g_flag_b == 0U && g_flag_cf == 0U);
+
+    /* A catchable record and explicit handler context take both optional paths. */
+    MEM32(try_block + 4U) = 0x10U;
+    mock_cpp_object_invoker_copy_result = returned_object;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception_record);
+    write_u32(STACK_VA + 8U, establisher_frame);
+    write_u32(STACK_VA + 12U, context_record);
+    write_u32(STACK_VA + 16U, dispatcher_context);
+    write_u32(STACK_VA + 20U, eh_registration);
+    write_u32(STACK_VA + 24U, handler_type);
+    write_u32(STACK_VA + 28U, catchable_type);
+    write_u32(STACK_VA + 32U, try_block);
+    write_u32(STACK_VA + 36U, nested_frame);
+    write_u32(STACK_VA + 40U, handler_context);
+    write_u32(STACK_VA + 44U, 1U);
+    reset_calls();
+    sub_00416AF6();
+
+    check("CRT catch-object invoker prepares a non-null catchable type with native argument order",
+          call_count == 5U &&
+          calls[0][0] == UINT32_C(0x00416CA7) &&
+          calls[0][1] == 4U &&
+          calls[0][2] == exception_record &&
+          calls[0][3] == establisher_frame &&
+          calls[0][4] == handler_type &&
+          calls[0][5] == catchable_type);
+    check("CRT catch-object invoker honors an explicit handler context and runs the frame handler",
+          calls[1][0] == UINT32_C(0x00414820) &&
+          calls[1][2] == handler_context &&
+          calls[1][3] == exception_record &&
+          calls[2][0] == UINT32_C(0x00416A42) &&
+          calls[2][2] == establisher_frame &&
+          calls[2][3] == dispatcher_context &&
+          calls[2][4] == eh_registration &&
+          calls[2][5] == 5U &&
+          MEM32(establisher_frame + 8U) == 0x11U);
+    check("CRT catch-object invoker transfers the constructed object to the native handler trampoline",
+          calls[3][0] == UINT32_C(0x00416B71) &&
+          calls[3][1] == 7U &&
+          calls[3][6] == handler_entry &&
+          calls[3][7] == nested_frame &&
+          calls[3][8] == UINT32_C(0x100) &&
+          calls[4][0] == UINT32_C(0x004147DE) &&
+          calls[4][1] == 2U &&
+          calls[4][2] == returned_object &&
+          calls[4][3] == establisher_frame &&
+          g_eax == mock_cpp_object_invoker_transfer_result &&
+          g_esp == STACK_VA + 4U &&
+          g_ebx == UINT32_C(0xB16B00B5) &&
+          g_esi == UINT32_C(0xE51116AF) &&
+          g_edi == UINT32_C(0xED1A16AF) &&
+          g_ebp == UINT32_C(0xEBP016AF));
+
+    mock_cpp_object_invoker_active = old_active;
+    mock_cpp_object_invoker_copy_result = old_copy_result;
+    mock_cpp_object_invoker_transfer_result = old_transfer_result;
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
 static void test_crt_file_slot_acquisition(void)
 {
     const uint32_t table = UINT32_C(0x00923F00);
@@ -10705,6 +10884,7 @@ int main(void)
     test_crt_cpp_exception_handler_entry();
     test_crt_cpp_exception_search();
     test_crt_cpp_exception_handler_table_search();
+    test_crt_cpp_exception_object_invoker();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
