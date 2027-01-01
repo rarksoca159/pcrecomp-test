@@ -10434,7 +10434,7 @@ static void test_crt_cpp_protected_copy_wrapper(void)
           mock_cpp_protected_copy_fs_head == STACK_VA - 0x14U &&
           mock_cpp_protected_copy_global_object == exception_record &&
           mock_cpp_protected_copy_global_type == dispatch_context &&
-          mock_cpp_protected_copy_parent_try_state == 1U &&
+          mock_cpp_protected_copy_parent_try_state == 7U &&
           mock_cpp_protected_copy_frame_try_state == 1U &&
           mock_cpp_protected_copy_frame_scope == UINT32_C(0x0041D540) &&
           mock_cpp_protected_copy_frame_handler == UINT32_C(0x004196CC) &&
@@ -10506,10 +10506,15 @@ static void test_crt_cpp_protected_copy_wrapper(void)
     write_u32(STACK_VA + 28U, bridge_arg7);
     reset_calls();
     sub_00416B71();
-    check("CRT protected-copy wrapper leaves catch-object cleanup to the nested handler only when active",
-          call_count == 2U &&
+    check("CRT protected-copy wrapper calls the cleanup helper with a false probe result",
+          call_count == 3U &&
           calls[1][0] == UINT32_C(0x00414B6E) &&
-          mock_cpp_protected_cleanup_calls == 1U &&
+          calls[2][0] == UINT32_C(0x00416E6B) &&
+          calls[2][2] == exception_record &&
+          calls[2][3] == 0U &&
+          mock_cpp_protected_cleanup_calls == 2U &&
+          mock_cpp_protected_cleanup_args[0] == exception_record &&
+          mock_cpp_protected_cleanup_args[1] == 0U &&
           g_eax == UINT32_C(0xAABBCCDD) &&
           MEM32(try_state_pointer - 4U) == 0U &&
           MEM32(CRT_SEH_TIB_VA) == UINT32_C(0x0092D300) &&
