@@ -133,6 +133,7 @@ on:
       - "runtime/win32hle/guest_mem.c"
       - "runtime/win32hle/guest_seh.c"
       - "runtime/win32hle/guest_seh_selftest.c"
+      - "runtime/win32hle/guest_seh_spinwin_selftest.c"
       - "docs/analysis/SPINWIN_GUEST_SEH_CHAIN_VALIDATION.md"
       - "android/app/src/main/cpp/CMakeLists.txt"
       - "android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part05.c"
@@ -199,6 +200,16 @@ jobs:
             -I../recomp32 -I. host_lite.c guest_mem.c guest_seh.c \
             guest_seh_selftest.c -lpthread -lm -o /tmp/guest-seh-selftest
           /tmp/guest-seh-selftest
+
+      - name: Build and run real Spin & Win SEH callback integration test
+        working-directory: runtime/win32hle
+        run: |
+          cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
+            -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            -I../recomp32 -I. host_lite.c guest_mem.c guest_seh.c \
+            spinwin_runtime_helpers_entry.c guest_seh_spinwin_selftest.c \
+            -lpthread -lm -o /tmp/guest-seh-spinwin-selftest
+          /tmp/guest-seh-spinwin-selftest
 
       - name: Build and run Spin & Win window-entry tests
         working-directory: runtime/win32hle

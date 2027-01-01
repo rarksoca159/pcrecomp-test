@@ -1,10 +1,10 @@
 /*
- * guest_seh.c - bounds-checked validation of a guest x86 SEH registration chain.
+ * guest_seh.c - bounds-checked validation and bounded second-pass handler walk
+ * for the guest x86 SEH registration chain.
  *
- * This deliberately does not execute handlers. It establishes that FS:[0]
- * and every {Next, Handler} record describe an increasing chain of live guest
- * stack records before a later search/unwind implementation is allowed to
- * dereference them.
+ * Handler execution is deliberately limited to the verified ContinueSearch
+ * and same-frame ExceptionCollidedUnwind subset. This is not yet a complete
+ * Windows dispatcher or RtlUnwind implementation.
  */
 #include <stdint.h>
 #include <string.h>

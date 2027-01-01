@@ -1,0 +1,91 @@
+/*
+ * guest_seh_spinwin_selftest.c
+ *
+ * Integration test: drive the real Spin & Win 0x00414AE4 callback through
+ * host_lite's native-to-guest dispatch while the guest SEH unwind walker is
+ * active. This tests the callback ABI, guest dispatcher output DWORD, and
+ * nested machine-lock accounting together.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include "win32hle.h"
+
+#define TEST_VA 0x00400800u
+#define TEST_RESULT 0x53454832u
+#define SEH_END 0xFFFFFFFFu
+#define SPINWIN_FILTER 0x00414AE4u
+
+extern void sub_00414AE4(void);
+extern int hle_debug_machine_depth(void);
+
+static unsigned int failures;
+
+static void check(const char *name, int condition) {
+    if (condition) printf("ok    %s\n", name);
+    else { printf("FAIL  %s\n", name); ++failures; }
+}
+
+static void integration_guest(void) {
+    const uint32_t fs = g_fs_base;
+    const uint32_t limit = MEM32(fs + 8u);
+    const uint32_t base = MEM32(fs + 4u);
+    const uint32_t frame = (limit + 0x180u + 3u) & ~3u;
+    const uint32_t target = frame + 8u;
+    const uint32_t saved_head = MEM32(fs);
+    const uint32_t caller_esp = g_esp;
+    const uint32_t api_esp = caller_esp - 20u;
+    const uint32_t expected_return = 0x13572468u;
+    uint32_t handlers_called = 0U;
+    hle_guest_seh_status status;
+
+    check("real callback test records fit within the guest stack",
+          target <= base - 8u && hle_vm_accessible(frame, 16u));
+    if (target > base - 8u || !hle_vm_accessible(frame, 16u)) {
+        g_eax = 0U;
+        return;
+    }
+
+    MEM32(frame) = target;
+    MEM32(frame + 4u) = SPINWIN_FILTER;
+    MEM32(target) = SEH_END;
+    MEM32(target + 4u) = SPINWIN_FILTER;
+    MEM32(fs) = frame;
+
+    /* Simulate entry to the stdcall RtlUnwind shim: [ret][4 args].
+     * The runner's CONTEXT.ESP must describe the caller after that call. */
+    g_esp = api_esp;
+    status = hle_guest_seh_run_unwind_handlers(
+        target, 0x00405555u, 0U, expected_return, &handlers_called);
+
+    check("unwind runner invokes the actual 0x00414AE4 guest callback",
+          status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 1U);
+    check("real callback reports collided-unwind and preserves target registration",
+          MEM32(fs) == target);
+    check("real callback path preserves the requested EAX return value",
+          g_eax == expected_return);
+    check("nested callback and import path leave the outer machine lock depth intact",
+          hle_debug_machine_depth() == 1);
+
+    g_esp = caller_esp;
+    MEM32(fs) = saved_head;
+    g_eax = TEST_RESULT;
+}
+
+const recomp_dispatch_entry_t recomp_dispatch_table[] = {
+    { TEST_VA, integration_guest },
+    { SPINWIN_FILTER, sub_00414AE4 }
+};
+const uint32_t recomp_dispatch_count = 2U;
+
+int main(void) {
+    uint32_t result;
+    hle_mem_init();
+    result = hle_call_guest(TEST_VA, 0, NULL);
+    check("integration guest returned normally", result == TEST_RESULT);
+    check("host machine depth returned to zero", hle_debug_machine_depth() == 0);
+    if (failures == 0U)
+        puts("guest_seh_spinwin_selftest: all checks passed");
+    else
+        printf("guest_seh_spinwin_selftest: %u failure(s)\n", failures);
+    return failures != 0U;
+}

@@ -106,3 +106,26 @@ The current context builder still intentionally synthesizes EFLAGS as
 `0x202` and zeroes the debug/floating-save portions; it does not yet capture
 the full emulated x86 flags/FPU state. This is another reason the prototype
 is not wired to the `RtlUnwind` import.
+
+
+## Integration test with the real game callback
+
+`runtime/win32hle/guest_seh_spinwin_selftest.c` adds a host-lite integration
+test whose dispatch table maps the game's actual manual function
+`sub_00414AE4` at `0x00414AE4`. The guest sets up two in-stack registration
+records, places the real filter/unwind callback in the first, and uses the
+second as TargetFrame. The test simulates the RtlUnwind stdcall entry stack
+and invokes `hle_guest_seh_run_unwind_handlers`.
+
+The first record is dispatched through `hle_call_guest` into the actual
+`0x00414AE4` C implementation, not a synthetic replacement. It sees the
+synthesized `STATUS_UNWIND` flags, writes the establisher frame through the
+guest-memory dispatcher slot, returns disposition 3, and the runner accepts
+the same-frame collided-unwind case. Assertions verify exactly one callback,
+preservation of the selected target registration, ReturnValue in EAX, and
+restoration of the enclosing machine-lock depth. The second record's handler
+is not invoked because it is the selected target.
+
+This integration test does not imply support for nested `RtlUnwind`,
+redirected collided unwind, full target-context restoration, or
+`RaiseException`. The import remains intentionally stubbed.
