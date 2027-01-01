@@ -8118,7 +8118,7 @@ void sub_00416796(void)
 
                                 if ((handler_flags & 0xFFU) != 0U) {
                                     const uint32_t cleanup_args[2] = {
-                                        1U, exception_record
+                                        exception_record, 1U
                                     };
                                     result = hle_call_guest(
                                         UINT32_C(0x00416E6B), 2, cleanup_args);
