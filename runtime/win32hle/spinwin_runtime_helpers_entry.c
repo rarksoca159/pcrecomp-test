@@ -4622,6 +4622,7 @@ void sub_00416354(void);
 void sub_004163BA(void);
 void sub_004165FC(void);
 void sub_004166FB(void);
+void sub_00416796(void);
 void sub_0041648C(void);
 void sub_00416416(void);
 void sub_004165F7(void);
@@ -7778,6 +7779,379 @@ void sub_004166FB(void)
         g_esp = entry_esp + 4U;
     } else {
         /* Malformed harness frame: fail closed without reading guest memory. */
+        g_eax = 1U;
+        _flag_a = 1U;
+        _flag_b = 1U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+        g_esp = entry_esp + 4U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00416796: search the active C++ function's try/catch table for a
+ * catchable type compatible with the thrown object's CatchableTypeArray.
+ * The 20-byte try-block records contain the level range, handler count, and
+ * an array of 16-byte HandlerType records. A match is handed to the existing
+ * exception-object invoker at sub_00416AF6.
+ */
+void sub_00416796(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t frame_ebp = entry_esp - 4U;
+    uint32_t exception_record = 0U;
+    uint32_t establisher_frame = 0U;
+    uint32_t context_record = 0U;
+    uint32_t dispatcher_context = 0U;
+    uint32_t eh_registration = 0U;
+    uint32_t handler_flags = 0U;
+    uint32_t nested_frame = 0U;
+    uint32_t handler_context = 0U;
+    uint32_t try_level = 0U;
+    uint32_t result = 1U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const int valid_frame =
+        entry_esp >= 0x28U &&
+        stack_range(entry_esp - 0x28U, 0x28U) &&
+        stack_range(entry_esp, 0x24U) &&
+        stack_range(frame_ebp, 4U);
+
+    RECOMP_ENTER(UINT32_C(0x00416796));
+    mach_enter();
+
+    if (valid_frame) {
+        /* push EBP; sub ESP,18h; push EBX/ESI/EDI. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(entry_esp - 0x20U) = saved_ebx;
+        MEM32(entry_esp - 0x24U) = saved_esi;
+        MEM32(entry_esp - 0x28U) = saved_edi;
+        MEM32(entry_esp - 0x14U) = 0U;
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 0x28U;
+
+        exception_record = MEM32(entry_esp + 4U);
+        establisher_frame = MEM32(entry_esp + 8U);
+        context_record = MEM32(entry_esp + 12U);
+        dispatcher_context = MEM32(entry_esp + 16U);
+        eh_registration = MEM32(entry_esp + 20U);
+        handler_flags = MEM32(entry_esp + 24U);
+        nested_frame = MEM32(entry_esp + 28U);
+        handler_context = MEM32(entry_esp + 32U);
+
+        g_esi = exception_record;
+        g_ebx = UINT32_C(0xE06D7363);
+        g_edi = UINT32_C(0x19930520);
+
+        if (!stack_range(establisher_frame, 12U) ||
+            !stack_range(eh_registration, 8U)) {
+            const uint32_t invalid_args[1] = { 0U };
+            (void)hle_call_guest(UINT32_C(0x00416FA2), 0, invalid_args);
+            RECOMP_FLAGS_IN();
+            _flag_a = 1U;
+            _flag_b = 1U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            try_level = MEM32(establisher_frame + 8U);
+            MEM32(entry_esp - 0x10U) = try_level;
+            _flag_a = try_level;
+            _flag_b = UINT32_MAX;
+            _cf = 0U;
+            _flag_k = FK_CMP;
+
+            /* The native helper accepts -1, but rejects smaller signed states. */
+            if ((int32_t)try_level < -1 ||
+                (int32_t)try_level >= (int32_t)MEM32(eh_registration + 4U)) {
+                (void)hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+                RECOMP_FLAGS_IN();
+            }
+
+            if (!stack_range(exception_record, 0x20U)) {
+                _flag_a = 1U;
+                _flag_b = 1U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                uint32_t exception_code = MEM32(exception_record);
+                uint32_t exception_parameters = MEM32(exception_record + 0x10U);
+                uint32_t throw_magic = MEM32(exception_record + 0x14U);
+                uint32_t throw_info = MEM32(exception_record + 0x1CU);
+                int use_generic_search = 0;
+
+                /*
+                 * A zero third information parameter is the CRT's active
+                 * exception-state form. Resolve it through the two process
+                 * globals before doing the normal catchable-type search.
+                 */
+                if (exception_code == UINT32_C(0xE06D7363) &&
+                    exception_parameters == 3U &&
+                    throw_magic == UINT32_C(0x19930520) &&
+                    throw_info == 0U) {
+                    exception_record = MEM32(UINT32_C(0x0091884C));
+                    g_esi = exception_record;
+                    if (exception_record == 0U) {
+                        result = 0U;
+                        _flag_a = 0U;
+                        _flag_b = 0U;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    } else if (!stack_range(exception_record, 0x20U)) {
+                        _flag_a = 1U;
+                        _flag_b = 1U;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    } else {
+                        const uint32_t validation_args[2] = {
+                            exception_record, 1U
+                        };
+                        const uint32_t validation = hle_call_guest(
+                            UINT32_C(0x0041AA93), 2, validation_args);
+                        RECOMP_FLAGS_IN();
+                        if (validation == 0U) {
+                            (void)hle_call_guest(
+                                UINT32_C(0x00416FA2), 0, NULL);
+                            RECOMP_FLAGS_IN();
+                        }
+
+                        /* mov [EBP+10h], [00918850]; mark active state. */
+                        context_record = MEM32(UINT32_C(0x00918850));
+                        MEM32(entry_esp + 12U) = context_record;
+                        MEM32(entry_esp - 0x14U) = 1U;
+
+                        exception_code = MEM32(exception_record);
+                        exception_parameters =
+                            MEM32(exception_record + 0x10U);
+                        throw_magic = MEM32(exception_record + 0x14U);
+                        throw_info = MEM32(exception_record + 0x1CU);
+
+                        if (exception_code != UINT32_C(0xE06D7363) ||
+                            exception_parameters != 3U ||
+                            throw_magic != UINT32_C(0x19930520)) {
+                            use_generic_search = 1;
+                        } else if (throw_info == 0U) {
+                            /* The native invalid-parameter helper is fatal here. */
+                            (void)hle_call_guest(
+                                UINT32_C(0x00416FA2), 0, NULL);
+                            RECOMP_FLAGS_IN();
+                            _flag_a = 1U;
+                            _flag_b = 1U;
+                            _cf = 0U;
+                            _flag_k = FK_TEST;
+                        } else {
+                            (void)hle_call_guest(
+                                UINT32_C(0x00416FA2), 0, NULL);
+                            RECOMP_FLAGS_IN();
+                        }
+                    }
+                } else if (exception_code != UINT32_C(0xE06D7363) ||
+                           exception_parameters != 3U ||
+                           throw_magic != UINT32_C(0x19930520)) {
+                    use_generic_search = 1;
+                }
+
+                if (exception_record != 0U && use_generic_search == 0 &&
+                    stack_range(exception_record, 0x20U) &&
+                    MEM32(exception_record) == UINT32_C(0xE06D7363) &&
+                    MEM32(exception_record + 0x10U) == 3U &&
+                    MEM32(exception_record + 0x14U) ==
+                        UINT32_C(0x19930520)) {
+                    throw_info = MEM32(exception_record + 0x1CU);
+                    if (!stack_range(throw_info, 0x10U)) {
+                        _flag_a = 1U;
+                        _flag_b = 1U;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                    } else {
+                        const uint32_t catchable_array =
+                            MEM32(throw_info + 0x0CU);
+                        if (!stack_range(catchable_array, 4U)) {
+                            _flag_a = 1U;
+                            _flag_b = 1U;
+                            _cf = 0U;
+                            _flag_k = FK_TEST;
+                        } else {
+                            const uint32_t catchable_count =
+                                MEM32(catchable_array);
+                            const uint32_t catchable_bytes =
+                                catchable_count <= 0x1000U ?
+                                4U + catchable_count * 4U : 0U;
+
+                            if (catchable_bytes == 0U ||
+                                !stack_range(catchable_array,
+                                             catchable_bytes)) {
+                                _flag_a = 1U;
+                                _flag_b = 1U;
+                                _cf = 0U;
+                                _flag_k = FK_TEST;
+                            } else {
+                                const uint32_t first_index_address =
+                                    entry_esp - 8U;
+                                const uint32_t limit_address =
+                                    entry_esp - 0x1CU;
+                                const uint32_t table_args[5] = {
+                                    eh_registration, nested_frame, try_level,
+                                    first_index_address, limit_address
+                                };
+                                MEM32(first_index_address) = 0U;
+                                MEM32(limit_address) = 0U;
+                                const uint32_t handler_table = hle_call_guest(
+                                    UINT32_C(0x00414A47), 5, table_args);
+                                RECOMP_FLAGS_IN();
+
+                                uint32_t handler_index =
+                                    MEM32(first_index_address);
+                                const uint32_t handler_limit =
+                                    MEM32(limit_address);
+                                uint32_t handler_record = handler_table;
+                                uint32_t visited = 0U;
+                                int valid_table =
+                                    handler_limit >= handler_index &&
+                                    handler_limit - handler_index <= 0x1000U;
+
+                                while (valid_table &&
+                                       handler_index < handler_limit) {
+                                    uint32_t handler_count;
+                                    uint32_t handler_types;
+                                    int handler_matches_level;
+                                    int matched = 0;
+
+                                    if (!stack_range(handler_record, 0x14U)) {
+                                        valid_table = 0;
+                                        break;
+                                    }
+
+                                    handler_matches_level =
+                                        (int32_t)MEM32(handler_record) <=
+                                            (int32_t)try_level &&
+                                        (int32_t)MEM32(handler_record + 4U) >=
+                                            (int32_t)try_level;
+                                    handler_count =
+                                        MEM32(handler_record + 0x0CU);
+                                    handler_types =
+                                        MEM32(handler_record + 0x10U);
+
+                                    if (handler_matches_level &&
+                                        (int32_t)handler_count > 0 &&
+                                        handler_count <= 0x1000U &&
+                                        stack_range(handler_types,
+                                                    handler_count * 0x10U)) {
+                                        uint32_t request_index;
+                                        for (request_index = 0U;
+                                             request_index < handler_count;
+                                             ++request_index) {
+                                            const uint32_t requested_type =
+                                                MEM32(handler_types +
+                                                       request_index * 0x10U);
+                                            uint32_t catchable_index;
+
+                                            for (catchable_index = 0U;
+                                                 catchable_index <
+                                                     catchable_count;
+                                                 ++catchable_index) {
+                                                const uint32_t catchable_type =
+                                                    MEM32(catchable_array + 4U +
+                                                          catchable_index * 4U);
+                                                const uint32_t match_args[3] = {
+                                                    requested_type,
+                                                    catchable_type,
+                                                    throw_info
+                                                };
+                                                const uint32_t type_matches =
+                                                    hle_call_guest(
+                                                        UINT32_C(0x004169E5),
+                                                        3, match_args);
+                                                RECOMP_FLAGS_IN();
+
+                                                if (type_matches != 0U) {
+                                                    const uint32_t invoke_args[11] = {
+                                                        exception_record,
+                                                        establisher_frame,
+                                                        context_record,
+                                                        dispatcher_context,
+                                                        eh_registration,
+                                                        requested_type,
+                                                        catchable_type,
+                                                        handler_record,
+                                                        nested_frame,
+                                                        handler_context,
+                                                        MEM32(entry_esp - 0x14U)
+                                                    };
+                                                    (void)hle_call_guest(
+                                                        UINT32_C(0x00416AF6),
+                                                        11, invoke_args);
+                                                    RECOMP_FLAGS_IN();
+                                                    matched = 1;
+                                                    break;
+                                                }
+                                            }
+                                            if (matched)
+                                                break;
+                                        }
+                                    }
+
+                                    ++handler_index;
+                                    handler_record += 0x14U;
+                                    ++visited;
+                                    if (visited > 0x1000U)
+                                        valid_table = 0;
+                                }
+
+                                result = handler_index;
+                                /* cmp byte [EBP+1Ch],0; POP/LEAVE/RET preserve flags. */
+                                _flag_a = handler_flags & 0xFFU;
+                                _flag_b = 0U;
+                                _cf = 0U;
+                                _flag_k = FK_CMP;
+
+                                if ((handler_flags & 0xFFU) != 0U) {
+                                    const uint32_t cleanup_args[2] = {
+                                        1U, exception_record
+                                    };
+                                    result = hle_call_guest(
+                                        UINT32_C(0x00416E6B), 2, cleanup_args);
+                                    RECOMP_FLAGS_IN();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (use_generic_search != 0) {
+                    if ((handler_flags & 0xFFU) == 0U) {
+                        const uint32_t generic_args[8] = {
+                            exception_record, establisher_frame,
+                            context_record, dispatcher_context,
+                            eh_registration, try_level, nested_frame,
+                            handler_context
+                        };
+                        result = hle_call_guest(
+                            UINT32_C(0x0041693D), 8, generic_args);
+                        RECOMP_FLAGS_IN();
+                    } else {
+                        result = hle_call_guest(
+                            UINT32_C(0x00416F4C), 0, NULL);
+                        RECOMP_FLAGS_IN();
+                    }
+                }
+            }
+        }
+
+        g_eax = result;
+        g_ebx = MEM32(entry_esp - 0x20U);
+        g_esi = MEM32(entry_esp - 0x24U);
+        g_edi = MEM32(entry_esp - 0x28U);
+        g_ebp = MEM32(frame_ebp);
+        g_esp = entry_esp + 4U;
+    } else {
+        /* Invalid harness frame: do not read guest memory outside the stack. */
         g_eax = 1U;
         _flag_a = 1U;
         _flag_b = 1U;
