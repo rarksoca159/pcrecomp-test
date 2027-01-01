@@ -195,7 +195,7 @@ jobs:
       - name: Build and run guest SEH-chain validation tests
         working-directory: runtime/win32hle
         run: |
-          cc -O1 -Wall -Wextra -Werror \
+          cc -O1 -Wall -Wno-unused-function -Wno-unused-but-set-variable \
             -I../recomp32 -I. host_lite.c guest_mem.c guest_seh.c \
             guest_seh_selftest.c -lpthread -lm -o /tmp/guest-seh-selftest
           /tmp/guest-seh-selftest

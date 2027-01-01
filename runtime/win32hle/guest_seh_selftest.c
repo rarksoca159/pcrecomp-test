@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include "win32hle.h"
 
+extern int hle_debug_machine_depth(void);
+
 #define TEST_VA     0x00400800u
 #define TEST_RESULT 0x53454831u
 #define SEH_END     0xFFFFFFFFu
