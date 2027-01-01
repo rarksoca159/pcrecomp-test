@@ -19818,6 +19818,112 @@ static void test_crt_descriptor_text_read(void)
           g_eax == 1U && MEM8(destination) == UINT8_C(0x0D) &&
           MEM8(record + 5U) == (uint8_t)'Z');
 
+    /* An interior CR not followed by LF is preserved and scanning resumes. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_read_file_bytes_read[0] = 3U;
+    mock_read_file_data[0][0] = (uint8_t)'A';
+    mock_read_file_data[0][1] = UINT8_C(0x0D);
+    mock_read_file_data[0][2] = (uint8_t)'B';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 3U);
+    sub_00417972();
+    check("CRT descriptor reader preserves an interior CR before a non-LF byte",
+          g_eax == 3U && MEM8(destination) == (uint8_t)'A' &&
+          MEM8(destination + 1U) == UINT8_C(0x0D) &&
+          MEM8(destination + 2U) == (uint8_t)'B' &&
+          mock_read_file_call_count == 1U);
+
+    /* A trailing CR followed by LF at output offset zero is returned as LF. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_read_file_bytes_read[0] = 1U;
+    mock_read_file_data[0][0] = UINT8_C(0x0D);
+    mock_read_file_bytes_read[1] = 1U;
+    mock_read_file_data[1][0] = UINT8_C(0x0A);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader returns LF for a leading trailing-CR/LF pair",
+          g_eax == 1U && MEM8(destination) == UINT8_C(0x0A) &&
+          mock_read_file_call_count == 2U &&
+          calls[0][0] == MOCK_READ_FILE_IMPORT &&
+          calls[1][0] == MOCK_READ_FILE_IMPORT);
+
+    /* When prior output exists, a non-LF look-ahead is rewound for next call. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_read_file_bytes_read[0] = 2U;
+    mock_read_file_data[0][0] = (uint8_t)'A';
+    mock_read_file_data[0][1] = UINT8_C(0x0D);
+    mock_read_file_bytes_read[1] = 1U;
+    mock_read_file_data[1][0] = (uint8_t)'Z';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader emits a trailing CR and rewinds a non-LF look-ahead",
+          g_eax == 2U && MEM8(destination) == (uint8_t)'A' &&
+          MEM8(destination + 1U) == UINT8_C(0x0D) &&
+          mock_read_file_call_count == 2U &&
+          call_count == 3U &&
+          calls[2][0] == UINT32_C(0x00418052) &&
+          calls[2][2] == descriptor &&
+          calls[2][3] == UINT32_MAX && calls[2][4] == 1U);
+
+    /* End-of-file during look-ahead causes the pending CR to be returned. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_read_file_bytes_read[0] = 1U;
+    mock_read_file_data[0][0] = UINT8_C(0x0D);
+    mock_read_file_bytes_read[1] = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader emits a trailing CR when look-ahead reaches EOF",
+          g_eax == 1U && MEM8(destination) == UINT8_C(0x0D) &&
+          mock_read_file_call_count == 2U);
+
+    /* A look-ahead read error is distinct from a clean EOF but also emits CR. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0x81);
+    mock_read_file_bytes_read[0] = 1U;
+    mock_read_file_data[0][0] = UINT8_C(0x0D);
+    mock_read_file_result[1] = 0U;
+    mock_read_file_error[1] = 5U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 4U);
+    sub_00417972();
+    check("CRT descriptor reader emits a trailing CR when look-ahead fails",
+          g_eax == 1U && MEM8(destination) == UINT8_C(0x0D) &&
+          mock_read_file_call_count == 2U &&
+          calls[2][0] == MOCK_GET_LAST_ERROR_IMPORT);
+
+    /* A Ctrl-Z from a source with the ignore-EOF flag stops without setting EOF. */
+    reset_calls();
+    MEM8(record + 4U) = UINT8_C(0xC1);
+    mock_read_file_bytes_read[0] = 3U;
+    mock_read_file_data[0][0] = (uint8_t)'A';
+    mock_read_file_data[0][1] = UINT8_C(0x1A);
+    mock_read_file_data[0][2] = (uint8_t)'Z';
+    prepare_stack();
+    write_u32(STACK_VA + 4U, descriptor);
+    write_u32(STACK_VA + 8U, destination);
+    write_u32(STACK_VA + 12U, 3U);
+    sub_00417972();
+    check("CRT descriptor reader honors the ignore-Ctrl-Z descriptor flag",
+          g_eax == 1U && MEM8(destination) == (uint8_t)'A' &&
+          (MEM8(record + 4U) & 2U) == 0U);
+
     /* Access denied and broken pipe use the CRT's special error results. */
     reset_calls();
     MEM8(record + 4U) = 1U;

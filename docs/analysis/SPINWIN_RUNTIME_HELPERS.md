@@ -1505,11 +1505,15 @@ callee-saved ESI and cdecl stack behavior.
 ## CRT descriptor text-mode reader tests
 
 The sub_00417972 regression tests cover binary transfer, text-mode CR/LF
-collapse, Ctrl-Z EOF, descriptor pushback, trailing-CR look-ahead and file
-rewind, device pushback storage, access-denied and broken-pipe results,
-generic Win32-to-errno mapping, inactive descriptors, and zero-length reads.
-They also verify ReadFile's five-argument ABI, saved nonvolatile registers,
-and cdecl stack cleanup.
+collapse, Ctrl-Z EOF and its ignore-EOF descriptor mode, descriptor pushback,
+interior CR followed by non-LF, trailing-CR look-ahead at the start and after
+prior output, LF/non-LF/EOF/error look-ahead results, non-device file rewind,
+device pushback storage, access-denied and broken-pipe results, generic
+Win32-to-errno mapping, inactive descriptors, and zero-length reads. They
+also verify ReadFile's five-argument ABI, saved nonvolatile registers, and
+cdecl stack cleanup. The byte-verified 0x00417A79 loop remains an interior
+parent-frame continuation: sub_00417972's HLE covers its translation behavior
+without entering the lifted continuation as a separate call.
 
 ## CRT descriptor text-mode writer tests
 
