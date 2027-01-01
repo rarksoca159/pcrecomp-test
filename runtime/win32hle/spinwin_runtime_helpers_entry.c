@@ -10175,6 +10175,7 @@ void sub_00416B71(void)
 
             MEM32(UINT32_C(0x0091884C)) = exception_record;
             MEM32(UINT32_C(0x00918850)) = dispatch_context;
+            g_ecx = dispatch_context;
 
             MEM32(frame_ebp - 0x04U) = 1U;
             {
