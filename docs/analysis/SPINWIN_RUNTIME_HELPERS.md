@@ -1049,9 +1049,14 @@ preservation, and stack balance.
      Guest exception unwinding raised asynchronously by a copy callback is
      still not dispatched by the portable host.
 
-153. **sub_00416E4C — catch-handler SEH epilogue.** Marks the handler state
-     complete, restores FS:[0], restores the nonvolatile registers, and
-     leaves the parent frame. It remains lifted as a parent-frame exit path.
+153. **sub_00416E4C — catch-handler SEH epilogue.** Its 19-byte body at
+     VA/file offset 0x00416E4C/0x16E4C is
+     `83 4D FC FF 8B 4D F0 64 89 0D 00 00 00 00 5F 5E 5B C9 C3`.
+     It marks [EBP-4] complete with OR -1, restores FS:[0] from [EBP-0x10],
+     pops EDI/ESI/EBX, then performs LEAVE/RET. This is now readable HLE.
+     Tests verify try-state completion, FS-chain restoration, all saved
+     registers, EAX/EDX preservation, parent-frame restoration, and the
+     final OR flags.
 
 154. **sub_00416E5F — constant-success exception callback.** Returns one
      without inspecting arguments or changing state. This is now readable
@@ -1102,10 +1107,11 @@ preservation, and stack balance.
      because it performs indirect calls and manipulates the active handler
      frame.
 
-For this batch, four functions now have readable HLE replacements:
-sub_00416C7D, sub_00416CA7, sub_00416E5F, and sub_00416ED2. The other eleven
-remain instruction-lifted, including exception-frame epilogues and
-continuations, protected catch-object cleanup, and indirect handler dispatch.
+For this exception-runtime subrange, readable HLE replacements now
+include sub_00416C2F, sub_00416C7D, sub_00416CA7, sub_00416E4C,
+sub_00416E5F, and sub_00416ED2. The remaining lifted entries include the
+interior continuation at 0x00416C37, exception unwind/stack continuations,
+and the indirect handler-dispatch path.
 
 ## C++ exception-record, catch-object, and RTTI PMD tests
 
