@@ -10153,7 +10153,6 @@ void sub_00416B71(void)
             MEM32(frame_ebp - 0x08U) = UINT32_C(0x0041D540);
             MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
             MEM32(seh_record) = old_fs_head;
-            MEM32(frame_ebp - 0x14U) = 0U;
             MEM32(frame_ebp - 0x18U) = frame_esp;
             MEM32(frame_ebp - 0x1CU) =
                 MEM32(UINT32_C(0x0091884C));
