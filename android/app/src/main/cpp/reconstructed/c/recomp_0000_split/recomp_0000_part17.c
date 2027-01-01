@@ -8,95 +8,95 @@
 #include <math.h>
 #include <string.h>
 
-void sub_0041A4D5(void) { /* HLE replacement: CRT errno mapper. */ }
-void sub_0041A53C(void) { /* HLE replacement: allocator region-record lookup and growth. */ }
+/* sub_0041A4D5 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+/* sub_0041A53C is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041A5D1(void) { /* HLE replacement: allocator page-record update. */ }
+/* sub_0041A5D1 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041A648(void) { /* HLE replacement: allocator page-record release. */ }
+/* sub_0041A648 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041A6C2(void) { /* HLE replacement: allocator page backing lookup. */ }
-
-
-void sub_0041A6FF(void) { /* HLE replacement: allocator page allocation and registration. */ }
-
-void sub_0041A756(void) { /* HLE replacement: CRT _sopen worker. */ }
-void sub_0041A7B2(void) { /* HLE replacement: CRT _sopen invalid-argument continuation. */ }
-
-void sub_0041A9EC(void) { /* HLE replacement: shared CRT failure continuation. */ }
-
-void sub_0041AA0A(void) { /* HLE replacement: shared CRT register/frame epilogue. */ }
-
-void sub_0041AA2F(void) { /* HLE replacement: MSVC C++ exception filter. */ }
-
-void sub_0041AA75(void) { /* HLE replacement: install unhandled-exception filter. */ }
-
-void sub_0041AA86(void) { /* HLE replacement: unregister saved unhandled-exception filter. */ }
-
-void sub_0041AA93(void) { /* HLE replacement: IsBadReadPtr valid-range wrapper. */ }
-
-void sub_0041AAAF(void) { /* HLE replacement: IsBadWritePtr valid-range wrapper. */ }
-
-void sub_0041AACB(void) { /* HLE replacement: IsBadCodePtr valid-code wrapper. */ }
-
-void sub_0041AAF0(void) { /* HLE replacement: CRT strcmp. */ }
+/* sub_0041A6C2 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
 
-void sub_0041AB74(void) { /* HLE replacement: CRT exception-reporting path. */ }
+/* sub_0041A6FF is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041AB8B(void) { /* HLE replacement: CRT report-path zero return. */ }
+/* sub_0041A756 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+/* sub_0041A7B2 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041AB8E(void) { /* HLE replacement: CRT fixed character-class mask wrapper. */ }
+/* sub_0041A9EC is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041AB9F(void) { /* HLE replacement: CRT locale character-class test. */ }
+/* sub_0041AA0A is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
+/* sub_0041AA2F is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041ABD0(void) { /* HLE replacement: CRT locale/codepage initializer. */ }
+/* sub_0041AA75 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041AD69(void) { /* HLE replacement: CRT OEM/ANSI/default codepage selector. */ }
+/* sub_0041AA86 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041ADB3(void) { /* HLE replacement: CRT error-code mapping. */ }
+/* sub_0041AA93 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
+/* sub_0041AAAF is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041ADE6(void) { /* HLE replacement: CRT classification-state reset. */ }
+/* sub_0041AACB is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-
-void sub_0041AE0F(void) { /* HLE replacement: CRT locale case-map table initializer. */ }
-
-void sub_0041AF94(void) { /* HLE replacement: one-time CRT cleanup initializer. */ }
-
-void sub_0041B040(void) { /* HLE replacement: CRT strncpy. */ }
+/* sub_0041AAF0 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
 
-void sub_0041B13E(void) { /* HLE replacement: CRT locale character-type query helper. */ }
+/* sub_0041AB74 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B237(void) { /* HLE replacement: exception-filter success return leaf. */ }
+/* sub_0041AB8B is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B23B(void) { /* HLE replacement: locale character-type SEH unwind continuation. */ }
+/* sub_0041AB8E is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B242(void) { /* HLE replacement: locale character-type conversion tail. */ }
+/* sub_0041AB9F is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B273(void) { /* HLE replacement: locale SEH cleanup failure return. */ }
 
-void sub_0041B287(void) { /* HLE replacement: CRT locale case/character mapping backend. */ }
+/* sub_0041ABD0 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B397(void) { /* HLE replacement: exception cleanup success return leaf. */ }
+/* sub_0041AD69 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B44B(void) { /* HLE replacement: exception cleanup success leaf. */ }
+/* sub_0041ADB3 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B4AB(void) { /* HLE replacement: bounded CRT string-length helper. */ }
 
-void sub_0041B4D6(void) { /* HLE replacement: checked unsigned DWORD addition helper. */ }
+/* sub_0041ADE6 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B4F7(void) { /* HLE replacement: three-DWORD addition helper. */ }
 
-void sub_0041B555(void) { /* HLE replacement: three-DWORD left-shift helper. */ }
+/* sub_0041AE0F is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B583(void) { /* HLE replacement: three-DWORD right-shift helper. */ }
+/* sub_0041AF94 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B5B0(void) { /* HLE replacement: decimal significand conversion helper. */ }
+/* sub_0041B040 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041B677(void) { /* HLE replacement: locale-aware decimal parser. */ }
+
+/* sub_0041B13E is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B237 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B23B is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B242 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B273 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B287 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B397 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B44B is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B4AB is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B4D6 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B4F7 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B555 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B583 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B5B0 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
+
+/* sub_0041B677 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
 void sub_0041B6CE(void) {
     int _fpu_cmp = 0;
