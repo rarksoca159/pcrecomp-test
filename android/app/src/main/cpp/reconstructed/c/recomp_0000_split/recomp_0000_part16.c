@@ -8,40 +8,22 @@
 #include <math.h>
 #include <string.h>
 
-void sub_0041862F(void) { /* HLE replacement */ }
 
-void sub_00418933(void) { /* HLE replacement */ }
 
-void sub_00418938(void) { /* HLE replacement */ }
-void sub_004189E9(void) { /* HLE replacement */ }
 
-void sub_00418ADF(void) { /* HLE replacement */ }
 
-void sub_00418AE4(void) { /* HLE replacement */ }
 
-void sub_00418DD2(void) { /* HLE replacement */ }
 
-void sub_00418DD5(void) { /* HLE replacement */ }
 
-void sub_00418DE0(void) { /* HLE replacement */ }
 
-void sub_00418E38(void) { /* HLE replacement */ }
 
-void sub_00418EC5(void) { /* HLE replacement */ }
 
-void sub_00418F02(void) { /* HLE replacement */ }
 
-void sub_00419040(void) { /* HLE replacement */ }
 
-void sub_00419043(void) { /* HLE replacement */ }
 
-void sub_00419086(void) { /* HLE replacement */ }
 
-void sub_004190DE(void) { /* HLE replacement */ }
 
-void sub_00419197(void) { /* HLE replacement */ }
 
-void sub_00419230(void) { /* HLE replacement */ }
 
 void sub_004192EA(void) {
     int _fpu_cmp = 0;
@@ -2033,7 +2015,6 @@ L_004193DA:
 
 }
 
-void sub_004193E4(void) { /* HLE replacement */ }
 
 void sub_004194C1(void) {
     int _fpu_cmp = 0;
@@ -2178,9 +2159,7 @@ L_0041950F:
 
 }
 
-void sub_0041950D(void) { /* HLE replacement */ }
 
-void sub_0041950F(void) { /* HLE replacement */ }
 
 void sub_00419516(void) {
     int _fpu_cmp = 0;
@@ -2567,18 +2546,11 @@ L_004196AD:
 
 }
 
-void sub_004196CC(void) { /* HLE replacement */ }
-void sub_004197A4(void) { /* HLE replacement */ }
 
-void sub_004197DD(void) { /* HLE replacement */ }
 
-void sub_00419930(void) { /* HLE replacement */ }
 
-void sub_00419965(void) { /* HLE replacement */ }
 
-void sub_0041997B(void) { /* HLE replacement */ }
 
-void sub_00419A0D(void) { /* HLE replacement */ }
 
 void sub_00419A96(void) {
     int _fpu_cmp = 0;
@@ -2873,24 +2845,14 @@ L_00419BD1:
 
 }
 
-void sub_00419BD6(void) { /* HLE replacement */ }
 
-void sub_00419C1F(void) { /* HLE replacement */ }
 
-void sub_00419C75(void) { /* HLE replacement */ }
 
-void sub_00419D01(void) { /* HLE replacement */ }
 
-void sub_00419D1C(void) { /* HLE replacement */ }
 
-void sub_00419D28(void) { /* HLE replacement */ }
 
-void sub_00419D43(void) { /* HLE replacement */ }
-void sub_00419DD0(void) { /* HLE replacement */ }
 void sub_00419E35(void) { /* HLE replacement: bitmap-mask status entry. */ }
 
-void sub_00419E37(void) { /* HLE replacement */ }
-void sub_00419EFE(void) { /* HLE replacement */ }
 void sub_00419F37(void) { /* HLE replacement: bitmap-mask frame epilogue. */ }
 
 void sub_00419FD0(void) { /* HLE replacement: bounded CRT strcpy. */ }
@@ -2899,9 +2861,6 @@ void sub_00419FD0(void) { /* HLE replacement: bounded CRT strcpy. */ }
 void sub_00419FE0(void) { /* HLE replacement: bounded CRT strcat. */ }
 
 
-void sub_0041A041(void) { /* HLE replacement */ }
-void sub_0041A061(void) { /* HLE replacement */ }
-void sub_0041A066(void) { /* HLE replacement */ }
 void sub_0041A251(void) { /* HLE replacement: CRT initialization selector. */ }
 void sub_0041A25A(void) { /* HLE replacement: stream descriptor initializer. */ }
 void sub_0041A29E(void) { /* HLE replacement: allocator page-flag query. */ }

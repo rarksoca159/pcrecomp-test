@@ -154,7 +154,6 @@ L_004169E1:
 
 }
 
-void sub_004169E5(void) { /* HLE replacement */ }
 void sub_00416A42(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -525,7 +524,6 @@ L_00416ACE:
 
 }
 
-void sub_00416ACE(void) { /* HLE replacement */ }
 void sub_00416AE0(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -621,20 +619,8 @@ L_0041AB74:
 
 }
 
-void sub_00416AF6(void) { /* HLE replacement */ }
-void sub_00416B71(void) { /* HLE replacement */ }
-void sub_00416BFE(void) { /* HLE replacement */ }
-void sub_00416C0D(void) { /* HLE replacement */ }
-void sub_00416C17(void) { /* HLE replacement */ }
-void sub_00416C2F(void) { /* HLE replacement */ }
 
-void sub_00416C37(void) { /* HLE replacement */ }
 
-void sub_00416C7D(void) { /* HLE replacement */ }
-void sub_00416CA7(void) { /* HLE replacement */ }
-void sub_00416E4C(void) { /* HLE replacement */ }
-void sub_00416E5F(void) { /* HLE replacement */ }
-void sub_00416E63(void) { /* HLE replacement */ }
 
 void sub_00416E6B(void) {
     int _fpu_cmp = 0;
@@ -701,59 +687,24 @@ L_00416EB2:
 
 }
 
-void sub_00416EC1(void) { /* HLE replacement */ }
-void sub_00416ECA(void) { /* HLE replacement */ }
 
-void sub_00416ED2(void) { /* HLE replacement */ }
-void sub_00416F00(void) { /* HLE replacement */ }
-void sub_00416F89(void) { /* HLE replacement */ }
 
-void sub_00416F8D(void) { /* HLE replacement */ }
 
-void sub_00416F90(void) { /* HLE replacement */ }
 
-void sub_00416F94(void) { /* HLE replacement */ }
 
-void sub_00416F9D(void) { /* HLE replacement */ }
 
-void sub_00416FDF(void) { /* HLE replacement */ }
 
-void sub_00416FE3(void) { /* HLE replacement */ }
-void sub_00416FE6(void) { /* HLE replacement */ }
-void sub_00416FEA(void) { /* HLE replacement */ }
-void sub_00416FF3(void) { /* HLE replacement */ }
-void sub_00416FF8(void) { /* HLE replacement */ }
-void sub_0041704B(void) { /* HLE replacement */ }
-void sub_004170E3(void) { /* HLE replacement */ }
-void sub_00417396(void) { /* HLE replacement */ }
-void sub_0041758B(void) { /* HLE replacement */ }
-void sub_004175AD(void) { /* HLE replacement */ }
-void sub_00417635(void) { /* HLE replacement */ }
 
-void sub_0041765B(void) { /* HLE replacement */ }
 
-void sub_00417680(void) { /* HLE replacement */ }
 
-void sub_004176AD(void) { /* HLE replacement */ }
 
-void sub_004176BF(void) { /* HLE replacement */ }
 
-void sub_004176E8(void) { /* HLE replacement */ }
 
-void sub_00417742(void) { /* HLE replacement */ }
-void sub_004177F8(void) { /* HLE replacement */ }
 
-void sub_00417803(void) { /* HLE replacement */ }
 
-void sub_00417811(void) { /* HLE replacement */ }
 
-void sub_00417820(void) { /* HLE replacement */ }
 
-void sub_00417843(void) { /* HLE replacement */ }
-void sub_00417899(void) { /* HLE replacement */ }
-void sub_0041796D(void) { /* HLE replacement */ }
 
-void sub_00417972(void) { /* HLE replacement */ }
 void sub_00417A79(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -2155,32 +2106,17 @@ L_00417B63:
 
 }
 
-void sub_00417B60(void) { /* HLE replacement */ }
-
-void sub_00417B63(void) { /* HLE replacement */ }
-
-void sub_00417B70(void) { /* HLE replacement */ }
-
-void sub_00417EA5(void) { /* HLE replacement */ }
 
 
-void sub_0041804A(void) { /* HLE replacement */ }
 
-void sub_0041804D(void) { /* HLE replacement */ }
 
-void sub_00418052(void) { /* HLE replacement */ }
-void sub_004180EC(void) { /* HLE replacement */ }
 
-void sub_00418237(void) { /* HLE replacement */ }
 
-void sub_0041823F(void) { /* HLE replacement */ }
 
-void sub_00418244(void) { /* HLE replacement */ }
 
-void sub_0041825F(void) { /* HLE replacement */ }
 
-void sub_0041829B(void) { /* HLE replacement */ }
 
-void sub_004182D9(void) { /* HLE replacement */ }
 
-void sub_00418304(void) { /* HLE replacement */ }
+
+
+

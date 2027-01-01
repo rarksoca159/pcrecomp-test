@@ -14,15 +14,10 @@ extern volatile uint32_t g_recomp_414320_arg_src;
 extern volatile uint32_t g_recomp_414320_arg_len;
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00413F00(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00413F10(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00413F50(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414190(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004141E0(void) { /* HLE replacement */ }
 void sub_00414240(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -234,7 +229,6 @@ L_00414294:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_0041429A(void) { /* HLE replacement */ }
 void sub_004142B1(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
@@ -250,25 +244,15 @@ L_004142B1:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004142B2(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004142EC(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414320(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414655(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004146C2(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004146D4(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414703(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414755(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004147AB(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004147CB(void) { /* HLE replacement */ }
 
 void sub_004147DE(void) {
     int _fpu_cmp = 0;
@@ -418,7 +402,6 @@ L_00414848:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_0041486F(void) { /* HLE replacement */ }
 
 void sub_004148A5(void) {
     int _fpu_cmp = 0;
@@ -741,7 +724,6 @@ L_00414A42:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414A47(void) { /* HLE replacement */ }
 
 void sub_00414AC4(void) {
     int _fpu_cmp = 0;
@@ -796,7 +778,6 @@ L_00414ADC:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414AE4(void) { /* HLE replacement */ }
 
 void sub_00414B06(void) {
     int _fpu_cmp = 0;
@@ -870,11 +851,8 @@ L_00414B60:
 
 }
 
-void sub_00414B6E(void) { /* HLE replacement */ }
 
-void sub_00414B91(void) { /* HLE replacement */ }
 
-void sub_00414B9A(void) { /* HLE replacement */ }
 
 void sub_00414BA4(void) {
     int _fpu_cmp = 0;
@@ -1254,7 +1232,6 @@ L_00414D34:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00414D40(void) { /* HLE replacement */ }
 
 void sub_00414D74(void) {
     int _fpu_cmp = 0;
@@ -1809,7 +1786,6 @@ void sub_00414FF2(void) { /* HLE replacement: current-stream setup wrapper. */ }
 
 void sub_00415004(void) { /* HLE replacement: bounded heap-buffer acquisition. */ }
 
-void sub_00415030(void) { /* HLE replacement */ }
 
 void sub_00415066(void) { /* HLE replacement: size-product heap allocation and initialization. */ }
 
@@ -2134,7 +2110,6 @@ L_004151FE:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415203(void) { /* HLE replacement */ }
 
 void sub_00415232(void) { /* HLE replacement: stream text-conversion wrapper. */ }
 
@@ -2379,50 +2354,34 @@ L_0041538D:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004153A3(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004153B5(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004153F3(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_0041541C(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415476(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004154C4(void) { /* HLE replacement */ }
 
 void sub_004154DC(void) { /* HLE replacement: decimal descriptor result wrapper. */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_0041551A(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_0041561E(void) { /* HLE replacement */ }
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004156FC(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415797(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004157BE(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_004157E1(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415832(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415857(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415884(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415895(void) { /* HLE replacement */ }
 
 void sub_004158A6(void) {
     int _fpu_cmp = 0;
@@ -2541,13 +2500,10 @@ L_0041593D:
 }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_0041593F(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415959(void) { /* HLE replacement */ }
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
-void sub_00415982(void) { /* HLE replacement */ }
 
 void sub_00415A97(void) {
     int _fpu_cmp = 0;
