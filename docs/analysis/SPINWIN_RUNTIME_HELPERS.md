@@ -1277,11 +1277,20 @@ caller stack/frame restoration.
 ## Next CRT math-error and floating-point environment helpers: sub_00417396–sub_00417843
 
 176. **sub_00417396 — floating-point exception/result translator.** Examines
-     operation flags and the exception mask, adjusts special results and
-     signs where required, and routes status changes through the x87 constant
-     loader. It remains instruction-lifted because its control flow spans
-     several x87 temporaries, overlapping result pointers, and the shared
-     0x0041758B parent-frame epilogue.
+     the operation flags and exception mask, then handles integer-invalid,
+     divide-by-zero, overflow, underflow, and precision-enable paths. Overflow
+     writes the rounding-mode-specific signed infinity or DBL_MAX result.
+     Underflow calls sub_00417742 for the normalized significand/exponent,
+     rewrites the exponent field to one, and performs the original 64-bit
+     right-shift loop; every discarded low bit contributes to the sticky
+     inexact indicator. Values below the representable range take the native
+     FLDZ-to-positive-zero path, while an input already equal to zero is left
+     untouched. Status changes route through sub_00417843, and the shared
+     frame tail restores EBX, EDI, EBP, and the caller's cdecl stack. This is
+     now readable HLE. Regression tests cover all four overflow rounding
+     modes and signs, exact minimum-subnormal output, inexact/tie underflow,
+     signed zero, the below-range zero path, early exception branches,
+     precision status, register restoration, and x87-stack balance.
 
 177. **sub_0041758B — floating-point translator epilogue continuation.**
      Tests the remaining exception bits, optionally invokes the x87 constant

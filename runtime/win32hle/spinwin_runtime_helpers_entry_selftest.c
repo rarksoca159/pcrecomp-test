@@ -7849,6 +7849,7 @@ static void test_crt_x87_exception_translator(void)
 
 
 static void test_crt_float_exception_helpers(void);
+static void test_crt_fp_result_translator(void);
 static void test_crt_float_and_stream_format_helpers(void);
 static void test_crt_variadic_printf_parser(void);
 static void test_crt_callback_table_finalizer(void);
@@ -12559,6 +12560,7 @@ int main(void)
     test_crt_exception_filter_and_pointer_wrappers();
     test_crt_cleanup_initializer_and_success_returns();
     test_crt_float_exception_helpers();
+    test_crt_fp_result_translator();
     test_crt_float_and_stream_format_helpers();
     test_crt_variadic_printf_parser();
     test_crt_termination_dispatcher();
@@ -15472,6 +15474,237 @@ static void test_crt_frexp_converter(void)
     g_eax = old_eax; g_esi = old_esi;
     g_esp = old_esp; g_ebp = old_ebp;
     g_fp_top = old_fp_top;
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+    reset_calls();
+}
+
+
+static void test_crt_fp_result_translator(void)
+{
+    const uint32_t output = UINT32_C(0x0092F000);
+    const uint32_t caller_ebp = UINT32_C(0x00928F80);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint16_t saved_control = g_fpu_cw;
+    const int saved_fp_top = g_fp_top;
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+    uint8_t saved_output[16];
+
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+    memcpy(saved_output, guest_ptr(output), sizeof saved_output);
+
+    /* Unhandled bits remain pending and the result pointer is not rewritten. */
+    {
+        const double original = 17.25;
+        memcpy(guest_ptr(output), &original, sizeof original);
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 0x01U);
+        write_u32(STACK_VA + 8U, output);
+        write_u32(STACK_VA + 12U, 0U);
+        g_ebp = caller_ebp;
+        g_ebx = UINT32_C(0x11112222);
+        g_edi = UINT32_C(0x33334444);
+        g_esi = UINT32_C(0x55556666);
+        sub_00417396();
+        double observed = 0.0;
+        memcpy(&observed, guest_ptr(output), sizeof observed);
+        check("CRT 17396 leaves an unenabled overflow bit pending",
+              g_eax == 0U && observed == original);
+        check("CRT 17396 restores its caller frame, saved registers, and cdecl stack",
+              g_ebx == UINT32_C(0x11112222) &&
+              g_edi == UINT32_C(0x33334444) &&
+              g_esi == UINT32_C(0x55556666) &&
+              g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+    }
+
+    /* Every x87 rounding mode selects the exact sign-dependent overflow value. */
+    {
+        static const struct {
+            uint32_t rounding;
+            double positive;
+            double negative;
+        } cases[] = {
+            {0x000U, INFINITY, -INFINITY},
+            {0x400U, DBL_MAX, -INFINITY},
+            {0x800U, INFINITY, -DBL_MAX},
+            {0xC00U, DBL_MAX, -DBL_MAX}
+        };
+
+        for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+            for (unsigned int sign = 0U; sign < 2U; ++sign) {
+                const double input = sign == 0U ? 3.0 : -3.0;
+                const double expected =
+                    sign == 0U ? cases[i].positive : cases[i].negative;
+                double observed = 0.0;
+                uint16_t status;
+
+                prepare_stack();
+                sub_00417811(); /* Begin from the quiet 0x4000 status baseline. */
+                memcpy(guest_ptr(output), &input, sizeof input);
+                prepare_stack();
+                write_u32(STACK_VA + 4U, 0x01U);
+                write_u32(STACK_VA + 8U, output);
+                write_u32(STACK_VA + 12U, 0x08U | cases[i].rounding);
+                g_ebp = caller_ebp;
+                g_ebx = UINT32_C(0x11112222);
+                g_edi = UINT32_C(0x33334444);
+                g_esi = UINT32_C(0x55556666);
+                sub_00417396();
+                memcpy(&observed, guest_ptr(output), sizeof observed);
+
+                prepare_stack();
+                sub_00417803();
+                status = (uint16_t)g_eax;
+                check("CRT 17396 maps overflow through each rounding-control mode",
+                      g_eax == (uint32_t)status &&
+                      ((isinf(expected) && observed == expected) ||
+                       observed == expected) &&
+                      status == UINT16_C(0x4028));
+                check("CRT 17396 overflow path restores nonvolatile registers and stack",
+                      g_ebx == UINT32_C(0x11112222) &&
+                      g_edi == UINT32_C(0x33334444) &&
+                      g_esi == UINT32_C(0x55556666) &&
+                      g_ebp == caller_ebp &&
+                      g_esp == STACK_VA + 4U);
+            }
+        }
+    }
+
+    /* Exact and inexact results exercise the 64-bit subnormal shift and sticky bit. */
+    {
+        static const struct {
+            double input;
+            uint64_t expected_bits;
+            uint16_t expected_status;
+            const char *description;
+        } cases[] = {
+            {0x1p+462, UINT64_C(0x0000000000000001), 0x4000,
+             "exact minimum subnormal"},
+            {0x1p+461, UINT64_C(0x0000000000000000), 0x4030,
+             "half-minimum subnormal rounds down and records inexact"},
+            {0x1.8p+462, UINT64_C(0x0000000000000001), 0x4030,
+             "inexact subnormal truncation records the sticky bit"},
+            {-0x1p+462, UINT64_C(0x8000000000000001), 0x4000,
+             "negative minimum subnormal preserves its sign"},
+            {0x1p+460, UINT64_C(0x0000000000000000), 0x4030,
+             "below-range input follows the FLDZ positive-zero path"}
+        };
+
+        for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+            uint64_t observed_bits = 0U;
+            uint16_t status;
+
+            prepare_stack();
+            sub_00417811();
+            memcpy(guest_ptr(output), &cases[i].input, sizeof cases[i].input);
+            prepare_stack();
+            write_u32(STACK_VA + 4U, 0x02U);
+            write_u32(STACK_VA + 8U, output);
+            write_u32(STACK_VA + 12U, 0x10U);
+            g_ebp = caller_ebp;
+            g_esi = UINT32_C(0x55667788);
+            g_fp_top = saved_fp_top;
+            memcpy(g_st, saved_st, sizeof g_st);
+            memcpy(g_st_i64, saved_st_i64, sizeof g_st_i64);
+            sub_00417396();
+            memcpy(&observed_bits, guest_ptr(output), sizeof observed_bits);
+
+            prepare_stack();
+            sub_00417803();
+            status = (uint16_t)g_eax;
+            check("CRT 17396 produces the byte-exact subnormal/underflow result",
+                  observed_bits == cases[i].expected_bits);
+            check("CRT 17396 derives underflow and precision status from discarded bits",
+                  status == cases[i].expected_status);
+            check("CRT 17396 restores ESI and leaves the x87 stack balanced",
+                  g_esi == UINT32_C(0x55667788) &&
+                  g_fp_top == saved_fp_top);
+        }
+    }
+
+    /* Zero is not rewritten, but the native path still reports tiny/inexact. */
+    {
+        const uint64_t negative_zero = UINT64_C(0x8000000000000000);
+        uint64_t observed = 0U;
+        memcpy(guest_ptr(output), &negative_zero, sizeof negative_zero);
+        prepare_stack();
+        sub_00417811();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 0x02U);
+        write_u32(STACK_VA + 8U, output);
+        write_u32(STACK_VA + 12U, 0x10U);
+        g_ebp = caller_ebp;
+        sub_00417396();
+        memcpy(&observed, guest_ptr(output), sizeof observed);
+        prepare_stack();
+        sub_00417803();
+        check("CRT 17396 leaves an input negative zero untouched",
+              observed == negative_zero);
+        check("CRT 17396 zero path still raises the modeled underflow/precision status",
+              (uint16_t)g_eax == UINT16_C(0x4030));
+    }
+
+    /* The translator's short-circuit invalid/divide and final precision bits. */
+    {
+        prepare_stack();
+        sub_00417811();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 0x08U);
+        write_u32(STACK_VA + 8U, output);
+        write_u32(STACK_VA + 12U, 0x01U);
+        g_ebp = caller_ebp;
+        sub_00417396();
+        prepare_stack();
+        sub_00417803();
+        check("CRT 17396 routes integer-invalid through the x87 constant helper",
+              (uint16_t)g_eax == UINT16_C(0x4001));
+
+        prepare_stack();
+        sub_00417811();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 0x04U);
+        write_u32(STACK_VA + 8U, output);
+        write_u32(STACK_VA + 12U, 0x04U);
+        g_ebp = caller_ebp;
+        sub_00417396();
+        prepare_stack();
+        sub_00417803();
+        check("CRT 17396 recognizes the divide-by-zero branch without inventing flags",
+              (uint16_t)g_eax == UINT16_C(0x4000));
+
+        prepare_stack();
+        sub_00417811();
+        prepare_stack();
+        write_u32(STACK_VA + 4U, 0x10U);
+        write_u32(STACK_VA + 8U, output);
+        write_u32(STACK_VA + 12U, 0x20U);
+        g_ebp = caller_ebp;
+        sub_00417396();
+        prepare_stack();
+        sub_00417803();
+        check("CRT 17396 handles the final precision-enable bit",
+              g_eax == 1U && g_esp == STACK_VA + 4U);
+    }
+
+    /* Leave the shared status word at its documented quiet baseline. */
+    prepare_stack();
+    sub_00417811();
+    memcpy(guest_ptr(output), saved_output, sizeof saved_output);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    g_fpu_cw = saved_control;
+    g_fp_top = saved_fp_top;
     memcpy(g_st, saved_st, sizeof saved_st);
     memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
     reset_calls();

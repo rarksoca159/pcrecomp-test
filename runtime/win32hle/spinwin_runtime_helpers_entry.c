@@ -6,6 +6,7 @@
 #include "spinwin_runtime_helpers.h"
 
 #include <math.h>
+#include <float.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
@@ -12309,6 +12310,227 @@ void sub_0041704B(void)
     RECOMP_FLAGS_OUT();
 }
 
+
+/*
+ * sub_00417396: translate enabled x87 conditions into adjusted CRT results.
+ *
+ * The normalizer returns a frexp-style significand in ST(0) and its binary
+ * exponent through the local output pointer. For the underflow path the
+ * original code rewrites the significand's exponent to one, then shifts the
+ * complete 64-bit encoding right; discarded low bits set a sticky/inexact
+ * indicator. This is intentionally kept as integer bit manipulation rather
+ * than host ldexp(), so the guest's truncation and status behavior match.
+ */
+void sub_00417396(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    uint32_t frame_ebp = 0U;
+    uint32_t operation_flags = 0U;
+    uint32_t exception_mask = 0U;
+    uint32_t result_pointer = 0U;
+    uint32_t remaining_flags = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00417396));
+    mach_enter();
+
+    if (entry_esp >= 0x18U) {
+        frame_ebp = entry_esp - 4U;
+        if (stack_range(frame_ebp - 0x18U, 0x30U)) {
+            operation_flags = MEM32(frame_ebp + 8U);
+            result_pointer = MEM32(frame_ebp + 0x0CU);
+            exception_mask = MEM32(frame_ebp + 0x10U);
+
+            /* PUSH EBP; SUB ESP,0x0C; PUSH EBX; PUSH EDI. */
+            MEM32(frame_ebp) = caller_ebp;
+            MEM32(frame_ebp - 0x10U) = g_ebx;
+            MEM32(frame_ebp - 0x14U) = g_edi;
+            g_ebp = frame_ebp;
+            g_esp = frame_ebp - 0x14U;
+            g_ebx = 1U;
+            g_edi = operation_flags & UINT32_C(0x1F);
+
+            /*
+             * Integer-invalid and divide-by-zero are short-circuit paths:
+             * the native routine jumps directly to the shared frame tail.
+             */
+            if ((operation_flags & 0x08U) != 0U &&
+                (exception_mask & 0x01U) != 0U) {
+                (void)spinwin_runtime_call1(UINT32_C(0x00417843), 0x01U);
+                g_edi &= ~UINT32_C(0x08);
+            } else if ((operation_flags & 0x04U) != 0U &&
+                       (exception_mask & 0x04U) != 0U) {
+                (void)spinwin_runtime_call1(UINT32_C(0x00417843), 0x04U);
+                g_edi &= ~UINT32_C(0x04);
+            } else if ((operation_flags & 0x01U) != 0U &&
+                       (exception_mask & 0x08U) != 0U) {
+                /* Overflow result depends on the x87 rounding-control bits. */
+                (void)spinwin_runtime_call1(UINT32_C(0x00417843), 0x08U);
+                g_ecx = exception_mask & UINT32_C(0x0C00);
+
+                if (stack_range(result_pointer, 8U)) {
+                    double input;
+                    double replacement;
+                    memcpy(&input, hle_ptr(result_pointer), sizeof input);
+                    const int positive = input > 0.0;
+
+                    switch (exception_mask & UINT32_C(0x0C00)) {
+                    case UINT32_C(0x0C00):
+                        replacement = positive ? DBL_MAX : -DBL_MAX;
+                        break;
+                    case UINT32_C(0x0800):
+                        replacement = positive ? INFINITY : -DBL_MAX;
+                        break;
+                    case UINT32_C(0x0400):
+                        replacement = positive ? DBL_MAX : -INFINITY;
+                        break;
+                    default:
+                        replacement = positive ? INFINITY : -INFINITY;
+                        break;
+                    }
+                    memcpy(hle_ptr(result_pointer), &replacement,
+                           sizeof replacement);
+                }
+                g_ecx = result_pointer;
+                g_edi &= ~UINT32_C(0x01);
+            } else if ((operation_flags & 0x02U) != 0U &&
+                       (exception_mask & 0x10U) != 0U) {
+                const uint32_t saved_esi = g_esi;
+                uint32_t inexact_or_tiny =
+                    (operation_flags & 0x10U) != 0U ? 1U : 0U;
+                double input = 0.0;
+                double normalized = 0.0;
+
+                /* PUSH ESI; the saved word is also the normalizer's frame data. */
+                MEM32(frame_ebp - 0x18U) = saved_esi;
+                g_esp = frame_ebp - 0x18U;
+
+                if (stack_range(result_pointer, 8U)) {
+                    memcpy(&input, hle_ptr(result_pointer), sizeof input);
+                    memcpy(hle_ptr(frame_ebp - 0x0CU), &input,
+                           sizeof input);
+                }
+
+                if (input == 0.0) {
+                    /* JE path: leave the original signed zero in place. */
+                    inexact_or_tiny = 1U;
+                } else if (stack_range(result_pointer, 8U)) {
+                    uint32_t normalize_args[3];
+                    uint64_t input_bits;
+                    uint64_t saved_x87_bits[8];
+                    double saved_st[8];
+                    int64_t saved_st_i64[8];
+                    const int saved_fp_top = g_fp_top;
+                    int32_t scale_exponent;
+                    int negative;
+
+                    memcpy(&input_bits, &input, sizeof input_bits);
+                    normalize_args[0] = (uint32_t)input_bits;
+                    normalize_args[1] = (uint32_t)(input_bits >> 32U);
+                    normalize_args[2] = frame_ebp - 4U;
+                    memcpy(saved_st, g_st, sizeof saved_st);
+                    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+                    (void)saved_x87_bits;
+
+                    (void)hle_call_guest(UINT32_C(0x00417742), 3,
+                                         normalize_args);
+                    RECOMP_FLAGS_IN();
+
+                    /* The native FSTP consumes the normalizer's ST(0). */
+                    memcpy(&normalized, g_st, sizeof normalized);
+                    memcpy(g_st, saved_st, sizeof saved_st);
+                    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+                    g_fp_top = saved_fp_top;
+
+                    {
+                        const int32_t exponent =
+                            (int32_t)MEM32(frame_ebp - 4U);
+                        g_eax = (uint32_t)exponent;
+                        scale_exponent = exponent - INT32_C(0x600);
+                        g_ecx = (uint32_t)scale_exponent;
+                    }
+
+                    if (scale_exponent < -1074) {
+                        /* The native FLDZ path writes positive zero. */
+                        normalized = 0.0;
+                        inexact_or_tiny = 1U;
+                    } else {
+                        uint64_t bits;
+                        uint32_t shifts = 0U;
+
+                        /* FCOM/JAE treats unordered as non-negative. */
+                        negative = normalized < 0.0;
+                        g_edx = negative ? 1U : 0U;
+                        memcpy(&bits, &normalized, sizeof bits);
+
+                        /*
+                         * Equivalent to preserving the low significand
+                         * nibble and replacing the sign/exponent bytes with
+                         * the smallest-normal exponent (biased value one).
+                         */
+                        bits = (bits & UINT64_C(0x000FFFFFFFFFFFFF)) |
+                               (UINT64_C(1) << 52U);
+
+                        if (scale_exponent < -1021)
+                            shifts = (uint32_t)(-1021 - scale_exponent);
+
+                        while (shifts != 0U) {
+                            if ((bits & UINT64_C(1)) != 0U &&
+                                inexact_or_tiny == 0U) {
+                                inexact_or_tiny = 1U;
+                            }
+                            bits >>= 1U;
+                            --shifts;
+                        }
+
+                        if (negative)
+                            bits |= UINT64_C(1) << 63U;
+                        memcpy(&normalized, &bits, sizeof normalized);
+                    }
+
+                    memcpy(hle_ptr(frame_ebp - 0x0CU), &normalized,
+                           sizeof normalized);
+                    memcpy(hle_ptr(result_pointer), &normalized,
+                           sizeof normalized);
+                }
+
+                if (inexact_or_tiny != 0U)
+                    (void)spinwin_runtime_call1(UINT32_C(0x00417843), 0x10U);
+
+                /* POP ESI; restore the parent's pre-branch register value. */
+                g_esi = MEM32(frame_ebp - 0x18U);
+                g_esp = frame_ebp - 0x14U;
+                g_edi &= ~UINT32_C(0x02);
+            }
+
+            /* sub_0041758B's final precision-status branch. */
+            if ((operation_flags & 0x10U) != 0U &&
+                (exception_mask & 0x20U) != 0U) {
+                (void)spinwin_runtime_call1(UINT32_C(0x00417843), 0x20U);
+                g_edi &= ~UINT32_C(0x10);
+            }
+
+            remaining_flags = g_edi;
+            result = remaining_flags == 0U ? 1U : 0U;
+            _flag_a = remaining_flags;
+            _flag_b = remaining_flags;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            /* Shared tail: return with EBX/EDI and the caller frame restored. */
+            g_edi = MEM32(frame_ebp - 0x14U);
+            g_ebx = MEM32(frame_ebp - 0x10U);
+            g_ebp = caller_ebp;
+            g_esp = frame_ebp + 8U;
+            g_eax = result;
+        }
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
 
 /* sub_0041758B: shared-frame epilogue for the CRT x87 translator. */
 void sub_0041758B(void)
