@@ -10427,7 +10427,8 @@ static void test_crt_cpp_protected_copy_wrapper(void)
           mock_cpp_protected_copy_args[4] == bridge_arg7 &&
           call_count == 1U &&
           calls[0][0] == UINT32_C(0x004148A5) &&
-          calls[0][1] == 5U);
+          calls[0][1] == 5U &&
+          call_ecx[0] == dispatch_context);
     check("CRT protected-copy wrapper publishes the exception context and try-state under its SEH record",
           mock_cpp_protected_copy_frame_ebp == STACK_VA - 4U &&
           mock_cpp_protected_copy_frame_esp == STACK_VA - 0x3CU &&
