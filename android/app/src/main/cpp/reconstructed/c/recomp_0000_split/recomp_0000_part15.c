@@ -625,47 +625,7 @@ void sub_00416AF6(void) { /* HLE replacement */ }
 void sub_00416B71(void) { /* HLE replacement */ }
 void sub_00416BFE(void) { /* HLE replacement */ }
 void sub_00416C0D(void) { /* HLE replacement */ }
-void sub_00416C17(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00416C17u);
-
-    goto L_00416C17;
-
-L_00416BFE:
-    ecx = MEM32(ebp + (-0x10)); /* 0x00416BFE: mov ecx, dword ptr [ebp - 0x10] */
-    MEM32(FS_BASE + (0)) = ecx; /* 0x00416C01: mov dword ptr fs:[0], ecx */
-    edi = POP32_VAL(esp); /* 0x00416C08: pop edi */
-    esi = POP32_VAL(esp); /* 0x00416C09: pop esi */
-    ebx = POP32_VAL(esp); /* 0x00416C0A: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00416C0B: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00416C0C: ret  */
-
-L_00416C17:
-    esp = MEM32(ebp + (-0x18)); /* 0x00416C17: mov esp, dword ptr [ebp - 0x18] */
-    _flag_a = (uint32_t)(MEM32(ebp + (-0x2C))); _flag_b = (uint32_t)(0);
-    MEM32(ebp + (-0x2C)) = MEM32(ebp + (-0x2C)) & 0; /* 0x00416C1A: and dword ptr [ebp - 0x2c], 0 */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    PUSH32(esp, 0xFFFFFFFFu); /* 0x00416C1E: push -1 */
-    eax = ebp + (-0x10); /* 0x00416C20: lea eax, [ebp - 0x10] */
-    PUSH32(esp, eax); /* 0x00416C23: push eax */
-    RECOMP_CALL(sub_00414B06); /* 0x00416C24: call 0x414b06 */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x00416C29: pop ecx */
-    ecx = POP32_VAL(esp); /* 0x00416C2A: pop ecx */
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x00416C2B: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    goto L_00416BFE; /* 0x00416C2D: jmp 0x416bfe */
-
-}
-
+void sub_00416C17(void) { /* HLE replacement */ }
 void sub_00416C2F(void) {
     int _fpu_cmp = 0;
     uint32_t _cf = 0;  /* carry flag */
