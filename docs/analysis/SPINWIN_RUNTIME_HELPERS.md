@@ -1062,10 +1062,16 @@ preservation, and stack balance.
      without inspecting arguments or changing state. This is now readable
      HLE with a return-value and stack-balance test.
 
-155. **sub_00416E63 — exception unwind continuation.** Restores the active
-     stack pointer and transfers control into the common exception handler
-     at 0x00416F4C. It remains lifted because it is an entry into that
-     handler's shared SEH frame.
+155. **sub_00416E63 — CRT cleanup unwind continuation.** Its eight-byte
+     body at VA/file offset 0x00416E63/0x16E63 is
+     `8B 65 E8 E9 E1 00 00 00`: MOV ESP,[EBP-0x18], then JMP 0x00416F4C.
+     This is a tail transfer, not a guest CALL; the saved ESP still points
+     at the original caller's return address. The readable HLE restores that
+     parent-frame ESP and directly enters the existing 0x00416F4C HLE, without
+     adding a synthetic guest return address. Tests set the saved ESP
+     different from the continuation's incoming ESP and verify that the
+     common handler builds its SEH frame on the restored stack, completes the
+     terminal state, restores FS:[0], and returns through the original stack.
 
 156. **sub_00416E6B — protected catch-object cleanup helper.** The
      original 86-byte body at VA/file offset 0x00416E6B/0x16E6B was checked
@@ -1215,22 +1221,24 @@ validation, SEH-link restoration, and cdecl stack balance.
      because the context layout and imported filter semantics are shared with
      the original generated runtime.
 
-The CRT SEH cluster now has readable HLE replacements for the shared cleanup
-dispatcher (sub_00416F4C), the secondary dispatcher (sub_00416FA2), the
-constant-success callback (sub_00416FDF), and the four secondary continuation
-entries (sub_00416FE3, sub_00416FE6, sub_00416FEA, and sub_00416FF3). The
-continuations are frame-dependent: tests construct the parent SEH frame and
-verify its stack restoration, try-state transitions, nested registration link,
-and portable terminal-shim behavior. The host still does not implement the
-guest SEH unwinder or exception-dispatch selection.
+The CRT SEH cluster now has readable HLE replacements for the cleanup
+unwind continuation (sub_00416E63), shared cleanup dispatcher (sub_00416F4C),
+secondary dispatcher (sub_00416FA2), constant-success callback
+(sub_00416FDF), and the four secondary continuation entries (sub_00416FE3,
+sub_00416FE6, sub_00416FEA, and sub_00416FF3). The continuations are
+frame-dependent: tests construct the parent SEH frame and verify its stack
+restoration, try-state transitions, nested registration link, and portable
+terminal-shim behavior. The host still does not implement the guest SEH
+unwinder or exception-dispatch selection.
 
 ## CRT cleanup callback, exception, and math-error tests
 
-Regression tests cover both full cleanup dispatchers and each secondary
-continuation. They verify callback order, the parent-to-child FS:[0] chain,
-saved ESP, scope-state transitions, and restoration of the original FS head
-when the host terminal shim returns. These tests do not imply that guest
-exceptions can currently be raised and unwound end-to-end on the portable host.
+Regression tests cover both full cleanup dispatchers, the
+0x00416E63 parent-stack tail continuation, and each secondary continuation.
+They verify callback order, the parent-to-child FS:[0] chain, saved ESP,
+scope-state transitions, and restoration of the original FS head when the
+host terminal shim returns. These tests do not imply that guest exceptions can
+currently be raised and unwound end-to-end on the portable host.
 
 The math-error wrapper tests cover sub_00416FF8 and sub_0041704B, including
 both reporting modes, operation/exception translation routing, exact matherr
