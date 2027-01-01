@@ -10264,6 +10264,131 @@ void sub_00416B71(void)
 }
 
 
+/*
+ * sub_00416E6B: protected catch-object destructor.
+ *
+ * The descriptor supplies the object at +0x18 and a type/callback record at
+ * +0x1C.  Its +4 DWORD is invoked as a zero-argument thiscall with the object
+ * in ECX.  The compiler-owned SEH record keeps try-state zero only while the
+ * destructor executes, then marks the scope complete before unlinking FS:[0].
+ */
+void sub_00416E6B(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t tib = FS_BASE;
+    uint32_t result = 0U;
+    uint32_t object_descriptor = 0U;
+    uint32_t old_fs_head = 0U;
+    uint32_t frame_ebp = 0U;
+    uint32_t frame_esp = 0U;
+    uint32_t seh_record = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416E6B));
+    mach_enter();
+
+    if (entry_esp >= 0x28U &&
+        stack_range(entry_esp, 8U) &&
+        stack_range(entry_esp - 0x28U, 0x28U) &&
+        stack_range(tib, 4U)) {
+        object_descriptor = MEM32(entry_esp + 4U);
+        result = object_descriptor;
+        frame_ebp = entry_esp - 4U;
+        frame_esp = frame_ebp - 0x24U;
+        seh_record = frame_ebp - 0x10U;
+        old_fs_head = MEM32(tib);
+
+        /* push -1, scope table, handler, and the previous FS:[0] link. */
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+        MEM32(frame_ebp - 0x08U) = UINT32_C(0x0041D568);
+        MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
+        MEM32(seh_record) = old_fs_head;
+
+        /* Two compiler scratch pushes precede the saved nonvolatile registers. */
+        MEM32(frame_ebp - 0x14U) = saved_ecx;
+        MEM32(frame_ebp - 0x18U) = frame_esp;
+        MEM32(frame_ebp - 0x1CU) = saved_ebx;
+        MEM32(frame_ebp - 0x20U) = saved_esi;
+        MEM32(frame_ebp - 0x24U) = saved_edi;
+        MEM32(tib) = seh_record;
+
+        g_ebp = frame_ebp;
+        g_esp = frame_esp;
+        g_eax = object_descriptor;
+
+        if (object_descriptor != 0U &&
+            stack_range(object_descriptor, 0x20U)) {
+            const uint32_t type_record =
+                MEM32(object_descriptor + 0x1CU);
+            g_ecx = type_record;
+
+            if (stack_range(type_record, 8U)) {
+                const uint32_t destructor = MEM32(type_record + 4U);
+                _flag_a = destructor;
+                _flag_b = destructor;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+
+                if (destructor != 0U) {
+                    const uint32_t object =
+                        MEM32(object_descriptor + 0x18U);
+
+                    /* The native thunk consumes its two temporary stack
+                     * arguments and tail-jumps to a zero-argument thiscall.
+                     * hle_call_guest supplies the matching return address. */
+                    MEM32(frame_ebp - 0x04U) = 0U;
+                    g_ecx = object;
+                    result = hle_call_guest(destructor, 0, NULL);
+                    RECOMP_FLAGS_IN();
+
+                    /* OR [EBP-4], -1: the protected call has completed. */
+                    MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+                    _flag_a = UINT32_MAX;
+                    _flag_b = UINT32_MAX;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                }
+            } else {
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        } else {
+            _flag_a = object_descriptor;
+            _flag_b = object_descriptor;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+
+        /* mov ECX,[EBP-10h]; mov FS:[0],ECX */
+        g_ecx = old_fs_head;
+        MEM32(tib) = old_fs_head;
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00416ED2(void)
 {
     const uint32_t entry_esp = g_esp;
