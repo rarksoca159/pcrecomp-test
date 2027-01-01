@@ -51,6 +51,7 @@ void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
 void sub_00416C17(void);
+void sub_00416C2F(void);
 void sub_00416ACE(void);
 void sub_00416BFE(void);
 void sub_00417635(void);
@@ -6973,6 +6974,132 @@ static void test_crt_exception_shared_epilogues(void)
 }
 
 
+static void test_crt_cpp_exception_dispatch_continuation(void)
+{
+    const uint32_t region = UINT32_C(0x0092E400);
+    const uint32_t record = region + 0x20U;
+    const uint32_t output = region + 0x220U;
+    const uint32_t frame = STACK_VA + 0x200U;
+    const uint32_t fs_tib = CRT_SEH_TIB_VA;
+    const uint32_t seh_record = region + 0x80U;
+    const uint32_t context = region + 0xB0U;
+    const uint32_t marker = region + 0xD0U;
+    const uint32_t metadata_slot = UINT32_C(0x13572468);
+    const uint32_t metadata_type = UINT32_C(0x24681357);
+    const uint32_t metadata_catch = UINT32_C(0x10293847);
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(fs_tib);
+    const uint32_t old_global_type = MEM32(UINT32_C(0x0091884C));
+    const uint32_t old_global_catch = MEM32(UINT32_C(0x00918850));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_region[0x240U];
+    uint8_t saved_stack[0x400U];
+
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x40U), sizeof saved_stack);
+    memset(guest_ptr(region), 0, sizeof saved_region);
+
+    g_fs_base = fs_tib;
+    write_u32(fs_tib, seh_record);
+    write_u32(seh_record + 4U, UINT32_C(0x00414AE4));
+    write_u32(seh_record + 8U, marker);
+    write_u32(seh_record + 0x0CU, context);
+    write_u32(context + 0x0CU, marker);
+
+    write_u32(record, UINT32_C(0xE06D7363));
+    write_u32(record + 0x10U, 3U);
+    write_u32(record + 0x14U, UINT32_C(0x19930520));
+    /* The cleanup descriptor has no type callback in this test. */
+    write_u32(record + 0x1CU, 0U);
+
+    write_u32(frame - 0x28U, metadata_slot);
+    write_u32(frame - 0x1CU, metadata_type);
+    write_u32(frame - 0x20U, metadata_catch);
+    write_u32(frame - 0x24U, 0U);
+    write_u32(frame - 0x2CU, 1U);
+    write_u32(frame + 8U, record);
+    write_u32(frame + 0x0CU, output);
+
+    /* Matching CRT registration: the filter returns one and cleanup runs. */
+    prepare_stack();
+    g_ebp = frame;
+    g_ecx = UINT32_C(0xA1A2A3A4);
+    g_edx = UINT32_C(0xB1B2B3B4);
+    sub_00416C2F();
+
+    check("CRT C++ dispatch publishes the catch object slot and type metadata",
+          MEM32(output - 4U) == metadata_slot &&
+          MEM32(UINT32_C(0x0091884C)) == metadata_type &&
+          MEM32(UINT32_C(0x00918850)) == metadata_catch);
+    check("CRT C++ dispatch validates the exception and runs protected cleanup",
+          g_eax == record && g_ecx == 1U &&
+          MEM32(fs_tib) == seh_record &&
+          g_esp == STACK_VA + 4U);
+    check("CRT C++ dispatch loads ESI/EDI and clears EBX from its inherited frame",
+          g_esi == output && g_edi == record && g_ebx == 0U &&
+          g_ebp == frame);
+
+    /* A different registration handler makes the filter return zero; the
+       native cleanup helper is still called with that second argument. */
+    write_u32(seh_record + 4U, UINT32_C(0x00414AE5));
+    prepare_stack();
+    g_ebp = frame;
+    g_ecx = UINT32_C(0xC1C2C3C4);
+    sub_00416C2F();
+    check("CRT C++ dispatch forwards a false filter result through cleanup",
+          g_eax == record && g_ecx == 0U &&
+          MEM32(fs_tib) == seh_record &&
+          g_esp == STACK_VA + 4U);
+
+    /* A zero cleanup-state takes the RET path without entering either helper. */
+    write_u32(seh_record + 4U, UINT32_C(0x00414AE4));
+    write_u32(frame - 0x2CU, 0U);
+    prepare_stack();
+    g_ebp = frame;
+    g_ecx = UINT32_C(0xD1D2D3D4);
+    sub_00416C2F();
+    check("CRT C++ dispatch skips cleanup when the parent cleanup-state is zero",
+          g_eax == metadata_catch &&
+          g_ecx == UINT32_C(0xD1D2D3D4) &&
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_CMP &&
+          g_esp == STACK_VA + 4U);
+
+    /* A non-MSVC exception code also exits before calling the filter/cleanup. */
+    write_u32(frame - 0x2CU, 1U);
+    write_u32(record, UINT32_C(0x12345678));
+    prepare_stack();
+    g_ebp = frame;
+    g_ecx = UINT32_C(0xE1E2E3E4);
+    sub_00416C2F();
+    check("CRT C++ dispatch rejects a non-C++ exception code without helper calls",
+          g_eax == metadata_catch &&
+          g_ecx == UINT32_C(0xE1E2E3E4) &&
+          g_flag_a == UINT32_C(0x12345678) &&
+          g_flag_b == UINT32_C(0xE06D7363) &&
+          g_flag_cf == 1U && g_flag_k == FK_CMP &&
+          g_esp == STACK_VA + 4U);
+
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA - 0x40U), saved_stack, sizeof saved_stack);
+    write_u32(fs_tib, old_fs_head);
+    write_u32(UINT32_C(0x0091884C), old_global_type);
+    write_u32(UINT32_C(0x00918850), old_global_catch);
+    g_fs_base = old_fs_base;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+}
+
+
 static void test_crt_stream_flush_character(void)
 {
     const uint32_t stream = UINT32_C(0x00923B00);
@@ -11784,6 +11911,7 @@ int main(void)
     test_crt_stream_table_close_wrapper();
     test_crt_parser_shared_epilogue();
     test_crt_exception_shared_epilogues();
+    test_crt_cpp_exception_dispatch_continuation();
     test_crt_exception_locale_unwind_continuation();
     test_crt_exception_locale_failure_return();
     test_crt_locale_character_type_conversion_tail();
