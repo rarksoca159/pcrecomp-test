@@ -10124,8 +10124,6 @@ void sub_00416B71(void)
     uint32_t exception_record = 0U;
     uint32_t try_state_pointer = 0U;
     uint32_t dispatch_context = 0U;
-    uint32_t old_exception_object = 0U;
-    uint32_t old_exception_type = 0U;
     uint32_t old_try_state = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
     uint32_t _flag_k = FK_NONE;
@@ -10177,8 +10175,6 @@ void sub_00416B71(void)
             g_edi = exception_record;
             MEM32(try_state_pointer - 4U) = 0U;
 
-            old_exception_object = MEM32(UINT32_C(0x0091884C));
-            old_exception_type = MEM32(UINT32_C(0x00918850));
             MEM32(UINT32_C(0x0091884C)) = exception_record;
             MEM32(UINT32_C(0x00918850)) = dispatch_context;
 
