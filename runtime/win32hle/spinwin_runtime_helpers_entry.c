@@ -4640,6 +4640,7 @@ void sub_00416ACE(void);
 void sub_00416BFE(void);
 void sub_004169E5(void);
 void sub_00416C7D(void);
+void sub_00416CA7(void);
 void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
@@ -9794,6 +9795,307 @@ void sub_00416FDF(void)
  * vbtable pointer from (base + pdisp), fetch its vdisp entry, and add both
  * the vbtable adjustment and pdisp. A negative pdisp means non-virtual.
  */
+/*
+ * sub_00416CA7: construct or assign the catch object described by MSVC RTTI.
+ *
+ * HandlerType supplies the catch-object displacement and catch adjectives;
+ * CatchableType supplies its PMD, size and optional user copy function. The
+ * original installs an SEH frame around all pointer checks and copy callbacks.
+ * The portable HLE mirrors that registration and the explicit validation
+ * failure path; guest SEH unwinding itself remains a host limitation.
+ */
+void sub_00416CA7(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t tib = FS_BASE;
+    uint32_t old_fs_head = 0U;
+    uint32_t frame_ebp = 0U;
+    uint32_t frame_esp = 0U;
+    uint32_t seh_record = 0U;
+    uint32_t result = 0U;
+    uint32_t exception_record = 0U;
+    uint32_t establisher_frame = 0U;
+    uint32_t handler_type = 0U;
+    uint32_t catchable_type = 0U;
+    uint32_t destination = 0U;
+    uint32_t descriptor = 0U;
+    uint32_t source = 0U;
+    uint32_t object_size = 0U;
+    uint32_t properties = 0U;
+    int failure = 0;
+    int skip_copy = 0;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416CA7));
+    mach_enter();
+
+    /*
+     * Native layout after PUSH EBP / MOV EBP,ESP:
+     *   -04 try state, -08 scope table, -0C handler, -10 previous FS:[0]
+     *   -18 saved ESP, -20 EBX, -24 ESI, -28 EDI.
+     */
+    if (entry_esp >= 0x2CU &&
+        stack_range(entry_esp, 20U) &&
+        stack_range(entry_esp - 0x2CU, 0x28U) &&
+        stack_range(tib, 4U)) {
+        frame_ebp = entry_esp - 4U;
+        frame_esp = frame_ebp - 0x28U;
+        seh_record = frame_ebp - 0x10U;
+        old_fs_head = MEM32(tib);
+
+        MEM32(frame_ebp) = saved_ebp;
+        MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+        MEM32(frame_ebp - 0x08U) = UINT32_C(0x0041D558);
+        MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
+        MEM32(seh_record) = old_fs_head;
+        MEM32(frame_ebp - 0x14U) = 0U;
+        MEM32(frame_ebp - 0x18U) = frame_esp;
+        MEM32(frame_ebp - 0x1CU) = 0U;
+        MEM32(frame_ebp - 0x20U) = saved_ebx;
+        MEM32(frame_ebp - 0x24U) = saved_esi;
+        MEM32(frame_ebp - 0x28U) = saved_edi;
+        MEM32(tib) = seh_record;
+        g_ebp = frame_ebp;
+        g_esp = frame_esp;
+        MEM32(frame_ebp - 0x04U) = 0U;
+
+        exception_record = MEM32(entry_esp + 4U);
+        establisher_frame = MEM32(entry_esp + 8U);
+        handler_type = MEM32(entry_esp + 12U);
+        catchable_type = MEM32(entry_esp + 16U);
+
+        if (stack_range(handler_type, 0x10U)) {
+            descriptor = MEM32(handler_type + 4U);
+            if (descriptor == 0U) {
+                /* Native fast path: a null TypeDescriptor means no catch object. */
+                skip_copy = 1;
+            } else if (!stack_range(descriptor + 8U, 1U)) {
+                failure = 1;
+            } else if (MEM8(descriptor + 8U) == 0U) {
+                /* The decorated name is empty; retain the descriptor in EAX. */
+                result = descriptor;
+                skip_copy = 1;
+            } else {
+                const uint32_t object_displacement =
+                    MEM32(handler_type + 8U);
+                const uint64_t destination64 =
+                    (uint64_t)establisher_frame +
+                    (uint64_t)object_displacement + 0x0CU;
+                if (object_displacement == 0U) {
+                    skip_copy = 1;
+                } else if (destination64 > UINT32_MAX) {
+                    failure = 1;
+                } else {
+                    destination = (uint32_t)destination64;
+                    if (!stack_range(exception_record + 0x18U, 4U) ||
+                        !stack_range(destination, 1U) ||
+                        !stack_range(catchable_type, 0x1CU)) {
+                        failure = 1;
+                    } else {
+                        source = MEM32(exception_record + 0x18U);
+                        properties = MEM8(catchable_type);
+                        object_size = MEM32(catchable_type + 0x14U);
+
+                        if ((MEM8(handler_type) & 0x08U) != 0U) {
+                            /* Reference catch: write the source pointer, then adjust it. */
+                            const uint32_t read_args[2] = {source, 1U};
+                            const uint32_t write_args[2] = {destination, 1U};
+                            if (hle_call_guest(UINT32_C(0x0041AA93), 2,
+                                               read_args) == 0U) {
+                                RECOMP_FLAGS_IN();
+                                failure = 1;
+                            } else {
+                                RECOMP_FLAGS_IN();
+                                if (hle_call_guest(UINT32_C(0x0041AAAF), 2,
+                                                   write_args) == 0U) {
+                                    RECOMP_FLAGS_IN();
+                                    failure = 1;
+                                } else {
+                                    RECOMP_FLAGS_IN();
+                                    if (!stack_range(destination, 4U)) {
+                                        failure = 1;
+                                    } else {
+                                        MEM32(destination) = source;
+                                        const uint32_t pmd_args[2] = {
+                                            source, catchable_type + 8U
+                                        };
+                                        result = hle_call_guest(
+                                            UINT32_C(0x00416ED2), 2, pmd_args);
+                                        RECOMP_FLAGS_IN();
+                                        if (!stack_range(destination, 4U)) {
+                                            failure = 1;
+                                        } else {
+                                            MEM32(destination) = result;
+                                        }
+                                    }
+                                }
+                            }
+                        } else if ((properties & 0x01U) != 0U) {
+                            /* Simple catch: byte-copy the object representation. */
+                            const uint32_t read_args[2] = {source, 1U};
+                            const uint32_t write_args[2] = {destination, 1U};
+                            if (hle_call_guest(UINT32_C(0x0041AA93), 2,
+                                               read_args) == 0U) {
+                                RECOMP_FLAGS_IN();
+                                failure = 1;
+                            } else {
+                                RECOMP_FLAGS_IN();
+                                if (hle_call_guest(UINT32_C(0x0041AAAF), 2,
+                                                   write_args) == 0U) {
+                                    RECOMP_FLAGS_IN();
+                                    failure = 1;
+                                } else {
+                                    RECOMP_FLAGS_IN();
+                                    if ((object_size != 0U &&
+                                         (!stack_range(source, object_size) ||
+                                          !stack_range(destination, object_size)))) {
+                                        failure = 1;
+                                    } else {
+                                        const uint32_t copy_args[3] = {
+                                            destination, source, object_size
+                                        };
+                                        result = hle_call_guest(
+                                            UINT32_C(0x00414320), 3, copy_args);
+                                        RECOMP_FLAGS_IN();
+                                        if (object_size == 4U &&
+                                            stack_range(destination, 4U) &&
+                                            MEM32(destination) != 0U) {
+                                            const uint32_t pmd_args[2] = {
+                                                MEM32(destination),
+                                                catchable_type + 8U
+                                            };
+                                            result = hle_call_guest(
+                                                UINT32_C(0x00416ED2), 2,
+                                                pmd_args);
+                                            RECOMP_FLAGS_IN();
+                                            MEM32(destination) = result;
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            const uint32_t copy_function =
+                                MEM32(catchable_type + 0x18U);
+                            const uint32_t read_args[2] = {source, 1U};
+                            const uint32_t write_args[2] = {destination, 1U};
+
+                            if (hle_call_guest(UINT32_C(0x0041AA93), 2,
+                                               read_args) == 0U) {
+                                RECOMP_FLAGS_IN();
+                                failure = 1;
+                            } else {
+                                RECOMP_FLAGS_IN();
+                                if (hle_call_guest(UINT32_C(0x0041AAAF), 2,
+                                                   write_args) == 0U) {
+                                    RECOMP_FLAGS_IN();
+                                    failure = 1;
+                                } else {
+                                    RECOMP_FLAGS_IN();
+                                    if (object_size != 0U &&
+                                        (!stack_range(source, object_size) ||
+                                         !stack_range(destination, object_size))) {
+                                        failure = 1;
+                                    } else if (copy_function == 0U) {
+                                        const uint32_t pmd_args[2] = {
+                                            source, catchable_type + 8U
+                                        };
+                                        const uint32_t adjusted = hle_call_guest(
+                                            UINT32_C(0x00416ED2), 2, pmd_args);
+                                        RECOMP_FLAGS_IN();
+                                        if (object_size != 0U &&
+                                            !stack_range(adjusted, object_size)) {
+                                            failure = 1;
+                                        } else {
+                                            const uint32_t copy_args[3] = {
+                                                destination, adjusted, object_size
+                                            };
+                                            result = hle_call_guest(
+                                                UINT32_C(0x00414320), 3,
+                                                copy_args);
+                                            RECOMP_FLAGS_IN();
+                                        }
+                                    } else {
+                                        const uint32_t code_args[1] = {
+                                            copy_function
+                                        };
+                                        if (hle_call_guest(UINT32_C(0x0041AACB),
+                                                           1, code_args) == 0U) {
+                                            RECOMP_FLAGS_IN();
+                                            failure = 1;
+                                        } else {
+                                            RECOMP_FLAGS_IN();
+                                            const uint32_t pmd_args[2] = {
+                                                source, catchable_type + 8U
+                                            };
+                                            const uint32_t adjusted =
+                                                hle_call_guest(
+                                                    UINT32_C(0x00416ED2), 2,
+                                                    pmd_args);
+                                            RECOMP_FLAGS_IN();
+                                            g_ecx = destination;
+                                            if ((properties & 0x04U) != 0U) {
+                                                const uint32_t callback_args[2] = {
+                                                    adjusted, 1U
+                                                };
+                                                result = hle_call_guest(
+                                                    copy_function, 2,
+                                                    callback_args);
+                                            } else {
+                                                const uint32_t callback_args[1] = {
+                                                    adjusted
+                                                };
+                                                result = hle_call_guest(
+                                                    copy_function, 1,
+                                                    callback_args);
+                                            }
+                                            RECOMP_FLAGS_IN();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            failure = 1;
+        }
+
+        if (failure) {
+            result = hle_call_guest(UINT32_C(0x00416FA2), 0, NULL);
+            RECOMP_FLAGS_IN();
+        } else if (skip_copy) {
+            /* No callback or object copy is required by the native fast path. */
+        }
+
+        /* OR [EBP-4], -1; restore the previous FS link and saved frame. */
+        MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+        g_ecx = old_fs_head;
+        MEM32(tib) = old_fs_head;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+
+    /* The final OR of all ones has CF=OF=ZF=0 and SF=PF=1. */
+    _flag_a = UINT32_MAX;
+    _flag_b = UINT32_MAX;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00416ED2(void)
 {
     const uint32_t entry_esp = g_esp;
