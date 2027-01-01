@@ -137,3 +137,26 @@ through two actual `0x00414AE4` registrations. Both callbacks see the
 disposition 3, publish their own establisher frame, and the walker advances
 to the end marker. The test verifies two real calls, FS:[0] reset to
 `0xFFFFFFFF`, the requested EAX value, and unchanged outer machine depth.
+
+
+## Integration test with the real C++ SEH handler
+
+The same integration executable now links the generated split source that
+contains `sub_004149D2` and adds that actual lifted function to the guest
+dispatch table. A targeted unwind chain places the real C++ handler first,
+the real `0x00414AE4` filter second, and a third registration as TargetFrame.
+
+With the synthesized `EXCEPTION_UNWINDING` flag, the game's C++ handler takes
+its unwind disposition path: it writes 1 to the establisher record's
+`+0x24` completion field and returns ContinueSearch (1). The walker then
+invokes the actual `0x00414AE4` callback, which reports same-frame
+ExceptionCollidedUnwind (3); the selected target remains installed. Link-time
+guard functions deliberately abort if the non-unwind C++ search path or the
+nested RtlUnwind thunk is entered, so this test specifically proves the
+unwind branch does not take either path.
+
+The existing real-filter exit-unwind test remains and still invokes
+`0x00414AE4` twice under flags `0x6`. Together, the tests exercise both
+real game handlers on the targeted second-pass path and the real collided
+filter on a NULL-target exit unwind. This does not implement the nested
+RtlUnwind path taken when `sub_004149D2` accepts a first-pass exception.

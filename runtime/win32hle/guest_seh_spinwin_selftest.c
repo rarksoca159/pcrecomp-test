@@ -13,9 +13,20 @@
 #define TEST_VA 0x00400800u
 #define TEST_RESULT 0x53454832u
 #define SEH_END 0xFFFFFFFFu
+#define SPINWIN_CPP_HANDLER 0x004149D2u
 #define SPINWIN_FILTER 0x00414AE4u
 
+extern void sub_004149D2(void);
 extern void sub_00414AE4(void);
+
+/* The unwind branch under test must not enter filter search or the RtlUnwind
+ * thunk. These guards fail if either unexpected path is reached. */
+void sub_004166FB(void) {
+    hle_fatal("unexpected C++ search call from unwind-handler integration test");
+}
+void sub_0041C440(void) {
+    hle_fatal("unexpected nested RtlUnwind call from unwind-handler integration test");
+}
 extern int hle_debug_machine_depth(void);
 
 static unsigned int failures;
@@ -66,6 +77,37 @@ static void integration_guest(void) {
     check("nested callback and import path leave the outer machine lock depth intact",
           hle_debug_machine_depth() == 1);
 
+    /* The game's C++ handler uses EXCEPTION_UNWINDING to take its
+     * disposition-1 path and marks the establisher's +0x24 completion field.
+     * Follow it with the real 0x00414AE4 collided-unwind filter. */
+    {
+        const uint32_t cpp_frame = frame;
+        const uint32_t filter_frame = frame + 0x40u;
+        const uint32_t target_frame = frame + 0x80u;
+
+        MEM32(cpp_frame) = filter_frame;
+        MEM32(cpp_frame + 4u) = SPINWIN_CPP_HANDLER;
+        MEM32(cpp_frame + 0x24u) = 0U;
+        MEM32(filter_frame) = target_frame;
+        MEM32(filter_frame + 4u) = SPINWIN_FILTER;
+        MEM32(target_frame) = SEH_END;
+        MEM32(target_frame + 4u) = SPINWIN_FILTER;
+        MEM32(fs) = cpp_frame;
+        handlers_called = 0U;
+        g_esp = api_esp;
+        status = hle_guest_seh_run_unwind_handlers(
+            target_frame, 0x00407777u, 0U, 0x10293847u,
+            &handlers_called);
+
+        check("real C++ handler and real collided-unwind filter both execute",
+              status == HLE_GUEST_SEH_CHAIN_VALID && handlers_called == 2U);
+        check("real C++ unwind handler marks its frame complete and advances",
+              MEM32(cpp_frame + 0x24u) == 1U &&
+              MEM32(fs) == target_frame);
+        check("mixed real-handler path preserves ReturnValue and machine depth",
+              g_eax == 0x10293847u && hle_debug_machine_depth() == 1);
+    }
+
     /* Now unwind both real callback frames to the end marker. NULL target
      * must set EXIT_UNWIND as well as UNWINDING, so the real callback returns
      * disposition 3 for both registrations. */
@@ -93,9 +135,10 @@ static void integration_guest(void) {
 
 const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { TEST_VA, integration_guest },
+    { SPINWIN_CPP_HANDLER, sub_004149D2 },
     { SPINWIN_FILTER, sub_00414AE4 }
 };
-const uint32_t recomp_dispatch_count = 2U;
+const uint32_t recomp_dispatch_count = 3U;
 
 int main(void) {
     uint32_t result;
