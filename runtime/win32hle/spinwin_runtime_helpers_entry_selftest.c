@@ -841,6 +841,18 @@ static unsigned int mock_cpp_search_handler_call_count;
 static uint32_t mock_cpp_search_cleanup_result;
 static uint32_t mock_cpp_search_generic_result;
 static uint32_t mock_cpp_search_validation_result;
+static int mock_cpp_table_search_active;
+static uint32_t mock_cpp_table_search_precheck_result;
+static uint32_t mock_cpp_table_search_table;
+static uint32_t mock_cpp_table_search_first;
+static uint32_t mock_cpp_table_search_limit;
+static uint32_t mock_cpp_table_search_precheck_args[7];
+static unsigned int mock_cpp_table_search_precheck_calls;
+static uint32_t mock_cpp_table_search_table_args[5];
+static unsigned int mock_cpp_table_search_table_calls;
+static uint32_t mock_cpp_table_search_handler_args[11];
+static unsigned int mock_cpp_table_search_handler_calls;
+
 
 static uint32_t mock_float_translate_result = 1U;
 static double mock_float_translated_output = 23.75;
@@ -1778,6 +1790,32 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         ++mock_cpp_handler_call_count;
         return mock_cpp_handler_result;
     }
+    if (mock_cpp_table_search_active &&
+        target == UINT32_C(0x0041491E) && nargs == 7 && args != NULL) {
+        memcpy(mock_cpp_table_search_precheck_args, args,
+               sizeof mock_cpp_table_search_precheck_args);
+        ++mock_cpp_table_search_precheck_calls;
+        return mock_cpp_table_search_precheck_result;
+    }
+    if (mock_cpp_table_search_active &&
+        target == UINT32_C(0x00414A47) && nargs == 5 && args != NULL) {
+        memcpy(mock_cpp_table_search_table_args, args,
+               sizeof mock_cpp_table_search_table_args);
+        ++mock_cpp_table_search_table_calls;
+        if (args[3] != 0U && args[4] != 0U) {
+            MEM32(args[3]) = mock_cpp_table_search_first;
+            MEM32(args[4]) = mock_cpp_table_search_limit;
+        }
+        return mock_cpp_table_search_table;
+    }
+    if (mock_cpp_table_search_active &&
+        target == UINT32_C(0x00416AF6) && nargs == 11 && args != NULL) {
+        memcpy(mock_cpp_table_search_handler_args, args,
+               sizeof mock_cpp_table_search_handler_args);
+        ++mock_cpp_table_search_handler_calls;
+        return 0U;
+    }
+
     if (mock_cpp_search_active && target == UINT32_C(0x00414A47) &&
         nargs == 5 && args != NULL) {
         if (args[3] != 0U && args[4] != 0U) {
@@ -7455,6 +7493,7 @@ static void test_crt_fopen_mode_parser(void);
 static void test_crt_file_slot_acquisition(void);
 static void test_crt_cpp_exception_handler_entry(void);
 static void test_crt_cpp_exception_search(void);
+static void test_crt_cpp_exception_handler_table_search(void);
 static void test_crt_sopen_entries(void);
 static void test_crt_locale_codepage_selection_entries(void);
 static void test_crt_cpp_exception_catch_state_matcher(void);
@@ -9549,6 +9588,202 @@ static void test_crt_cpp_exception_search(void)
 }
 
 
+
+static void test_crt_cpp_exception_handler_table_search(void)
+{
+    const uint32_t region = UINT32_C(0x00927000);
+    const uint32_t exception = region;
+    const uint32_t establisher = region + 0x100U;
+    const uint32_t registration = region + 0x140U;
+    const uint32_t table = region + 0x200U;
+    const uint32_t handler_types0 = region + 0x300U;
+    const uint32_t handler_types1 = region + 0x340U;
+    const uint32_t handler_types2 = region + 0x380U;
+    const uint32_t empty_descriptor = region + 0x400U;
+    const uint32_t named_descriptor = region + 0x420U;
+    const uint32_t context = region + 0x440U;
+    const uint32_t dispatcher = region + 0x460U;
+    const uint32_t nested = region + 0x480U;
+    const uint32_t handler_context = region + 0x4A0U;
+    const uint32_t callback_global = UINT32_C(0x00918854);
+    const uint32_t old_callback = MEM32(callback_global);
+    const int old_active = mock_cpp_table_search_active;
+    const uint32_t old_precheck_result =
+        mock_cpp_table_search_precheck_result;
+    const uint32_t old_table = mock_cpp_table_search_table;
+    const uint32_t old_first = mock_cpp_table_search_first;
+    const uint32_t old_limit = mock_cpp_table_search_limit;
+    const unsigned int old_precheck_calls =
+        mock_cpp_table_search_precheck_calls;
+    const unsigned int old_table_calls =
+        mock_cpp_table_search_table_calls;
+    const unsigned int old_handler_calls =
+        mock_cpp_table_search_handler_calls;
+    uint32_t old_precheck_args[7];
+    uint32_t old_table_args[5];
+    uint32_t old_handler_args[11];
+    uint8_t saved_region[0x500];
+    uint8_t saved_stack[64];
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+
+    memcpy(saved_region, guest_ptr(region), sizeof saved_region);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memcpy(old_precheck_args, mock_cpp_table_search_precheck_args,
+           sizeof old_precheck_args);
+    memcpy(old_table_args, mock_cpp_table_search_table_args,
+           sizeof old_table_args);
+    memcpy(old_handler_args, mock_cpp_table_search_handler_args,
+           sizeof old_handler_args);
+
+    memset(guest_ptr(region), 0, sizeof saved_region);
+    MEM32(table) = 0U;
+    MEM32(table + 4U) = 3U;
+    MEM32(table + 0x0CU) = 1U;
+    MEM32(table + 0x10U) = handler_types0;
+    MEM32(table + 0x14U) = 4U;
+    MEM32(table + 0x18U) = 6U;
+    MEM32(table + 0x20U) = 2U;
+    MEM32(table + 0x24U) = handler_types1;
+    MEM32(table + 0x28U) = 4U;
+    MEM32(table + 0x2CU) = 8U;
+    MEM32(table + 0x34U) = 1U;
+    MEM32(table + 0x38U) = handler_types2;
+    MEM32(handler_types0 + 4U) = named_descriptor;
+    MEM32(handler_types1 + 0x14U) = empty_descriptor;
+    MEM32(handler_types2 + 4U) = named_descriptor;
+    MEM8(empty_descriptor + 8U) = 0U;
+    MEM8(named_descriptor + 8U) = (uint8_t)'A';
+
+    mock_cpp_table_search_active = 1;
+    mock_cpp_table_search_precheck_result = 0U;
+    mock_cpp_table_search_table = table;
+    mock_cpp_table_search_first = 0U;
+    mock_cpp_table_search_limit = 3U;
+    mock_cpp_table_search_precheck_calls = 0U;
+    mock_cpp_table_search_table_calls = 0U;
+    mock_cpp_table_search_handler_calls = 0U;
+    MEM32(callback_global) = UINT32_C(0x0042F00D);
+
+    /* A nonzero callback result short-circuits the table walk. */
+    mock_cpp_table_search_precheck_result = 7U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception);
+    write_u32(STACK_VA + 8U, establisher);
+    write_u32(STACK_VA + 12U, context);
+    write_u32(STACK_VA + 16U, dispatcher);
+    write_u32(STACK_VA + 20U, registration);
+    write_u32(STACK_VA + 24U, 4U);
+    write_u32(STACK_VA + 28U, nested);
+    write_u32(STACK_VA + 32U, handler_context);
+    g_esi = UINT32_C(0x11112222);
+    g_edi = UINT32_C(0x33334444);
+    g_ebp = UINT32_C(0x55556666);
+    reset_calls();
+    sub_0041693D();
+    check("CRT C++ handler-table search honors the optional precheck short circuit",
+          g_eax == 7U && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x0041491E) &&
+          calls[0][1] == 7U &&
+          mock_cpp_table_search_precheck_calls == 1U &&
+          mock_cpp_table_search_table_calls == 0U &&
+          mock_cpp_table_search_precheck_args[0] == exception &&
+          mock_cpp_table_search_precheck_args[1] == establisher &&
+          mock_cpp_table_search_precheck_args[2] == context &&
+          mock_cpp_table_search_precheck_args[3] == dispatcher &&
+          mock_cpp_table_search_precheck_args[4] == registration &&
+          mock_cpp_table_search_precheck_args[5] == nested &&
+          mock_cpp_table_search_precheck_args[6] == handler_context &&
+          g_esi == UINT32_C(0x11112222) &&
+          g_edi == UINT32_C(0x33334444) &&
+          g_ebp == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A zero precheck result proceeds through try-level and descriptor filtering. */
+    mock_cpp_table_search_precheck_result = 0U;
+    mock_cpp_table_search_precheck_calls = 0U;
+    mock_cpp_table_search_table_calls = 0U;
+    mock_cpp_table_search_handler_calls = 0U;
+    mock_cpp_table_search_first = 0U;
+    mock_cpp_table_search_limit = 3U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, exception);
+    write_u32(STACK_VA + 8U, establisher);
+    write_u32(STACK_VA + 12U, context);
+    write_u32(STACK_VA + 16U, dispatcher);
+    write_u32(STACK_VA + 20U, registration);
+    write_u32(STACK_VA + 24U, 4U);
+    write_u32(STACK_VA + 28U, nested);
+    write_u32(STACK_VA + 32U, handler_context);
+    g_esi = UINT32_C(0x11112222);
+    g_edi = UINT32_C(0x33334444);
+    g_ebp = UINT32_C(0x55556666);
+    reset_calls();
+    sub_0041693D();
+
+    check("CRT C++ handler-table search walks try records and filters active levels",
+          g_eax == 3U && call_count == 3U &&
+          calls[0][0] == UINT32_C(0x0041491E) &&
+          calls[1][0] == UINT32_C(0x00414A47) &&
+          calls[1][1] == 5U &&
+          mock_cpp_table_search_precheck_args[5] == nested &&
+          mock_cpp_table_search_table_args[0] == registration &&
+          mock_cpp_table_search_table_args[1] == nested &&
+          mock_cpp_table_search_table_args[2] == 4U &&
+          mock_cpp_table_search_table_args[3] == STACK_VA - 8U &&
+          mock_cpp_table_search_table_args[4] == STACK_VA - 12U &&
+          calls[2][0] == UINT32_C(0x00416AF6) &&
+          calls[2][1] == 11U);
+    check("CRT C++ handler-table search invokes only empty-name final handlers with native argument order",
+          mock_cpp_table_search_handler_calls == 1U &&
+          mock_cpp_table_search_handler_args[0] == exception &&
+          mock_cpp_table_search_handler_args[1] == establisher &&
+          mock_cpp_table_search_handler_args[2] == context &&
+          mock_cpp_table_search_handler_args[3] == dispatcher &&
+          mock_cpp_table_search_handler_args[4] == registration &&
+          mock_cpp_table_search_handler_args[5] == handler_types1 + 0x10U &&
+          mock_cpp_table_search_handler_args[6] == 0U &&
+          mock_cpp_table_search_handler_args[7] == table + 0x14U &&
+          mock_cpp_table_search_handler_args[8] == nested &&
+          mock_cpp_table_search_handler_args[9] == handler_context &&
+          mock_cpp_table_search_handler_args[10] == 1U &&
+          g_esi == UINT32_C(0x11112222) &&
+          g_edi == UINT32_C(0x33334444) &&
+          g_ebp == UINT32_C(0x55556666) &&
+          g_esp == STACK_VA + 4U);
+
+    mock_cpp_table_search_active = old_active;
+    mock_cpp_table_search_precheck_result = old_precheck_result;
+    mock_cpp_table_search_table = old_table;
+    mock_cpp_table_search_first = old_first;
+    mock_cpp_table_search_limit = old_limit;
+    mock_cpp_table_search_precheck_calls = old_precheck_calls;
+    mock_cpp_table_search_table_calls = old_table_calls;
+    mock_cpp_table_search_handler_calls = old_handler_calls;
+    memcpy(mock_cpp_table_search_precheck_args, old_precheck_args,
+           sizeof old_precheck_args);
+    memcpy(mock_cpp_table_search_table_args, old_table_args,
+           sizeof old_table_args);
+    memcpy(mock_cpp_table_search_handler_args, old_handler_args,
+           sizeof old_handler_args);
+    MEM32(callback_global) = old_callback;
+    memcpy(guest_ptr(region), saved_region, sizeof saved_region);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
 static void test_crt_file_slot_acquisition(void)
 {
     const uint32_t table = UINT32_C(0x00923F00);
@@ -10468,6 +10703,7 @@ int main(void)
     test_crt_file_slot_acquisition();
     test_crt_cpp_exception_handler_entry();
     test_crt_cpp_exception_search();
+    test_crt_cpp_exception_handler_table_search();
     test_crt_sopen_entries();
     test_crt_locale_codepage_selection_entries();
     test_crt_cpp_exception_catch_state_matcher();
