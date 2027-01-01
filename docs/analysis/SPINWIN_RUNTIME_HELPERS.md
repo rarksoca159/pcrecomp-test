@@ -985,20 +985,29 @@ preservation, and stack balance.
 
 ## Next CRT C++ exception and RTTI helpers: sub_00416BFE–sub_00416F00
 
-146. **sub_00416BFE — exception-frame epilogue.** Restores FS:[0] from
-     the saved registration value, restores EDI/ESI/EBX, and releases the
-     parent EBP frame. It remains lifted because all values belong to the
-     active parent exception frame.
+146. **sub_00416BFE — exception-frame epilogue.** Its 15 bytes at
+     VA/file offset 0x00416BFE/0x16BFE are
+     `8B 4D F0 64 89 0D 00 00 00 00 5F 5E 5B C9 C3`. It restores FS:[0]
+     from [EBP-0x10], pops EDI/ESI/EBX, and performs LEAVE/RET. This is
+     already a readable HLE; the shared-epilogue regression test verifies
+     the FS link, restored registers, preserved EAX, caller EBP, and ESP.
 
-147. **sub_00416C0D — exception-record validation wrapper.** Passes the
-     exception-information pointer saved in the parent's local frame to
-     sub_00416C7D and returns its boolean result. It remains lifted as a
-     parent-frame wrapper.
+147. **sub_00416C0D — exception-record validation wrapper.** Its
+     10-byte body at VA/file offset 0x00416C0D/0x16C0D pushes [EBP-0x14],
+     calls sub_00416C7D, pops the argument into ECX, and returns. This is
+     already a readable HLE using the same record validator. Tests cover a
+     valid EXCEPTION_POINTERS record and a null pointer, including the
+     boolean result, ECX, and cdecl stack balance.
 
-148. **sub_00416C17 — exception-frame unwind continuation.** Restores the
-     saved stack pointer, resets the unwind-state local, registers the
-     cleanup handler through sub_00414B06, and rejoins sub_00416BFE.
-     It remains lifted because it shares the parent SEH frame.
+148. **sub_00416C17 — exception-frame unwind continuation.** The
+     23-byte sequence at VA/file offset 0x00416C17/0x16C17 restores ESP from
+     [EBP-0x18], clears [EBP-0x2C], calls sub_00414B06 with
+     (&[EBP-0x10], -1), zeros EAX, and tail-enters sub_00416BFE. This is now
+     a readable HLE. Tests verify the unwind-helper arguments and inherited
+     frame, local-state reset, zero result/flags, FS restoration, nonvolatile
+     registers, caller EBP, and final ESP. Guest exceptions raised
+     asynchronously by scope callbacks still cannot unwind through the
+     portable host's guest SEH chain.
 
 149. **sub_00416C2F — C++ exception dispatch continuation.** Initializes
      the exception-dispatch locals and writes the current object/type
