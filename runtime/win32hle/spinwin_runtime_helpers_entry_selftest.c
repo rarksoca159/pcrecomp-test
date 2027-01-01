@@ -936,6 +936,7 @@ static unsigned int mock_raise_exception_call_count;
 static uint32_t mock_matherr_result = UINT32_C(0xAABBCCDD);
 static uint32_t mock_matherr_dispatch_result;
 static uint32_t mock_x87_constant_result;
+static int mock_crt_fp_translator_helpers_active;
 static double mock_matherr_output = 123.5;
 static uint32_t mock_buffer_descriptor;
 static uint32_t mock_buffer_release_result;
@@ -1908,8 +1909,14 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         return test_invoke_guest1(sub_0041765B, args[0]);
     if (target == UINT32_C(0x0041AB8B) && nargs == 1 && args != NULL)
         return mock_matherr_dispatch_result;
-    if (target == UINT32_C(0x00417843) && nargs == 1 && args != NULL)
+    if (target == UINT32_C(0x00417843) && nargs == 1 && args != NULL) {
+        if (mock_crt_fp_translator_helpers_active)
+            return test_invoke_guest1(sub_00417843, args[0]);
         return mock_x87_constant_result;
+    }
+    if (target == UINT32_C(0x00417742) && nargs == 3 && args != NULL &&
+        mock_crt_fp_translator_helpers_active)
+        return test_invoke_guest3(sub_00417742, args[0], args[1], args[2]);
     if (target == UINT32_C(0x00417680) && nargs == 1 && args != NULL)
         return test_invoke_guest1(sub_00417680, args[0]);
     if (target == UINT32_C(0x00417635) && nargs == 1 && args != NULL)
@@ -15484,6 +15491,9 @@ static void test_crt_frexp_converter(void)
 
 static void test_crt_fp_result_translator(void)
 {
+    const int old_translator_helper_mode =
+        mock_crt_fp_translator_helpers_active;
+    mock_crt_fp_translator_helpers_active = 1;
     const uint32_t output = UINT32_C(0x0092F000);
     const uint32_t caller_ebp = UINT32_C(0x00928F80);
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
@@ -15728,6 +15738,7 @@ static void test_crt_fp_result_translator(void)
     g_fp_top = saved_fp_top;
     memcpy(g_st, saved_st, sizeof saved_st);
     memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+    mock_crt_fp_translator_helpers_active = old_translator_helper_mode;
     reset_calls();
 }
 
