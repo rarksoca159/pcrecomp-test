@@ -194,6 +194,43 @@ reached. See
 This reference informs the implementation plan; it is not evidence that the
 portable host already implements those semantics.
 
+## Portable guest continuation support
+
+The portable Android host now implements the generic landing-pad and
+non-local-transfer primitive in `runtime/win32hle/host_lite.c`:
+
+- A per-thread linked list records active `recomp_ehframe_t` landing pads.
+  `recomp_eh_push` captures the current guest machine-lock nesting depth in
+  the frame, and `recomp_eh_pop` removes a normally returning frame.
+- `recomp_eh_owner(esp)` selects the active landing pad whose saved guest
+  entry stack is above the supplied guest ESP.
+- `recomp_eh_resume(frame, resume)` validates that the target is active,
+  drops newer EH-frame records, stores the guest continuation, restores
+  `g_cur_func`, resets the thread's machine nesting to the target frame's
+  captured depth, and then `longjmp`s into that lifted function's
+  `RECOMP_EH_ENTER` landing pad.
+- `recomp_ehframe_t` now carries a volatile continuation address and the
+  captured host-call depth. Ordinary `hle_call_guest` returns still restore
+  their complete register snapshot; only the explicit `recomp_eh_resume`
+  path bypasses the nested wrappers.
+
+The new `runtime/win32hle/guest_transfer_selftest.c` drives an outer lifted
+function with an EH landing pad, calls a leaf through a nested
+`hle_call_guest`, and requests a non-local resume from the leaf. It verifies
+that execution reaches the requested label, EAX/EBP/ESP and
+`g_cur_func` have the target values, intervening EH frames are discarded,
+machine depth is restored at the landing pad, and the outer call releases the
+machine with no EH frames left. The test passed in CI run
+[53133818407](https://github.com/rarksoca159/pcrecomp-test/actions/runs/53133818407),
+whose full workflow completed successfully, including the existing
+DirectDraw, runtime-helper, window, resource, pixel, planar, ByteRun, and
+strict-C11 blit tests.
+
+This is the host-side escape primitive only. The test uses synthetic lifted
+functions and explicitly requests the transfer; it does not yet execute the
+Spin & Win exception handlers or interpret a Windows `EXCEPTION_RECORD`.
+No claim is made that `RaiseException` or `RtlUnwind` is implemented.
+
 ## Generated-code continuation audit
 
 The shared lift header contains the optional `RECOMP_EH_ENTER` /
@@ -209,27 +246,29 @@ explicit audit of all 22 generated Spin & Win split C files
   `recomp_eh_resume`.
 
 Consequently, the generated Spin & Win code currently has no per-function
-setjmp landing pads to receive a non-local transfer. The `native32/eh32.c`
-implementation is therefore an architectural example, not a drop-in
-implementation for this Android/host_lite target. In addition,
-`hle_call_guest` restores the register snapshot on ordinary callback return,
-and lifted `RECOMP_CALL` / `RECOMP_ICALL` sites return through their host C
-call frames. Merely changing guest ESP/EBP or FS:[0] in a shim cannot by itself
-discard those host frames and resume an arbitrary guest continuation.
+setjmp landing pads to receive a non-local transfer. The new host primitive is
+now available and tested independently, but the `native32/eh32.c`
+implementation is still not a drop-in implementation for this Android/
+host_lite target: the portable host needs its own guest registration-chain
+dispatcher, and the Spin & Win generated functions still need the landing pads
+and continuation labels appropriate to their exception paths. The synthetic
+self-test does not resolve either of those guest-specific tasks.
 
-The unresolved implementation boundary is now more precise:
+The remaining implementation work is:
 
-1. Implement an x86 guest registration-chain unwind that validates each
-   record against the per-thread TIB stack bounds, calls its guest handler,
-   honors ContinueSearch and CollidedUnwind, updates FS:[0], and stops at the
-   exact TargetFrame (or the end marker for exit unwind).
-2. Choose and implement a portable host-stack escape/continuation design for
-   the Android host. It must bypass ordinary `hle_call_guest` snapshot
-   restoration only for a deliberate unwind transfer, preserve nested
-   `mach_enter/mach_leave` accounting, and resume the proper guest code.
-3. Test both observed RtlUnwind call sites, including the nested cleanup
-   invocation from `0x004196CC`, as well as invalid targets, malformed/cyclic
-   chains, and collided-unwind frame redirection.
+1. Add/generate landing pads for the actual Spin & Win functions that own catch
+   continuations, and identify the functions that participate in its
+   `__try/__except` and cleanup paths.
+2. Implement the x86 guest registration-chain search and unwind phases. Check
+   each registration pointer against the guest stack bounds, detect malformed
+   or cyclic chains, invoke guest handlers, honor ContinueExecution (0),
+   ContinueSearch (1), NestedException (2), and CollidedUnwind (3), update
+   FS:[0], and run termination handlers up to the exact TargetFrame (or the
+   end marker for exit unwind).
+3. Wire the implementation to the two observed RtlUnwind call sites and test
+   the normal unwind, NULL-target exit unwind, nested cleanup from
+   `0x004196CC`, invalid targets, corrupt chains, and collided-unwind frame
+   redirection.
 
-Until those two pieces are implemented and tested, the existing
+Until that guest-specific dispatcher and its tests are complete, the existing
 `RaiseException` and `RtlUnwind` stubs remain intentionally incomplete.
