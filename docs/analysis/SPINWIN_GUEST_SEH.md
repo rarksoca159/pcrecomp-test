@@ -204,6 +204,32 @@ walker therefore cannot treat every handler return as ContinueSearch or
 simply set FS:[0] to TargetFrame. It must honor the dispatcher-context frame
 selected by a collided unwind.
 
+The scope dispatcher `sub_00414B06` has a separate, byte-verified
+three-DWORD scope-table contract. It receives a pointer to the establisher
+record plus a target state. The record fields used by this routine are
+`+0x08 = ScopeTable` and `+0x0C = current state`; each table entry is:
+
+| Entry offset | Meaning |
+|---:|---|
+| `+0x00` | next state to publish before leaving the current scope |
+| `+0x04` | filter pointer; nonzero entries are not run as termination funclets here |
+| `+0x08` | termination/cleanup funclet pointer |
+
+The routine installs a temporary registration record for handler
+`0x00414AE4`, with state sentinel `-2` and the caller's scope-state pointer.
+For each state before the requested target, it updates both the temporary
+record's state and the establisher record's state to the entry's next state.
+When the entry has no filter pointer and has a cleanup funclet, it calls
+`sub_00414B9A` with callback flags `0x101`, then invokes the funclet with
+EBP set to `EstablisherFrame+0x10`. It stops at state `-1` or the requested
+target state, then restores the previous FS:[0] head.
+
+In the unwind branch, `sub_004196CC` sets EBP to
+`EstablisherFrame+0x10` and calls `sub_00414B06(EstablisherFrame, -1)`
+before returning ContinueSearch. This is why the NULL-ExceptionRecord
+RtlUnwind call cannot be modelled as only unlinking the registration record:
+the scope-state cleanup loop is part of the target frame's unwind behavior.
+
 For the x86 registration-chain algorithm, the ReactOS IA-32 implementation
 is a useful independently readable reference: it creates STATUS_UNWIND when
 the caller supplies no EXCEPTION_RECORD, sets EXCEPTION_UNWINDING (and
