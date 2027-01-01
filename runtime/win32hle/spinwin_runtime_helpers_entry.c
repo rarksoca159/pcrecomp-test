@@ -4637,6 +4637,7 @@ void sub_00416EC1(void);
 void sub_00416E4C(void);
 void sub_00416C0D(void);
 void sub_00416C2F(void);
+void sub_00416C37(void);
 void sub_00416E6B(void);
 void sub_00416ACE(void);
 void sub_00416BFE(void);
@@ -9289,12 +9290,118 @@ void sub_00416C17(void)
  * exception-object cleanup on the MSVC C++ exception signature and parent
  * frame state. This routine inherits its EBP frame from the dispatch caller.
  */
+/*
+ * Shared tail of the MSVC C++ exception dispatcher. The C2F entry establishes
+ * EBX/ESI/EDI from its arguments; the interior C37 entry inherits those
+ * registers from the preceding three instructions.
+ */
+static void spinwin_cpp_exception_dispatch_tail(uint32_t entry_esp,
+                                                 uint32_t frame_ebp)
+{
+    const uint32_t exception_record = g_edi;
+    const uint32_t output = g_esi;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_FLAGS_IN();
+
+    if (entry_esp <= UINT32_MAX - 4U &&
+        stack_range(entry_esp, 4U) &&
+        frame_ebp >= 0x2CU &&
+        stack_range(frame_ebp - 0x2CU, 0x14U) &&
+        output >= 4U &&
+        stack_range(output - 4U, 4U) &&
+        stack_range(exception_record, 0x20U) &&
+        stack_range(UINT32_C(0x0091884C), 4U) &&
+        stack_range(UINT32_C(0x00918850), 4U)) {
+        /* Publish the catch-object slot and the current type/catch metadata. */
+        g_eax = MEM32(frame_ebp - 0x28U);
+        MEM32(output - 4U) = g_eax;
+        g_eax = MEM32(frame_ebp - 0x1CU);
+        MEM32(UINT32_C(0x0091884C)) = g_eax;
+        g_eax = MEM32(frame_ebp - 0x20U);
+        MEM32(UINT32_C(0x00918850)) = g_eax;
+
+        /* EXCEPTION_RECORD.ExceptionCode == 0xE06D7363. */
+        _flag_a = MEM32(exception_record);
+        _flag_b = UINT32_C(0xE06D7363);
+        _cf = (uint32_t)(_flag_a < _flag_b);
+        _flag_k = FK_CMP;
+
+        if (_flag_a == _flag_b) {
+            /* NumberParameters == 3. */
+            _flag_a = MEM32(exception_record + 0x10U);
+            _flag_b = 3U;
+            _cf = (uint32_t)(_flag_a < _flag_b);
+            _flag_k = FK_CMP;
+
+            if (_flag_a == _flag_b) {
+                /* The MSVC C++ exception magic is 0x19930520. */
+                _flag_a = MEM32(exception_record + 0x14U);
+                _flag_b = UINT32_C(0x19930520);
+                _cf = (uint32_t)(_flag_a < _flag_b);
+                _flag_k = FK_CMP;
+
+                if (_flag_a == _flag_b) {
+                    /* Parent catch-state and cleanup-state gates. */
+                    _flag_a = MEM32(frame_ebp - 0x24U);
+                    _flag_b = g_ebx;
+                    _cf = (uint32_t)(_flag_a < _flag_b);
+                    _flag_k = FK_CMP;
+
+                    if (_flag_a == _flag_b) {
+                        _flag_a = MEM32(frame_ebp - 0x2CU);
+                        _flag_b = g_ebx;
+                        _cf = (uint32_t)(_flag_a < _flag_b);
+                        _flag_k = FK_CMP;
+
+                        if (_flag_a != _flag_b &&
+                            entry_esp >= 12U &&
+                            stack_range(entry_esp - 12U, 12U)) {
+                            /*
+                             * CALL 0x414B6E. It is an HLE entry too, so
+                             * model the return slot and execute it directly.
+                             */
+                            MEM32(entry_esp - 4U) =
+                                UINT32_C(0x00416C73);
+                            g_esp = entry_esp - 4U;
+                            sub_00414B6E();
+                            RECOMP_FLAGS_IN();
+
+                            /*
+                             * PUSH EAX; PUSH EDI; CALL 0x416E6B.
+                             * The ignored second argument remains caller-owned.
+                             */
+                            MEM32(entry_esp - 4U) = g_eax;
+                            MEM32(entry_esp - 8U) = exception_record;
+                            MEM32(entry_esp - 12U) =
+                                UINT32_C(0x00416C7A);
+                            g_esp = entry_esp - 12U;
+                            sub_00416E6B();
+                            RECOMP_FLAGS_IN();
+
+                            /* POP ECX; POP ECX. These do not alter flags. */
+                            if (stack_range(g_esp, 8U)) {
+                                g_ecx = MEM32(g_esp);
+                                g_esp += 4U;
+                                g_ecx = MEM32(g_esp);
+                                g_esp += 4U;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00416C2F(void)
 {
     const uint32_t entry_esp = g_esp;
     const uint32_t frame_ebp = g_ebp;
-    uint32_t exception_record = 0U;
-    uint32_t output = 0U;
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
     uint32_t _flag_k = FK_NONE;
 
@@ -9312,98 +9419,32 @@ void sub_00416C2F(void)
         _flag_b = 0U;
         _cf = 0U;
         _flag_k = FK_TEST;
-        exception_record = MEM32(frame_ebp + 8U);
-        output = MEM32(frame_ebp + 0x0CU);
-        g_esi = output;
-        g_edi = exception_record;
+        g_esi = MEM32(frame_ebp + 0x0CU);
+        g_edi = MEM32(frame_ebp + 8U);
 
-        if (output >= 4U &&
-            stack_range(output - 4U, 4U) &&
-            stack_range(exception_record, 0x20U) &&
-            stack_range(UINT32_C(0x0091884C), 4U) &&
-            stack_range(UINT32_C(0x00918850), 4U)) {
-            /* Publish the object slot and the current type/catch metadata. */
-            g_eax = MEM32(frame_ebp - 0x28U);
-            MEM32(output - 4U) = g_eax;
-            g_eax = MEM32(frame_ebp - 0x1CU);
-            MEM32(UINT32_C(0x0091884C)) = g_eax;
-            g_eax = MEM32(frame_ebp - 0x20U);
-            MEM32(UINT32_C(0x00918850)) = g_eax;
-
-            /* EXCEPTION_RECORD.ExceptionCode == 0xE06D7363. */
-            _flag_a = MEM32(exception_record);
-            _flag_b = UINT32_C(0xE06D7363);
-            _cf = (uint32_t)(_flag_a < _flag_b);
-            _flag_k = FK_CMP;
-
-            if (_flag_a == _flag_b) {
-                /* NumberParameters == 3. */
-                _flag_a = MEM32(exception_record + 0x10U);
-                _flag_b = 3U;
-                _cf = (uint32_t)(_flag_a < _flag_b);
-                _flag_k = FK_CMP;
-
-                if (_flag_a == _flag_b) {
-                    /* The MSVC C++ exception magic is 0x19930520. */
-                    _flag_a = MEM32(exception_record + 0x14U);
-                    _flag_b = UINT32_C(0x19930520);
-                    _cf = (uint32_t)(_flag_a < _flag_b);
-                    _flag_k = FK_CMP;
-
-                    if (_flag_a == _flag_b) {
-                        /* Parent catch-state and cleanup-state gates. */
-                        _flag_a = MEM32(frame_ebp - 0x24U);
-                        _flag_b = 0U;
-                        _cf = (uint32_t)(_flag_a < _flag_b);
-                        _flag_k = FK_CMP;
-
-                        if (_flag_a == _flag_b) {
-                            _flag_a = MEM32(frame_ebp - 0x2CU);
-                            _flag_b = 0U;
-                            _cf = (uint32_t)(_flag_a < _flag_b);
-                            _flag_k = FK_CMP;
-
-                            if (_flag_a != _flag_b &&
-                                entry_esp >= 12U &&
-                                stack_range(entry_esp - 12U, 12U)) {
-                                /*
-                                 * CALL 0x414B6E. It is an HLE entry too, so
-                                 * model the return slot and execute it
-                                 * directly; its RET restores entry_esp.
-                                 */
-                                MEM32(entry_esp - 4U) =
-                                    UINT32_C(0x00416C73);
-                                g_esp = entry_esp - 4U;
-                                sub_00414B6E();
-                                RECOMP_FLAGS_IN();
-
-                                /*
-                                 * PUSH EAX; PUSH EDI; CALL 0x416E6B.
-                                 * The second cdecl argument is the filter
-                                 * result; the cleanup helper ignores it.
-                                 */
-                                MEM32(entry_esp - 4U) = g_eax;
-                                MEM32(entry_esp - 8U) = exception_record;
-                                MEM32(entry_esp - 12U) =
-                                    UINT32_C(0x00416C7A);
-                                g_esp = entry_esp - 12U;
-                                sub_00416E6B();
-                                RECOMP_FLAGS_IN();
-
-                                /* POP ECX; POP ECX. These do not alter flags. */
-                                if (stack_range(g_esp, 8U)) {
-                                    g_ecx = MEM32(g_esp);
-                                    g_esp += 4U;
-                                    g_ecx = MEM32(g_esp);
-                                    g_esp += 4U;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        RECOMP_FLAGS_OUT();
+        spinwin_cpp_exception_dispatch_tail(entry_esp, frame_ebp);
+        RECOMP_FLAGS_IN();
     }
+
+    if (entry_esp <= UINT32_MAX - 4U)
+        g_esp = entry_esp + 4U; /* RET */
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
+void sub_00416C37(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416C37));
+    mach_enter();
+    spinwin_cpp_exception_dispatch_tail(entry_esp, frame_ebp);
+    RECOMP_FLAGS_IN();
 
     if (entry_esp <= UINT32_MAX - 4U)
         g_esp = entry_esp + 4U; /* RET */
