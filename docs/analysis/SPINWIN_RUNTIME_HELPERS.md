@@ -1009,11 +1009,18 @@ callee-saved register preservation, and cdecl stack balance.
      with tests for every validation field and null input.
 
 152. **sub_00416CA7 — C++ catch-object construction/assignment handler.**
-     Installs an SEH frame, resolves the catchable-type descriptor, and
-     selects copy, reference, array, or scalar object handling. It calls
-     the RTTI adjustment and object-copy helpers, then releases the frame.
-     It remains lifted because its operation spans shared SEH cleanup and
-     indirect object-copy callbacks.
+     Installs the native FS:[0] registration frame and resolves the
+     HandlerType descriptor and catch-object displacement. It handles
+     reference catches, simple pointer-sized catches, non-simple raw copies,
+     and user-defined copy callbacks (including the array-count argument).
+     It applies the CatchableType PMD through sub_00416ED2, validates source,
+     destination, and callback pointers, and enters sub_00416FA2 on explicit
+     validation failure before restoring the previous FS link. This is now
+     readable HLE. Tests cover each copy form, PMD results, callback ECX and
+     stack arguments, pointer-failure cleanup under the installed SEH link,
+     descriptor fast paths, register restoration, and cdecl stack balance.
+     Guest exception unwinding raised asynchronously by a copy callback is
+     still not dispatched by the portable host.
 
 153. **sub_00416E4C — catch-handler SEH epilogue.** Marks the handler state
      complete, restores FS:[0], restores the nonvolatile registers, and
@@ -1056,17 +1063,20 @@ callee-saved register preservation, and cdecl stack balance.
      because it performs indirect calls and manipulates the active handler
      frame.
 
-For this batch, three functions now have readable HLE replacements:
-sub_00416C7D, sub_00416E5F, and sub_00416ED2. The other twelve remain
-instruction-lifted, including exception-frame epilogues and continuations,
-catch-object setup/cleanup, and indirect handler dispatch.
+For this batch, four functions now have readable HLE replacements:
+sub_00416C7D, sub_00416CA7, sub_00416E5F, and sub_00416ED2. The other eleven
+remain instruction-lifted, including exception-frame epilogues and
+continuations, protected catch-object cleanup, and indirect handler dispatch.
 
-## C++ exception-record and RTTI PMD tests
+## C++ exception-record, catch-object, and RTTI PMD tests
 
-The new tests verify every field in the Microsoft C++ exception-record
-signature, rejection of null exception pointers, non-virtual PMD member
-adjustment, virtual-base vbtable lookup and displacement, ESI preservation,
-constant-success callback behavior, and cdecl stack balance.
+The tests verify every field in the Microsoft C++ exception-record signature,
+non-virtual PMD member adjustment, virtual-base vbtable lookup and
+displacement, and constant-success callback behavior. Catch-object tests
+exercise reference and simple-pointer catches, PMD-adjusted raw copies,
+scalar and array copy-callback ABI, source/destination/code-pointer
+validation, SEH-link restoration, and cdecl stack balance.
+
 
 
 ## Next CRT exception cleanup and floating-point translation helpers: sub_00416F4C–sub_004170E3
