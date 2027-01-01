@@ -10173,7 +10173,6 @@ void sub_00416B71(void)
             g_ebx = 0U;
             g_esi = try_state_pointer;
             g_edi = exception_record;
-            MEM32(try_state_pointer - 4U) = 0U;
 
             MEM32(UINT32_C(0x0091884C)) = exception_record;
             MEM32(UINT32_C(0x00918850)) = dispatch_context;
@@ -10233,7 +10232,7 @@ void sub_00416B71(void)
                                 const uint32_t active = hle_call_guest(
                                     UINT32_C(0x00414B6E), 0, NULL);
                                 RECOMP_FLAGS_IN();
-                                if (active != 0U) {
+                                {
                                     const uint32_t cleanup_args[2] = {
                                         exception_record, active
                                     };
