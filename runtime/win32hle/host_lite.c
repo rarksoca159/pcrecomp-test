@@ -209,6 +209,58 @@ void mach_leave(void) {
     }
 }
 
+/* Guest C++/SEH landing pads. A longjmp can cross nested hle_call_guest()
+ * wrappers, so remember the machine-lock nesting at each landing pad and
+ * restore that depth before jumping. The outermost owner still holds the
+ * single machine mutex and will release it through its normal mach_leave. */
+static __thread recomp_ehframe_t *g_guest_eh_frames;
+
+void recomp_eh_push(recomp_ehframe_t *f) {
+    if (g_ms.depth <= 0)
+        hle_fatal("guest EH frame installed outside a machine entry");
+    f->prev = g_guest_eh_frames;
+    f->host_depth = g_ms.depth;
+    g_guest_eh_frames = f;
+}
+
+void recomp_eh_pop(recomp_ehframe_t *f) {
+    recomp_ehframe_t **p = &g_guest_eh_frames;
+    while (*p) {
+        if (*p == f) {
+            *p = f->prev;
+            return;
+        }
+        p = &(*p)->prev;
+    }
+}
+
+recomp_ehframe_t *recomp_eh_owner(uint32_t esp) {
+    for (recomp_ehframe_t *f = g_guest_eh_frames; f; f = f->prev)
+        if (f->entry_esp > esp) return f;
+    return NULL;
+}
+
+void recomp_eh_resume(recomp_ehframe_t *f, uint32_t resume) {
+    recomp_ehframe_t *p;
+    for (p = g_guest_eh_frames; p && p != f; p = p->prev) {}
+    if (!p) hle_fatal("guest EH resume target is not active");
+    if (f->host_depth <= 0 || f->host_depth > g_ms.depth)
+        hle_fatal("guest EH resume has invalid host-call depth %d (current %d)",
+                  f->host_depth, g_ms.depth);
+
+    /* Drop every guest frame above the selected landing pad. */
+    g_guest_eh_frames = f;
+    f->resume = resume;
+    g_cur_func = f->func;
+
+    /* hle_call_guest normally restores this depth on return. A non-local
+     * guest transfer bypasses those C wrappers, so account for them here. */
+    g_ms.depth = f->host_depth;
+    longjmp(f->jb, 1);
+}
+
+int hle_debug_machine_depth(void) { return g_ms.depth; }
+
 /* Give the machine up around a wait (a Sleep, an event, a contended critical
  * section). The registers go with it; nothing between begin and end may touch
  * the register file or guest-shared host state. */

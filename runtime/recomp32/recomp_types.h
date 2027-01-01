@@ -1403,8 +1403,9 @@ typedef struct recomp_ehframe {
     struct recomp_ehframe* prev;
     jmp_buf  jb;
     uint32_t entry_esp;
-    uint32_t resume;
+    volatile uint32_t resume;
     uint32_t func;      /* the lifted function that owns the frame */
+    int      host_depth; /* win32hle lock nesting captured when this frame is pushed */
 } recomp_ehframe_t;
 void recomp_eh_push(recomp_ehframe_t* f);
 void recomp_eh_pop(recomp_ehframe_t* f);
