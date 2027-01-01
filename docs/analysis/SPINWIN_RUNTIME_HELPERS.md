@@ -1090,10 +1090,15 @@ preservation, and stack balance.
      Asynchronous guest exceptions raised inside the destructor are still
      not unwound through the guest SEH chain by the portable host.
 
-157. **sub_00416EC1 — exception-state comparison continuation.** Compares
-     the byte at the active parent frame's argument slot against zero and
-     returns the boolean in AL. It remains lifted because EBP references
-     the parent's active frame.
+157. **sub_00416EC1 — exception-state comparison continuation.** Its
+     nine-byte body at VA/file offset 0x00416EC1/0x16EC1 is
+     `33 C0 38 45 0C 0F 95 C0 C3`: XOR EAX,EAX; CMP BYTE PTR
+     [EBP+0x0C],AL; SETNE AL; RET. It reads one byte from the active parent
+     frame, returns exactly zero or one in EAX, preserves the other registers,
+     and consumes only the caller's return address. The readable HLE now
+     records the final byte-compare flags as `FK_NARROW(FK_CMP,24)`; the
+     regression test checks every byte value, including parity/sign flags and
+     nonzero neighboring bytes to prove the operand width is one byte.
 
 158. **sub_00416ECA — CRT cleanup unwind continuation.** Its eight-byte
      body at VA/file offset 0x00416ECA/0x16ECA is
@@ -1120,7 +1125,8 @@ preservation, and stack balance.
      frame.
 
 For this exception-runtime subrange, readable HLE replacements now
-include sub_00416C2F, sub_00416C7D, sub_00416CA7, sub_00416E4C,
+include sub_00416C2F, sub_00416C7D, sub_00416CA7, sub_00416EC1,
+sub_00416E4C,
 sub_00416E5F, and sub_00416ED2. The remaining lifted entries include the
 interior continuation at 0x00416C37, exception unwind/stack continuations,
 and the indirect handler-dispatch path.
@@ -1128,7 +1134,8 @@ and the indirect handler-dispatch path.
 ## C++ exception-record, catch-object, and RTTI PMD tests
 
 The tests verify every field in the Microsoft C++ exception-record signature,
-non-virtual PMD member adjustment, virtual-base vbtable lookup and
+the sub_00416EC1 byte predicate across all 256 input values and its narrow CMP
+flags, non-virtual PMD member adjustment, virtual-base vbtable lookup and
 displacement, and constant-success callback behavior. Catch-object tests
 exercise reference and simple-pointer catches, PMD-adjusted raw copies,
 scalar and array copy-callback ABI, source/destination/code-pointer
