@@ -6906,6 +6906,53 @@ static void test_crt_exception_shared_epilogues(void)
               g_ebp == caller_ebp && g_esp == frame + 8U);
     }
 
+    /* 0x416E4C is the shared catch-handler epilogue reached from
+       successful copy/adjust branches in sub_00416CA7. */
+    {
+        const uint32_t frame = UINT32_C(0x00928780);
+        const uint32_t entry_esp = frame - 0x28U;
+        const uint32_t previous_fs = UINT32_C(0x00922060);
+        const uint32_t caller_ebp = UINT32_C(0x00928880);
+        const uint32_t saved_edi = UINT32_C(0xA1A2A3A4);
+        const uint32_t saved_esi = UINT32_C(0xB1B2B3B4);
+        const uint32_t saved_ebx = UINT32_C(0xC1C2C3C4);
+        const uint32_t return_eax = UINT32_C(0xE4CA11CE);
+        const uint32_t old_edx = UINT32_C(0xD00DE4C4);
+
+        g_fs_base = fs_head;
+        write_u32(fs_head, UINT32_C(0x00922068));
+        write_u32(frame - 0x10U, previous_fs);
+        write_u32(frame - 4U, UINT32_C(0x12345678));
+        write_u32(frame, caller_ebp);
+        write_u32(frame + 4U, UINT32_C(0x0040E4C0));
+        write_u32(entry_esp, saved_edi);
+        write_u32(entry_esp + 4U, saved_esi);
+        write_u32(entry_esp + 8U, saved_ebx);
+
+        g_ebp = frame;
+        g_esp = entry_esp;
+        g_eax = return_eax;
+        g_edx = old_edx;
+        g_ebx = UINT32_C(0xEEEE0001);
+        g_esi = UINT32_C(0xEEEE0002);
+        g_edi = UINT32_C(0xEEEE0003);
+        sub_00416E4C();
+
+        check("CRT catch-handler epilogue marks the SEH try-state complete and restores FS:[0]",
+              MEM32(frame - 4U) == UINT32_MAX &&
+              MEM32(fs_head) == previous_fs &&
+              g_ecx == previous_fs);
+        check("CRT catch-handler epilogue restores EDI/ESI/EBX and preserves EAX/EDX",
+              g_edi == saved_edi && g_esi == saved_esi &&
+              g_ebx == saved_ebx &&
+              g_eax == return_eax && g_edx == old_edx);
+        check("CRT catch-handler epilogue performs LEAVE/RET through the inherited frame",
+              g_ebp == caller_ebp && g_esp == frame + 8U);
+        check("CRT catch-handler epilogue exposes OR -1 flags",
+              g_flag_a == UINT32_MAX && g_flag_b == UINT32_MAX &&
+              g_flag_cf == 0U && g_flag_k == FK_TEST);
+    }
+
     /* 0x416C17 clears the unwind state, calls __local_unwind2, then
        enters the already-verified 0x416BFE shared epilogue. */
     {
