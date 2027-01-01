@@ -8052,8 +8052,8 @@ void sub_00416796(void)
                                              request_index < handler_count;
                                              ++request_index) {
                                             const uint32_t requested_type =
-                                                MEM32(handler_types +
-                                                       request_index * 0x10U);
+                                                handler_types +
+                                                request_index * 0x10U;
                                             uint32_t catchable_index;
 
                                             for (catchable_index = 0U;
