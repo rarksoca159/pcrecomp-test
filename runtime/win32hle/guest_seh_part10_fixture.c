@@ -13,6 +13,7 @@
 #define sub_004154DC sub_004154DC_part10_fixture
 #define sub_004158A6 sub_004158A6_part10_fixture
 #define sub_00415A97 sub_00415A97_part10_fixture
+#define RECOMP_GENERATED_CODE
 #include "win32hle.h"
 
 /* The generated IAT thunk routes into the same bounded RtlUnwind shim
