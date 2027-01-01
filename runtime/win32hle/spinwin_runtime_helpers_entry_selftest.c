@@ -88,6 +88,7 @@ void sub_00418AE4(void);
 void sub_00418ADF(void);
 void sub_00417803(void);
 void sub_00417811(void);
+void sub_00417843(void);
 void sub_00417820(void);
 void sub_00417B70(void);
 void sub_004182D9(void);
@@ -7861,6 +7862,7 @@ static void test_crt_float_error_report_wrapper(void);
 static void test_crt_float_operation_error_wrapper(void);
 static void test_crt_matherr_callback_bridge(void);
 static void test_crt_float_exception_epilogue(void);
+static void test_crt_x87_constant_helper(void);
 static void test_crt_frexp_converter(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_buffered_stream_character_reader(void);
@@ -12512,6 +12514,7 @@ int main(void)
     test_crt_x87_exception_translator();
     test_crt_matherr_callback_bridge();
     test_crt_float_exception_epilogue();
+    test_crt_x87_constant_helper();
     test_crt_frexp_converter();
     test_crt_float_formatter_epilogues();
     test_crt_buffered_stream_character_reader();
@@ -15224,6 +15227,141 @@ static void test_crt_float_exception_epilogue(void)
     g_esp = old_esp; g_ebp = old_ebp;
     reset_calls();
 }
+
+
+static void test_crt_x87_constant_helper(void)
+{
+    static const struct {
+        uint8_t flags;
+        uint16_t expected_status;
+        uint16_t status_seen_in_ax;
+        const char *name;
+    } cases[] = {
+        {0x01U, 0x4001U, 0x0000U, "FISTP invalid conversion"},
+        {0x08U, 0x4028U, 0x4028U, "overflowing extended-to-double store"},
+        {0x10U, 0x4030U, 0x0000U, "underflowing extended-to-double store"},
+        {0x04U, 0x4000U, 0x0000U, "balanced zero/one x87 division"},
+        {0x20U, 0x4020U, 0x0000U, "FLDPI precision store"},
+        {0x3DU, 0x4039U, 0x4029U, "combined x87 operation flags"}
+    };
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
+    const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    const uint16_t old_control = g_fpu_cw;
+    const int old_fp_top = g_fp_top;
+    const uint32_t caller_ebp = UINT32_C(0x00928F80);
+    const uint64_t scratch_sentinel = UINT64_C(0x7FF80000DEADBEEF);
+    uint8_t saved_stack[64U];
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+
+    memcpy(saved_stack, guest_ptr(STACK_VA - 16U), sizeof saved_stack);
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+
+    prepare_stack();
+    sub_00417811();
+    check("CRT 17843 test starts from the cleared x87 status baseline",
+          g_eax == UINT32_C(0x4000));
+
+    for (unsigned int i = 0U; i < sizeof cases / sizeof cases[0]; ++i) {
+        prepare_stack();
+        write_u32(STACK_VA + 4U, cases[i].flags);
+        memcpy(guest_ptr(STACK_VA - 12U), &scratch_sentinel,
+               sizeof scratch_sentinel);
+        g_eax = UINT32_C(0x12340000);
+        g_ebx = UINT32_C(0x11223344);
+        g_ecx = UINT32_C(0x55667788);
+        g_edx = UINT32_C(0x99AABBCC);
+        g_esi = UINT32_C(0xDDEEFF00);
+        g_edi = UINT32_C(0x13572468);
+        g_ebp = caller_ebp;
+        g_esp = STACK_VA;
+        g_fp_top = 3;
+        g_fpu_cw = UINT16_C(0x037F);
+        reset_calls();
+
+        sub_00417843();
+
+        check("CRT 17843 preserves x87 stack depth/control and restores its cdecl frame",
+              g_fp_top == 3 && g_fpu_cw == UINT16_C(0x037F) &&
+              g_ebp == caller_ebp && g_esp == STACK_VA + 4U);
+        check("CRT 17843 loads CL and preserves unrelated general registers",
+              (g_ecx & UINT32_C(0xFFFFFF00)) == UINT32_C(0x55667700) &&
+              (g_ecx & 0xFFU) == cases[i].flags &&
+              g_ebx == UINT32_C(0x11223344) &&
+              g_edx == UINT32_C(0x99AABBCC) &&
+              g_esi == UINT32_C(0xDDEEFF00) &&
+              g_edi == UINT32_C(0x13572468));
+        check("CRT 17843 writes integer-indefinite only for the FISTP branch",
+              ((cases[i].flags & 0x01U) != 0U &&
+               MEM32(STACK_VA + 4U) == UINT32_C(0x80000000)) ||
+              ((cases[i].flags & 0x01U) == 0U &&
+               MEM32(STACK_VA + 4U) == cases[i].flags));
+        check("CRT 17843 returns the post-FNSTSW status in AX only when requested",
+              g_eax == (cases[i].status_seen_in_ax != 0U
+                  ? (UINT32_C(0x12340000) | cases[i].status_seen_in_ax)
+                  : UINT32_C(0x12340000)));
+        check("CRT 17843 publishes the final TEST CL,20h flags",
+              g_flag_k == FK_NARROW(FK_TEST, 24) &&
+              g_flag_a == ((uint32_t)cases[i].flags << 24U) &&
+              g_flag_b == UINT32_C(0x20000000) &&
+              g_flag_cf == 0U);
+
+        {
+            uint64_t scratch_bits;
+            memcpy(&scratch_bits, guest_ptr(STACK_VA - 12U), sizeof scratch_bits);
+            if (cases[i].flags == 0x08U) {
+                double stored;
+                memcpy(&stored, &scratch_bits, sizeof stored);
+                check("CRT 17843 stores positive infinity for the overflow constant",
+                      isinf(stored) && stored > 0.0);
+            } else if (cases[i].flags == 0x10U) {
+                check("CRT 17843 stores zero for the underflow constant",
+                      scratch_bits == 0U);
+            } else if (cases[i].flags == 0x20U || cases[i].flags == 0x3DU) {
+                double stored;
+                memcpy(&stored, &scratch_bits, sizeof stored);
+                check("CRT 17843 stores the binary64 pi value in its local scratch slot",
+                      stored == 3.14159265358979323846264338327950288);
+            } else {
+                check("CRT 17843 leaves the scratch slot untouched for non-store branches",
+                      scratch_bits == scratch_sentinel);
+            }
+        }
+
+        prepare_stack();
+        sub_00417803();
+        check("CRT 17843 accumulates the expected x87 exception status bits",
+              g_eax == (uint32_t)cases[i].expected_status);
+
+        prepare_stack();
+        sub_00417811();
+        check("CRT 17811 returns pre-clear status and FNCLEX resets exception flags",
+              g_eax == (uint32_t)cases[i].expected_status);
+        prepare_stack();
+        sub_00417803();
+        check("CRT 17811 preserves the status condition-code baseline after clearing",
+              g_eax == UINT32_C(0x4000));
+    }
+
+    prepare_stack();
+    sub_00417811();
+    memcpy(guest_ptr(STACK_VA - 16U), saved_stack, sizeof saved_stack);
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+    g_fp_top = old_fp_top;
+    g_fpu_cw = old_control;
+    g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
+    g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
+}
+
 
 static void test_crt_frexp_converter(void)
 {

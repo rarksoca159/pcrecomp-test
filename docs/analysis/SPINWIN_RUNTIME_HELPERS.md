@@ -1357,24 +1357,27 @@ caller stack/frame restoration.
      word, and returns the previous control word in EAX. This is now readable
      HLE with old/new word, stack-slot writeback, and stack-balance tests.
 
-190. **sub_00417843 — x87 constant/exception helper.** Loads and converts
-     selected extended-precision constants, samples the current status word,
-     and performs the requested special arithmetic side effects. It remains
-     instruction-lifted because it changes shared x87-stack and exception
-     state rather than returning an independent scalar value.
+190. **sub_00417843 — x87 constant/exception helper.** Executes the five
+     CL-selected x87 paths: overflowing FISTP from the 80-bit 2^1041 constant,
+     overflow/underflow stores from the 80-bit constants at 0x00424E68 and
+     0x00424E74, the balanced 0/1 stack operation, and FLDPI/FSTP. The HLE
+     preserves x87 stack depth, records IE/OE/UE/PE status bits, returns
+     FNSTSW AX at the original branch, and leaves FNCLEX to 0x00417811.
+     Unmasked #MF delivery through guest SEH remains unsupported.
 
 The CRT floating-point cluster now has readable HLE replacements for
-sub_0041758B, sub_004175AD, and sub_00417742, alongside the previously
-reconstructed status readers, category mapper, callback-table lookup,
-FRNDINT wrapper, double classifier, mantissa/exponent packer, and shared
-conversion epilogue. The larger exception-context translator
-multi-branch x87 result translator (sub_00417396) remains
+sub_0041758B, sub_004175AD, sub_00417742, and sub_00417843, alongside the
+status readers, category mapper, callback-table lookup, FRNDINT wrapper,
+double classifier, mantissa/exponent packer, and shared conversion epilogue.
+The more complex multi-branch x87 result translator (sub_00417396) remains
 instruction-lifted rather than being replaced with approximations.
 
 ## CRT math-error and floating-point environment tests
 
-The tests cover category-to-error-code publication, callback-table hits
-and misses, exception-flag priority, FRNDINT rounding, IEEE-754 classes,
+The tests cover the 0x00417843 CL-selected x87 operations, shared status
+accumulation and FNCLEX behavior, category-to-error-code publication,
+callback-table hits and misses, exception-flag priority, FRNDINT rounding,
+IEEE-754 classes,
 x87 status readers, and control-word replacement. New coverage exercises
 the 0x41758B parent-frame epilogue, matherr handler-hit and handler-miss
 routes, local-record offsets, errno publication, x87 result return, and

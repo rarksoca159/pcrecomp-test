@@ -13,6 +13,15 @@
 
 #define SPINWIN_CONFIG_OPEN UINT32_C(0x0040FB60)
 #define SPINWIN_RAISE_EXCEPTION_IAT UINT32_C(0x0041D0A0)
+/* x87 status word: condition-code C3 is set in the PE's quiet baseline. */
+static uint16_t spinwin_fpu_status_word = UINT16_C(0x4000);
+
+static void spinwin_fpu_record_exceptions(uint16_t bits)
+{
+    spinwin_fpu_status_word |= bits;
+    if ((bits & (uint16_t)~g_fpu_cw & UINT16_C(0x003F)) != 0U)
+        spinwin_fpu_status_word |= UINT16_C(0x8080);
+}
 #define SPINWIN_CONFIG_READ UINT32_C(0x00415232)
 #define SPINWIN_CONFIG_CLOSE UINT32_C(0x0040FB80)
 #define SPINWIN_FREE UINT32_C(0x004101E0)
@@ -10968,7 +10977,7 @@ void sub_00417803(void)
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     RECOMP_ENTER(UINT32_C(0x00417803));
     mach_enter();
-    g_eax = UINT32_C(0x4000);
+    g_eax = (uint32_t)(int32_t)(int16_t)spinwin_fpu_status_word;
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
@@ -10980,7 +10989,8 @@ void sub_00417811(void)
     uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
     RECOMP_ENTER(UINT32_C(0x00417811));
     mach_enter();
-    g_eax = UINT32_C(0x4000);
+    g_eax = (uint32_t)(int32_t)(int16_t)spinwin_fpu_status_word;
+    spinwin_fpu_status_word &= UINT16_C(0x7F00); /* FNCLEX clears IE..ES and B. */
     mach_leave();
     g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
@@ -11144,6 +11154,92 @@ static void spinwin_crt_restore_cleanup_frame(uint32_t entry_esp)
         g_ecx = restored_ecx;
         g_esp = entry_esp + 28U;
     }
+}
+
+
+
+/*
+ * sub_00417843: perform the small set of x87 operations selected by CL.
+ * The constants are the executable's 80-bit values at 0x00424E68
+ * (2^1041) and 0x00424E74 (a positive value below binary64 range).
+ *
+ * FWAIT raises an unmasked pending x87 exception on native x86. This HLE
+ * records the architected status bits, but the host runtime still does not
+ * dispatch an unmasked #MF through the guest SEH chain.
+ */
+void sub_00417843(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00417843));
+    mach_enter();
+
+    if (entry_esp >= 12U &&
+        stack_range(entry_esp - 12U, 8U) &&
+        stack_range(entry_esp, 8U)) {
+        const uint8_t control = MEM8(entry_esp + 4U);
+        const uint32_t scratch = entry_esp - 12U;
+
+        g_ebp = entry_esp - 4U;
+        g_ecx = (g_ecx & UINT32_C(0xFFFFFF00)) | control;
+
+        /* FLDT 2^1041; FISTP m32int -> integer-indefinite + IE. */
+        if ((control & 0x01U) != 0U) {
+            MEM32(entry_esp + 4U) = UINT32_C(0x80000000);
+            spinwin_fpu_record_exceptions(UINT16_C(0x0001));
+        }
+
+        /*
+         * The selected status branch stores the enormous extended value
+         * as binary64. It overflows to +infinity and sets OE|PE. FNSTSW AX
+         * is executed after that conversion and preserves EAX's upper word.
+         */
+        if ((control & 0x08U) != 0U) {
+            const double huge = fp_ld80(hle_ptr(UINT32_C(0x00424E68)));
+            spinwin_fpu_record_exceptions(UINT16_C(0x0028));
+            memcpy(hle_ptr(scratch), &huge, sizeof huge);
+            g_eax = (g_eax & UINT32_C(0xFFFF0000)) |
+                    (uint32_t)spinwin_fpu_status_word;
+        }
+
+        /* FLDT tiny; FSTP m64real -> zero with UE|PE. */
+        if ((control & 0x10U) != 0U) {
+            const double tiny = fp_ld80(hle_ptr(UINT32_C(0x00424E74)));
+            spinwin_fpu_record_exceptions(UINT16_C(0x0030));
+            memcpy(hle_ptr(scratch), &tiny, sizeof tiny);
+        }
+
+        /*
+         * FLDZ; FLD1; FDIVP ST(1),ST(0); FSTP ST(0) computes 0/1
+         * and balances the x87 stack. It does not divide by zero.
+         */
+        if ((control & 0x04U) != 0U) {
+            /* No externally visible state change beyond the balanced x87 stack. */
+        }
+
+        /* FLDPI; FSTP m64real rounds pi to binary64 and sets PE. */
+        if ((control & 0x20U) != 0U) {
+            const double pi = 3.14159265358979323846264338327950288;
+            memcpy(hle_ptr(scratch), &pi, sizeof pi);
+            spinwin_fpu_record_exceptions(UINT16_C(0x0020));
+        }
+
+        g_ebp = saved_ebp;
+        g_esp = entry_esp + 4U;
+
+        /* The last native instruction is TEST CL,20h. */
+        _flag_a = (uint32_t)control << 24U;
+        _flag_b = UINT32_C(0x20) << 24U;
+        _cf = 0U;
+        _flag_k = FK_NARROW(FK_TEST, 24);
+    } else {
+        g_ebp = saved_ebp;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
 }
 
 
