@@ -15494,6 +15494,7 @@ static void test_crt_fp_result_translator(void)
     const int old_translator_helper_mode =
         mock_crt_fp_translator_helpers_active;
     mock_crt_fp_translator_helpers_active = 1;
+    g_fpu_cw = UINT16_C(0x037F); /* Native x87 default: all exceptions masked. */
     const uint32_t output = UINT32_C(0x0092F000);
     const uint32_t caller_ebp = UINT32_C(0x00928F80);
     const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
@@ -15576,10 +15577,6 @@ static void test_crt_fp_result_translator(void)
                 prepare_stack();
                 sub_00417803();
                 status = (uint16_t)g_eax;
-                if (i == 0U && sign == 0U)
-                    printf("DBG overflow result=%08x observed=%a expected=%a status=%04x esp=%08x ebp=%08x\\n",
-                           translator_result, observed, expected, status,
-                           g_esp, g_ebp);
                 check("CRT 17396 maps overflow through each rounding-control mode",
                       translator_result == 1U && observed == expected &&
                       status == UINT16_C(0x4028));
@@ -15637,12 +15634,6 @@ static void test_crt_fp_result_translator(void)
             prepare_stack();
             sub_00417803();
             status = (uint16_t)g_eax;
-            if (i < 3U)
-                printf("DBG underflow i=%u result=%08x bits=%016llx expected=%016llx status=%04x esi=%08x esp=%08x\\n",
-                       i, translator_result,
-                       (unsigned long long)observed_bits,
-                       (unsigned long long)cases[i].expected_bits,
-                       status, g_esi, g_esp);
             check("CRT 17396 produces the byte-exact subnormal/underflow result",
                   translator_result == 1U &&
                   observed_bits == cases[i].expected_bits);
