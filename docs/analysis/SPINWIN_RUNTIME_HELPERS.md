@@ -955,22 +955,32 @@ cdecl stack balance.
      register preservation, and cdecl stack balance.
 
 145. **sub_00416B71 — protected exception-object copy wrapper.** Installs
-     its own SEH frame, saves/restores the current exception context,
-     invokes the object construction/copy helper, and runs cleanup on
-     failure. It remains instruction-lifted because it coordinates two
-     process-wide exception-state globals and an SEH unwind continuation.
+     the native FS:[0] registration frame, saves the parent's try-state and
+     the two C++ exception globals, then temporarily publishes the exception
+     record and dispatch context. It invokes the five-argument native bridge
+     at 0x004148A5, restores the try-state and globals, and checks the MSVC
+     exception signature before consulting 0x00414B6E and conditionally
+     invoking catch-object cleanup at 0x00416E6B. This is now readable HLE.
+     Tests verify bridge argument order, live SEH/global/try-state values,
+     restoration of the parent frame and globals, C++ signature filtering,
+     conditional cleanup, nonvolatile registers, and cdecl stack balance.
+     Asynchronous guest exceptions raised inside the bridge are still not
+     dispatched by the portable host.
 
-For this batch, two functions now have readable HLE replacements:
-sub_004169E5 and sub_00416AF6. The other thirteen remain instruction-lifted,
-including the C++ exception search and frame-handler paths, catchable-type
-loop continuations, and the SEH-protected object-copy wrapper.
+For this batch, three functions now have readable HLE replacements:
+sub_004169E5, sub_00416AF6, and sub_00416B71. The other twelve remain
+instruction-lifted, including the C++ exception search and frame-handler
+paths, catchable-type loop continuations, and SEH frame continuations.
 
-## C++ exception type-matching tests
+## C++ exception type-matching and protected-copy tests
 
-The new tests verify direct TypeDescriptor identity, decorated-name
-comparison argument order and match/mismatch handling, the null-descriptor
-fast path, catchable-property requirements, exception-attribute conflicts,
-callee-saved register preservation, and cdecl stack balance.
+The type-matching tests verify TypeDescriptor identity, decorated-name
+comparison argument order, null-descriptor handling, catchable-property
+requirements, exception-attribute conflicts, callee-saved registers, and
+cdecl stack balance. The protected-copy tests verify all five bridge
+arguments, SEH/global/try-state publication and restoration, MSVC exception
+signature filtering, conditional catch-object cleanup, nonvolatile-register
+preservation, and stack balance.
 
 
 ## Next CRT C++ exception and RTTI helpers: sub_00416BFE–sub_00416F00
