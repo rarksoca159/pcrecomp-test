@@ -9400,8 +9400,8 @@ static void test_crt_cpp_exception_search(void)
     MEM32(try_table + 4U) = 3U;
     MEM32(try_table + 0x0CU) = 2U;
     MEM32(try_table + 0x10U) = handler_types;
-    MEM32(handler_types) = requested0;
-    MEM32(handler_types + 0x10U) = requested1;
+    MEM32(handler_types + 4U) = requested0;
+    MEM32(handler_types + 0x14U) = requested1;
 
     mock_cpp_search_active = 1;
     mock_cpp_search_table = try_table;
@@ -9444,13 +9444,13 @@ static void test_crt_cpp_exception_search(void)
           calls[0][3] == nested &&
           calls[0][4] == 1U &&
           calls[1][0] == UINT32_C(0x004169E5) &&
-          calls[1][2] == requested0 &&
+          calls[1][2] == handler_types &&
           calls[1][3] == catchable0 &&
           calls[2][0] == UINT32_C(0x004169E5) &&
-          calls[2][2] == requested0 &&
+          calls[2][2] == handler_types &&
           calls[2][3] == catchable1 &&
           calls[3][0] == UINT32_C(0x004169E5) &&
-          calls[3][2] == requested1 &&
+          calls[3][2] == handler_types + 0x10U &&
           calls[3][3] == catchable0 &&
           calls[4][0] == UINT32_C(0x00416AF6) &&
           calls[4][1] == 11U);
@@ -9461,7 +9461,7 @@ static void test_crt_cpp_exception_search(void)
           mock_cpp_search_handler_arguments[2] == context &&
           mock_cpp_search_handler_arguments[3] == dispatcher &&
           mock_cpp_search_handler_arguments[4] == registration &&
-          mock_cpp_search_handler_arguments[5] == requested1 &&
+          mock_cpp_search_handler_arguments[5] == handler_types + 0x10U &&
           mock_cpp_search_handler_arguments[6] == catchable0 &&
           mock_cpp_search_handler_arguments[7] == try_table &&
           mock_cpp_search_handler_arguments[8] == nested &&
