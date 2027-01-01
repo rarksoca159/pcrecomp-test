@@ -9841,7 +9841,7 @@ void sub_00416CA7(void)
      */
     if (entry_esp >= 0x2CU &&
         stack_range(entry_esp, 20U) &&
-        stack_range(entry_esp - 0x2CU, 0x28U) &&
+        stack_range(entry_esp - 0x2CU, 0x2CU) &&
         stack_range(tib, 4U)) {
         frame_ebp = entry_esp - 4U;
         frame_esp = frame_ebp - 0x28U;
