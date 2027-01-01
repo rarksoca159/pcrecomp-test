@@ -170,6 +170,7 @@ void sub_0041A756(void);
 void sub_0041648C(void);
 void sub_004165FC(void);
 void sub_004166FB(void);
+void sub_00416796(void);
 void sub_0041A7B2(void);
 void sub_0041AFB0(void);
 void sub_0041AA2F(void);
