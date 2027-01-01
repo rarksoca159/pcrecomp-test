@@ -11199,7 +11199,7 @@ void sub_00417843(void)
          * is executed after that conversion and preserves EAX's upper word.
          */
         if ((control & 0x08U) != 0U) {
-            const double huge = fp_ld80(hle_ptr(UINT32_C(0x00424E68)));
+            const double huge = INFINITY; /* 2^1041 -> masked binary64 overflow. */
             spinwin_fpu_record_exceptions(UINT16_C(0x0028));
             memcpy(hle_ptr(scratch), &huge, sizeof huge);
             g_eax = (g_eax & UINT32_C(0xFFFF0000)) |
@@ -11208,7 +11208,7 @@ void sub_00417843(void)
 
         /* FLDT tiny; FSTP m64real -> zero with UE|PE. */
         if ((control & 0x10U) != 0U) {
-            const double tiny = fp_ld80(hle_ptr(UINT32_C(0x00424E74)));
+            const double tiny = 0.0; /* 2^-4095 -> masked binary64 underflow. */
             spinwin_fpu_record_exceptions(UINT16_C(0x0030));
             memcpy(hle_ptr(scratch), &tiny, sizeof tiny);
         }
