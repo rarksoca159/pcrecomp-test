@@ -14,10 +14,56 @@ extern int hle_debug_machine_depth(void);
 #define SEH_END     0xFFFFFFFFu
 
 static int failures;
+static uint32_t collision_override;
+static uint32_t collision_calls, continue_calls, target_calls;
+static uint32_t seen_exception_code, seen_exception_flags;
+static uint32_t seen_context_eax, seen_context_ebp;
+static uint32_t seen_context_eip, seen_context_esp;
 
 static void check(const char *name, int ok) {
     if (ok) printf("ok    %s\n", name);
     else { printf("FAIL  %s\n", name); failures++; }
+}
+
+static void seh_handler_collision(void) {
+    const uint32_t sp = g_esp;
+    const uint32_t record = MEM32(sp + 4u);
+    const uint32_t establisher = MEM32(sp + 8u);
+    const uint32_t context = MEM32(sp + 12u);
+    const uint32_t dispatcher = MEM32(sp + 16u);
+
+    ++collision_calls;
+    seen_exception_code = MEM32(record);
+    seen_exception_flags = MEM32(record + 4u);
+    seen_context_eax = MEM32(context + 0xB0u);
+    seen_context_ebp = MEM32(context + 0xB4u);
+    seen_context_eip = MEM32(context + 0xB8u);
+    seen_context_esp = MEM32(context + 0xC4u);
+    MEM32(dispatcher) = collision_override ? collision_override : establisher;
+    g_eax = 3u;
+    g_esp = sp + 4u;
+}
+
+static void seh_handler_continue(void) {
+    const uint32_t sp = g_esp;
+    const uint32_t record = MEM32(sp + 4u);
+    const uint32_t context = MEM32(sp + 12u);
+
+    ++continue_calls;
+    seen_exception_code = MEM32(record);
+    seen_exception_flags = MEM32(record + 4u);
+    seen_context_eax = MEM32(context + 0xB0u);
+    seen_context_ebp = MEM32(context + 0xB4u);
+    seen_context_eip = MEM32(context + 0xB8u);
+    seen_context_esp = MEM32(context + 0xC4u);
+    g_eax = 1u;
+    g_esp = sp + 4u;
+}
+
+static void seh_handler_target(void) {
+    ++target_calls;
+    g_eax = 1u;
+    g_esp += 4u;
 }
 
 static void seh_test_guest(void) {
@@ -81,6 +127,98 @@ static void seh_test_guest(void) {
     check("the empty exception chain cannot contain a target",
           hle_guest_seh_validate_chain(first, NULL) == HLE_GUEST_SEH_TARGET_NOT_FOUND);
 
+    /* Run the callbacks above a selected frame. The selected target's
+     * handler is deliberately not called by this bounded second-pass walk. */
+    {
+        const uint32_t exception = first + 0x80u;
+        const uint32_t api_entry_esp = g_esp - 0x20u;
+        const uint32_t saved_ebp = g_ebp;
+        uint32_t called = 0U;
+
+        check("three unwind records and a synthetic exception record fit",
+              hle_vm_accessible(first, 24u) &&
+              hle_vm_accessible(exception, 0x20u));
+
+        MEM32(first) = second;
+        MEM32(first + 4u) = 0x00400900u;
+        MEM32(second) = third;
+        MEM32(second + 4u) = 0x00400910u;
+        MEM32(third) = SEH_END;
+        MEM32(third + 4u) = 0x00400920u;
+        MEM32(exception) = 0xE1234567u;
+        MEM32(exception + 4u) = 0U;
+        MEM32(exception + 8u) = 0U;
+        MEM32(exception + 12u) = 0x00403000u;
+        MEM32(exception + 16u) = 0U;
+        MEM32(fs) = first;
+
+        collision_calls = continue_calls = target_calls = 0U;
+        collision_override = 0U;
+        seen_exception_code = seen_exception_flags = 0U;
+        g_ebp = 0x33334444u;
+        g_eax = 0x11112222u;
+        g_esp = api_entry_esp;
+        status = hle_guest_seh_run_unwind_handlers(
+            third, 0x00402000u, exception, 0xAABBCCDDu, &called);
+
+        check("unwind invokes the collision and continue handlers above the target",
+              status == HLE_GUEST_SEH_CHAIN_VALID && called == 2U &&
+              collision_calls == 1U && continue_calls == 1U);
+        check("unwind leaves the target record installed and skips its handler",
+              MEM32(fs) == third && target_calls == 0U);
+        check("unwind callback sees flags, return EAX, EBP and target EIP",
+              seen_exception_flags == 2U &&
+              seen_context_eax == 0xAABBCCDDu &&
+              seen_context_ebp == 0x33334444u &&
+              seen_context_eip == 0x00402000u);
+        check("unwind callback sees the post-call stack pointer and EAX is returned",
+              seen_context_esp == api_entry_esp + 20u &&
+              g_eax == 0xAABBCCDDu);
+        check("the caller-supplied exception record retains the unwind flag",
+              MEM32(exception + 4u) == 2U);
+
+        /* Null ExceptionRecord means STATUS_UNWIND and an exit unwind. */
+        MEM32(first) = second;
+        MEM32(first + 4u) = 0x00400910u;
+        MEM32(second) = SEH_END;
+        MEM32(second + 4u) = 0x00400910u;
+        MEM32(fs) = first;
+        collision_calls = continue_calls = target_calls = 0U;
+        seen_exception_code = seen_exception_flags = 0U;
+        g_esp = api_entry_esp;
+        status = hle_guest_seh_run_unwind_handlers(
+            0U, 0x00409999u, 0U, 0x12345678u, &called);
+
+        check("null-record exit unwind synthesizes STATUS_UNWIND and invokes both handlers",
+              status == HLE_GUEST_SEH_CHAIN_VALID && called == 2U &&
+              continue_calls == 2U && seen_exception_code == 0xC0000027u &&
+              seen_exception_flags == 6U);
+        check("exit unwind clears FS:[0] and returns its requested EAX",
+              MEM32(fs) == SEH_END && g_eax == 0x12345678u);
+
+        /* Unexpected collided-unwind redirection fails closed and restores
+         * the caller's exception flags instead of trusting another frame. */
+        MEM32(first) = third;
+        MEM32(first + 4u) = 0x00400900u;
+        MEM32(third) = SEH_END;
+        MEM32(third + 4u) = 0x00400920u;
+        MEM32(exception + 4u) = 0U;
+        MEM32(fs) = first;
+        collision_calls = continue_calls = target_calls = 0U;
+        collision_override = third;
+        g_esp = api_entry_esp;
+        status = hle_guest_seh_run_unwind_handlers(
+            third, 0x00402000u, exception, 0U, &called);
+
+        check("unexpected collided-unwind redirection is rejected without popping the frame",
+              status == HLE_GUEST_SEH_BAD_COLLIDED_FRAME &&
+              called == 1U && MEM32(fs) == first &&
+              MEM32(exception + 4u) == 0U);
+        collision_override = 0U;
+        g_ebp = saved_ebp;
+        g_esp = api_entry_esp + 0x20u;
+    }
+
     MEM32(fs) = original_head;
     g_eax = TEST_RESULT;
     RECOMP_REGS_OUT();
@@ -88,9 +226,12 @@ static void seh_test_guest(void) {
 }
 
 const recomp_dispatch_entry_t recomp_dispatch_table[] = {
-    { TEST_VA, seh_test_guest }
+    { TEST_VA, seh_test_guest },
+    { 0x00400900u, seh_handler_collision },
+    { 0x00400910u, seh_handler_continue },
+    { 0x00400920u, seh_handler_target }
 };
-const uint32_t recomp_dispatch_count = 1;
+const uint32_t recomp_dispatch_count = 4;
 
 int main(void) {
     uint32_t result;

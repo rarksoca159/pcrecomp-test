@@ -89,7 +89,13 @@ typedef enum {
     HLE_GUEST_SEH_BAD_NEXT_ADDRESS,
     HLE_GUEST_SEH_NON_MONOTONIC_CHAIN,
     HLE_GUEST_SEH_BAD_TARGET_ADDRESS,
-    HLE_GUEST_SEH_TARGET_NOT_FOUND
+    HLE_GUEST_SEH_TARGET_NOT_FOUND,
+    HLE_GUEST_SEH_BAD_EXCEPTION_RECORD,
+    HLE_GUEST_SEH_BAD_HANDLER,
+    HLE_GUEST_SEH_BAD_DISPOSITION,
+    HLE_GUEST_SEH_BAD_COLLIDED_FRAME,
+    HLE_GUEST_SEH_SCRATCH_UNAVAILABLE,
+    HLE_GUEST_SEH_HANDLER_CHANGED_CHAIN
 } hle_guest_seh_status;
 
 typedef struct {
@@ -104,6 +110,11 @@ typedef struct {
 hle_guest_seh_status hle_guest_seh_validate_chain(
     uint32_t target_frame, hle_guest_seh_chain_info *info);
 const char *hle_guest_seh_status_name(hle_guest_seh_status status);
+/* Run the handlers above TargetFrame for a bounded x86 unwind pass.
+ * This does not yet perform the final context/stack transfer. */
+hle_guest_seh_status hle_guest_seh_run_unwind_handlers(
+    uint32_t target_frame, uint32_t target_ip, uint32_t exception_record,
+    uint32_t return_value, uint32_t *handlers_called);
 void     hle_vm_release(uint32_t va, uint32_t size);
 void     hle_vm_zero(uint32_t va, uint32_t size);       /* decommit: reads as zero again */
 /* The heap every Heap/Local/Global block comes from: a 16-byte header before

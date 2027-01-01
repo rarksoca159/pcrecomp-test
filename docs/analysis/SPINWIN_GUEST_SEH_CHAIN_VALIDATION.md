@@ -58,3 +58,35 @@ The next step is to build the handler-call ABI and dispatcher-context state
 from the byte-level handler behavior already recorded in
 `SPINWIN_GUEST_SEH.md`, then test the first real unwind path before enabling
 the import.
+
+
+## Bounded unwind-handler runner prototype
+
+A second stage now exercises the handler-call ABI without yet connecting it
+to the `RtlUnwind` import. The new
+`hle_guest_seh_run_unwind_handlers` validates the active chain, builds a
+guest-memory x86 `EXCEPTION_RECORD` when the API-style caller passes NULL,
+constructs the integer/control portion of a 32-bit `CONTEXT`, and invokes
+each registered handler above (but not including) the selected target frame.
+
+The fourth callback argument is a guest-memory DWORD used as the dispatch
+output slot. This is compatible with the actual game's `0x00414AE4` callback,
+which writes its establisher frame there when it returns disposition 3.
+ContinueSearch (1) advances to the next registration. The first collided
+unwind subset accepts disposition 3 only when the callback returns the same
+establisher frame; a different redirected frame is rejected. Unexpected
+dispositions and handler-side changes to FS:[0] also fail closed.
+
+Regression tests use synthetic guest callbacks and cover a normal targeted
+unwind with both dispositions, the exact target being preserved, a synthesized
+`STATUS_UNWIND` exit record with flags `0x6`, context-register values,
+and rejected collided-frame redirection. The CI step runs as part of the
+existing guest SEH selftest.
+
+This stage is intentionally a handler-walk prototype, not the Windows API:
+it does not perform the final target-IP transfer or restore the target frame's
+full register/stack state. Nested `RtlUnwind` from inside a callback is not
+yet supported by the first-pass implementation. Therefore `k_RtlUnwind`
+remains a stub until the nested-handler and cleanup continuations from the
+actual binary are covered by further byte-verified tests. `k_RaiseException`
+also remains unsupported.

@@ -119,6 +119,167 @@ const char *hle_guest_seh_status_name(hle_guest_seh_status status) {
     case HLE_GUEST_SEH_NON_MONOTONIC_CHAIN: return "non-monotonic or cyclic chain";
     case HLE_GUEST_SEH_BAD_TARGET_ADDRESS: return "bad target frame address";
     case HLE_GUEST_SEH_TARGET_NOT_FOUND: return "target frame is not in the chain";
+    case HLE_GUEST_SEH_BAD_EXCEPTION_RECORD: return "bad exception record";
+    case HLE_GUEST_SEH_BAD_HANDLER: return "handler is not in the guest dispatch table";
+    case HLE_GUEST_SEH_BAD_DISPOSITION: return "unsupported handler disposition";
+    case HLE_GUEST_SEH_BAD_COLLIDED_FRAME: return "unsupported collided-unwind target";
+    case HLE_GUEST_SEH_SCRATCH_UNAVAILABLE: return "could not allocate guest unwind context";
+    case HLE_GUEST_SEH_HANDLER_CHANGED_CHAIN: return "handler changed the active registration chain";
     default: return "unknown guest SEH validation status";
     }
+}
+
+
+/*
+ * Bounded first implementation of the x86 second-pass handler walk.
+ *
+ * Each handler is called with the 32-bit x86 language-handler ABI:
+ *   (ExceptionRecord, EstablisherFrame, ContextRecord, DispatcherContext)
+ * The guest DispatcherContext slot is the byte-verified one-DWORD output
+ * location used by Spin & Win's 0x00414AE4 handler.
+ *
+ * The walker deliberately stops short of transferring to TargetIp. It only
+ * executes the callbacks and updates FS:[0]; callers must not treat this as
+ * a complete RtlUnwind implementation until collided/nested unwind behavior
+ * and the target-frame restoration are covered by further tests.
+ */
+#define GUEST_SEH_END 0xFFFFFFFFu
+#define GUEST_SEH_EXCEPTION_UNWINDING 0x00000002u
+#define GUEST_SEH_EXCEPTION_EXIT_UNWIND 0x00000004u
+#define GUEST_SEH_EXCEPTION_CONTINUE_SEARCH 1u
+#define GUEST_SEH_EXCEPTION_COLLIDED_UNWIND 3u
+#define GUEST_SEH_STATUS_UNWIND 0xC0000027u
+#define GUEST_SEH_CONTEXT_SIZE 0x2CCu
+#define GUEST_SEH_SCRATCH_SIZE 0x1000u
+
+extern recomp_func_t recomp_lookup(uint32_t va);
+
+static void guest_seh_build_context(uint32_t context, uint32_t target_frame,
+                                    uint32_t target_ip, uint32_t post_call_esp,
+                                    uint32_t return_value) {
+    /* Windows x86 CONTEXT layout: integer/control fields at the documented
+     * 32-bit offsets. The floating-save and debug-register areas are zero. */
+    hle_vm_zero(context, GUEST_SEH_CONTEXT_SIZE);
+    MEM32(context + 0x00u) = 0x00010007u; /* CONTEXT_FULL */
+    MEM32(context + 0x8Cu) = (uint32_t)g_seg_gs;
+    MEM32(context + 0x90u) = (uint32_t)g_seg_fs;
+    MEM32(context + 0x94u) = (uint32_t)g_seg_es;
+    MEM32(context + 0x98u) = (uint32_t)g_seg_ds;
+    MEM32(context + 0x9Cu) = g_edi;
+    MEM32(context + 0xA0u) = g_esi;
+    MEM32(context + 0xA4u) = g_ebx;
+    MEM32(context + 0xA8u) = g_edx;
+    MEM32(context + 0xACu) = g_ecx;
+    MEM32(context + 0xB0u) = return_value;
+    MEM32(context + 0xB4u) = g_ebp;
+    MEM32(context + 0xB8u) = target_frame ? target_ip : 0u;
+    MEM32(context + 0xBCu) = (uint32_t)g_seg_cs;
+    MEM32(context + 0xC0u) = 0x00000202u; /* conservative reserved/IF bit */
+    MEM32(context + 0xC4u) = post_call_esp;
+    MEM32(context + 0xC8u) = (uint32_t)g_seg_ss;
+}
+
+hle_guest_seh_status hle_guest_seh_run_unwind_handlers(
+    uint32_t target_frame, uint32_t target_ip, uint32_t exception_record,
+    uint32_t return_value, uint32_t *handlers_called) {
+    hle_guest_seh_chain_info chain;
+    hle_guest_seh_status status;
+    uint32_t scratch, record_va, context_va, dispatcher_va;
+    uint32_t exception_va, original_flags = 0U, unwind_flags;
+    uint32_t current, called = 0U;
+
+    if (handlers_called) *handlers_called = 0U;
+    status = hle_guest_seh_validate_chain(target_frame, &chain);
+    if (status != HLE_GUEST_SEH_CHAIN_VALID) return status;
+
+    if (g_esp > UINT32_MAX - 20U)
+        return HLE_GUEST_SEH_BAD_STACK_BOUNDS;
+    if (exception_record != 0U &&
+        !hle_vm_accessible(exception_record, 0x20u))
+        return HLE_GUEST_SEH_BAD_EXCEPTION_RECORD;
+
+    scratch = hle_vm_reserve(0U, GUEST_SEH_SCRATCH_SIZE);
+    if (scratch == 0U) return HLE_GUEST_SEH_SCRATCH_UNAVAILABLE;
+    hle_vm_zero(scratch, GUEST_SEH_SCRATCH_SIZE);
+
+    record_va = scratch;
+    context_va = scratch + 0x100u;
+    dispatcher_va = scratch + 0x500u;
+    exception_va = exception_record ? exception_record : record_va;
+
+    unwind_flags = GUEST_SEH_EXCEPTION_UNWINDING;
+    if (target_frame == 0U)
+        unwind_flags |= GUEST_SEH_EXCEPTION_EXIT_UNWIND;
+
+    if (exception_record == 0U) {
+        MEM32(exception_va + 0x00u) = GUEST_SEH_STATUS_UNWIND;
+        MEM32(exception_va + 0x04u) = unwind_flags;
+        MEM32(exception_va + 0x08u) = 0U;
+        MEM32(exception_va + 0x0Cu) = target_ip;
+        MEM32(exception_va + 0x10u) = 0U;
+    } else {
+        original_flags = MEM32(exception_va + 0x04u);
+        MEM32(exception_va + 0x04u) = original_flags | unwind_flags;
+    }
+
+    guest_seh_build_context(context_va, target_frame, target_ip,
+                            g_esp + 20u, return_value);
+
+    status = HLE_GUEST_SEH_CHAIN_VALID;
+    current = chain.head;
+    while (current != target_frame && current != GUEST_SEH_END) {
+        const uint32_t next = MEM32(current);
+        const uint32_t handler = MEM32(current + 4u);
+        const uint32_t args[4] = {
+            exception_va, current, context_va, dispatcher_va
+        };
+        uint32_t disposition;
+
+        if (handler == 0U || handler == GUEST_SEH_END ||
+            recomp_lookup(handler) == NULL) {
+            status = HLE_GUEST_SEH_BAD_HANDLER;
+            break;
+        }
+
+        /* The game callback writes its establisher frame to this DWORD when
+         * it returns ExceptionCollidedUnwind (3). */
+        MEM32(dispatcher_va) = current;
+        disposition = hle_call_guest(handler, 4, args);
+        ++called;
+
+        /* A handler may install a temporary record while running, but must
+         * restore this active registration before it returns. Nested
+         * RtlUnwind is intentionally unsupported in this first pass. */
+        if (MEM32(g_fs_base) != current) {
+            status = HLE_GUEST_SEH_HANDLER_CHANGED_CHAIN;
+            break;
+        }
+
+        if (disposition == GUEST_SEH_EXCEPTION_CONTINUE_SEARCH) {
+            current = next;
+            MEM32(g_fs_base) = current;
+        } else if (disposition == GUEST_SEH_EXCEPTION_COLLIDED_UNWIND) {
+            const uint32_t collided_frame = MEM32(dispatcher_va);
+            if (collided_frame != current) {
+                status = HLE_GUEST_SEH_BAD_COLLIDED_FRAME;
+                break;
+            }
+            current = next;
+            MEM32(g_fs_base) = current;
+        } else {
+            status = HLE_GUEST_SEH_BAD_DISPOSITION;
+            break;
+        }
+    }
+
+    if (status == HLE_GUEST_SEH_CHAIN_VALID) {
+        MEM32(g_fs_base) = current;
+        g_eax = return_value;
+    } else if (exception_record != 0U) {
+        MEM32(exception_va + 0x04u) = original_flags;
+    }
+
+    if (handlers_called) *handlers_called = called;
+    hle_vm_release(scratch, GUEST_SEH_SCRATCH_SIZE);
+    return status;
 }
