@@ -9212,6 +9212,74 @@ void sub_00416BFE(void)
 
 
 /*
+ * sub_00416C17: unwind the active exception frame before the shared epilogue.
+ *
+ * The frame's saved ESP points at the three saved nonvolatile registers. Clear
+ * the current try-state, ask __local_unwind2 (0x00414B06) to unwind the scope
+ * table at [EBP-0x10] through state -1, then continue through the 0x416BFE
+ * epilogue. The helper call is guest code so registered scope callbacks keep
+ * their native order and calling convention.
+ */
+void sub_00416C17(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    const uint32_t tib = FS_BASE;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416C17));
+    mach_enter();
+
+    if (frame_ebp >= 0x2CU && frame_ebp <= UINT32_MAX - 8U &&
+        stack_range(frame_ebp - 0x2CU, 4U) &&
+        stack_range(frame_ebp - 0x18U, 4U) &&
+        stack_range(frame_ebp - 0x10U, 4U) &&
+        stack_range(frame_ebp, 8U) &&
+        stack_range(tib, 4U)) {
+        const uint32_t unwind_esp = MEM32(frame_ebp - 0x18U);
+
+        if (stack_range(unwind_esp, 12U)) {
+            const uint32_t unwind_args[2] = {
+                frame_ebp - 0x10U, UINT32_MAX
+            };
+
+            /* MOV ESP,[EBP-18h]; AND [EBP-2Ch],0. */
+            g_esp = unwind_esp;
+            MEM32(frame_ebp - 0x2CU) = 0U;
+
+            /* CALL 0x414B06; hle_call_guest supplies the two pushed args and
+             * return address, then restores ESP to the post-POP-ECX state. */
+            (void)hle_call_guest(UINT32_C(0x00414B06), 2, unwind_args);
+            RECOMP_FLAGS_IN();
+            g_esp = unwind_esp;
+
+            /* XOR EAX,EAX; JMP 0x416BFE. The XOR's flags survive the tail. */
+            g_eax = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+
+            {
+                const uint32_t previous_fs = MEM32(frame_ebp - 0x10U);
+                g_ecx = previous_fs;
+                MEM32(tib) = previous_fs;
+                g_edi = MEM32(unwind_esp);
+                g_esi = MEM32(unwind_esp + 4U);
+                g_ebx = MEM32(unwind_esp + 8U);
+                g_ebp = MEM32(frame_ebp);
+                g_esp = frame_ebp + 8U;
+            }
+        }
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
+
+/*
  * sub_0041693D: walk the active function's try-block table and invoke the
  * exception-object handler for entries whose handler TypeDescriptor is
  * absent or has an empty decorated name. The actual table bounds and search
