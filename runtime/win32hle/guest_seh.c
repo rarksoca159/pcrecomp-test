@@ -174,7 +174,11 @@ static void guest_seh_build_context(uint32_t context, uint32_t target_frame,
     MEM32(context + 0xB4u) = g_ebp;
     MEM32(context + 0xB8u) = target_frame ? target_ip : 0u;
     MEM32(context + 0xBCu) = (uint32_t)g_seg_cs;
-    MEM32(context + 0xC0u) = 0x00000202u; /* conservative reserved/IF bit */
+    /* Keep the emulated arithmetic flags visible to unwind handlers.
+     * The current runtime does not persist DF separately, so this context
+     * carries the arithmetic tuple with DF clear. */
+    MEM32(context + 0xC0u) =
+        recomp_eflags(g_flag_k, g_flag_a, g_flag_b, g_flag_cf, 0);
     MEM32(context + 0xC4u) = post_call_esp;
     MEM32(context + 0xC8u) = (uint32_t)g_seg_ss;
 }

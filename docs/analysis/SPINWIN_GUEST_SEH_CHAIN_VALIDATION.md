@@ -183,3 +183,25 @@ handler's disposition.
 The path is still a bounded second-pass unwind test. It does not invoke the
 C++ handler's first-pass filter/catch path and does not support its nested
 `RtlUnwind` call or the final catch/landing continuation transfer.
+
+
+## CONTEXT.EFlags fidelity
+
+The unwind context now derives EFLAGS from the runtime's published lazy
+arithmetic tuple (`g_flag_k`, `g_flag_a`, `g_flag_b`, `g_flag_cf`)
+through `recomp_eflags`, rather than always forcing `0x202`. The current
+emulator does not retain a separate direction-flag value, so DF is explicitly
+supplied as clear; this is still a limitation of the reconstructed processor
+state. The synthetic handler test sets a known equal-CMP state and verifies
+that handlers see EFLAGS `0x246` (fixed x86 bits plus ZF and PF).
+
+The same-frame collided-unwind handling is based on the x86 registration-chain
+algorithm: the handler-provided `DispatcherContext.RegistrationPointer`
+becomes the current registration, then the unwind loop advances to that
+record's `Next`. The runtime accepts the game's verified same-establisher
+case and fails closed on changed pointers until a redirected frame has its
+own binary-backed test. Reference implementation: ReactOS IA-32
+[`RtlUnwind`](https://doxygen.reactos.org/da/d4d/sdk_2lib_2rtl_2i386_2except_8c_source.html),
+especially the `ExceptionCollidedUnwind` case and subsequent registration
+advance. This is an implementation cross-check, not a claim that ReactOS is
+the official Windows source.

@@ -18,7 +18,7 @@ static uint32_t collision_override;
 static uint32_t collision_calls, continue_calls, target_calls;
 static uint32_t seen_exception_code, seen_exception_flags;
 static uint32_t seen_context_eax, seen_context_ebp;
-static uint32_t seen_context_eip, seen_context_esp;
+static uint32_t seen_context_eip, seen_context_esp, seen_context_eflags;
 
 static void check(const char *name, int ok) {
     if (ok) printf("ok    %s\n", name);
@@ -39,6 +39,7 @@ static void seh_handler_collision(void) {
     seen_context_ebp = MEM32(context + 0xB4u);
     seen_context_eip = MEM32(context + 0xB8u);
     seen_context_esp = MEM32(context + 0xC4u);
+    seen_context_eflags = MEM32(context + 0xC0u);
     MEM32(dispatcher) = collision_override ? collision_override : establisher;
     g_eax = 3u;
     g_esp = sp + 4u;
@@ -56,6 +57,7 @@ static void seh_handler_continue(void) {
     seen_context_ebp = MEM32(context + 0xB4u);
     seen_context_eip = MEM32(context + 0xB8u);
     seen_context_esp = MEM32(context + 0xC4u);
+    seen_context_eflags = MEM32(context + 0xC0u);
     g_eax = 1u;
     g_esp = sp + 4u;
 }
@@ -133,6 +135,10 @@ static void seh_test_guest(void) {
         const uint32_t exception = first + 0x80u;
         const uint32_t api_entry_esp = g_esp - 0x20u;
         const uint32_t saved_ebp = g_ebp;
+        const uint32_t saved_flag_k = g_flag_k;
+        const uint32_t saved_flag_a = g_flag_a;
+        const uint32_t saved_flag_b = g_flag_b;
+        const uint32_t saved_flag_cf = g_flag_cf;
         uint32_t called = 0U;
 
         check("three unwind records and a synthetic exception record fit",
@@ -168,6 +174,13 @@ static void seh_test_guest(void) {
         collision_override = 0U;
         seen_exception_code = seen_exception_flags = 0U;
         g_ebp = 0x33334444u;
+        /* CMP 0x42,0x42 => ZF and PF set, all other modeled arithmetic
+         * flags clear; fixed x86 EFLAGS bits produce 0x246. */
+        g_flag_k = FK_CMP;
+        g_flag_a = 0x42u;
+        g_flag_b = 0x42u;
+        g_flag_cf = 0U;
+        RECOMP_FLAGS_IN();
         g_eax = 0x11112222u;
         g_esp = api_entry_esp;
         status = hle_guest_seh_run_unwind_handlers(
@@ -186,6 +199,8 @@ static void seh_test_guest(void) {
         check("unwind callback sees the post-call stack pointer and EAX is returned",
               seen_context_esp == api_entry_esp + 20u &&
               g_eax == 0xAABBCCDDu);
+        check("unwind CONTEXT preserves the modeled guest arithmetic flags",
+              seen_context_eflags == 0x00000246u);
         check("the caller-supplied exception record retains the unwind flag",
               MEM32(exception + 4u) == 2U);
 
@@ -228,6 +243,14 @@ static void seh_test_guest(void) {
               MEM32(exception + 4u) == 0U);
         collision_override = 0U;
         g_ebp = saved_ebp;
+        g_flag_k = saved_flag_k;
+        g_flag_a = saved_flag_a;
+        g_flag_b = saved_flag_b;
+        g_flag_cf = saved_flag_cf;
+        _flag_k = saved_flag_k;
+        _flag_a = saved_flag_a;
+        _flag_b = saved_flag_b;
+        _cf = saved_flag_cf;
         g_esp = api_entry_esp + 0x20u;
     }
 
