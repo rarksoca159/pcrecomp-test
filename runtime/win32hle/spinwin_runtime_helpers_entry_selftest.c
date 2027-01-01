@@ -19911,6 +19911,7 @@ static void test_crt_descriptor_text_read(void)
     /* A Ctrl-Z from a source with the ignore-EOF flag stops without setting EOF. */
     reset_calls();
     MEM8(record + 4U) = UINT8_C(0xC1);
+    MEM8(record + 5U) = UINT8_C(0x0A);
     mock_read_file_bytes_read[0] = 3U;
     mock_read_file_data[0][0] = (uint8_t)'A';
     mock_read_file_data[0][1] = UINT8_C(0x1A);
