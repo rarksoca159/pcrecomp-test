@@ -156,6 +156,27 @@ as the call frame being targeted and TargetIp as the continuation address;
 when TargetFrame is NULL it is an exit unwind
 ([Microsoft Learn: RtlUnwind](https://learn.microsoft.com/en-us/windows/win32/api/winnt/nf-winnt-rtlunwind)).
 
+The first wrapper's TargetIp must be kept distinct from the outer
+exception frame's actual cleanup continuation. Byte-level tracing of
+`sub_0041491E` shows that it stores:
+
+| Registration-record offset | Saved value |
+|---:|---|
+| `+0x18` | `0x004149A4`, the cleanup continuation |
+| `+0x1C` | saved guest ESP |
+| `+0x20` | saved guest EBP |
+| `+0x24` | completion/dispatch flag, initially zero |
+
+Handler `sub_004149D2` calls `sub_00414820`; that wrapper's RtlUnwind
+TargetIp `0x00414848` is only the instruction after the import call inside
+the wrapper. After the wrapper returns, the handler reads the establisher
+record again, restores ESP from `+0x1C`, restores EBP from `+0x20`, and
+jumps through `+0x18` to `0x004149A4`. Thus the two continuation addresses
+serve different purposes: `0x00414848` resumes the RtlUnwind wrapper, while
+`0x004149A4` is the handler's selected guest cleanup continuation. An
+implementation that resumes directly at TargetIp and omits the handler's
+saved-frame jump would skip the cleanup funclet.
+
 The second call is nested inside handler `0x004196CC`. The setup at
 `sub_00416A42` (and a second instance at `0x00416E6B`) pushes the following
 words before publishing FS:[0]:
