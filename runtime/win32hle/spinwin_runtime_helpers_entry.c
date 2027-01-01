@@ -4645,6 +4645,8 @@ void sub_00416C7D(void);
 void sub_00416CA7(void);
 void sub_00416B71(void);
 void sub_00416E5F(void);
+void sub_00416E63(void);
+void sub_00416F4C(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
 void sub_00416FE3(void);
@@ -17943,6 +17945,41 @@ finish:
     g_esi = saved_esi;
     g_edi = saved_edi;
     g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00416E63: unwind continuation into the shared CRT cleanup dispatcher.
+ *
+ * The native code is MOV ESP,[EBP-18h] followed by JMP 0x00416F4C.
+ * This is a tail transfer: the saved ESP still points at the original
+ * caller's return address, so invoke the HLE entry directly rather than
+ * synthesizing a guest CALL/RET pair.
+ */
+void sub_00416E63(void)
+{
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416E63));
+    mach_enter();
+
+    if (frame_ebp >= 0x18U &&
+        stack_range(frame_ebp - 0x18U, 4U)) {
+        const uint32_t saved_esp = MEM32(frame_ebp - 0x18U);
+
+        /* Validate the exact stack window consumed by the shared HLE target. */
+        if (saved_esp >= 0x28U &&
+            stack_range(saved_esp - 0x28U, 0x28U) &&
+            stack_range(FS_BASE, 4U)) {
+            g_esp = saved_esp;
+            sub_00416F4C();
+            RECOMP_FLAGS_IN();
+        }
+    }
+
     mach_leave();
     RECOMP_FLAGS_OUT();
 }
