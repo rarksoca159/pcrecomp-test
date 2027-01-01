@@ -133,6 +133,20 @@ calls to the IAT thunk at `0x0041C440`:
 | `sub_00414820`, call at `0x00414843` | `[EBP+8]` | `0x00414848` (the instruction after the call) | `[EBP+0x0C]` | 0 |
 | `sub_00414AC4`, call at `0x00414AD7` | `[EBP+8]` | `0x00414ADC` (the instruction after the call) | NULL | 0 |
 
+The arguments reaching those wrappers are also pinned down by their callers:
+
+- At `0x00414A2E`, `sub_004149D2` pushes its second argument (the exception
+  record) and then its first argument (the establisher/registration-frame
+  pointer) into `sub_00414820`. Thus the latter's `[EBP+8]` is the target
+  registration frame, and its `[EBP+0x0C]` is the exception record.
+- The other caller of `sub_00414820` is at `0x00416B27` in the C++ dispatch
+  path. It likewise passes the exception record separately, selecting the
+  target frame from its handler-frame argument or the explicit context value
+  at `[EBP+0x2C]`.
+- At `0x00419726`, `sub_004196CC` passes EBX to `sub_00414AC4`. EBX is the
+  establisher/registration-frame address for the cleanup frame installed by
+  `sub_00416A42` (and by the related setup at `0x00416E6B`).
+
 Both callers pass an explicit post-call continuation as TargetIp. This is
 important evidence for modelling the guest instruction continuation, but it
 does **not** make RtlUnwind an ordinary returning API: its job is still to
