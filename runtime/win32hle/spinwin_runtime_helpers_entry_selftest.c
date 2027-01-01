@@ -8129,6 +8129,7 @@ static void test_crt_cpp_exception_catch_state_matcher(void);
 static void test_crt_invalid_parameter_termination_dispatcher(void);
 static void test_crt_diagnostic_formatter(void);
 static void test_crt_cpp_exception_filter_hle(void);
+static void test_crt_seh_cleanup_tail_continuations(void);
 static void test_crt_seh_cleanup_dispatcher(void);
 static void test_crt_seh_cleanup_stack_continuation(void);
 static void test_crt_seh_cleanup_stack_continuation_eca(void);
