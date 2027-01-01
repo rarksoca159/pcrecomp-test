@@ -95,7 +95,9 @@ This is a dynamic callback wrapper used by the translator/C++ path. It invokes t
 
 - sub_004147DE removes the current FS:[0] record, restores ESP from a frame-relative saved slot, restores EBP from its associated frame state, and tail-jumps to the supplied target address.
 - sub_00414820 calls the RtlUnwind import through thunk 0x0041C440. The thunk itself is a six-byte indirect jump through IAT slot 0x0041D10C.
-- sub_004149D2 and the scope-table path can continue by restoring a saved ESP/EBP and jumping through a saved target pointer. The intended landing address is therefore part of the exception frame's live state.
+- sub_004149D2 can continue by restoring a saved ESP/EBP and jumping through a saved target pointer. The intended landing address is therefore part of that exception frame's live state.
+- The scope-table path at sub_00414B06 instead walks three-DWORD scope entries, updates the current state, and invokes the selected filter/handler callback. It must be processed according to its handler dispositions; it is not itself the same saved-target jump.
+- sub_00416A42 has its own temporary registration frame and iterates the active unwind state through the cleanup table. For each populated cleanup slot it calls sub_00416F00 with unwind flags 0x103, then writes the updated state back before restoring its prior FS:[0] head.
 
 These instructions establish why a first-pass “walk the list and call each handler” implementation is not sufficient: the unwind phase must run cleanup handlers and then resume the guest at the selected target frame/IP.
 
