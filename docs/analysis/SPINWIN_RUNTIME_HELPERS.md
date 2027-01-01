@@ -272,11 +272,15 @@ stack balance.
     1000; the timer HLE performs the equivalent 64-bit scaling/division
     directly, so this low-level helper need not be separately HLE-dispatched.
 
-49. **sub_00414D40 — 64-bit multiplication helper.** Multiplies two unsigned
-    64-bit stack arguments and returns the low/high DWORDs in EDX:EAX. The
-    HLE implementation uses defined unsigned 64-bit arithmetic, preserves
-    nonvolatile registers, and reproduces the `ret 16` stack cleanup. Tests
-    cover the 32-by-32 fast path and the cross-product/carry path.
+49. **sub_00414D40 — 64-bit multiplication helper.** The original
+    routine multiplies two unsigned 64-bit stack arguments and returns the
+    low/high DWORDs in EDX:EAX. Its identified caller is `sub_0040F3B0`;
+    that parent is replaced by `spinwin_timer_entry.c`, whose high-resolution
+    timer path performs the equivalent wrapped `(now - base) * 1000`
+    calculation with `uint64_t`. The multiplication is therefore folded
+    into the timer HLE rather than exposed as a separate `sub_00414D40`
+    entry shim; the native `ret 16` contract remains in the generated
+    translation for any future direct caller.
 
 50. **sub_00414D74 — buffered stream input.** Reads the requested byte count
     (`count × element_size`) from the stream object. It consumes buffered
