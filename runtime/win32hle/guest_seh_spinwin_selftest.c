@@ -17,15 +17,21 @@
 #define SPINWIN_FILTER 0x00414AE4u
 #define TEST_RTL_UNWIND_VA 0x00400930u
 
+extern void sub_00414820(void);
 extern void sub_004149D2(void);
+extern void sub_00414AC4(void);
 extern void sub_00414AE4(void);
 extern void sub_00414B06(void);
+extern void sub_00414B9A(void);
 extern void sub_004196CC(void);
 
-/* The unwind branch under test must not enter first-pass search or the
- * RtlUnwind thunk. These dispatch guards fail if either path is reached. */
+/* The accepted-filter path exercises the C++ handler's nested RtlUnwind. */
+static void scope_filter_accept(void) { g_eax = 1U; }
+static void rtl_unwind_thunk(void) { hle_guest_seh_rtl_unwind(); }
+
+/* First-pass type search is unrelated to the second-pass unwind tests. */
 static void unexpected_dispatch(void) {
-    hle_fatal("unexpected first-pass search or nested RtlUnwind from unwind test");
+    hle_fatal("unexpected first-pass type search from unwind integration test");
 }
 extern int hle_debug_machine_depth(void);
 
@@ -86,10 +92,13 @@ static void integration_guest(void) {
         MEM32(exception + 0x08u) = 0U;
         MEM32(exception + 0x0Cu) = 0x00403000u;
         MEM32(exception + 0x10u) = 0U;
-        result = invoke_rtl_unwind(target, 0x00414848u, exception,
-                                   expected_return);
-        check("RtlUnwind stdcall dispatch invokes the actual 0x00414AE4 callback",
-              result == expected_return && MEM32(exception + 4u) == 0x12u);
+        const uint32_t wrapper_args[2] = { target, exception };
+        result = hle_call_guest(0x00414820u, 2, wrapper_args);
+        check("real sub_00414820 wrapper returns through its post-call continuation",
+              result == 0x10u && MEM32(exception + 4u) == 0x10u);
+        check("real 0x00414AE4 callback runs and wrapper reconnects the target chain",
+              MEM32(fs) == frame && MEM32(frame) == target &&
+              MEM32(frame + 4u) == SPINWIN_FILTER);
     }
     check("real callback reports collided-unwind and preserves target registration",
           MEM32(fs) == target);
@@ -97,6 +106,48 @@ static void integration_guest(void) {
           result == expected_return);
     check("nested callback and import path leave the outer machine lock depth intact",
           hle_debug_machine_depth() == 1);
+
+    /*
+     * A real first-pass filter accepts an exception in sub_004196CC. That
+     * path calls sub_00414AC4, which makes a nested RtlUnwind to the current
+     * registration. The thunk must return through the real wrapper before
+     * the scope cleanup and accepted funclet continue.
+     */
+    {
+        const cpp_frame = frame;
+        const scope_table = frame + 0x100u;
+        const exception = frame + 0x180u;
+        const context = frame + 0x1A0u;
+        const call_args[3] = { exception, cpp_frame, context };
+
+        MEM32(cpp_frame) = SEH_END;
+        MEM32(cpp_frame + 4u) = 0x004196CCu;
+        MEM32(cpp_frame + 8u) = scope_table;
+        MEM32(cpp_frame + 0x0Cu) = 0U;
+        MEM32(scope_table) = SEH_END;
+        MEM32(scope_table + 4u) = 0x00401010u;
+        MEM32(scope_table + 8u) = 0x00401000u;
+        MEM32(exception + 0x00u) = 0xE1234567u;
+        MEM32(exception + 0x04u) = 0U;
+        MEM32(exception + 0x08u) = 0U;
+        MEM32(exception + 0x0Cu) = 0x00403000u;
+        MEM32(exception + 0x10u) = 0U;
+        MEM32(fs) = cpp_frame;
+        scope_cleanup_calls = 0U;
+        scope_cleanup_ebp = 0U;
+
+        (void)hle_call_guest(0x004196CCu, 3, call_args);
+
+        check("accepted C++ filter returns through nested sub_00414AC4 RtlUnwind",
+              MEM32(fs) == cpp_frame);
+        check("nested RtlUnwind completes the accepted scope's cleanup funclet",
+              MEM32(cpp_frame + 0x0Cu) == SEH_END &&
+              scope_cleanup_calls == 1U);
+        check("nested cleanup funclet runs with EBP at establisher plus 0x10",
+              scope_cleanup_ebp == cpp_frame + 0x10u);
+        check("nested RtlUnwind preserves the enclosing machine depth",
+              hle_debug_machine_depth() == 1);
+    }
 
     /* Exercise the actual C++ frame cleanup handler. It calls generated
      * __local_unwind2 (0x00414B06), which walks the three-DWORD scope entry
@@ -185,14 +236,18 @@ const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { TEST_VA, integration_guest },
     { TEST_RTL_UNWIND_VA, hle_guest_seh_rtl_unwind },
     { 0x00401000u, scope_cleanup_funclet },
+    { 0x00401010u, scope_filter_accept },
+    { 0x00414820u, sub_00414820 },
     { SPINWIN_CPP_HANDLER, sub_004149D2 },
+    { 0x00414AC4u, sub_00414AC4 },
     { SPINWIN_FILTER, sub_00414AE4 },
     { 0x00414B06u, sub_00414B06 },
+    { 0x00414B9Au, sub_00414B9A },
     { 0x004166FBu, unexpected_dispatch },
     { 0x004196CCu, sub_004196CC },
-    { 0x0041C440u, unexpected_dispatch }
+    { 0x0041C440u, rtl_unwind_thunk }
 };
-const uint32_t recomp_dispatch_count = 9U;
+const uint32_t recomp_dispatch_count = 13U;
 
 int main(void) {
     uint32_t result;
