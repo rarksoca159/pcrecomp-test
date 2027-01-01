@@ -9473,8 +9473,8 @@ static void test_crt_cpp_exception_search(void)
           g_eax == mock_cpp_search_cleanup_result && call_count == 2U &&
           calls[1][0] == UINT32_C(0x00416E6B) &&
           calls[1][1] == 2U &&
-          calls[1][2] == 1U &&
-          calls[1][3] == exception);
+          calls[1][2] == exception &&
+          calls[1][3] == 1U);
 
     MEM32(exception) = UINT32_C(0xC0000005);
     reset_calls();
