@@ -1045,10 +1045,22 @@ preservation, and stack balance.
      at 0x00416F4C. It remains lifted because it is an entry into that
      handler's shared SEH frame.
 
-156. **sub_00416E6B — protected catch-object cleanup helper.** Installs an
-     SEH frame, obtains the catch object's destructor/copy callback, and
-     invokes the cleanup helper when the object is present. It remains
-     lifted because the callback and unwind state are owned by its SEH frame.
+156. **sub_00416E6B — protected catch-object cleanup helper.** The
+     original 86-byte body at VA/file offset 0x00416E6B/0x16E6B was checked
+     against the stored 159,744-byte SpinWin.exe (SHA-256
+     67849b5d01c48402d2fc4920f864934466e2b45b60410abeb0669446f1d90df2).
+     It installs an SEH record using scope table 0x0041D568 and handler
+     0x004196CC, then reads the object from descriptor +0x18 and the
+     destructor address from *(descriptor +0x1C) + 4. A nonzero callback is
+     invoked as a zero-argument thiscall with the object in ECX; the helper
+     temporarily sets its local try-state to zero and marks it complete after
+     the callback. It restores the prior FS:[0] link and preserves EBX/ESI/EDI.
+     This is now a readable HLE. The second cdecl argument is ignored by the
+     byte stream and remains caller-owned. Tests cover callback/ECX order,
+     live SEH state, try-state visibility, null descriptor and callback paths,
+     null object forwarding, register preservation, and stack balance.
+     Asynchronous guest exceptions raised inside the destructor are still
+     not unwound through the guest SEH chain by the portable host.
 
 157. **sub_00416EC1 — exception-state comparison continuation.** Compares
      the byte at the active parent frame's argument slot against zero and
