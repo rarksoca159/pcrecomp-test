@@ -944,11 +944,15 @@ cdecl stack balance.
      that tail target is a continuation in the same generated exception
      handler body and owns its SEH frame.
 
-144. **sub_00416AF6 — exception-object handler invoker.** Selects the
-     requested copy/handler callback, adjusts its arguments, invokes the
-     object handler, and releases temporary exception state. It remains
-     lifted because the operation uses the parent C++ exception context and
-     indirect callbacks.
+144. **sub_00416AF6 — exception-object handler invoker.** Handles an
+     optional CatchableType through sub_00416CA7, selects the explicit handler
+     context or establisher frame for sub_00414820, and invokes the C++ frame
+     handler through sub_00416A42. It advances the establisher's try state,
+     calls the protected object-copy wrapper with the HandlerType callback
+     at +0x0C, and transfers a constructed object through sub_004147DE.
+     This is now readable HLE; tests cover both optional-argument paths,
+     helper argument order, try-state write-back, object/no-object results,
+     register preservation, and cdecl stack balance.
 
 145. **sub_00416B71 — protected exception-object copy wrapper.** Installs
      its own SEH frame, saves/restores the current exception context,
@@ -956,10 +960,10 @@ cdecl stack balance.
      failure. It remains instruction-lifted because it coordinates two
      process-wide exception-state globals and an SEH unwind continuation.
 
-For this batch, one function now has a readable HLE replacement:
-sub_004169E5. The other fourteen remain instruction-lifted, including the
-C++ exception search and handler paths, catchable-type loop continuations,
-the exception-object invoker, and the SEH-protected copy wrapper.
+For this batch, two functions now have readable HLE replacements:
+sub_004169E5 and sub_00416AF6. The other thirteen remain instruction-lifted,
+including the C++ exception search and frame-handler paths, catchable-type
+loop continuations, and the SEH-protected object-copy wrapper.
 
 ## C++ exception type-matching tests
 
