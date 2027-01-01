@@ -4641,6 +4641,7 @@ void sub_00416BFE(void);
 void sub_004169E5(void);
 void sub_00416C7D(void);
 void sub_00416CA7(void);
+void sub_00416B71(void);
 void sub_00416E5F(void);
 void sub_00416F89(void);
 void sub_00416FDF(void);
@@ -10092,6 +10093,178 @@ void sub_00416CA7(void)
     _flag_b = UINT32_MAX;
     _cf = 0U;
     _flag_k = FK_TEST;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
+ * sub_00416B71: protected C++ catch-object copy/handler bridge.
+ *
+ * Temporarily publish the exception record and dispatch context through the
+ * two CRT globals, set the parent try-state to one, and call the native
+ * five-argument bridge at 0x004148A5. The original frame then restores the
+ * previous try-state and globals. If the bridge reports a matching active
+ * C++ exception, the original path asks 0x00414B6E whether its nested cleanup
+ * handler is active and conditionally releases the catch object via
+ * 0x00416E6B. Guest SEH unwinding itself remains a portable-host limitation.
+ */
+void sub_00416B71(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t tib = FS_BASE;
+    uint32_t result = 0U;
+    uint32_t old_fs_head = 0U;
+    uint32_t frame_ebp = 0U;
+    uint32_t frame_esp = 0U;
+    uint32_t seh_record = 0U;
+    uint32_t exception_record = 0U;
+    uint32_t try_state_pointer = 0U;
+    uint32_t dispatch_context = 0U;
+    uint32_t old_exception_object = 0U;
+    uint32_t old_exception_type = 0U;
+    uint32_t old_try_state = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416B71));
+    mach_enter();
+
+    if (entry_esp >= 0x3CU &&
+        stack_range(entry_esp, 0x20U) &&
+        stack_range(entry_esp - 0x3CU, 0x3CU) &&
+        stack_range(tib, 4U)) {
+        exception_record = MEM32(entry_esp + 4U);
+        try_state_pointer = MEM32(entry_esp + 8U);
+        dispatch_context = MEM32(entry_esp + 12U);
+
+        if (try_state_pointer >= 4U &&
+            stack_range(try_state_pointer - 4U, 4U) &&
+            stack_range(UINT32_C(0x0091884C), 8U)) {
+            frame_ebp = entry_esp - 4U;
+            frame_esp = frame_ebp - 0x38U;
+            seh_record = frame_ebp - 0x10U;
+            old_fs_head = MEM32(tib);
+
+            /* Re-create the compiler's registration record and local frame. */
+            MEM32(frame_ebp) = saved_ebp;
+            MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+            MEM32(frame_ebp - 0x08U) = UINT32_C(0x0041D540);
+            MEM32(frame_ebp - 0x0CU) = UINT32_C(0x004196CC);
+            MEM32(seh_record) = old_fs_head;
+            MEM32(frame_ebp - 0x14U) = 0U;
+            MEM32(frame_ebp - 0x18U) = frame_esp;
+            MEM32(frame_ebp - 0x1CU) =
+                MEM32(UINT32_C(0x0091884C));
+            MEM32(frame_ebp - 0x20U) =
+                MEM32(UINT32_C(0x00918850));
+            MEM32(frame_ebp - 0x24U) = 0U;
+            old_try_state = MEM32(try_state_pointer - 4U);
+            MEM32(frame_ebp - 0x28U) = old_try_state;
+            MEM32(frame_ebp - 0x2CU) = MEM32(entry_esp + 20U);
+            MEM32(frame_ebp - 0x30U) = saved_ebx;
+            MEM32(frame_ebp - 0x34U) = saved_esi;
+            MEM32(frame_ebp - 0x38U) = saved_edi;
+            MEM32(tib) = seh_record;
+
+            g_ebp = frame_ebp;
+            g_esp = frame_esp;
+            g_ebx = 0U;
+            g_esi = try_state_pointer;
+            g_edi = exception_record;
+            MEM32(try_state_pointer - 4U) = 0U;
+
+            old_exception_object = MEM32(UINT32_C(0x0091884C));
+            old_exception_type = MEM32(UINT32_C(0x00918850));
+            MEM32(UINT32_C(0x0091884C)) = exception_record;
+            MEM32(UINT32_C(0x00918850)) = dispatch_context;
+
+            MEM32(frame_ebp - 0x04U) = 1U;
+            {
+                const uint32_t bridge_args[5] = {
+                    try_state_pointer,
+                    MEM32(entry_esp + 16U),
+                    MEM32(entry_esp + 20U),
+                    MEM32(entry_esp + 24U),
+                    MEM32(entry_esp + 28U)
+                };
+                result = hle_call_guest(UINT32_C(0x004148A5), 5,
+                                        bridge_args);
+                RECOMP_FLAGS_IN();
+            }
+            MEM32(frame_ebp - 0x2CU) = result;
+            MEM32(frame_ebp - 0x04U) = 0U;
+            MEM32(frame_ebp - 0x04U) = UINT32_MAX;
+
+            /*
+             * Inline the 0x416C37 shared restoration continuation. The
+             * [EBP-0x24] local was initialized to zero by XOR EBX,EBX.
+             */
+            g_ebx = 0U;
+            g_esi = try_state_pointer;
+            g_edi = exception_record;
+            MEM32(try_state_pointer - 4U) =
+                MEM32(frame_ebp - 0x28U);
+            MEM32(UINT32_C(0x0091884C)) =
+                MEM32(frame_ebp - 0x1CU);
+            MEM32(UINT32_C(0x00918850)) =
+                MEM32(frame_ebp - 0x20U);
+
+            if (stack_range(exception_record, 0x18U)) {
+                _flag_a = MEM32(exception_record);
+                _flag_b = UINT32_C(0xE06D7363);
+                _cf = (uint32_t)(_flag_a < _flag_b);
+                _flag_k = FK_CMP;
+                if (_flag_a == UINT32_C(0xE06D7363)) {
+                    _flag_a = MEM32(exception_record + 0x10U);
+                    _flag_b = 3U;
+                    _cf = (uint32_t)(_flag_a < _flag_b);
+                    _flag_k = FK_CMP;
+                    if (_flag_a == 3U) {
+                        _flag_a = MEM32(exception_record + 0x14U);
+                        _flag_b = UINT32_C(0x19930520);
+                        _cf = (uint32_t)(_flag_a < _flag_b);
+                        _flag_k = FK_CMP;
+                        if (_flag_a == UINT32_C(0x19930520)) {
+                            _flag_a = 0U;
+                            _flag_b = 0U;
+                            _cf = 0U;
+                            _flag_k = FK_CMP;
+                            if (result != 0U) {
+                                const uint32_t active = hle_call_guest(
+                                    UINT32_C(0x00414B6E), 0, NULL);
+                                RECOMP_FLAGS_IN();
+                                if (active != 0U) {
+                                    const uint32_t cleanup_args[2] = {
+                                        exception_record, active
+                                    };
+                                    (void)hle_call_guest(
+                                        UINT32_C(0x00416E6B), 2,
+                                        cleanup_args);
+                                    RECOMP_FLAGS_IN();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            /* The real epilogue unlinks this frame and restores nonvolatiles. */
+            g_ecx = old_fs_head;
+            MEM32(tib) = old_fs_head;
+        }
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
     RECOMP_FLAGS_OUT();
 }
 
