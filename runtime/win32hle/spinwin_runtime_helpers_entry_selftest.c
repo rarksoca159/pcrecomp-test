@@ -7913,6 +7913,7 @@ static void test_crt_diagnostic_formatter(void);
 static void test_crt_cpp_exception_filter_hle(void);
 static void test_crt_seh_cleanup_dispatcher(void);
 static void test_crt_seh_cleanup_stack_continuation(void);
+static void test_crt_seh_cleanup_stack_continuation_eca(void);
 static void test_crt_seh_secondary_dispatcher(void);
 static void test_crt_seh_secondary_continuations(void);
 
@@ -11936,6 +11937,7 @@ int main(void)
     test_crt_cpp_exception_filter_hle();
     test_crt_seh_cleanup_dispatcher();
     test_crt_seh_cleanup_stack_continuation();
+    test_crt_seh_cleanup_stack_continuation_eca();
     test_crt_seh_secondary_dispatcher();
     test_crt_seh_secondary_continuations();
     test_crt_user32_message_box_loader();
@@ -24412,6 +24414,93 @@ static void test_crt_seh_cleanup_stack_continuation(void)
     check("CRT E63 continuation lets 416F4C restore the original FS head",
           MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
     check("CRT E63 continuation returns the cleanup dispatcher TEST-zero flags",
+          g_flag_a == 0U && g_flag_b == 0U &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    memcpy(guest_ptr(STACK_VA - 0x40U), saved_stack, sizeof saved_stack);
+    MEM32(CRT_SEH_TIB_VA) = old_fs_head;
+    MEM32(UINT32_C(0x00918858)) = old_callback;
+    mock_seh_capture_enabled = old_capture;
+    mock_seh_callback_result = saved_callback_result;
+    g_fs_base = old_fs_base;
+    g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
+    g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;
+    g_ebp = old_ebp; g_esp = old_esp;
+    g_flag_a = old_flag_a; g_flag_b = old_flag_b;
+    g_flag_cf = old_flag_cf; g_flag_k = old_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_seh_cleanup_stack_continuation_eca(void)
+{
+    const uint32_t old_fs_base = g_fs_base;
+    const uint32_t old_fs_head = MEM32(CRT_SEH_TIB_VA);
+    const uint32_t old_callback = MEM32(UINT32_C(0x00918858));
+    const int old_capture = mock_seh_capture_enabled;
+    const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
+    const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
+    const uint32_t old_ebp = g_ebp, old_esp = g_esp;
+    const uint32_t old_flag_a = g_flag_a, old_flag_b = g_flag_b;
+    const uint32_t old_flag_cf = g_flag_cf, old_flag_k = g_flag_k;
+    const uint32_t parent_frame = STACK_VA + 0x180U;
+    const uint32_t saved_esp = STACK_VA + 0x20U;
+    const uint32_t continuation_esp = STACK_VA + 0x100U;
+    const uint32_t expected_head = saved_esp - 0x14U;
+    const uint32_t saved_callback_result = mock_seh_callback_result;
+    const uint32_t saved_region_marker = UINT32_C(0xECAECAE6);
+    uint8_t saved_stack[0x240U];
+
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x40U), sizeof saved_stack);
+
+    g_fs_base = CRT_SEH_TIB_VA;
+    MEM32(CRT_SEH_TIB_VA) = CRT_SEH_PREVIOUS_HEAD;
+    MEM32(UINT32_C(0x00918858)) = 0U;
+    mock_seh_capture_enabled = 1;
+    mock_seh_callback_head = 0U;
+    mock_seh_callback_link = 0U;
+    mock_seh_callback_handler = 0U;
+    mock_seh_callback_scope = 0U;
+    mock_seh_callback_state = 0U;
+    mock_seh_callback_saved_esp = 0U;
+    mock_seh_terminal_head = 0U;
+    mock_seh_terminal_state = 0U;
+
+    write_u32(parent_frame - 0x18U, saved_esp);
+    write_u32(saved_esp, UINT32_C(0x00401234));
+    g_ebp = parent_frame;
+    g_esp = continuation_esp;
+    g_eax = saved_region_marker;
+    g_ebx = UINT32_C(0x1122ECA3);
+    g_ecx = UINT32_C(0x4455ECA3);
+    g_edx = UINT32_C(0x6677ECA3);
+    g_esi = UINT32_C(0x8899ECA3);
+    g_edi = UINT32_C(0xAABBECA3);
+    reset_calls();
+
+    sub_00416ECA();
+
+    check("CRT ECA continuation restores ESP from the parent frame before tail-entering 416F4C",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004197DD) &&
+          calls[0][1] == 1U && calls[0][2] == 0x0AU &&
+          calls[1][0] == UINT32_C(0x0041BF79) &&
+          calls[1][1] == 1U && calls[1][2] == 0x16U &&
+          calls[2][0] == UINT32_C(0x00415895) &&
+          calls[2][1] == 1U && calls[2][2] == 3U &&
+          mock_seh_terminal_head == expected_head &&
+          mock_seh_terminal_state == UINT32_MAX);
+    check("CRT ECA continuation preserves the parent's frame and register state through the tail transfer",
+          g_ebp == parent_frame &&
+          g_ebx == UINT32_C(0x1122ECA3) &&
+          g_ecx == UINT32_C(0x4455ECA3) &&
+          g_esi == UINT32_C(0x8899ECA3) &&
+          g_edi == UINT32_C(0xAABBECA3) &&
+          g_eax == 0U &&
+          g_esp == saved_esp + 4U);
+    check("CRT ECA continuation lets 416F4C restore the original FS head",
+          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
+    check("CRT ECA continuation returns the cleanup dispatcher TEST-zero flags",
           g_flag_a == 0U && g_flag_b == 0U &&
           g_flag_cf == 0U && g_flag_k == FK_TEST);
 
