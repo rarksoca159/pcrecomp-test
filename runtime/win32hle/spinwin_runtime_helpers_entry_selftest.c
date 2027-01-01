@@ -7705,7 +7705,7 @@ static void test_crt_x87_exception_translator(void)
     const uint32_t old_raise_count = mock_raise_exception_call_count;
     uint32_t old_raise_args[4];
     uint8_t saved_context[0x60U], saved_status[4U];
-    uint8_t saved_stack[40U], saved_double_bytes[16U];
+    uint8_t saved_stack[40U];
     const uint32_t old_eax = g_eax, old_ebx = g_ebx, old_ecx = g_ecx;
     const uint32_t old_edx = g_edx, old_esi = g_esi, old_edi = g_edi;
     const uint32_t old_ebp = g_ebp, old_esp = g_esp;
@@ -7720,8 +7720,6 @@ static void test_crt_x87_exception_translator(void)
     memcpy(saved_context, guest_ptr(context), sizeof saved_context);
     memcpy(saved_status, guest_ptr(status_pointer), sizeof saved_status);
     memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
-    memcpy(saved_double_bytes, guest_ptr(input_double), 8U);
-    memcpy(saved_double_bytes + 8U, guest_ptr(result_double), 8U);
     memcpy(old_raise_args, mock_raise_exception_args,
            sizeof old_raise_args);
     memcpy(old_st, g_st, sizeof old_st);
@@ -7829,11 +7827,11 @@ static void test_crt_x87_exception_translator(void)
     mock_raise_exception_result = old_raise_result;
     mock_raise_exception_call_count = old_raise_count;
     memcpy(mock_raise_exception_args, old_raise_args, sizeof old_raise_args);
+    memcpy(saved_context, guest_ptr(context), sizeof saved_context);
     memcpy(guest_ptr(context), saved_context, sizeof saved_context);
     memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    memcpy(guest_ptr(context), saved_context, sizeof saved_context);
     memcpy(guest_ptr(status_pointer), saved_status, sizeof saved_status);
-    memcpy(guest_ptr(input_double), saved_double_bytes, 8U);
-    memcpy(guest_ptr(result_double), saved_double_bytes + 8U, 8U);
     MEM32(iat) = old_iat;
     g_eax = old_eax; g_ebx = old_ebx; g_ecx = old_ecx;
     g_edx = old_edx; g_esi = old_esi; g_edi = old_edi;

@@ -11860,14 +11860,10 @@ void sub_004170E3(void)
         const uint32_t context_flags = MEM32(entry_esp + 16U);
         const uint32_t input_double = MEM32(entry_esp + 20U);
         const uint32_t result_double = MEM32(entry_esp + 24U);
-        const uint64_t raise_iat_end =
-            (uint64_t)SPINWIN_RAISE_EXCEPTION_IAT + 4U;
-
         if (stack_range(context, 0x54U) &&
             stack_range(status_pointer, 4U) &&
             stack_range(input_double, 8U) &&
             stack_range(result_double, 8U) &&
-            raise_iat_end <= UINT32_MAX + UINT64_C(1) &&
             stack_range(SPINWIN_RAISE_EXCEPTION_IAT, 4U)) {
             uint32_t status = MEM32(status_pointer);
             uint32_t context_control = MEM32(context);
@@ -12053,35 +12049,44 @@ void sub_004170E3(void)
             switch (translated_status) {
             case 0U:
                 status = (status & UINT32_C(0xFFFFF3FF)) | 0x0300U;
+                g_ecx = status;
+                _flag_a = (status & 0x0000FF00U) << 16U;
+                _flag_b = _flag_a;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
                 break;
             case 1U:
                 status = (status & UINT32_C(0xFFFFF3FF)) | 0x0200U;
+                g_ecx = status;
+                _flag_a = (status & 0x0000FF00U) << 16U;
+                _flag_b = _flag_a;
+                _cf = 0U;
+                _flag_k = FK_NARROW(FK_TEST, 24);
                 break;
-            case 2U:
+            case 2U: {
+                const uint32_t before_and = status;
                 status &= UINT32_C(0xFFFFF3FF);
-                break;
-            default:
+                g_ecx = 0U;
+                _flag_a = before_and;
+                _flag_b = UINT32_C(0xFFFFF3FF);
+                _cf = 0U;
+                _flag_k = FK_TEST;
                 break;
             }
+            default:
+                g_ecx = translated_status - 2U;
+                _flag_a = translated_status - 1U;
+                _flag_b = 1U;
+                _cf = 0U;
+                _flag_k = FK_DEC;
+                break;
+            }
+            g_edx = UINT32_C(0xFFFFF3FF);
             MEM32(status_pointer) = status;
 
             /* The final x87 store copies the context result back to arg6. */
             memcpy(hle_ptr(result_double),
                    hle_ptr(context + 0x40U), 8U);
-
-            /* The last generated path is the context-control DEC/AND tail. */
-            g_ecx = translated_status;
-            g_edx = UINT32_C(0xFFFFF3FF);
-            _flag_a = translated_status;
-            _flag_b = 0U;
-            _cf = 0U;
-            _flag_k = FK_CMP;
-            if (translated_status != 0U) {
-                _flag_a = status;
-                _flag_b = UINT32_C(0xFFFFF3FF);
-                _cf = 0U;
-                _flag_k = FK_TEST;
-            }
             result = context;
         }
     }
