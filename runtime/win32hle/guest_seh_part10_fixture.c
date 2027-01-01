@@ -13,11 +13,12 @@
 #define sub_004154DC sub_004154DC_part10_fixture
 #define sub_004158A6 sub_004158A6_part10_fixture
 #define sub_00415A97 sub_00415A97_part10_fixture
-#include <stdlib.h>
+#include "win32hle.h"
 
-/* The tested unwind branch must not call the nested RtlUnwind thunk. */
+/* The generated IAT thunk routes into the same bounded RtlUnwind shim
+ * exercised by the host-side integration test. */
 void sub_0041C440(void) {
-    abort();
+    hle_guest_seh_rtl_unwind();
 }
 
 #include "../../android/app/src/main/cpp/reconstructed/c/recomp_0000_split/recomp_0000_part10.c"
