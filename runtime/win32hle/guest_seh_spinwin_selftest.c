@@ -19,13 +19,10 @@
 extern void sub_004149D2(void);
 extern void sub_00414AE4(void);
 
-/* The unwind branch under test must not enter filter search or the RtlUnwind
- * thunk. These guards fail if either unexpected path is reached. */
-void sub_004166FB(void) {
-    hle_fatal("unexpected C++ search call from unwind-handler integration test");
-}
-void sub_0041C440(void) {
-    hle_fatal("unexpected nested RtlUnwind call from unwind-handler integration test");
+/* The unwind branch under test must not enter first-pass search or the
+ * RtlUnwind thunk. These dispatch guards fail if either path is reached. */
+static void unexpected_dispatch(void) {
+    hle_fatal("unexpected first-pass search or nested RtlUnwind from unwind test");
 }
 extern int hle_debug_machine_depth(void);
 
@@ -136,9 +133,11 @@ static void integration_guest(void) {
 const recomp_dispatch_entry_t recomp_dispatch_table[] = {
     { TEST_VA, integration_guest },
     { SPINWIN_CPP_HANDLER, sub_004149D2 },
-    { SPINWIN_FILTER, sub_00414AE4 }
+    { SPINWIN_FILTER, sub_00414AE4 },
+    { 0x004166FBu, unexpected_dispatch },
+    { 0x0041C440u, unexpected_dispatch }
 };
-const uint32_t recomp_dispatch_count = 3U;
+const uint32_t recomp_dispatch_count = 5U;
 
 int main(void) {
     uint32_t result;
