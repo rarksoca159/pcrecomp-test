@@ -1095,9 +1095,15 @@ preservation, and stack balance.
      returns the boolean in AL. It remains lifted because EBP references
      the parent's active frame.
 
-158. **sub_00416ECA — exception-handler stack restoration continuation.**
-     Restores the parent stack pointer and transfers into the shared
-     exception handler at 0x00416F4C. It remains lifted as a continuation.
+158. **sub_00416ECA — CRT cleanup unwind continuation.** Its eight-byte
+     body at VA/file offset 0x00416ECA/0x16ECA is
+     `8B 65 E8 E9 7A 00 00 00`: MOV ESP,[EBP-0x18], then JMP 0x00416F4C.
+     This is a tail transfer, not a guest CALL; the saved ESP still points
+     at the original caller's return address. The readable HLE restores that
+     parent-frame ESP and directly enters the existing 0x00416F4C HLE, without
+     adding a synthetic guest return address. Its independent regression test
+     starts with a different incoming ESP and verifies the shared handler's
+     terminal calls, parent-frame registers, FS:[0] restoration and return.
 
 159. **sub_00416ED2 — RTTI PMD base-pointer adjuster.** Applies the PMD
      member displacement and, for nonnegative pdisp, resolves the virtual
@@ -1221,8 +1227,9 @@ validation, SEH-link restoration, and cdecl stack balance.
      because the context layout and imported filter semantics are shared with
      the original generated runtime.
 
-The CRT SEH cluster now has readable HLE replacements for the cleanup
-unwind continuation (sub_00416E63), shared cleanup dispatcher (sub_00416F4C),
+The CRT SEH cluster now has readable HLE replacements for both parent-stack
+cleanup unwind continuations (sub_00416E63 and sub_00416ECA), shared cleanup
+dispatcher (sub_00416F4C),
 secondary dispatcher (sub_00416FA2), constant-success callback
 (sub_00416FDF), and the four secondary continuation entries (sub_00416FE3,
 sub_00416FE6, sub_00416FEA, and sub_00416FF3). The continuations are
@@ -1234,7 +1241,8 @@ unwinder or exception-dispatch selection.
 ## CRT cleanup callback, exception, and math-error tests
 
 Regression tests cover both full cleanup dispatchers, the
-0x00416E63 parent-stack tail continuation, and each secondary continuation.
+0x00416E63 and 0x00416ECA parent-stack tail continuations, and each secondary
+continuation.
 They verify callback order, the parent-to-child FS:[0] chain, saved ESP,
 scope-state transitions, and restoration of the original FS head when the
 host terminal shim returns. These tests do not imply that guest exceptions can
