@@ -24358,7 +24358,6 @@ static void test_crt_seh_cleanup_stack_continuation(void)
     const uint32_t saved_esp = STACK_VA + 0x20U;
     const uint32_t continuation_esp = STACK_VA + 0x100U;
     const uint32_t expected_head = saved_esp - 0x14U;
-    const uint32_t expected_dispatch_esp = saved_esp - 0x28U;
     const uint32_t saved_callback_result = mock_seh_callback_result;
     const uint32_t saved_region_marker = UINT32_C(0xE63E63E6);
     uint8_t saved_stack[0x240U];
@@ -24387,7 +24386,7 @@ static void test_crt_seh_cleanup_stack_continuation(void)
     g_ecx = UINT32_C(0x4455E633);
     g_edx = UINT32_C(0x6677E633);
     g_esi = UINT32_C(0x8899E633);
-    g_edi = UINT32_C(0xAABB E633);
+    g_edi = UINT32_C(0xAABBE633);
     reset_calls();
 
     sub_00416E63();
@@ -24407,12 +24406,11 @@ static void test_crt_seh_cleanup_stack_continuation(void)
           g_ebx == UINT32_C(0x1122E633) &&
           g_ecx == UINT32_C(0x4455E633) &&
           g_esi == UINT32_C(0x8899E633) &&
-          g_edi == UINT32_C(0xAABB E633) &&
+          g_edi == UINT32_C(0xAABBE633) &&
           g_eax == 0U &&
           g_esp == saved_esp + 4U);
     check("CRT E63 continuation lets 416F4C restore the original FS head",
-          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD &&
-          expected_dispatch_esp == saved_esp - 0x28U);
+          MEM32(CRT_SEH_TIB_VA) == CRT_SEH_PREVIOUS_HEAD);
     check("CRT E63 continuation returns the cleanup dispatcher TEST-zero flags",
           g_flag_a == 0U && g_flag_b == 0U &&
           g_flag_cf == 0U && g_flag_k == FK_TEST);
