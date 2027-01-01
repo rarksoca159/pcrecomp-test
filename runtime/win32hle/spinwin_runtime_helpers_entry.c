@@ -10707,6 +10707,90 @@ void sub_00416ED2(void)
 }
 
 
+
+/*
+ * sub_00416F00: publish the active catch-handler metadata, invoke the
+ * selected language handler with (EDI, ESI, frame), then publish the
+ * callback result and normalized handler state. The callback runs with
+ * EBP = metadata + 0x0c and ECX = the original handler state.
+ */
+void sub_00416F00(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t metadata = UINT32_C(0x00424CF0);
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00416F00));
+    mach_enter();
+    RECOMP_FLAGS_IN();
+
+    if (entry_esp >= 32U && entry_esp <= UINT32_MAX - 16U &&
+        stack_range(entry_esp, 16U) &&
+        stack_range(entry_esp - 4U, 4U) &&
+        stack_range(entry_esp - 32U, 16U) &&
+        stack_range(metadata, 16U)) {
+        const uint32_t handler = MEM32(entry_esp + 4U);
+        const uint32_t metadata_base = MEM32(entry_esp + 8U);
+        const uint32_t handler_state = MEM32(entry_esp + 12U);
+        const uint32_t adjusted_frame = metadata_base + 0x0CU;
+        const uint32_t callback_args[3] = {
+            saved_edi, saved_esi, entry_esp - 4U
+        };
+
+        /* Exact side effects of the first call to 0x00414B91. */
+        MEM32(metadata + 4U) = handler;
+        MEM32(metadata + 8U) = handler_state;
+        MEM32(metadata + 0x0CU) = adjusted_frame;
+
+        g_eax = handler;
+        g_ecx = handler_state;
+        g_ebp = adjusted_frame;
+
+        /*
+         * The native frame has already pushed EBX/ECX and retained its
+         * pushed frame pointer. hle_call_guest pushes the three callback
+         * arguments plus the synthetic return address from ESP-0x10.
+         */
+        g_esp = entry_esp - 16U;
+        result = hle_call_guest(handler, 3, callback_args);
+        RECOMP_FLAGS_IN();
+
+        /* The callback's cdecl return leaves the saved frame argument. */
+        g_esp = entry_esp - 20U;
+
+        _flag_a = handler_state;
+        _flag_b = UINT32_C(0x100);
+        _cf = (uint32_t)(handler_state < UINT32_C(0x100));
+        _flag_k = FK_CMP;
+
+        /* The second 0x00414B91 call publishes EAX, ECX, and EBP. */
+        g_ebx = adjusted_frame;
+        g_ebp = adjusted_frame;
+        g_ecx = handler_state == UINT32_C(0x100)
+            ? 2U : handler_state;
+        MEM32(metadata + 4U) = result;
+        MEM32(metadata + 8U) = g_ecx;
+        MEM32(metadata + 0x0CU) = adjusted_frame;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_esp = entry_esp + 16U; /* RET 0x0c */
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 /* sub_00417635: publish the CRT math-error mode and return its category. */
 void sub_00417635(void)
 {

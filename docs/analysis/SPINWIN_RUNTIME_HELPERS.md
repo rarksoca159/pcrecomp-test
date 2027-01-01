@@ -1126,24 +1126,27 @@ preservation, and stack balance.
 
 160. **sub_00416F00 — dynamic catch-handler invoker.** Resolves the handler
      entry using the runtime frame metadata helper at 0x00414B91, invokes
-     the selected callback indirectly, and performs the follow-up metadata
-     lookup using the adjusted handler state. It remains instruction-lifted
-     because it performs indirect calls and manipulates the active handler
-     frame.
+     the selected callback indirectly with (EDI, ESI, live_frame), and
+     performs the follow-up metadata publication using the adjusted handler
+     state. This is now readable HLE. It preserves the callback's adjusted
+     EBP/ECX inputs, the two metadata publications at 0x00424CF4–0x00424CFC,
+     the special 0x100-to-2 state mapping, the final CMP flags, and RET 0x0c
+     stack balance.
 
 For this exception-runtime subrange, readable HLE replacements now
 include sub_00416C2F, sub_00416C37, sub_00416C7D, sub_00416CA7,
 sub_00416EC1,
 sub_00416E4C,
-sub_00416E5F, and sub_00416ED2. The remaining lifted entries include exception unwind/stack continuations,
-and the indirect handler-dispatch path.
+sub_00416E5F, sub_00416ED2, and sub_00416F00. The remaining lifted entries include exception unwind/stack continuations.
 
 ## C++ exception-record, catch-object, and RTTI PMD tests
 
 The tests verify every field in the Microsoft C++ exception-record signature,
 the sub_00416EC1 byte predicate across all 256 input values and its narrow CMP
-flags, the separate sub_00416C37 inherited-register continuation, non-virtual
-PMD member adjustment, virtual-base vbtable lookup and
+flags, the separate sub_00416C37 inherited-register continuation, the dynamic
+catch-handler invoker's three-argument callback ABI, metadata publication,
+0x100-to-2 state mapping and final CMP flags, non-virtual PMD member
+adjustment, virtual-base vbtable lookup and
 displacement, and constant-success callback behavior. Catch-object tests
 exercise reference and simple-pointer catches, PMD-adjusted raw copies,
 scalar and array copy-callback ABI, source/destination/code-pointer
