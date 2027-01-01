@@ -261,17 +261,19 @@ non-local-transfer primitive in `runtime/win32hle/host_lite.c`:
   their complete register snapshot; only the explicit `recomp_eh_resume`
   path bypasses the nested wrappers.
 
-The new `runtime/win32hle/guest_transfer_selftest.c` drives an outer lifted
-function with an EH landing pad, calls a leaf through a nested
-`hle_call_guest`, and requests a non-local resume from the leaf. It verifies
-that execution reaches the requested label, EAX/EBP/ESP and
-`g_cur_func` have the target values, intervening EH frames are discarded,
-machine depth is restored at the landing pad, and the outer call releases the
-machine with no EH frames left. The test passed in CI run
-[53133818407](https://github.com/rarksoca159/pcrecomp-test/actions/runs/53133818407),
-whose full workflow completed successfully, including the existing
-DirectDraw, runtime-helper, window, resource, pixel, planar, ByteRun, and
-strict-C11 blit tests.
+The new `runtime/win32hle/guest_transfer_selftest.c` drives an outer
+guest function, a target function with an EH landing pad, an intermediate
+bridge function, and a leaf function. The target frame is entered at machine
+depth two; the leaf requests a non-local resume from a deeper nested call
+stack. The test verifies that execution reaches the requested label,
+EAX/EBP/ESP and `g_cur_func` have the target values, the bridge EH frame is
+discarded, machine depth returns to two at the target, and the outer guest call
+eventually releases the machine at depth zero with no EH frames left. The
+expanded regression passed in CI run
+[53134456490](https://github.com/rarksoca159/pcrecomp-test/actions/runs/53134456490);
+the full workflow completed successfully, including the existing DirectDraw,
+runtime-helper, window, resource, pixel, planar, ByteRun, and strict-C11 blit
+tests.
 
 This is the host-side escape primitive only. The test uses synthetic lifted
 functions and explicitly requests the transfer; it does not yet execute the
