@@ -231,16 +231,24 @@ stack balance.
     through the output pointer in argument four and returns disposition `3`.
     This is now a readable HLE routine, with both branches covered by tests.
 
-42. **sub_00414B06 — C++ scope-unwind dispatcher.** Installs an FS:[0]
-    registration record using `sub_00414AE4` as its filter, then walks the
-    scope table in twelve-byte records. It updates the active try-level before
-    invoking each required cleanup funclet indirectly. It remains instruction
-    lifted because exception-chain and indirect-funclet execution are coupled.
+42. **sub_00414B06 — C++ scope-unwind dispatcher.** Installs the native
+    FS:[0] registration record with filter `0x00414AE4` and initial try-state
+    `-2`, then walks the scope table's twelve-byte records until it reaches
+    the requested state or `-1`. Each transition is published to both the
+    registration and caller's state slot before the cleanup decision. Required
+    cleanup funclets are called indirectly after `sub_00414B9A` publishes
+    their callback address and the inherited EBP context. The HLE restores the
+    previous FS chain and EBX/ESI/EDI while retaining the caller's frame.
+    Tests cover callback and skip branches, state publication, callback ABI,
+    metadata, and stack/register restoration. The portable host does not route
+    asynchronous guest exceptions raised by funclets through guest SEH.
 
-43. **sub_00414B6E — active-unwind filter.** Checks the current FS:[0] record
-    for handler `0x00414AE4`, follows its nested registration pointer, and
-    returns one only when the saved frame pointer matches. It remains lifted
-    to preserve the live guest exception-chain reads.
+43. **sub_00414B6E — active-unwind filter.** Reads the current FS:[0]
+    registration, requires handler `0x00414AE4`, follows its context pointer,
+    and returns one only when the nested saved frame marker matches the
+    registration's marker. This already has a readable HLE with guarded
+    guest-memory reads and tests for the matching, wrong-handler, and
+    mismatched-marker cases.
 
 44. **sub_00414B91 — exception metadata save entry.** Saves the incoming
     ECX, EAX, and EBP values into the global exception metadata block at
@@ -342,10 +350,15 @@ status and buffer-size conditions, invalid-state error publication, the
 zero/minus-one result mapping, preserved ESI/EDI, caller stack balance, and
 the final DEC/OR flags.
 The new exception-filter tests verify both disposition branches, output-pointer
-publication, ECX/EDX behavior, and caller-stack balance. The 64-bit multiply
-tests cover the optimized low-DWORD case, the general cross-product path,
-EDX:EAX return placement, nonvolatile-register preservation, and the original
-16-byte callee stack cleanup.
+publication, ECX/EDX behavior, and caller-stack balance. The scope-unwind
+dispatcher tests cover FS:[0] registration and restoration, twelve-byte table
+progression, the nonzero cleanup-flag skip path, callback metadata publication,
+zero-argument funclet invocation with the inherited EBP/ECX, and callee-saved
+register/stack restoration. The tests exercise the normal callback-return
+path; they do not imply support for asynchronous guest SEH unwinding. The
+64-bit multiply tests cover the optimized low-DWORD case, the general
+cross-product path, EDX:EAX return placement, nonvolatile-register preservation,
+and the original 16-byte callee stack cleanup.
 
 
 ## Next CRT heap and startup helpers: sub_00415004–sub_004153F3
