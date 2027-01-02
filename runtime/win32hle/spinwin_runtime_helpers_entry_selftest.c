@@ -1581,15 +1581,6 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         target == UINT32_C(0x00415982) && nargs == 2 && args != NULL)
         return test_invoke_guest2(
             sub_00415982, args[0], args[1]);
-    if (target == UINT32_C(0x00417EA5) && nargs == 3 && args != NULL)
-        return test_invoke_guest3(
-            sub_00417EA5, args[0], args[1], args[2]);
-    if (target == UINT32_C(0x004163BA) && nargs == 1 && args != NULL)
-        return test_invoke_guest1(sub_004163BA, args[0]);
-    if (target == UINT32_C(0x00415982) && nargs == 2 && args != NULL)
-        return test_invoke_guest2(
-            sub_00415982, args[0], args[1]);
-
     if (target == MOCK_MEMORY_RESOURCE_CREATE_IMPORT &&
         nargs == 3 && args != NULL)
         return mock_memory_resource_create_result;
