@@ -31,6 +31,7 @@ void sub_00415004(void);
 void sub_00415066(void);
 void sub_00415232(void);
 void sub_004154DC(void);
+void sub_00414F4D(void);
 void sub_00414F66(void);
 void sub_00416680(void);
 void sub_004169E5(void);
@@ -7988,6 +7989,7 @@ static void test_crt_frexp_converter(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_buffered_stream_read(void);
 static void test_crt_buffered_stream_write(void);
+static void test_crt_buffered_stream_write_epilogue(void);
 static void test_crt_buffered_stream_character_reader(void);
 static void test_crt_descriptor_text_read(void);
 static void test_crt_descriptor_text_write(void);
@@ -12806,6 +12808,7 @@ int main(void)
     test_crt_buffered_stream_character_reader();
     test_crt_buffered_stream_read();
     test_crt_buffered_stream_write();
+    test_crt_buffered_stream_write_epilogue();
     test_crt_descriptor_text_read();
     test_crt_descriptor_text_write();
     test_crt_descriptor_seek();
@@ -20497,6 +20500,87 @@ static void test_crt_buffered_stream_write(void)
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
     mock_execute_buffered_stream_output_helpers = old_execute_helpers;
+}
+
+
+static void test_crt_buffered_stream_write_epilogue(void)
+{
+    const uint32_t frame = STACK_VA - 4U;
+    const uint32_t entry_stack = frame - 16U;
+    const uint32_t caller_ebp = UINT32_C(0x00916300);
+    const uint32_t return_address = UINT32_C(0x00402020);
+    const uint32_t slot_edi = UINT32_C(0x11112222);
+    const uint32_t slot_esi = UINT32_C(0x33334444);
+    const uint32_t slot_ebx = UINT32_C(0x55556666);
+    const uint32_t result_eax = UINT32_C(0x81234567);
+    const uint32_t live_ecx = UINT32_C(0x77778888);
+    const uint32_t live_edx = UINT32_C(0x9999AAAA);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint16_t saved_control = g_fpu_cw;
+    const int saved_fp_top = g_fp_top;
+    double saved_st[8];
+    int64_t saved_st_i64[8];
+    uint8_t saved_stack[32U];
+
+    memcpy(saved_stack, guest_ptr(entry_stack), sizeof saved_stack);
+    memcpy(saved_st, g_st, sizeof saved_st);
+    memcpy(saved_st_i64, g_st_i64, sizeof saved_st_i64);
+
+    reset_calls();
+    prepare_stack();
+    write_u32(entry_stack, slot_edi);
+    write_u32(entry_stack + 4U, slot_esi);
+    write_u32(entry_stack + 8U, slot_ebx);
+    write_u32(frame - 4U, UINT32_C(0xDEADBEEF)); /* saved ECX is ignored */
+    write_u32(frame, caller_ebp);
+    write_u32(frame + 4U, return_address);
+
+    g_eax = result_eax;
+    g_ebx = UINT32_C(0xA1A2A3A4);
+    g_ecx = live_ecx;
+    g_edx = live_edx;
+    g_esi = UINT32_C(0xB1B2B3B4);
+    g_edi = UINT32_C(0xC1C2C3C4);
+    g_ebp = frame;
+    g_esp = entry_stack;
+    g_flag_a = UINT32_C(0x13572468);
+    g_flag_b = UINT32_C(0x24681357);
+    g_flag_cf = 1U;
+    g_flag_k = FK_CMP;
+
+    sub_00414F4D();
+
+    check("CRT buffered fwrite epilogue restores EDI, ESI, EBX, caller EBP, and parent return stack",
+          g_edi == slot_edi && g_esi == slot_esi && g_ebx == slot_ebx &&
+          g_ebp == caller_ebp && g_esp == frame + 8U);
+    check("CRT buffered fwrite epilogue preserves EAX, ECX, EDX, and flags",
+          g_eax == result_eax && g_ecx == live_ecx && g_edx == live_edx &&
+          g_flag_a == UINT32_C(0x13572468) &&
+          g_flag_b == UINT32_C(0x24681357) &&
+          g_flag_cf == 1U && g_flag_k == FK_CMP);
+    check("CRT buffered fwrite epilogue leaves x87 state and helper-call trace unchanged",
+          g_fp_top == saved_fp_top &&
+          memcmp(g_st, saved_st, sizeof saved_st) == 0 &&
+          memcmp(g_st_i64, saved_st_i64, sizeof saved_st_i64) == 0 &&
+          call_count == 0U);
+
+    memcpy(guest_ptr(entry_stack), saved_stack, sizeof saved_stack);
+    memcpy(g_st, saved_st, sizeof saved_st);
+    memcpy(g_st_i64, saved_st_i64, sizeof saved_st_i64);
+    g_fpu_cw = saved_control;
+    g_fp_top = saved_fp_top;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
 }
 
 

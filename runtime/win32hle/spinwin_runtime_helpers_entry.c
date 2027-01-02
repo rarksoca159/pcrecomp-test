@@ -27598,6 +27598,44 @@ void sub_00414E5C(void)
 }
 
 
+/*
+ * sub_00414F4D: finish buffered stream output through its parent frame.
+ *
+ * This is the shared tail at the end of sub_00414E5C, not a normal C
+ * prologue. POPs consume the live saved-register slots, LEAVE restores the
+ * caller's EBP, and RET skips the parent return address. EAX and flags are
+ * already final when this continuation is entered.
+ */
+void sub_00414F4D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t frame_ebp = g_ebp;
+    uint32_t _cf = g_flag_cf;
+    uint32_t _flag_a = g_flag_a;
+    uint32_t _flag_b = g_flag_b;
+    uint32_t _flag_k = g_flag_k;
+
+    RECOMP_ENTER(UINT32_C(0x00414F4D));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U) &&
+        frame_ebp <= UINT32_MAX - 8U &&
+        stack_range(frame_ebp, 8U)) {
+        /* POP EDI; POP ESI; POP EBX use the live ESP, not EBP offsets. */
+        g_edi = MEM32(entry_esp);
+        g_esi = MEM32(entry_esp + 4U);
+        g_ebx = MEM32(entry_esp + 8U);
+
+        /* LEAVE; RET: discard the local frame and the parent return address. */
+        g_ebp = MEM32(frame_ebp);
+        g_esp = frame_ebp + 8U;
+    }
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00414F66(void)
 {
     const uint32_t entry_esp = g_esp;

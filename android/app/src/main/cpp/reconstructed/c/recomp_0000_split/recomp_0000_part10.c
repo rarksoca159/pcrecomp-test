@@ -1524,23 +1524,7 @@ L_00414F5D:
 
 }
 
-void sub_00414F4D(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x00414F4Du);
-
-L_00414F4D:
-    edi = POP32_VAL(esp); /* 0x00414F4D: pop edi */
-    esi = POP32_VAL(esp); /* 0x00414F4E: pop esi */
-    ebx = POP32_VAL(esp); /* 0x00414F4F: pop ebx */
-    esp = ebp; ebp = POP32_VAL(esp); /* 0x00414F50: leave  */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00414F51: ret  */
-
-}
+/* sub_00414F4D is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
 /* sub_00414F66 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 

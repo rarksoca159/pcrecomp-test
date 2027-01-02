@@ -311,10 +311,11 @@ stack balance.
     preserves the stream's EOF/error state rules and returns only complete
     elements on a partial write.
 
-53. **sub_00414F4D — stream-output shared epilogue.** Calculates complete
-    elements written from the original request and remaining-byte count, then
-    restores the shared frame and nonvolatile registers. It remains lifted as
-    a frame-sharing continuation.
+53. **sub_00414F4D — stream-output shared epilogue.** This now has a
+    readable HLE for the live parent-frame continuation. It pops EDI, ESI, and
+    EBX from the active stack, restores the caller's EBP with LEAVE, and
+    returns past the parent return address. EAX, ECX, EDX, flags, and x87 state
+    are preserved; the element-count result is already computed by the parent.
 
 54. **sub_00414F66 — stream flush/commit and seek helper.** This now
     has a readable HLE. It validates the stream's low status bits and the
@@ -333,12 +334,12 @@ stack balance.
     the final ECX is the current-stream pointer. The wrapper retains its plain
     RET stack cleanup.
 
-Six functions in this range now have readable HLE implementations
+Seven functions in this range now have readable HLE implementations
 (`sub_00414AE4`, `sub_00414D40`, `sub_00414D74`, `sub_00414E5C`,
-`sub_00414F66`, and `sub_00414FF2`). The remaining nine stay
-instruction-lifted where their behavior depends on the live FS:[0] chain,
-indirect exception funclets, x86 divide-fault semantics, or shared stream
-frames and helper-owned buffer transitions.
+`sub_00414F4D`, `sub_00414F66`, and `sub_00414FF2`). The remaining eight
+stay instruction-lifted where their behavior depends on the live FS:[0] chain,
+indirect exception funclets, x86 divide-fault semantics, or helper-owned
+buffer transitions.
 
 ## CRT exception and arithmetic tests
 
@@ -348,7 +349,7 @@ EAX and flag propagation, nonvolatile-register preservation, and plain-RET
 stack balance.
 The `sub_00414E5C` buffered-write tests cover zero-length output,
 an existing-buffer prefix, character-helper output, flush-before-block order,
-short direct writes with partial-element counts, and flush failures. The
+short direct writes with partial-element counts, and flush failures. The shared-output-epilogue test verifies saved-register and caller-frame restoration while preserving EAX, ECX, EDX, flags, and x87 state. The
 `sub_00414D74` buffered-read tests cover an existing-buffer prefix,
 aligned descriptor reads, character-reader fallback, complete-element counts
 on partial EOF, distinct EOF/error flags, nonvolatile-register preservation,
