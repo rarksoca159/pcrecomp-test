@@ -444,16 +444,18 @@ and the original 16-byte callee stack cleanup.
     `0x004197A4`, and invokes the final cleanup callback with `0xFF`. It
     remains lifted as the exception continuation of `sub_00415264`.
 
-66. **sub_0041535A — shared startup-cleanup entry.** Runs the common
-    mode-dependent cleanup, releases the stored object through
-    `0x004197DD`, and calls the callback slot at `0x00424D10` with
-    `0xFF`. It remains lifted because it shares the active parent cleanup
-    frame.
+66. **sub_0041535A — shared startup-cleanup entry.** This now has a
+    readable HLE. It runs `sub_004197A4` only when the mode global at
+    `0x009187EC` equals one, releases the caller-supplied object through
+    `sub_004197DD`, invokes the callback slot at `0x00424D10` with
+    `0xFF`, and reproduces the two explicit POPs before RET. Tests cover
+    both mode branches, call order, callback argument, ECX, and stack balance.
 
-67. **sub_0041537F — alternate startup-cleanup entry.** Uses the same
-    conditional mode cleanup and object release, then invokes the alternate
-    callback slot at `0x0041D0E4` with `0xFF`. It remains lifted as a
-    frame-sensitive cleanup path.
+67. **sub_0041537F — alternate startup-cleanup entry.** This now has a
+    readable HLE. It shares the mode-one cleanup and object release, then
+    invokes the imported callback at `0x0041D0E4` with `0xFF`. The import
+    uses its stdcall argument cleanup before the continuation's RET. Tests
+    verify dispatch order, callback argument, return state, and stack balance.
 
 68. **sub_004153A3 — fixed-parameter startup initializer.** Calls
     `0x00419965(0x00010000, 0x00030000)` and returns the helper's EAX result.
@@ -474,10 +476,10 @@ and the original 16-byte callee stack cleanup.
     `sub_004153B5`. It remains lifted because it contains the fallback
     tail-jump into another entry and uses imported callback slots.
 
-Nine entries in this range now have readable HLE replacements:
+Eleven entries in this range now have readable HLE replacements:
 `sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_004150E3`,
 `sub_0041510D`, `sub_004151FE`, `sub_00415203`, `sub_00415232`,
-and `sub_004153A3`. The other six stay instruction-lifted, including the
+and `sub_004153A3`, `sub_0041535A`, and `sub_0041537F`. The other four stay instruction-lifted, including the
 startup SEH frame, the interface-driven initializer, and the x87 tolerance
 check.
 

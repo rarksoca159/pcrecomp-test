@@ -6008,6 +6008,93 @@ void sub_004153A3(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * Shared part of the two startup-cleanup continuations. Both compare the
+ * runtime mode, optionally run the mode-one cleanup, then release the object
+ * passed by the parent startup frame. The caller owns its callback slot and
+ * the final continuation-specific stack behavior.
+ */
+static uint32_t spinwin_startup_cleanup_release_object(uint32_t entry_esp)
+{
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    if (!stack_range(entry_esp, 8U))
+        return 0U;
+
+    _flag_a = MEM32(UINT32_C(0x009187EC));
+    _flag_b = 1U;
+    _cf = (uint32_t)(_flag_a < _flag_b);
+    _flag_k = FK_CMP;
+
+    if (_flag_a == 1U) {
+        g_eax = spinwin_runtime_call0(UINT32_C(0x004197A4));
+        RECOMP_FLAGS_IN();
+    }
+
+    {
+        const uint32_t object = MEM32(entry_esp + 4U);
+        g_eax = spinwin_runtime_call1(UINT32_C(0x004197DD), object);
+        RECOMP_FLAGS_IN();
+        return object;
+    }
+}
+
+/* sub_0041535A: shared startup cleanup followed by the 0x424D10 callback. */
+void sub_0041535A(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const uint32_t callback_argument = UINT32_C(0xFF);
+
+    RECOMP_ENTER(UINT32_C(0x0041535A));
+    mach_enter();
+
+    {
+        const uint32_t object =
+            spinwin_startup_cleanup_release_object(entry_esp);
+        RECOMP_FLAGS_IN();
+        g_ecx = object; /* POP ECX removes the object argument. */
+
+        g_eax = hle_call_guest(
+            MEM32(UINT32_C(0x00424D10)), 1, &callback_argument);
+        RECOMP_FLAGS_IN();
+
+        /* This continuation also pops the callback argument and saved object. */
+        g_ecx = object;
+    }
+
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_0041537F: same release path, then the imported ExitProcess callback. */
+void sub_0041537F(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+    const uint32_t callback_argument = UINT32_C(0xFF);
+
+    RECOMP_ENTER(UINT32_C(0x0041537F));
+    mach_enter();
+
+    {
+        const uint32_t object =
+            spinwin_startup_cleanup_release_object(entry_esp);
+        RECOMP_FLAGS_IN();
+        g_ecx = object; /* POP ECX removes the object argument. */
+
+        /* The imported stdcall callback consumes its one stack argument. */
+        g_eax = hle_call_guest(
+            MEM32(UINT32_C(0x0041D0E4)), 1, &callback_argument);
+        RECOMP_FLAGS_IN();
+    }
+
+    g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
 
 /*
  * sub_00415476: remove insignificant trailing zeros from a localized

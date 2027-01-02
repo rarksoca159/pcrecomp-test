@@ -8,6 +8,8 @@
 
 void sub_00415030(void);
 void sub_004153B5(void);
+void sub_0041535A(void);
+void sub_0041537F(void);
 void sub_004153F3(void);
 void sub_0041551A(void);
 void sub_0041561E(void);
@@ -13007,6 +13009,102 @@ static void test_crt_cpp_scope_unwind_dispatcher(void)
 }
 
 
+static void test_crt_startup_cleanup_continuations(void)
+{
+    const uint32_t mode_global = UINT32_C(0x009187EC);
+    const uint32_t callback_a_slot = UINT32_C(0x00424D10);
+    const uint32_t callback_b_slot = UINT32_C(0x0041D0E4);
+    const uint32_t callback_a = UINT32_C(0x0060AD80);
+    const uint32_t callback_b = UINT32_C(0x0060AD84);
+    const uint32_t object_a = UINT32_C(0x0092D100);
+    const uint32_t object_b = UINT32_C(0x0092D200);
+    const uint32_t saved_mode = MEM32(mode_global);
+    const uint32_t saved_callback_a = MEM32(callback_a_slot);
+    const uint32_t saved_callback_b = MEM32(callback_b_slot);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_stack[16];
+
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    MEM32(callback_a_slot) = callback_a;
+    MEM32(callback_b_slot) = callback_b;
+
+    /* Mode one runs the shared mode cleanup before object release and callback. */
+    reset_calls();
+    prepare_stack();
+    MEM32(mode_global) = 1U;
+    write_u32(STACK_VA, UINT32_C(0x00405678));
+    write_u32(STACK_VA + 4U, object_a);
+    sub_0041535A();
+
+    check("CRT 1535A calls mode cleanup, object release, then callback slot 424D10",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004197A4) && calls[0][1] == 0U &&
+          calls[1][0] == UINT32_C(0x004197DD) &&
+          calls[1][1] == 1U && calls[1][2] == object_a &&
+          calls[2][0] == callback_a &&
+          calls[2][1] == 1U && calls[2][2] == 0xFFU);
+    check("CRT 1535A returns the callback result and restores ECX/RET stack",
+          g_eax == UINT32_C(0xA5A5A5A5) && g_ecx == object_a &&
+          g_esp == STACK_VA + 4U);
+    check("CRT 1535A leaves callback dispatch flags as the final flags",
+          g_flag_a == callback_a && g_flag_b == callback_a &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    /* Any mode other than one skips 197A4 but still releases and dispatches. */
+    reset_calls();
+    prepare_stack();
+    MEM32(mode_global) = 0U;
+    write_u32(STACK_VA, UINT32_C(0x00405679));
+    write_u32(STACK_VA + 4U, object_b);
+    sub_0041535A();
+
+    check("CRT 1535A skips mode cleanup unless the global mode equals one",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004197DD) &&
+          calls[0][1] == 1U && calls[0][2] == object_b &&
+          calls[1][0] == callback_a && calls[1][2] == 0xFFU);
+    check("CRT 1535A keeps the caller argument in place for caller cleanup",
+          g_esp == STACK_VA + 4U && MEM32(STACK_VA + 4U) == object_b);
+
+    /* The alternate continuation dispatches through the ExitProcess IAT. */
+    reset_calls();
+    prepare_stack();
+    MEM32(mode_global) = 1U;
+    write_u32(STACK_VA, UINT32_C(0x0040567A));
+    write_u32(STACK_VA + 4U, object_a);
+    sub_0041537F();
+
+    check("CRT 1537F calls mode cleanup, object release, then ExitProcess(FF)",
+          call_count == 3U &&
+          calls[0][0] == UINT32_C(0x004197A4) &&
+          calls[1][0] == UINT32_C(0x004197DD) &&
+          calls[1][1] == 1U && calls[1][2] == object_a &&
+          calls[2][0] == callback_b &&
+          calls[2][1] == 1U && calls[2][2] == 0xFFU);
+    check("CRT 1537F preserves the callback result and balances the stdcall/RET stack",
+          g_eax == UINT32_C(0xA5A5A5A5) && g_esp == STACK_VA + 4U);
+    check("CRT 1537F retains the imported callback's final flag state",
+          g_flag_a == callback_b && g_flag_b == callback_b &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    MEM32(mode_global) = saved_mode;
+    MEM32(callback_a_slot) = saved_callback_a;
+    MEM32(callback_b_slot) = saved_callback_b;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -13174,6 +13272,7 @@ int main(void)
     test_crt_current_stream_setup_wrapper();
     test_crt_bounded_heap_buffer_acquisition();
     test_crt_size_product_heap_allocator();
+    test_crt_startup_cleanup_continuations();
     test_crt_heap_buffer_resize();
     test_crt_string_conversion_wrapper();
     test_crt_decimal_descriptor_result_wrapper();

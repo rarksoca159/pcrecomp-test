@@ -1720,70 +1720,11 @@ L_00415368:
 
 }
 
-void sub_0041535A(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041535Au);
+/* sub_0041535A is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-L_0041535A:
-    /* cmp MEM32(0x9187EC), 1 */ /* 0x0041535A: cmp dword ptr [0x9187ec], 1 */
-    _flag_a = (uint32_t)(MEM32(0x9187EC)); _flag_b = (uint32_t)(1);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_00415368; /* 0x00415361: jne 0x415368 */
 
-L_00415363:
-    RECOMP_CALL(sub_004197A4); /* 0x00415363: call 0x4197a4 */
-    RECOMP_FLAGS_IN();
+/* sub_0041537F is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-L_00415368:
-    PUSH32(esp, MEM32(esp + 0x4)); /* 0x00415368: push dword ptr [esp + 4] */
-    RECOMP_CALL(sub_004197DD); /* 0x0041536C: call 0x4197dd */
-    RECOMP_FLAGS_IN();
-    PUSH32(esp, 0xFFu); /* 0x00415371: push 0xff */
-    RECOMP_ICALL(MEM32(0x424D10)); /* 0x00415376: call dword ptr [0x424d10] */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x0041537C: pop ecx */
-    ecx = POP32_VAL(esp); /* 0x0041537D: pop ecx */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041537E: ret  */
-
-}
-
-void sub_0041537F(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041537Fu);
-
-L_0041537F:
-    /* cmp MEM32(0x9187EC), 1 */ /* 0x0041537F: cmp dword ptr [0x9187ec], 1 */
-    _flag_a = (uint32_t)(MEM32(0x9187EC)); _flag_b = (uint32_t)(1);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_0041538D; /* 0x00415386: jne 0x41538d */
-
-L_00415388:
-    RECOMP_CALL(sub_004197A4); /* 0x00415388: call 0x4197a4 */
-    RECOMP_FLAGS_IN();
-
-L_0041538D:
-    PUSH32(esp, MEM32(esp + 0x4)); /* 0x0041538D: push dword ptr [esp + 4] */
-    RECOMP_CALL(sub_004197DD); /* 0x00415391: call 0x4197dd */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x00415396: pop ecx */
-    PUSH32(esp, 0xFFu); /* 0x00415397: push 0xff */
-    RECOMP_ICALL(MEM32(0x41D0E4)); /* 0x0041539C: call dword ptr [0x41d0e4] */
-    RECOMP_FLAGS_IN();
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x004153A2: ret  */
-
-}
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
