@@ -5654,7 +5654,7 @@ void sub_00414B06(void)
 
                 /* The metadata saver preserves EAX, so it remains the target. */
                 g_eax = callback;
-                result = hle_call_guest(callback, 0, NULL);
+                (void)hle_call_guest(callback, 0, NULL);
                 RECOMP_FLAGS_IN();
 
                 state = next_state;
