@@ -27357,6 +27357,247 @@ void sub_00414D74(void)
 }
 
 
+
+/*
+ * sub_00414E5C: buffered CRT stream output (fwrite-style).
+ *
+ * Arguments are (buffer, element_size, element_count, stream). The native
+ * routine fills an existing output buffer, flushes it before full-block
+ * writes, sends large writes through the descriptor writer, and routes a
+ * smaller tail through the stream character writer.
+ */
+void sub_00414E5C(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t source = 0U;
+    uint32_t element_size = 0U;
+    uint32_t element_count = 0U;
+    uint32_t stream = 0U;
+    uint32_t total = 0U;
+    uint32_t remaining = 0U;
+    uint32_t buffer_size = 0U;
+    uint32_t result = 0U;
+    int failed = 0;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414E5C));
+    mach_enter();
+
+    if (entry_esp >= 20U && stack_range(entry_esp, 20U) &&
+        stack_range(entry_esp - 20U, 20U)) {
+        const uint32_t frame_ebp = entry_esp - 4U;
+
+        source = MEM32(entry_esp + 4U);
+        element_size = MEM32(entry_esp + 8U);
+        element_count = MEM32(entry_esp + 12U);
+        stream = MEM32(entry_esp + 16U);
+        total = element_size * element_count;
+        remaining = total;
+
+        /* Match PUSH EBP; MOV EBP,ESP; PUSH ECX/EBX/ESI/EDI. */
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 20U;
+        g_ebx = total;
+        g_esi = stream;
+        g_edi = total;
+        g_ecx = total;
+        MEM32(frame_ebp) = caller_ebp;
+        MEM32(frame_ebp - 4U) = total;
+        MEM32(frame_ebp - 8U) = saved_ebx;
+        MEM32(frame_ebp - 12U) = saved_esi;
+        MEM32(frame_ebp - 16U) = saved_edi;
+        MEM32(entry_esp + 4U) = source;
+
+        if (total == 0U) {
+            /* XOR EAX,EAX; zero-byte requests never inspect the stream. */
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else if (stack_range(stream, 0x1CU) &&
+                   stack_range(source, total)) {
+            uint32_t stream_flags = MEM32(stream + 0x0CU);
+            buffer_size = (stream_flags & UINT32_C(0x10C)) != 0U
+                ? MEM32(stream + 0x18U) : UINT32_C(0x1000);
+
+            /*
+             * Copy into a partially filled output buffer first. stream.ptr
+             * is the current end pointer and stream.count is its free space.
+             */
+            if ((stream_flags & UINT32_C(0x108)) != 0U &&
+                MEM32(stream + 4U) != 0U) {
+                const uint32_t available = MEM32(stream + 4U);
+                const uint32_t destination = MEM32(stream);
+                const uint32_t copied = remaining < available
+                    ? remaining : available;
+
+                if (!stack_range(destination, copied) ||
+                    !stack_range(source, copied)) {
+                    failed = 1;
+                } else if (copied != 0U) {
+                    const uint32_t move_args[3] = {
+                        destination, source, copied
+                    };
+                    (void)hle_call_guest(
+                        UINT32_C(0x00417B70), 3, move_args);
+                    RECOMP_FLAGS_IN();
+
+                    MEM32(stream + 4U) = available - copied;
+                    MEM32(stream) = destination + copied;
+                    source += copied;
+                    remaining -= copied;
+                    MEM32(entry_esp + 4U) = source;
+                    g_ebx = remaining;
+                    g_edi = total;
+                }
+            }
+
+            while (remaining != 0U && !failed) {
+                stream_flags = MEM32(stream + 0x0CU);
+                const uint32_t buffering_mode =
+                    stream_flags & UINT32_C(0x108);
+                g_ecx = buffering_mode;
+
+                if (remaining >= buffer_size) {
+                    /*
+                     * Large output flushes any pending FILE bytes before
+                     * sending a block directly to the CRT descriptor writer.
+                     */
+                    if (buffering_mode != 0U) {
+                        const uint32_t flush_args[1] = {stream};
+                        const uint32_t flush_result = hle_call_guest(
+                            UINT32_C(0x004163BA), 1, flush_args);
+                        RECOMP_FLAGS_IN();
+                        g_ecx = stream; /* Native POP ECX restores pushed ESI. */
+
+                        if (flush_result != 0U) {
+                            failed = 1;
+                            break;
+                        }
+                    }
+
+                    uint32_t block_count = remaining;
+                    if (buffer_size != 0U)
+                        block_count -= remaining % buffer_size;
+
+                    if (block_count == 0U ||
+                        !stack_range(source, block_count)) {
+                        failed = 1;
+                        break;
+                    }
+
+                    const uint32_t write_args[3] = {
+                        MEM32(stream + 0x10U), source, block_count
+                    };
+                    const uint32_t written = hle_call_guest(
+                        UINT32_C(0x00417EA5), 3, write_args);
+                    RECOMP_FLAGS_IN();
+
+                    if (written == UINT32_MAX ||
+                        written > block_count ||
+                        written > remaining) {
+                        failed = 1;
+                        break;
+                    }
+
+                    source += written;
+                    remaining -= written;
+                    MEM32(entry_esp + 4U) = source;
+                    g_ebx = remaining;
+                    g_edi = total;
+
+                    /* The native short-write path sets the FILE error bit. */
+                    if (written < block_count) {
+                        failed = 1;
+                        break;
+                    }
+                } else {
+                    if (!stack_range(source, 1U)) {
+                        failed = 1;
+                        break;
+                    }
+
+                    const uint32_t character_args[2] = {
+                        (uint32_t)(int32_t)(int8_t)MEM8(source), stream
+                    };
+                    const uint32_t written = hle_call_guest(
+                        UINT32_C(0x00415982), 2, character_args);
+                    RECOMP_FLAGS_IN();
+                    g_ecx = stream; /* Native POP ECX restores pushed ESI. */
+
+                    if (written == UINT32_MAX) {
+                        failed = 1;
+                        break;
+                    }
+
+                    ++source;
+                    --remaining;
+                    MEM32(entry_esp + 4U) = source;
+                    g_ebx = remaining;
+
+                    /* The original reloads FILE.bufsize and clamps it to 1. */
+                    buffer_size = MEM32(stream + 0x18U);
+                    if ((int32_t)buffer_size <= 0)
+                        buffer_size = 1U;
+                }
+            }
+
+            if (remaining == 0U) {
+                result = element_count;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            } else {
+                const uint32_t bytes_written = total - remaining;
+                MEM32(stream + 0x0CU) |= UINT32_C(0x20);
+
+                if (element_size != 0U) {
+                    result = bytes_written / element_size;
+                    g_edx = bytes_written % element_size;
+                } else {
+                    result = 0U;
+                    g_edx = 0U;
+                }
+
+                /* Native error tails finish with XOR EDX,EDX before DIV. */
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+            }
+        } else {
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    } else {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = caller_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00414F66(void)
 {
     const uint32_t entry_esp = g_esp;

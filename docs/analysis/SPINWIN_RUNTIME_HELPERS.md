@@ -303,12 +303,13 @@ stack balance.
     computing the number of complete elements. It remains lifted as a
     continuation that shares the caller's live frame.
 
-52. **sub_00414E5C — buffered stream output.** Writes `count × element_size`
-    bytes, copying into an existing stream buffer where possible, flushing
-    full buffers, using direct block writes for large requests, and falling
-    back to per-character output for small writes. It maintains stream status
-    flags and returns the number of complete elements written. It remains
-    lifted to preserve those CRT helper interactions.
+52. **sub_00414E5C — buffered stream output.** This now has a readable
+    HLE with the native `(buffer, element_size, element_count, stream)`
+    argument order. It fills existing output-buffer space with overlap-safe
+    copying, flushes pending bytes before aligned full-block descriptor writes,
+    and uses the buffered character-output helper for a smaller tail. It
+    preserves the stream's EOF/error state rules and returns only complete
+    elements on a partial write.
 
 53. **sub_00414F4D — stream-output shared epilogue.** Calculates complete
     elements written from the original request and remaining-byte count, then
@@ -332,12 +333,12 @@ stack balance.
     the final ECX is the current-stream pointer. The wrapper retains its plain
     RET stack cleanup.
 
-Five functions in this range now have readable HLE implementations
-(`sub_00414AE4`, `sub_00414D40`, `sub_00414D74`, `sub_00414F66`, and
-`sub_00414FF2`). The remaining ten stay instruction-lifted where their
-behavior depends on the live FS:[0] chain, indirect exception funclets, x86
-divide-fault semantics, or shared stream frames and helper-owned buffer
-transitions.
+Six functions in this range now have readable HLE implementations
+(`sub_00414AE4`, `sub_00414D40`, `sub_00414D74`, `sub_00414E5C`,
+`sub_00414F66`, and `sub_00414FF2`). The remaining nine stay
+instruction-lifted where their behavior depends on the live FS:[0] chain,
+indirect exception funclets, x86 divide-fault semantics, or shared stream
+frames and helper-owned buffer transitions.
 
 ## CRT exception and arithmetic tests
 
@@ -345,7 +346,10 @@ The `sub_00414FF2` wrapper test verifies the exact two-argument order to
 `sub_00415004`, the incoming ECX at call time, the final current-stream ECX,
 EAX and flag propagation, nonvolatile-register preservation, and plain-RET
 stack balance.
-The `sub_00414D74` buffered-read tests cover an existing-buffer prefix,
+The `sub_00414E5C` buffered-write tests cover zero-length output,
+an existing-buffer prefix, character-helper output, flush-before-block order,
+short direct writes with partial-element counts, and flush failures. The
+`sub_00414D74` buffered-read tests cover an existing-buffer prefix,
 aligned descriptor reads, character-reader fallback, complete-element counts
 on partial EOF, distinct EOF/error flags, nonvolatile-register preservation,
 and cdecl stack balance. The new `sub_00414F66` stream test checks the commit/flush/seek call order,

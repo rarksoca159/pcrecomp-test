@@ -577,6 +577,7 @@ void sub_00414A47(void);
 void sub_00414AE4(void);
 void sub_00414D40(void);
 void sub_00414D74(void);
+void sub_00414E5C(void);
 void sub_00415203(void);
 void sub_004153A3(void);
 void sub_00415476(void);
@@ -1568,6 +1569,14 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         nargs == 3 && args != NULL)
         return test_invoke_guest3(
             sub_00417B70, args[0], args[1], args[2]);
+    if (target == UINT32_C(0x00417EA5) && nargs == 3 && args != NULL)
+        return test_invoke_guest3(
+            sub_00417EA5, args[0], args[1], args[2]);
+    if (target == UINT32_C(0x004163BA) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_004163BA, args[0]);
+    if (target == UINT32_C(0x00415982) && nargs == 2 && args != NULL)
+        return test_invoke_guest2(
+            sub_00415982, args[0], args[1]);
 
     if (target == MOCK_MEMORY_RESOURCE_CREATE_IMPORT &&
         nargs == 3 && args != NULL)
@@ -7975,6 +7984,7 @@ static void test_crt_fp_rounding_dispatcher(void);
 static void test_crt_frexp_converter(void);
 static void test_crt_float_formatter_epilogues(void);
 static void test_crt_buffered_stream_read(void);
+static void test_crt_buffered_stream_write(void);
 static void test_crt_buffered_stream_character_reader(void);
 static void test_crt_descriptor_text_read(void);
 static void test_crt_descriptor_text_write(void);
@@ -12792,6 +12802,7 @@ int main(void)
     test_crt_float_formatter_epilogues();
     test_crt_buffered_stream_character_reader();
     test_crt_buffered_stream_read();
+    test_crt_buffered_stream_write();
     test_crt_descriptor_text_read();
     test_crt_descriptor_text_write();
     test_crt_descriptor_seek();
@@ -20272,6 +20283,206 @@ static void test_crt_buffered_stream_read(void)
            sizeof saved_destination);
     mock_sopen_read_result = old_read_result;
     mock_sopen_read_byte = old_read_byte;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
+static void test_crt_buffered_stream_write(void)
+{
+    const uint32_t stream = UINT32_C(0x0092D900);
+    const uint32_t buffer = UINT32_C(0x0092F000);
+    const uint32_t source = UINT32_C(0x0092E000);
+    const uint32_t descriptor = 3U;
+    const uint32_t record_page = UINT32_C(0x0092D200);
+    const uint32_t record = record_page + descriptor * 8U;
+    const uint32_t descriptor_table = UINT32_C(0x00919C60);
+    const uint32_t descriptor_count = UINT32_C(0x00919D60);
+    const uint32_t write_iat = UINT32_C(0x0041D098);
+    const uint32_t error_iat = UINT32_C(0x0041D0A8);
+    const uint32_t handle = UINT32_C(0x1234ABCD);
+    const uint32_t old_table = MEM32(descriptor_table);
+    const uint32_t old_count = MEM32(descriptor_count);
+    const uint32_t old_write_iat = MEM32(write_iat);
+    const uint32_t old_error_iat = MEM32(error_iat);
+    const uint32_t old_errno = MEM32(UINT32_C(0x00918800));
+    const uint32_t old_error_detail = MEM32(UINT32_C(0x00918804));
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_stream[0x1CU], saved_page[0x100U];
+    uint8_t saved_buffer[0x1000U], saved_source[0x2000U];
+    uint8_t saved_stack[0x620U];
+
+    memcpy(saved_stream, guest_ptr(stream), sizeof saved_stream);
+    memcpy(saved_page, guest_ptr(record_page), sizeof saved_page);
+    memcpy(saved_buffer, guest_ptr(buffer), sizeof saved_buffer);
+    memcpy(saved_source, guest_ptr(source), sizeof saved_source);
+    memcpy(saved_stack, guest_ptr(STACK_VA - 0x600U), sizeof saved_stack);
+    MEM32(descriptor_table) = record_page;
+    MEM32(descriptor_count) = 32U;
+    MEM32(write_iat) = MOCK_WRITE_FILE_IMPORT;
+    MEM32(error_iat) = MOCK_GET_LAST_ERROR_IMPORT;
+    memset(guest_ptr(record_page), 0, sizeof saved_page);
+    MEM32(record) = handle;
+    MEM8(record + 4U) = 1U;
+
+    /* A zero-length request returns immediately without dereferencing FILE. */
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, UINT32_MAX);
+    write_u32(STACK_VA + 8U, 4U);
+    write_u32(STACK_VA + 12U, 0U);
+    write_u32(STACK_VA + 16U, UINT32_MAX);
+    sub_00414E5C();
+    check("CRT buffered fwrite returns zero without inspecting a zero-length stream",
+          g_eax == 0U && call_count == 0U &&
+          g_esp == STACK_VA + 4U);
+
+    /* Existing output-buffer space receives the largest fitting prefix. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(buffer), 0, sizeof saved_buffer);
+    memcpy(guest_ptr(source), "XY", 2U);
+    MEM32(stream) = buffer;
+    MEM32(stream + 4U) = 4U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x10A);
+    MEM32(stream + 0x10U) = descriptor;
+    MEM32(stream + 0x18U) = 8U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414E5C();
+    check("CRT buffered fwrite copies its prefix into the existing output buffer",
+          g_eax == 2U && memcmp(guest_ptr(buffer), "XY", 2U) == 0);
+    check("CRT buffered fwrite advances the buffer pointer and reduces free space",
+          MEM32(stream) == buffer + 2U &&
+          MEM32(stream + 4U) == 2U && call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00417B70));
+
+    /* A short tail uses the stream character helper and its descriptor writer. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memcpy(guest_ptr(source), "abc", 3U);
+    MEM32(stream) = buffer;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x84);
+    MEM32(stream + 0x10U) = descriptor;
+    MEM32(stream + 0x18U) = UINT32_C(0x1000);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 3U);
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414E5C();
+    check("CRT buffered fwrite routes a small tail through character output",
+          g_eax == 3U && mock_write_file_call_count == 3U &&
+          mock_write_file_requested[0] == 1U &&
+          mock_write_file_requested[1] == 1U &&
+          mock_write_file_requested[2] == 1U &&
+          mock_write_file_data[0][0] == (uint8_t)'a' &&
+          mock_write_file_data[1][0] == (uint8_t)'b' &&
+          mock_write_file_data[2][0] == (uint8_t)'c');
+    check("CRT buffered fwrite preserves nonvolatile registers and cdecl stack",
+          g_esp == STACK_VA + 4U);
+
+    /* A full buffered stream is flushed before the aligned direct block write. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(buffer), 0, sizeof saved_buffer);
+    memcpy(guest_ptr(buffer), "pq", 2U);
+    memcpy(guest_ptr(source), "ABCDEFGH", 8U);
+    MEM32(stream) = buffer + 2U;
+    MEM32(stream + 4U) = 0U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x10A);
+    MEM32(stream + 0x10U) = descriptor;
+    MEM32(stream + 0x18U) = 4U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 8U);
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414E5C();
+    check("CRT buffered fwrite flushes pending bytes before direct full-block output",
+          g_eax == 8U && mock_write_file_call_count == 2U &&
+          mock_write_file_requested[0] == 2U &&
+          mock_write_file_requested[1] == 8U &&
+          memcmp(mock_write_file_data[0], "pq", 2U) == 0 &&
+          memcmp(mock_write_file_data[1], "ABCDEFGH", 8U) == 0);
+    check("CRT buffered fwrite follows flush, descriptor-write, then direct-write order",
+          call_count == 5U &&
+          calls[0][0] == UINT32_C(0x004163BA) &&
+          calls[1][0] == UINT32_C(0x00417EA5) &&
+          calls[2][0] == MOCK_WRITE_FILE_IMPORT &&
+          calls[3][0] == UINT32_C(0x00417EA5) &&
+          calls[4][0] == MOCK_WRITE_FILE_IMPORT &&
+          MEM32(stream) == buffer && MEM32(stream + 4U) == 0U);
+
+    /* A short aligned descriptor write returns only complete elements. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(source), 'Z', 4098U);
+    MEM32(stream + 0x0CU) = UINT32_C(0x82);
+    MEM32(stream + 0x10U) = descriptor;
+    mock_write_file_bytes_written[0] = UINT32_C(0x0FFF);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 2049U);
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414E5C();
+    check("CRT buffered fwrite detects a short 4 KiB descriptor write",
+          g_eax == 2047U && g_edx == 1U &&
+          mock_write_file_call_count == 1U &&
+          mock_write_file_requested[0] == UINT32_C(0x1000) &&
+          (MEM32(stream + 0x0CU) & UINT32_C(0x20)) != 0U);
+
+    /* A short flush marks the FILE error bit and prevents the following block. */
+    reset_calls();
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(buffer), 0, sizeof saved_buffer);
+    memcpy(guest_ptr(buffer), "pq", 2U);
+    MEM32(stream) = buffer + 2U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x10A);
+    MEM32(stream + 0x10U) = descriptor;
+    MEM32(stream + 0x18U) = 4U;
+    mock_write_file_bytes_written[0] = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, source);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 8U);
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414E5C();
+    check("CRT buffered fwrite stops after a short pending-buffer flush",
+          g_eax == 0U && mock_write_file_call_count == 1U &&
+          mock_write_file_requested[0] == 2U &&
+          (MEM32(stream + 0x0CU) & UINT32_C(0x20)) != 0U);
+
+    memcpy(guest_ptr(stream), saved_stream, sizeof saved_stream);
+    memcpy(guest_ptr(record_page), saved_page, sizeof saved_page);
+    memcpy(guest_ptr(buffer), saved_buffer, sizeof saved_buffer);
+    memcpy(guest_ptr(source), saved_source, sizeof saved_source);
+    memcpy(guest_ptr(STACK_VA - 0x600U), saved_stack, sizeof saved_stack);
+    MEM32(descriptor_table) = old_table;
+    MEM32(descriptor_count) = old_count;
+    MEM32(write_iat) = old_write_iat;
+    MEM32(error_iat) = old_error_iat;
+    MEM32(UINT32_C(0x00918800)) = old_errno;
+    MEM32(UINT32_C(0x00918804)) = old_error_detail;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
