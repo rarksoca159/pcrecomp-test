@@ -12479,7 +12479,6 @@ static void test_crt_cpp_scope_unwind_dispatcher(void)
     const uint32_t saved_esi = g_esi;
     const uint32_t saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp;
-    const uint32_t saved_ecx = g_ecx;
     const uint32_t saved_fs = g_fs_base;
     const uint32_t saved_esp = g_esp;
     const uint32_t saved_flag_a = g_flag_a;
