@@ -20199,19 +20199,15 @@ static void test_crt_buffered_stream_read(void)
     MEM32(stream + 0x0CU) = UINT32_C(0x81);
     MEM32(stream + 0x10U) = 9U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
+    reset_calls();
     mock_sopen_read_result = UINT32_C(0x1000);
     mock_sopen_read_byte = (uint8_t)'R';
-    reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, destination);
     write_u32(STACK_VA + 8U, 1U);
     write_u32(STACK_VA + 12U, UINT32_C(0x1000));
     write_u32(STACK_VA + 16U, stream);
     sub_00414D74();
-    fprintf(stderr, "DBG bulk eax=%08X calls=%u c0=%08X/%u/%08X/%08X/%08X dest0=%02X flags=%08X\\n",
-            g_eax, call_count, calls[0][0], calls[0][1], calls[0][2],
-            calls[0][3], calls[0][4], MEM8(destination),
-            MEM32(stream + 0x0CU));
     check("CRT buffered fread uses the descriptor helper for full-size blocks",
           g_eax == UINT32_C(0x1000) && MEM8(destination) == (uint8_t)'R' &&
           call_count == 1U &&
@@ -20232,20 +20228,15 @@ static void test_crt_buffered_stream_read(void)
     MEM32(stream + 0x10U) = 7U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
     memcpy(guest_ptr(buffer), "ABC", 3U);
+    reset_calls();
     mock_sopen_read_result = 0U;
     mock_sopen_read_byte = (uint8_t)'X';
-    reset_calls();
     prepare_stack();
     write_u32(STACK_VA + 4U, destination);
     write_u32(STACK_VA + 8U, 2U);
     write_u32(STACK_VA + 12U, 2U);
     write_u32(STACK_VA + 16U, stream);
     sub_00414D74();
-    fprintf(stderr, "DBG partial eax=%08X edx=%08X calls=%u c0=%08X c1=%08X dest=%02X%02X%02X flags=%08X bufcount=%u\\n",
-            g_eax, g_edx, call_count, calls[0][0], calls[1][0],
-            MEM8(destination), MEM8(destination + 1U),
-            MEM8(destination + 2U), MEM32(stream + 0x0CU),
-            MEM32(stream + 4U));
     check("CRT buffered fread returns complete elements after a partial EOF",
           g_eax == 1U && g_edx == 1U &&
           memcmp(guest_ptr(destination), "ABC", 3U) == 0);
@@ -20262,17 +20253,14 @@ static void test_crt_buffered_stream_read(void)
     MEM32(stream + 0x0CU) = UINT32_C(0x101);
     MEM32(stream + 0x10U) = 7U;
     MEM32(stream + 0x18U) = UINT32_C(0x200);
-    mock_sopen_read_result = UINT32_MAX;
     reset_calls();
+    mock_sopen_read_result = UINT32_MAX;
     prepare_stack();
     write_u32(STACK_VA + 4U, destination);
     write_u32(STACK_VA + 8U, 1U);
     write_u32(STACK_VA + 12U, 1U);
     write_u32(STACK_VA + 16U, stream);
     sub_00414D74();
-    fprintf(stderr, "DBG error eax=%08X calls=%u c0=%08X c1=%08X flags=%08X\\n",
-            g_eax, call_count, calls[0][0], calls[1][0],
-            MEM32(stream + 0x0CU));
     check("CRT buffered fread marks a failed character read as an error",
           g_eax == 0U &&
           (MEM32(stream + 0x0CU) & UINT32_C(0x20)) != 0U &&
