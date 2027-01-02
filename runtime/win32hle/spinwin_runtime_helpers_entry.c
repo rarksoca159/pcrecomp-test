@@ -28011,6 +28011,305 @@ void sub_00415066(void)
 
 
 /*
+ * sub_004150E3: resize an existing CRT heap buffer.
+ *
+ * Small-region allocations first attempt an in-place boundary-tag resize,
+ * then a pool replacement. If those paths cannot satisfy the request, the
+ * routine uses HeapAlloc for a pool-owned block or HeapReAlloc for an
+ * unregistered heap block. Failed allocations can invoke one reclamation
+ * callback and retry. The original parent frame owns the saved registers.
+ */
+void sub_004150E3(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t heap_alloc_iat = UINT32_C(0x0041D108);
+    const uint32_t heap_realloc_iat = UINT32_C(0x0041D104);
+    const uint32_t process_heap = UINT32_C(0x00919D7C);
+    const uint32_t current_stream = UINT32_C(0x0091885C);
+    const uint32_t cache_threshold = UINT32_C(0x00424E84);
+    const uint32_t size_limit = UINT32_C(0xFFFFFFE0);
+    uint32_t buffer = 0U;
+    uint32_t requested = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x004150E3));
+    mach_enter();
+
+    if (stack_range(entry_esp, 12U)) {
+        buffer = MEM32(entry_esp + 4U);
+        requested = MEM32(entry_esp + 8U);
+        g_ebx = buffer;
+        g_esi = requested;
+        g_edi = 0U;
+
+        /* The null-buffer path delegates to the CRT's current-stream allocator. */
+        if (buffer == 0U) {
+            const uint32_t args[1] = {requested};
+            result = hle_call_guest(UINT32_C(0x00414FF2), 1, args);
+            RECOMP_FLAGS_IN();
+            g_ecx = requested; /* POP ECX after the wrapper call. */
+        } else if (requested == 0U) {
+            const uint32_t args[1] = {buffer};
+            (void)hle_call_guest(UINT32_C(0x00415203), 1, args);
+            RECOMP_FLAGS_IN();
+            g_ecx = buffer; /* POP ECX after the release helper. */
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else {
+            for (;;) {
+                uint32_t descriptor = 0U;
+                uint32_t allocation = 0U;
+                uint32_t copy_size = 0U;
+                g_edi = 0U;
+
+                /* CMP ESI,0FFFFFFE0h; unsigned oversize requests skip lookup. */
+                _flag_a = requested;
+                _flag_b = size_limit;
+                _cf = requested < size_limit;
+                _flag_k = FK_CMP;
+
+                if (requested <= size_limit) {
+                    const uint32_t lookup_args[1] = {buffer};
+                    descriptor = hle_call_guest(
+                        UINT32_C(0x004182D9), 1, lookup_args);
+                    RECOMP_FLAGS_IN();
+                    g_ebp = descriptor;
+                    g_ecx = buffer; /* POP ECX after the lookup call. */
+
+                    _flag_a = descriptor;
+                    _flag_b = descriptor;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+
+                    if (descriptor != 0U) {
+                        /* Pool-owned blocks may first resize in place. */
+                        _flag_a = requested;
+                        _flag_b = MEM32(cache_threshold);
+                        _cf = requested < MEM32(cache_threshold);
+                        _flag_k = FK_CMP;
+
+                        if (requested <= MEM32(cache_threshold)) {
+                            const uint32_t resize_args[3] = {
+                                descriptor, buffer, requested
+                            };
+                            const uint32_t resized = hle_call_guest(
+                                UINT32_C(0x00418AE4), 3, resize_args);
+                            RECOMP_FLAGS_IN();
+
+                            /* ADD ESP,0Ch follows the cdecl resize helper. */
+                            _flag_a = entry_esp - 28U;
+                            _flag_b = UINT32_C(0x0C);
+                            _cf = (_flag_a + _flag_b) < _flag_a;
+                            _flag_k = FK_ADD;
+
+                            _flag_a = resized;
+                            _flag_b = resized;
+                            _cf = 0U;
+                            _flag_k = FK_TEST;
+
+                            if (resized != 0U) {
+                                g_edi = buffer;
+                            } else {
+                                const uint32_t allocate_args[1] = {requested};
+                                allocation = hle_call_guest(
+                                    UINT32_C(0x0041862F), 1, allocate_args);
+                                RECOMP_FLAGS_IN();
+                                g_ecx = requested; /* POP ECX after the pool allocation. */
+                                g_edi = allocation;
+
+                                _flag_a = allocation;
+                                _flag_b = allocation;
+                                _cf = 0U;
+                                _flag_k = FK_TEST;
+
+                                if (allocation != 0U) {
+                                    if (buffer >= 4U &&
+                                        stack_range(buffer - 4U, 4U)) {
+                                        const uint32_t old_size =
+                                            MEM32(buffer - 4U) - 1U;
+                                        copy_size = old_size < requested
+                                            ? old_size : requested;
+                                    }
+                                    {
+                                        const uint32_t copy_args[3] = {
+                                            allocation, buffer, copy_size
+                                        };
+                                        (void)hle_call_guest(
+                                            UINT32_C(0x00417B70), 3, copy_args);
+                                        RECOMP_FLAGS_IN();
+                                    }
+                                    {
+                                        const uint32_t release_args[2] = {
+                                            descriptor, buffer
+                                        };
+                                        (void)hle_call_guest(
+                                            UINT32_C(0x00418304), 2,
+                                            release_args);
+                                        RECOMP_FLAGS_IN();
+                                    }
+                                    /* ADD ESP,14h cleans both cdecl helper calls. */
+                                    _flag_a = entry_esp - 36U;
+                                    _flag_b = UINT32_C(0x14);
+                                    _cf = (_flag_a + _flag_b) < _flag_a;
+                                    _flag_k = FK_ADD;
+                                }
+                            }
+                        }
+
+                        /*
+                         * A failed in-place/pool resize, or a request above
+                         * the pool threshold, falls through to HeapAlloc.
+                         */
+                        if (g_edi == 0U) {
+                            uint32_t aligned = requested;
+                            if (aligned == 0U)
+                                aligned = 1U;
+                            aligned = (aligned + UINT32_C(0x0F)) &
+                                      UINT32_C(0xFFFFFFF0);
+                            const uint32_t heap_args[3] = {
+                                MEM32(process_heap), 0U, aligned
+                            };
+                            allocation = hle_call_guest(
+                                MEM32(heap_alloc_iat), 3, heap_args);
+                            RECOMP_FLAGS_IN();
+                            g_edi = allocation;
+
+                            _flag_a = allocation;
+                            _flag_b = allocation;
+                            _cf = 0U;
+                            _flag_k = FK_TEST;
+
+                            if (allocation != 0U) {
+                                if (buffer >= 4U &&
+                                    stack_range(buffer - 4U, 4U)) {
+                                    const uint32_t old_size =
+                                        MEM32(buffer - 4U) - 1U;
+                                    copy_size = old_size < requested
+                                        ? old_size : requested;
+                                } else {
+                                    copy_size = 0U;
+                                }
+                                {
+                                    const uint32_t copy_args[3] = {
+                                        allocation, buffer, copy_size
+                                    };
+                                    (void)hle_call_guest(
+                                        UINT32_C(0x00417B70), 3, copy_args);
+                                    RECOMP_FLAGS_IN();
+                                }
+                                {
+                                    const uint32_t release_args[2] = {
+                                        descriptor, buffer
+                                    };
+                                    (void)hle_call_guest(
+                                        UINT32_C(0x00418304), 2,
+                                        release_args);
+                                    RECOMP_FLAGS_IN();
+                                }
+                                _flag_a = entry_esp - 36U;
+                                _flag_b = UINT32_C(0x14);
+                                _cf = (_flag_a + _flag_b) < _flag_a;
+                                _flag_k = FK_ADD;
+                            }
+                        }
+
+                        /* TEST EDI; successful pool replacements return it. */
+                        _flag_a = g_edi;
+                        _flag_b = g_edi;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                        if (g_edi != 0U) {
+                            result = g_edi;
+                            break;
+                        }
+                    } else {
+                        /*
+                         * Unregistered buffers are passed to HeapReAlloc.
+                         * Windows' stdcall import consumes all four arguments.
+                         */
+                        uint32_t aligned = requested;
+                        if (aligned == 0U)
+                            aligned = 1U;
+                        aligned = (aligned + UINT32_C(0x0F)) &
+                                  UINT32_C(0xFFFFFFF0);
+                        const uint32_t heap_args[4] = {
+                            MEM32(process_heap), 0U, buffer, aligned
+                        };
+                        allocation = hle_call_guest(
+                            MEM32(heap_realloc_iat), 4, heap_args);
+                        RECOMP_FLAGS_IN();
+                        g_edi = allocation;
+
+                        _flag_a = allocation;
+                        _flag_b = allocation;
+                        _cf = 0U;
+                        _flag_k = FK_TEST;
+                        if (allocation != 0U) {
+                            result = allocation;
+                            break;
+                        }
+                    }
+                }
+
+                /* Both failed allocation and oversized requests may reclaim. */
+                _flag_a = MEM32(current_stream);
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+                if (MEM32(current_stream) == 0U) {
+                    result = g_edi;
+                    break;
+                }
+
+                {
+                    const uint32_t reclaim_args[1] = {requested};
+                    const uint32_t reclaimed = hle_call_guest(
+                        UINT32_C(0x00418244), 1, reclaim_args);
+                    RECOMP_FLAGS_IN();
+                    g_ecx = requested; /* POP ECX after the reclaim helper. */
+                    _flag_a = reclaimed;
+                    _flag_b = reclaimed;
+                    _cf = 0U;
+                    _flag_k = FK_TEST;
+                    if (reclaimed != 0U)
+                        continue;
+                }
+
+                result = 0U;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_TEST;
+                break;
+            }
+        }
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_ebp = saved_ebp;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
+/*
  * sub_00415232: acquire a stream conversion buffer, convert text, then release.
  *
  * The third converter argument is the address of the caller's third argument

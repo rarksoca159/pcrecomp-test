@@ -397,12 +397,14 @@ and the original 16-byte callee stack cleanup.
     global enables reclamation through `sub_00418244` and a retry. The HLE
     preserves EBX/ESI/EDI, plain-RET stack behavior, and path-specific flags.
 
-59. **sub_004150E3 — heap-buffer resize helper.** Handles zero-size release
-    through `sub_00415203`, obtains the current block metadata, and attempts
-    in-place expansion when the existing capacity is sufficient. Otherwise it
-    allocates an aligned replacement, copies the retained prefix through
-    `0x00417B70`, and releases the previous block. Failed allocation invokes
-    the memory-reclamation helper before retrying.
+59. **sub_004150E3 — heap-buffer resize helper.** This now has a readable
+    HLE. A null input buffer delegates to `sub_00414FF2`; a zero-size request
+    releases the old buffer through `sub_00415203`. Pool-owned blocks first
+    try `sub_00418AE4` in place, then allocate a replacement through
+    `sub_0041862F` or HeapAlloc, copy the retained prefix with
+    `sub_00417B70`, and release the old block through `sub_00418304`.
+    Unregistered blocks use HeapReAlloc. Failed allocation can reclaim memory
+    through `sub_00418244` and retry.
 
 60. **sub_0041510D — failed-resize return continuation.** Sets EAX to zero and
     jumps into the shared epilogue at `0x004151FE`. It remains lifted because
@@ -472,17 +474,21 @@ and the original 16-byte callee stack cleanup.
     `sub_004153B5`. It remains lifted because it contains the fallback
     tail-jump into another entry and uses imported callback slots.
 
-Six entries in this range now have readable HLE replacements:
-`sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_00415203`,
-`sub_00415232`, and `sub_004153A3`. The other nine stay instruction-lifted,
-including the resize-loop shared continuations, the startup SEH frame, the
-interface-driven initializer, and the x87 tolerance check.
+Seven entries in this range now have readable HLE replacements:
+`sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_004150E3`,
+`sub_00415203`, `sub_00415232`, and `sub_004153A3`. The other eight stay
+instruction-lifted, including the resize-loop shared continuations, the startup
+SEH frame, the interface-driven initializer, and the x87 tolerance check.
 
 The `sub_00415066` tests cover cached-block lookup and exact-length zeroing,
 aligned `HEAP_ZERO_MEMORY` allocation, zero-product promotion, allocation
 failure with and without a current stream, reclaim-and-retry, failed reclaim,
 and over-limit products. They verify the heap/import arguments, nonvolatile
 register restoration, ECX after the native POP, and the final CMP/TEST/ADD flags.
+The new `sub_004150E3` tests cover null-buffer allocation, zero-size release,
+in-place pool resizing, pool replacement/copy/free, HeapAlloc fallback,
+HeapReAlloc for unregistered blocks, reclamation and retry, and over-limit
+requests.
 The `sub_00415004` tests cover immediate allocation success, null-context
 no-retry behavior, successful reclamation followed by an allocation retry,
 failed reclamation, and the inclusive `0xFFFFFFE0` size boundary. They also

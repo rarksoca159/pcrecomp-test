@@ -579,6 +579,7 @@ void sub_00414AE4(void);
 void sub_00414D40(void);
 void sub_00414D74(void);
 void sub_00414E5C(void);
+void sub_004150E3(void);
 void sub_00415203(void);
 void sub_004153A3(void);
 void sub_00415476(void);
@@ -696,6 +697,14 @@ static uint32_t mock_memory_resource_released_handle;
 #define MOCK_LOCALE_GET_STRING_TYPE_A UINT32_C(0x0060ABDB)
 #define MOCK_LOCALE_GET_STRING_TYPE_W UINT32_C(0x0060ABDC)
 static uint32_t mock_heap_realloc_result = UINT32_C(0x00920100);
+static int mock_execute_heap_buffer_resize_helpers;
+static uint32_t mock_heap_resize_descriptor;
+static uint32_t mock_heap_resize_in_place_result;
+static uint32_t mock_heap_resize_small_allocation_result;
+static uint32_t mock_heap_resize_null_allocation_result;
+static uint32_t mock_heap_resize_release_result;
+static uint32_t mock_heap_resize_realloc_results[8];
+static unsigned int mock_heap_resize_realloc_call_count;
 static uint32_t mock_region_heap_realloc_result = UINT32_C(0x0092C000);
 static uint32_t mock_region_virtual_alloc_result = UINT32_C(0x0092B000);
 static uint32_t mock_region_heap_free_result = 1U;
@@ -1139,6 +1148,39 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_a = target;
     g_flag_b = target;
     g_flag_cf = 0U;
+
+    if (mock_execute_heap_buffer_resize_helpers && args != NULL) {
+        if (target == UINT32_C(0x00414FF2) && nargs == 1)
+            return mock_heap_resize_null_allocation_result;
+        if (target == UINT32_C(0x00415203) && nargs == 1)
+            return mock_heap_resize_release_result;
+        if (target == UINT32_C(0x004182D9) && nargs == 1)
+            return mock_heap_resize_descriptor;
+        if (target == UINT32_C(0x00418AE4) && nargs == 3)
+            return mock_heap_resize_in_place_result;
+        if (target == UINT32_C(0x0041862F) && nargs == 1)
+            return mock_heap_resize_small_allocation_result;
+        if (target == UINT32_C(0x00417B70) && nargs == 3) {
+            if (args[2] == 0U ||
+                (hle_vm_accessible(args[0], args[2]) &&
+                 hle_vm_accessible(args[1], args[2]))) {
+                if (args[2] != 0U)
+                    memmove(guest_ptr(args[0]), guest_ptr(args[1]), args[2]);
+                return args[0];
+            }
+            return 0U;
+        }
+        if (target == UINT32_C(0x00418304) && nargs == 2)
+            return mock_heap_resize_release_result;
+        if (target == UINT32_C(0x00418244) && nargs == 1) {
+            const unsigned int slot = mock_crt_heap_reclaim_call_count++;
+            return slot < 8U ? mock_crt_heap_reclaim_results[slot] : 0U;
+        }
+        if (target == MOCK_REGION_HEAP_REALLOC_IMPORT && nargs == 4) {
+            const unsigned int slot = mock_heap_resize_realloc_call_count++;
+            return slot < 8U ? mock_heap_resize_realloc_results[slot] : 0U;
+        }
+    }
 
     if (mock_cpp_scope_unwind_active) {
         if (target == UINT32_C(0x00414B9A) && nargs == 1 &&
@@ -7999,6 +8041,7 @@ static void test_crt_stream_flush_commit(void);
 static void test_crt_current_stream_setup_wrapper(void);
 static void test_crt_bounded_heap_buffer_acquisition(void);
 static void test_crt_size_product_heap_allocator(void);
+static void test_crt_heap_buffer_resize(void);
 static void test_crt_string_conversion_wrapper(void);
 static void test_crt_decimal_descriptor_result_wrapper(void);
 static void test_crt_memory_manager_initialization(void);
@@ -9838,6 +9881,256 @@ static void test_crt_size_product_heap_allocator(void)
     MEM32(current_stream) = old_stream;
     mock_heap_block_lookup_result = old_lookup;
     mock_heap_alloc_result = old_heap_result;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+static void test_crt_heap_buffer_resize(void)
+{
+    const uint32_t heap_alloc_iat = UINT32_C(0x0041D108);
+    const uint32_t heap_realloc_iat = UINT32_C(0x0041D104);
+    const uint32_t process_heap = UINT32_C(0x00919D7C);
+    const uint32_t current_stream = UINT32_C(0x0091885C);
+    const uint32_t cache_threshold = UINT32_C(0x00424E84);
+    const uint32_t old_heap_alloc_iat = MEM32(heap_alloc_iat);
+    const uint32_t old_heap_realloc_iat = MEM32(heap_realloc_iat);
+    const uint32_t old_process_heap = MEM32(process_heap);
+    const uint32_t old_current_stream = MEM32(current_stream);
+    const uint32_t old_threshold = MEM32(cache_threshold);
+    const uint32_t old_heap_alloc_result = mock_heap_alloc_result;
+    const uint32_t old_region_realloc_result = mock_region_heap_realloc_result;
+    const uint32_t old_reclaim_count = mock_crt_heap_reclaim_call_count;
+    const int old_resize_dispatch = mock_execute_heap_buffer_resize_helpers;
+    const uint32_t old_mock_descriptor = mock_heap_resize_descriptor;
+    const uint32_t old_mock_in_place = mock_heap_resize_in_place_result;
+    const uint32_t old_mock_small_alloc = mock_heap_resize_small_allocation_result;
+    const uint32_t old_mock_null_alloc = mock_heap_resize_null_allocation_result;
+    const uint32_t old_mock_release = mock_heap_resize_release_result;
+    const uint32_t old_realloc_count = mock_heap_resize_realloc_call_count;
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t old_buffer = UINT32_C(0x00925000);
+    const uint32_t new_buffer = UINT32_C(0x00925200);
+    const uint32_t descriptor = UINT32_C(0x00925400);
+    uint8_t saved_old[0x80U], saved_new[0x80U], saved_stack[0x20U];
+    uint32_t saved_reclaim_results[8U], saved_realloc_results[8U];
+
+    memcpy(saved_old, guest_ptr(old_buffer - 4U), sizeof saved_old);
+    memcpy(saved_new, guest_ptr(new_buffer), sizeof saved_new);
+    memcpy(saved_stack, guest_ptr(STACK_VA), sizeof saved_stack);
+    memcpy(saved_reclaim_results, mock_crt_heap_reclaim_results,
+           sizeof saved_reclaim_results);
+    memcpy(saved_realloc_results, mock_heap_resize_realloc_results,
+           sizeof saved_realloc_results);
+
+    MEM32(heap_alloc_iat) = MOCK_HEAP_ALLOC_IMPORT;
+    MEM32(heap_realloc_iat) = MOCK_REGION_HEAP_REALLOC_IMPORT;
+    MEM32(process_heap) = UINT32_C(0x12345678);
+    mock_heap_resize_release_result = 1U;
+    mock_execute_heap_buffer_resize_helpers = 1;
+
+    /* Pool-owned storage first tries an in-place resize. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    mock_heap_resize_descriptor = descriptor;
+    mock_heap_resize_in_place_result = 1U;
+    mock_heap_resize_small_allocation_result = 0U;
+    MEM32(cache_threshold) = 0x100U;
+    MEM32(old_buffer - 4U) = 65U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, old_buffer);
+    write_u32(STACK_VA + 8U, 32U);
+    g_ebx = UINT32_C(0x11112222);
+    g_ebp = UINT32_C(0x33334444);
+    g_esi = UINT32_C(0x55556666);
+    g_edi = UINT32_C(0x77778888);
+    sub_004150E3();
+    check("CRT 150E3 returns the original pool pointer after an in-place resize",
+          g_eax == old_buffer && call_count == 2U &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[0][2] == old_buffer &&
+          calls[1][0] == UINT32_C(0x00418AE4) &&
+          calls[1][2] == descriptor && calls[1][3] == old_buffer &&
+          calls[1][4] == 32U);
+    check("CRT 150E3 in-place success preserves callee-saved registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_ebp == UINT32_C(0x33334444) &&
+          g_esi == UINT32_C(0x55556666) &&
+          g_edi == UINT32_C(0x77778888) &&
+          g_esp == STACK_VA + 4U);
+
+    /* A failed in-place resize allocates from the pool, copies, then releases. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    mock_heap_resize_descriptor = descriptor;
+    mock_heap_resize_in_place_result = 0U;
+    mock_heap_resize_small_allocation_result = new_buffer;
+    for (uint32_t i = 0U; i < 64U; ++i)
+        MEM8(old_buffer + i) = (uint8_t)(i ^ 0x5AU);
+    MEM32(old_buffer - 4U) = 65U;
+    memset(guest_ptr(new_buffer), 0xA5, 0x80U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, old_buffer);
+    write_u32(STACK_VA + 8U, 40U);
+    sub_004150E3();
+    check("CRT 150E3 copies the retained prefix into a replacement pool block",
+          g_eax == new_buffer &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[1][0] == UINT32_C(0x00418AE4) &&
+          calls[2][0] == UINT32_C(0x0041862F) &&
+          calls[2][2] == 40U &&
+          calls[3][0] == UINT32_C(0x00417B70) &&
+          calls[3][2] == new_buffer && calls[3][3] == old_buffer &&
+          calls[3][4] == 40U &&
+          calls[4][0] == UINT32_C(0x00418304) &&
+          calls[4][2] == descriptor && calls[4][3] == old_buffer &&
+          memcmp(guest_ptr(new_buffer), guest_ptr(old_buffer), 40U) == 0);
+
+    /* Pool blocks above the cache threshold use HeapAlloc and are copied. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    mock_heap_resize_descriptor = descriptor;
+    mock_heap_resize_in_place_result = 0U;
+    mock_heap_resize_small_allocation_result = 0U;
+    mock_heap_alloc_result = UINT32_C(0x00925600);
+    MEM32(cache_threshold) = 32U;
+    MEM32(old_buffer - 4U) = 65U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, old_buffer);
+    write_u32(STACK_VA + 8U, 48U);
+    sub_004150E3();
+    check("CRT 150E3 uses aligned HeapAlloc for pool-owned blocks above the cache threshold",
+          g_eax == UINT32_C(0x00925600) &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[1][0] == MOCK_HEAP_ALLOC_IMPORT &&
+          calls[1][2] == UINT32_C(0x12345678) &&
+          calls[1][3] == 0U && calls[1][4] == 48U &&
+          calls[2][0] == UINT32_C(0x00417B70) &&
+          calls[3][0] == UINT32_C(0x00418304));
+
+    /* Unregistered blocks go through HeapReAlloc with the aligned request. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    mock_heap_resize_descriptor = 0U;
+    mock_heap_resize_realloc_call_count = 0U;
+    memset(mock_heap_resize_realloc_results, 0,
+           sizeof mock_heap_resize_realloc_results);
+    mock_heap_resize_realloc_results[0] = UINT32_C(0x00925700);
+    MEM32(current_stream) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, old_buffer);
+    write_u32(STACK_VA + 8U, 45U);
+    sub_004150E3();
+    check("CRT 150E3 uses HeapReAlloc for unregistered buffers and rounds 45 bytes to 48",
+          g_eax == UINT32_C(0x00925700) &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[1][0] == MOCK_REGION_HEAP_REALLOC_IMPORT &&
+          calls[1][1] == 4U &&
+          calls[1][2] == UINT32_C(0x12345678) &&
+          calls[1][3] == 0U && calls[1][4] == old_buffer &&
+          calls[1][5] == 48U &&
+          mock_heap_resize_realloc_call_count == 1U);
+
+    /* A failed HeapReAlloc can reclaim and retry the full lookup/realloc path. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    mock_heap_resize_descriptor = 0U;
+    mock_heap_resize_realloc_call_count = 0U;
+    memset(mock_heap_resize_realloc_results, 0,
+           sizeof mock_heap_resize_realloc_results);
+    mock_heap_resize_realloc_results[0] = 0U;
+    mock_heap_resize_realloc_results[1] = UINT32_C(0x00925800);
+    mock_crt_heap_reclaim_call_count = 0U;
+    memset(mock_crt_heap_reclaim_results, 0,
+           sizeof mock_crt_heap_reclaim_results);
+    mock_crt_heap_reclaim_results[0] = 1U;
+    MEM32(current_stream) = UINT32_C(0x00425220);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, old_buffer);
+    write_u32(STACK_VA + 8U, 48U);
+    sub_004150E3();
+    check("CRT 150E3 retries HeapReAlloc after successful runtime reclamation",
+          g_eax == UINT32_C(0x00925800) &&
+          call_count == 5U &&
+          calls[0][0] == UINT32_C(0x004182D9) &&
+          calls[1][0] == MOCK_REGION_HEAP_REALLOC_IMPORT &&
+          calls[2][0] == UINT32_C(0x00418244) &&
+          calls[2][2] == 48U &&
+          calls[3][0] == UINT32_C(0x004182D9) &&
+          calls[4][0] == MOCK_REGION_HEAP_REALLOC_IMPORT &&
+          mock_heap_resize_realloc_call_count == 2U);
+
+    /* A zero request releases the old buffer and returns zero. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    mock_heap_resize_release_result = 1U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, old_buffer);
+    write_u32(STACK_VA + 8U, 0U);
+    sub_004150E3();
+    check("CRT 150E3 releases a non-null buffer for a zero-size request",
+          g_eax == 0U && g_ecx == old_buffer &&
+          call_count == 1U && calls[0][0] == UINT32_C(0x00415203) &&
+          calls[0][2] == old_buffer);
+
+    /* A null input buffer delegates allocation to the current-stream wrapper. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    mock_heap_resize_null_allocation_result = UINT32_C(0x00925900);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, 0U);
+    write_u32(STACK_VA + 8U, 48U);
+    sub_004150E3();
+    check("CRT 150E3 routes a null buffer to the current-stream allocation wrapper",
+          g_eax == UINT32_C(0x00925900) && g_ecx == 48U &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00414FF2) &&
+          calls[0][2] == 48U);
+
+    /* Oversized requests skip lookup and fail immediately without a stream. */
+    reset_calls();
+    mock_execute_heap_buffer_resize_helpers = 1;
+    MEM32(current_stream) = 0U;
+    prepare_stack();
+    write_u32(STACK_VA + 4U, old_buffer);
+    write_u32(STACK_VA + 8U, UINT32_C(0xFFFFFFE1));
+    sub_004150E3();
+    check("CRT 150E3 rejects an over-limit size without allocator calls",
+          g_eax == 0U && call_count == 0U &&
+          g_flag_k == FK_CMP && g_flag_a == 0U && g_flag_b == 0U);
+
+    memcpy(guest_ptr(old_buffer - 4U), saved_old, sizeof saved_old);
+    memcpy(guest_ptr(new_buffer), saved_new, sizeof saved_new);
+    memcpy(guest_ptr(STACK_VA), saved_stack, sizeof saved_stack);
+    memcpy(mock_crt_heap_reclaim_results, saved_reclaim_results,
+           sizeof saved_reclaim_results);
+    memcpy(mock_heap_resize_realloc_results, saved_realloc_results,
+           sizeof saved_realloc_results);
+    MEM32(heap_alloc_iat) = old_heap_alloc_iat;
+    MEM32(heap_realloc_iat) = old_heap_realloc_iat;
+    MEM32(process_heap) = old_process_heap;
+    MEM32(current_stream) = old_current_stream;
+    MEM32(cache_threshold) = old_threshold;
+    mock_heap_alloc_result = old_heap_alloc_result;
+    mock_region_heap_realloc_result = old_region_realloc_result;
+    mock_crt_heap_reclaim_call_count = old_reclaim_count;
+    mock_execute_heap_buffer_resize_helpers = old_resize_dispatch;
+    mock_heap_resize_descriptor = old_mock_descriptor;
+    mock_heap_resize_in_place_result = old_mock_in_place;
+    mock_heap_resize_small_allocation_result = old_mock_small_alloc;
+    mock_heap_resize_null_allocation_result = old_mock_null_alloc;
+    mock_heap_resize_release_result = old_mock_release;
+    mock_heap_resize_realloc_call_count = old_realloc_count;
     g_eax = saved_eax; g_ebx = saved_ebx;
     g_ecx = saved_ecx; g_edx = saved_edx;
     g_esi = saved_esi; g_edi = saved_edi;
@@ -12817,6 +13110,7 @@ int main(void)
     test_crt_current_stream_setup_wrapper();
     test_crt_bounded_heap_buffer_acquisition();
     test_crt_size_product_heap_allocator();
+    test_crt_heap_buffer_resize();
     test_crt_string_conversion_wrapper();
     test_crt_decimal_descriptor_result_wrapper();
     test_crt_memory_manager_initialization();
