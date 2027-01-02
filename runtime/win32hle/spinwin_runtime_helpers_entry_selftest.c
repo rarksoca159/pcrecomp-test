@@ -476,6 +476,7 @@ uint16_t g_fpu_cw;
 static uint8_t guest_memory[GUEST_BYTES];
 static uint8_t *guest_ptr(uint32_t address);
 
+void sub_00414B06(void);
 void sub_00414B6E(void);
 void sub_00414B91(void);
 void sub_00414B9A(void);
@@ -606,6 +607,18 @@ static uint32_t calls[256][12];
 static uint32_t call_ecx[256];
 static uint32_t call_ebp[256];
 static unsigned int call_count;
+static int mock_cpp_scope_unwind_active;
+static uint32_t mock_cpp_scope_unwind_callback_target;
+static uint32_t mock_cpp_scope_unwind_callback_result;
+static unsigned int mock_cpp_scope_unwind_callback_calls;
+static uint32_t mock_cpp_scope_unwind_callback_esp;
+static uint32_t mock_cpp_scope_unwind_callback_ecx;
+static uint32_t mock_cpp_scope_unwind_callback_ebp;
+static uint32_t mock_cpp_scope_unwind_callback_fs;
+static uint32_t mock_cpp_scope_unwind_callback_previous_fs;
+static uint32_t mock_cpp_scope_unwind_callback_handler;
+static uint32_t mock_cpp_scope_unwind_callback_try_state;
+static uint32_t mock_cpp_scope_unwind_callback_argument;
 static uint32_t mock_map_result = MAP_ENTRY_VA;
 static uint32_t mock_map_lookup_result;
 static uint32_t mock_descriptor_alloc_result = RESOURCE_DESCRIPTOR_VA;
@@ -1123,6 +1136,41 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
     g_flag_b = target;
     g_flag_cf = 0U;
 
+    if (mock_cpp_scope_unwind_active) {
+        if (target == UINT32_C(0x00414B9A) && nargs == 1 &&
+            args != NULL)
+            return test_invoke_guest1(sub_00414B9A, args[0]);
+
+        if (target == mock_cpp_scope_unwind_callback_target &&
+            nargs == 0 && args == NULL) {
+            const uint32_t caller_esp = g_esp;
+            if (caller_esp >= 4U &&
+                hle_vm_accessible(caller_esp - 4U, 4U)) {
+                g_esp = caller_esp - 4U;
+                MEM32(g_esp) = UINT32_C(0xDEADBEEF);
+            }
+            mock_cpp_scope_unwind_callback_esp = g_esp;
+            mock_cpp_scope_unwind_callback_ecx = g_ecx;
+            mock_cpp_scope_unwind_callback_ebp = g_ebp;
+            mock_cpp_scope_unwind_callback_fs =
+                hle_vm_accessible(g_fs_base, 4U)
+                    ? MEM32(g_fs_base) : 0U;
+            mock_cpp_scope_unwind_callback_previous_fs = 0U;
+            mock_cpp_scope_unwind_callback_handler = 0U;
+            mock_cpp_scope_unwind_callback_try_state = 0U;
+            mock_cpp_scope_unwind_callback_argument = 0U;
+            if (hle_vm_accessible(mock_cpp_scope_unwind_callback_fs, 16U)) {
+                const uint32_t frame = mock_cpp_scope_unwind_callback_fs;
+                mock_cpp_scope_unwind_callback_previous_fs = MEM32(frame);
+                mock_cpp_scope_unwind_callback_handler = MEM32(frame + 4U);
+                mock_cpp_scope_unwind_callback_try_state = MEM32(frame + 8U);
+                mock_cpp_scope_unwind_callback_argument = MEM32(frame + 12U);
+            }
+            ++mock_cpp_scope_unwind_callback_calls;
+            g_esp = caller_esp;
+            return mock_cpp_scope_unwind_callback_result;
+        }
+    }
 
     if (mock_crt_fp_rounding_active && args != NULL) {
         if (target == UINT32_C(0x004176AD) && nargs == 2) {
@@ -12422,6 +12470,151 @@ static void test_crt_cpp_protected_cleanup_helper(void)
 }
 
 
+static void test_crt_cpp_scope_unwind_dispatcher(void)
+{
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_fs = g_fs_base;
+    const uint32_t argument = UINT32_C(0x00925000);
+    const uint32_t scope_table = UINT32_C(0x00925400);
+    const uint32_t tib = UINT32_C(0x00925800);
+    const uint32_t previous_fs = UINT32_C(0x00925820);
+    const uint32_t parent_ebp = UINT32_C(0x00925900);
+    const uint32_t callback = UINT32_C(0x0042A100);
+    const uint32_t context_value = UINT32_C(0xCAFEBABE);
+    const uint32_t registration = STACK_VA - 0x1CU;
+
+    /* One real cleanup step: state 1 advances to the requested state 0. */
+    reset_calls();
+    g_fs_base = tib;
+    write_u32(tib, previous_fs);
+    write_u32(argument + 8U, scope_table);
+    write_u32(argument + 0x0CU, 1U);
+    write_u32(scope_table + 12U, 0U);
+    write_u32(scope_table + 16U, 0U);
+    write_u32(scope_table + 20U, callback);
+    write_u32(parent_ebp + 8U, context_value);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, argument);
+    write_u32(STACK_VA + 8U, 0U);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = parent_ebp;
+    g_ecx = UINT32_C(0x77778888);
+    mock_cpp_scope_unwind_active = 1;
+    mock_cpp_scope_unwind_callback_target = callback;
+    mock_cpp_scope_unwind_callback_result = UINT32_C(0x13579BDF);
+    mock_cpp_scope_unwind_callback_calls = 0U;
+    mock_cpp_scope_unwind_callback_esp = 0U;
+    mock_cpp_scope_unwind_callback_ecx = 0U;
+    mock_cpp_scope_unwind_callback_ebp = 0U;
+    mock_cpp_scope_unwind_callback_fs = 0U;
+    mock_cpp_scope_unwind_callback_previous_fs = 0U;
+    mock_cpp_scope_unwind_callback_handler = 0U;
+    mock_cpp_scope_unwind_callback_try_state = 0U;
+    mock_cpp_scope_unwind_callback_argument = 0U;
+
+    sub_00414B06();
+    mock_cpp_scope_unwind_active = 0;
+
+    check("CRT scope unwind installs a linked 0x414AE4 registration before the funclet",
+          mock_cpp_scope_unwind_callback_calls == 1U &&
+          mock_cpp_scope_unwind_callback_fs == registration &&
+          mock_cpp_scope_unwind_callback_previous_fs == previous_fs &&
+          mock_cpp_scope_unwind_callback_handler == UINT32_C(0x00414AE4) &&
+          mock_cpp_scope_unwind_callback_try_state == 0U &&
+          mock_cpp_scope_unwind_callback_argument == argument);
+    check("CRT scope unwind publishes the advanced try-state before invoking the funclet",
+          mock_cpp_scope_unwind_callback_ecx == 0U &&
+          mock_cpp_scope_unwind_callback_ebp == parent_ebp &&
+          mock_cpp_scope_unwind_callback_esp == registration - 4U &&
+          MEM32(argument + 0x0CU) == 0U &&
+          MEM32(registration + 8U) == 0U);
+    check("CRT scope unwind saves callback context and calls the zero-argument funclet in order",
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00414B9A) &&
+          calls[0][1] == 1U && calls[0][2] == UINT32_C(0x101) &&
+          calls[1][0] == callback && calls[1][1] == 0U &&
+          call_ecx[0] == 0U && call_ecx[1] == 0U &&
+          call_ebp[0] == parent_ebp && call_ebp[1] == parent_ebp &&
+          MEM32(UINT32_C(0x00424CF4)) == callback &&
+          MEM32(UINT32_C(0x00424CF8)) == context_value &&
+          MEM32(UINT32_C(0x00424CFC)) == parent_ebp);
+    check("CRT scope unwind restores FS, callee-saved registers, EBP, EAX, and caller stack",
+          MEM32(tib) == previous_fs &&
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == parent_ebp &&
+          g_eax == argument && g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_ADD &&
+          g_flag_a == STACK_VA - 0x18U &&
+          g_flag_b == 0x0CU && g_flag_cf == 0U);
+
+    /* Nonzero cleanup flags advance state without invoking the funclet. */
+    reset_calls();
+    g_fs_base = tib;
+    write_u32(tib, previous_fs);
+    write_u32(argument + 8U, scope_table);
+    write_u32(argument + 0x0CU, 1U);
+    write_u32(scope_table + 12U, 0U);
+    write_u32(scope_table + 16U, 1U);
+    write_u32(scope_table + 20U, callback);
+    write_u32(scope_table, UINT32_MAX);
+    write_u32(scope_table + 4U, 1U);
+    write_u32(scope_table + 8U, callback);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, argument);
+    write_u32(STACK_VA + 8U, UINT32_MAX);
+    g_ebx = UINT32_C(0xABCDEF01);
+    g_esi = UINT32_C(0x12345678);
+    g_edi = UINT32_C(0x87654321);
+    g_ebp = parent_ebp;
+    g_ecx = UINT32_C(0x10203040);
+    sub_00414B06();
+    check("CRT scope unwind skips cleanup funclets for nonzero scope flags and continues to -1",
+          call_count == 0U && MEM32(argument + 0x0CU) == UINT32_MAX &&
+          MEM32(registration + 8U) == UINT32_MAX &&
+          g_ecx == UINT32_MAX && g_eax == argument);
+    check("CRT scope unwind restores the parent FS link and saved registers on the no-callback path",
+          MEM32(tib) == previous_fs &&
+          g_ebx == UINT32_C(0xABCDEF01) &&
+          g_esi == UINT32_C(0x12345678) &&
+          g_edi == UINT32_C(0x87654321) &&
+          g_ebp == parent_ebp && g_esp == STACK_VA + 4U &&
+          g_flag_k == FK_ADD);
+
+    /* An already-matching target state exits before reading a scope record. */
+    reset_calls();
+    g_fs_base = tib;
+    write_u32(tib, previous_fs);
+    write_u32(argument + 8U, UINT32_C(0xFFFFFFFF));
+    write_u32(argument + 0x0CU, 5U);
+    prepare_stack();
+    write_u32(STACK_VA + 4U, argument);
+    write_u32(STACK_VA + 8U, 5U);
+    g_ebp = parent_ebp;
+    sub_00414B06();
+    check("CRT scope unwind stops immediately when current state equals target",
+          call_count == 0U && MEM32(argument + 0x0CU) == 5U &&
+          MEM32(registration + 8U) == UINT32_C(0xFFFFFFFE) &&
+          MEM32(tib) == previous_fs && g_eax == argument &&
+          g_esp == STACK_VA + 4U && g_flag_k == FK_ADD);
+
+    mock_cpp_scope_unwind_active = 0;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    g_ecx = saved_ecx;
+    g_fs_base = saved_fs;
+}
+
+
 int main(void)
 {
     g_mem_base = (ptrdiff_t)((uintptr_t)guest_memory - (uintptr_t)GUEST_BASE);
@@ -12536,6 +12729,7 @@ int main(void)
     test_crt_runtime_selector_dispatcher();
     test_crt_exception_runtime_helpers();
     test_crt_exception_context_helpers();
+    test_crt_cpp_scope_unwind_dispatcher();
     test_crt_runtime_arithmetic_helpers();
     test_crt_allshl_helper();
     test_crt_scope_unwind_context_wrapper();
