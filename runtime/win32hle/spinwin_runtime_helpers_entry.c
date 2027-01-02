@@ -5885,6 +5885,64 @@ void sub_00415030(void)
     RECOMP_FLAGS_OUT();
 }
 
+/*
+ * Shared tail for the CRT heap-buffer resize routine.
+ *
+ * The parent has already pushed EDI, ESI, EBP, and EBX. This tail consumes
+ * those four saved registers from the live ESP, then executes a plain RET.
+ * It does not use LEAVE and does not alter EAX or the arithmetic flags.
+ */
+static void spinwin_heap_resize_restore_tail(uint32_t entry_esp)
+{
+    if (stack_range(entry_esp, 20U)) {
+        g_edi = MEM32(entry_esp);
+        g_esi = MEM32(entry_esp + 4U);
+        g_ebp = MEM32(entry_esp + 8U);
+        g_ebx = MEM32(entry_esp + 12U);
+        g_esp = entry_esp + 20U;
+    }
+}
+
+/* sub_0041510D: zero EAX, then use the shared resize-helper return tail. */
+void sub_0041510D(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_TEST;
+
+    RECOMP_ENTER(UINT32_C(0x0041510D));
+    mach_enter();
+
+    /* XOR EAX,EAX is the only flag-writing instruction on this path. */
+    g_eax = 0U;
+    _flag_a = 0U;
+    _flag_b = 0U;
+    _cf = 0U;
+    _flag_k = FK_TEST;
+    spinwin_heap_resize_restore_tail(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/* sub_004151FE: shared resize-helper epilogue; preserve incoming EAX/flags. */
+void sub_004151FE(void)
+{
+    const uint32_t entry_esp = g_esp;
+    uint32_t _cf = g_flag_cf;
+    uint32_t _flag_a = g_flag_a;
+    uint32_t _flag_b = g_flag_b;
+    uint32_t _flag_k = g_flag_k;
+
+    RECOMP_ENTER(UINT32_C(0x004151FE));
+    mach_enter();
+
+    spinwin_heap_resize_restore_tail(entry_esp);
+
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00415203(void)
 {
     const uint32_t entry_esp = g_esp;

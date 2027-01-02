@@ -580,6 +580,8 @@ void sub_00414D40(void);
 void sub_00414D74(void);
 void sub_00414E5C(void);
 void sub_004150E3(void);
+void sub_0041510D(void);
+void sub_004151FE(void);
 void sub_00415203(void);
 void sub_004153A3(void);
 void sub_00415476(void);
@@ -8109,6 +8111,68 @@ static void test_crt_shared_epilogue_variants(void)
             check("CRT shared epilogue preserves or sets EAX",
                   g_eax == expected_eax[i]);
             check("CRT shared epilogue makes no helper calls", call_count == 0U);
+        }
+    }
+
+
+    /*
+     * Resize-helper tails start with four saved registers on the live stack:
+     * POP EDI; POP ESI; POP EBP; POP EBX; RET. Unlike the earlier CRT
+     * epilogues, no LEAVE or frame-pointer-relative restoration is involved.
+     */
+    {
+        static void (*const tails[2])(void) = {
+            sub_0041510D, sub_004151FE
+        };
+        const uint32_t entry_esp = STACK_VA - 16U;
+        const uint32_t saved_edi_tail = UINT32_C(0x10111213);
+        const uint32_t saved_esi_tail = UINT32_C(0x20212223);
+        const uint32_t saved_ebp_tail = UINT32_C(0x30313233);
+        const uint32_t saved_ebx_tail = UINT32_C(0x40414243);
+        const uint32_t return_address = UINT32_C(0x00405678);
+        const uint32_t incoming_eax = UINT32_C(0x89ABCDEF);
+        const uint32_t incoming_ecx = UINT32_C(0x51525354);
+        const uint32_t incoming_edx = UINT32_C(0x61626364);
+
+        for (unsigned int i = 0U; i < 2U; ++i) {
+            reset_calls();
+            write_u32(entry_esp, saved_edi_tail);
+            write_u32(entry_esp + 4U, saved_esi_tail);
+            write_u32(entry_esp + 8U, saved_ebp_tail);
+            write_u32(entry_esp + 12U, saved_ebx_tail);
+            write_u32(entry_esp + 16U, return_address);
+            g_esp = entry_esp;
+            g_ebp = UINT32_C(0x0092A100); /* Must be replaced by the POP EBP slot. */
+            g_eax = incoming_eax;
+            g_ebx = 0U; g_esi = 0U; g_edi = 0U;
+            g_ecx = incoming_ecx;
+            g_edx = incoming_edx;
+            g_flag_a = UINT32_C(0xA5A5A5A5);
+            g_flag_b = UINT32_C(0x5A5A5A5A);
+            g_flag_cf = 1U;
+            g_flag_k = FK_CMP;
+
+            tails[i]();
+
+            check("CRT resize-helper tail restores EDI/ESI/EBP/EBX from the active stack",
+                  g_edi == saved_edi_tail && g_esi == saved_esi_tail &&
+                  g_ebp == saved_ebp_tail && g_ebx == saved_ebx_tail);
+            check("CRT resize-helper tail consumes four saved words and the return address",
+                  g_esp == entry_esp + 20U);
+            check("CRT resize-helper tail sets or preserves EAX and keeps ECX/EDX",
+                  g_eax == (i == 0U ? 0U : incoming_eax) &&
+                  g_ecx == incoming_ecx && g_edx == incoming_edx);
+            check("CRT resize-helper tail makes no helper calls", call_count == 0U);
+            if (i == 0U) {
+                check("CRT 1510D XOR path publishes zero-result flags",
+                      g_flag_a == 0U && g_flag_b == 0U &&
+                      g_flag_cf == 0U && g_flag_k == FK_TEST);
+            } else {
+                check("CRT 151FE shared tail preserves incoming flags",
+                      g_flag_a == UINT32_C(0xA5A5A5A5) &&
+                      g_flag_b == UINT32_C(0x5A5A5A5A) &&
+                      g_flag_cf == 1U && g_flag_k == FK_CMP);
+            }
         }
     }
 

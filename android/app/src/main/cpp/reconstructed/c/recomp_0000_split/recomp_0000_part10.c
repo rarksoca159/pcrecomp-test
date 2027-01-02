@@ -1537,48 +1537,9 @@ L_00414F5D:
 
 /* sub_004150E3 is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-void sub_0041510D(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041510Du);
+/* sub_0041510D is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-L_0041510D:
-    _flag_a = (uint32_t)(0); _flag_b = (uint32_t)(0);
-    eax = 0; /* 0x0041510D: xor eax, eax */
-    _cf = 0;
-    _flag_k = FK_TEST;
-    goto L_004151FE; /* 0x0041510F: jmp 0x4151fe */
-
-L_004151FE:
-    edi = POP32_VAL(esp); /* 0x004151FE: pop edi */
-    esi = POP32_VAL(esp); /* 0x004151FF: pop esi */
-    ebp = POP32_VAL(esp); /* 0x00415200: pop ebp */
-    ebx = POP32_VAL(esp); /* 0x00415201: pop ebx */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00415202: ret  */
-
-}
-
-void sub_004151FE(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x004151FEu);
-
-L_004151FE:
-    edi = POP32_VAL(esp); /* 0x004151FE: pop edi */
-    esi = POP32_VAL(esp); /* 0x004151FF: pop esi */
-    ebp = POP32_VAL(esp); /* 0x00415200: pop ebp */
-    ebx = POP32_VAL(esp); /* 0x00415201: pop ebx */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x00415202: ret  */
-
-}
+/* sub_004151FE is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
 /* Reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
