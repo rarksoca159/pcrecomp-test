@@ -430,13 +430,18 @@ and the original 16-byte callee stack cleanup.
     result across release and restores ESI/EDI/EBP with the original cdecl
     stack cleanup.
 
-64. **sub_00415264 — runtime/device initialization entry.** Installs an
-    FS:[0] exception frame and builds device information from the imported
-    interface at `0x0041D0E8`. It extracts the device mode/depth/refresh
-    fields into globals at `0x0091880C`–`0x00918818`, then initializes
-    the remaining runtime subsystems and registers the resulting device
-    objects. It remains lifted because the setup owns a live SEH frame and
-    several interface-driven callbacks.
+64. **sub_00415264 — runtime/device initialization entry.** The entry
+    installs a parent FS:[0] registration with handler `0x004196CC` and
+    scope metadata at `0x0041D468`. Its first zero-argument import result is
+    unpacked into the four globals at `0x0091880C`–`0x00918818`. It then
+    initializes the CRT descriptor table, environment and command-line state,
+    runs the startup callback tables, obtains startup information, and
+    dispatches the resulting object through `sub_00418F02`. The normal path
+    consumes a pointer chain rooted at `[EBP-0x14]`; the exception path enters
+    `sub_0041534F`, now HLE-backed, using the saved ESP at `[EBP-0x18]` and
+    cleanup object at `[EBP-0x68]`. This parent entry remains instruction-
+    lifted until the pointer-chain provenance and final SEH/callback teardown
+    can be reproduced together without guessing.
 
 65. **sub_0041534F — startup cleanup continuation.** This now has a
     readable HLE. It restores ESP from the active parent frame's `EBP-0x18`
