@@ -843,6 +843,7 @@ static uint32_t mock_sopen_read_result = 1U;
 static uint8_t mock_sopen_read_byte = (uint8_t)'X';
 static uint32_t mock_sopen_chsize_result = 0U;
 static uint32_t mock_stream_transfer_result = UINT32_C(0x24681357);
+static int mock_execute_buffered_stream_output_helpers;
 static uint32_t mock_crt_mode_open_result = 7U;
 static uint32_t mock_crt_mode_open_arguments[4];
 static unsigned int mock_crt_mode_open_call_count;
@@ -1569,6 +1570,17 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         nargs == 3 && args != NULL)
         return test_invoke_guest3(
             sub_00417B70, args[0], args[1], args[2]);
+    if (mock_execute_buffered_stream_output_helpers &&
+        target == UINT32_C(0x00417EA5) && nargs == 3 && args != NULL)
+        return test_invoke_guest3(
+            sub_00417EA5, args[0], args[1], args[2]);
+    if (mock_execute_buffered_stream_output_helpers &&
+        target == UINT32_C(0x004163BA) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_004163BA, args[0]);
+    if (mock_execute_buffered_stream_output_helpers &&
+        target == UINT32_C(0x00415982) && nargs == 2 && args != NULL)
+        return test_invoke_guest2(
+            sub_00415982, args[0], args[1]);
     if (target == UINT32_C(0x00417EA5) && nargs == 3 && args != NULL)
         return test_invoke_guest3(
             sub_00417EA5, args[0], args[1], args[2]);
@@ -20296,6 +20308,9 @@ static void test_crt_buffered_stream_read(void)
 
 static void test_crt_buffered_stream_write(void)
 {
+    const int old_execute_helpers =
+        mock_execute_buffered_stream_output_helpers;
+    mock_execute_buffered_stream_output_helpers = 1;
     const uint32_t stream = UINT32_C(0x0092D900);
     const uint32_t buffer = UINT32_C(0x0092F000);
     const uint32_t source = UINT32_C(0x0092E000);
@@ -20490,6 +20505,7 @@ static void test_crt_buffered_stream_write(void)
     g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
     g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
     reset_calls();
+    mock_execute_buffered_stream_output_helpers = old_execute_helpers;
 }
 
 
