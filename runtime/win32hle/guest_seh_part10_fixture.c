@@ -5,6 +5,7 @@
  * Rename the functions also supplied by spinwin_runtime_helpers_entry.c so
  * the fixture can link only the real C++ handler and its direct dependencies.
  */
+#define sub_00414D74 sub_00414D74_part10_fixture
 #define sub_00414F66 sub_00414F66_part10_fixture
 #define sub_00414FF2 sub_00414FF2_part10_fixture
 #define sub_00415004 sub_00415004_part10_fixture
