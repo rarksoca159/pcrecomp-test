@@ -12472,12 +12472,21 @@ static void test_crt_cpp_protected_cleanup_helper(void)
 
 static void test_crt_cpp_scope_unwind_dispatcher(void)
 {
+    const uint32_t saved_eax = g_eax;
     const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx;
+    const uint32_t saved_edx = g_edx;
     const uint32_t saved_esi = g_esi;
     const uint32_t saved_edi = g_edi;
     const uint32_t saved_ebp = g_ebp;
     const uint32_t saved_ecx = g_ecx;
     const uint32_t saved_fs = g_fs_base;
+    const uint32_t saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a;
+    const uint32_t saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf;
+    const uint32_t saved_flag_k = g_flag_k;
+    const uint32_t saved_mock_active = (uint32_t)mock_cpp_scope_unwind_active;
     const uint32_t argument = UINT32_C(0x00925000);
     const uint32_t scope_table = UINT32_C(0x00925400);
     const uint32_t tib = UINT32_C(0x00925800);
@@ -12606,11 +12615,19 @@ static void test_crt_cpp_scope_unwind_dispatcher(void)
           g_esp == STACK_VA + 4U && g_flag_k == FK_ADD);
 
     mock_cpp_scope_unwind_active = 0;
+    g_eax = saved_eax;
     g_ebx = saved_ebx;
+    g_ecx = saved_ecx;
+    g_edx = saved_edx;
     g_esi = saved_esi;
     g_edi = saved_edi;
     g_ebp = saved_ebp;
-    g_ecx = saved_ecx;
+    g_esp = saved_esp;
+    g_flag_a = saved_flag_a;
+    g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf;
+    g_flag_k = saved_flag_k;
+    mock_cpp_scope_unwind_active = (int)saved_mock_active;
     g_fs_base = saved_fs;
 }
 
