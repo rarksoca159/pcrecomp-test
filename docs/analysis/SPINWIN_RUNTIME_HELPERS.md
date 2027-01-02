@@ -463,26 +463,28 @@ and the original 16-byte callee stack cleanup.
     This is now a readable HLE wrapper with argument-order and stack-balance
     tests.
 
-69. **sub_004153B5 — floating-point tolerance check.** Computes the residual
-    `B - (B / A) * A` from the double constants at `0x0041D478` and
-    `0x0041D480`, compares it with the tolerance at `0x0041D448`, and
-    returns one only when the residual is ordered and strictly greater than
-    that tolerance. It remains lifted to preserve the original x87 precision
-    and status-word comparison.
+69. **sub_004153B5 — floating-point tolerance check.** This has a readable
+    HLE and regression coverage. It computes the residual
+    `B - (B / A) * A` from the executable's double constants, tests the
+    ordered residual against the tolerance, and models the native zero-result
+    XOR path versus the one-result comparison-flags path. Tests cover both
+    outcomes, nonvolatile registers, stack balance, and preservation of the
+    guest x87 stack.
 
-70. **sub_004153F3 — lazy startup-object initializer.** Registers the object
-    cleanup descriptor at `0x0041D4A4`, obtains the initialization callback
-    for the object descriptor at `0x0041D488`, and invokes the callback with
-    a zero argument. If either registration step fails, it tail-jumps to
-    `sub_004153B5`. It remains lifted because it contains the fallback
-    tail-jump into another entry and uses imported callback slots.
+70. **sub_004153F3 — processor-feature probe.** This has a readable HLE and
+    regression coverage. It resolves `IsProcessorFeaturePresent`, queries
+    feature zero (`PF_FLOATING_POINT_PRECISION_ERRATA`), and returns the API
+    result. When the export is absent, it tail-jumps to
+    `sub_004153B5`; tests cover present-export results, fallback behavior,
+    flags, register preservation, and invalid caller-stack handling.
 
-Twelve entries in this range now have readable HLE replacements:
+Fourteen entries in this range now have readable HLE replacements:
 `sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_004150E3`,
 `sub_0041510D`, `sub_004151FE`, `sub_00415203`, `sub_00415232`,
-and `sub_004153A3`, `sub_0041535A`, and `sub_0041537F`, and `sub_0041534F`. The other three stay instruction-lifted, including the
-startup SEH frame, the interface-driven initializer, and the x87 tolerance
-check.
+`sub_004153A3`, `sub_0041535A`, `sub_0041537F`, `sub_0041534F`,
+`sub_004153B5`, and `sub_004153F3`. Only `sub_00415264` remains
+instruction-lifted in this range because it owns the parent startup SEH frame
+and coordinates the interface-driven device initialization sequence.
 
 The `sub_00415066` tests cover cached-block lookup and exact-length zeroing,
 aligned `HEAP_ZERO_MEMORY` allocation, zero-product promotion, allocation

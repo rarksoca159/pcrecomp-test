@@ -13013,7 +13013,7 @@ static void test_crt_cpp_scope_unwind_dispatcher(void)
 static void test_crt_startup_cleanup_parent_frame_continuation(void)
 {
     const uint32_t parent_ebp = UINT32_C(0x0092D800);
-    const uint32_t saved_esp = parent_ebp - 0x64U;
+    const uint32_t saved_esp = parent_ebp - 0x74U;
     const uint32_t interface_object = UINT32_C(0x0092D100);
     const uint32_t cleanup_object = UINT32_C(0x0092D200);
     const uint32_t mode_global = UINT32_C(0x009187EC);
@@ -13027,9 +13027,9 @@ static void test_crt_startup_cleanup_parent_frame_continuation(void)
     const uint32_t saved_ebp = g_ebp, saved_stack_pointer = g_esp;
     const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
     const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
-    uint8_t saved_frame[0x70U];
+    uint8_t saved_frame[0x80U];
 
-    memcpy(saved_frame, guest_ptr(parent_ebp - 0x70U), sizeof saved_frame);
+    memcpy(saved_frame, guest_ptr(parent_ebp - 0x80U), sizeof saved_frame);
     MEM32(callback_slot) = callback;
     MEM32(mode_global) = 1U;
     write_u32(parent_ebp - 0x18U, saved_esp);
@@ -13066,7 +13066,7 @@ static void test_crt_startup_cleanup_parent_frame_continuation(void)
           g_flag_a == callback && g_flag_b == callback &&
           g_flag_cf == 0U && g_flag_k == FK_TEST);
 
-    memcpy(guest_ptr(parent_ebp - 0x70U), saved_frame, sizeof saved_frame);
+    memcpy(guest_ptr(parent_ebp - 0x80U), saved_frame, sizeof saved_frame);
     MEM32(mode_global) = old_mode;
     MEM32(callback_slot) = old_callback;
     g_eax = saved_eax; g_ebx = saved_ebx;
