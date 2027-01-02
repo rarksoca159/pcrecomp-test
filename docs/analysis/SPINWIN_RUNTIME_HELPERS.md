@@ -438,11 +438,12 @@ and the original 16-byte callee stack cleanup.
     objects. It remains lifted because the setup owns a live SEH frame and
     several interface-driven callbacks.
 
-65. **sub_0041534F — startup cleanup continuation.** Restores the saved local
-    stack pointer, releases the interface captured in the parent frame through
-    `sub_00415895`, conditionally runs the mode-specific cleanup at
-    `0x004197A4`, and invokes the final cleanup callback with `0xFF`. It
-    remains lifted as the exception continuation of `sub_00415264`.
+65. **sub_0041534F — startup cleanup continuation.** This now has a
+    readable HLE. It restores ESP from the active parent frame's `EBP-0x18`
+    slot, releases the captured interface at `EBP-0x68` through
+    `sub_00415895`, then enters the shared cleanup tail. Regression coverage
+    verifies the parent-frame arguments, mode-one cleanup, object release,
+    callback order, final registers, flags, and stack position.
 
 66. **sub_0041535A — shared startup-cleanup entry.** This now has a
     readable HLE. It runs `sub_004197A4` only when the mode global at
@@ -476,10 +477,10 @@ and the original 16-byte callee stack cleanup.
     `sub_004153B5`. It remains lifted because it contains the fallback
     tail-jump into another entry and uses imported callback slots.
 
-Eleven entries in this range now have readable HLE replacements:
+Twelve entries in this range now have readable HLE replacements:
 `sub_00415004`, `sub_00415030`, `sub_00415066`, `sub_004150E3`,
 `sub_0041510D`, `sub_004151FE`, `sub_00415203`, `sub_00415232`,
-and `sub_004153A3`, `sub_0041535A`, and `sub_0041537F`. The other four stay instruction-lifted, including the
+and `sub_004153A3`, `sub_0041535A`, and `sub_0041537F`, and `sub_0041534F`. The other three stay instruction-lifted, including the
 startup SEH frame, the interface-driven initializer, and the x87 tolerance
 check.
 

@@ -586,6 +586,7 @@ void sub_0041510D(void);
 void sub_004151FE(void);
 void sub_00415203(void);
 void sub_004153A3(void);
+void sub_0041534F(void);
 void sub_00415476(void);
 void sub_004154C4(void);
 void sub_00415797(void);
@@ -13009,6 +13010,74 @@ static void test_crt_cpp_scope_unwind_dispatcher(void)
 }
 
 
+static void test_crt_startup_cleanup_parent_frame_continuation(void)
+{
+    const uint32_t parent_ebp = UINT32_C(0x0092D800);
+    const uint32_t saved_esp = parent_ebp - 0x64U;
+    const uint32_t interface_object = UINT32_C(0x0092D100);
+    const uint32_t cleanup_object = UINT32_C(0x0092D200);
+    const uint32_t mode_global = UINT32_C(0x009187EC);
+    const uint32_t callback_slot = UINT32_C(0x00424D10);
+    const uint32_t callback = UINT32_C(0x0060AD80);
+    const uint32_t old_mode = MEM32(mode_global);
+    const uint32_t old_callback = MEM32(callback_slot);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_stack_pointer = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    uint8_t saved_frame[0x70U];
+
+    memcpy(saved_frame, guest_ptr(parent_ebp - 0x70U), sizeof saved_frame);
+    MEM32(callback_slot) = callback;
+    MEM32(mode_global) = 1U;
+    write_u32(parent_ebp - 0x18U, saved_esp);
+    write_u32(parent_ebp - 0x68U, interface_object);
+    write_u32(saved_esp, cleanup_object);
+    write_u32(saved_esp + 4U, UINT32_C(0xAABBCCDD));
+    g_ebp = parent_ebp;
+    g_esp = STACK_VA;
+
+    reset_calls();
+    sub_0041534F();
+
+    check("CRT 1534F restores the parent saved ESP and releases the captured interface first",
+          call_count == 4U &&
+          calls[0][0] == UINT32_C(0x004158A6) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == interface_object &&
+          calls[0][3] == 1U &&
+          calls[0][4] == 0U);
+    check("CRT 1534F runs mode cleanup, releases the saved cleanup object, then dispatches callback",
+          calls[1][0] == UINT32_C(0x004197A4) &&
+          calls[2][0] == UINT32_C(0x004197DD) &&
+          calls[2][1] == 1U &&
+          calls[2][2] == cleanup_object &&
+          calls[3][0] == callback &&
+          calls[3][1] == 1U &&
+          calls[3][2] == 0xFFU);
+    check("CRT 1534F returns with the parent frame intact and expected continuation stack",
+          g_ebp == parent_ebp &&
+          g_esp == saved_esp &&
+          g_eax == UINT32_C(0xA5A5A5A5) &&
+          g_ecx == cleanup_object);
+    check("CRT 1534F preserves final callback flags",
+          g_flag_a == callback && g_flag_b == callback &&
+          g_flag_cf == 0U && g_flag_k == FK_TEST);
+
+    memcpy(guest_ptr(parent_ebp - 0x70U), saved_frame, sizeof saved_frame);
+    MEM32(mode_global) = old_mode;
+    MEM32(callback_slot) = old_callback;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_stack_pointer;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
 static void test_crt_startup_cleanup_continuations(void)
 {
     const uint32_t mode_global = UINT32_C(0x009187EC);
@@ -13272,6 +13341,7 @@ int main(void)
     test_crt_current_stream_setup_wrapper();
     test_crt_bounded_heap_buffer_acquisition();
     test_crt_size_product_heap_allocator();
+    test_crt_startup_cleanup_parent_frame_continuation();
     test_crt_startup_cleanup_continuations();
     test_crt_heap_buffer_resize();
     test_crt_string_conversion_wrapper();

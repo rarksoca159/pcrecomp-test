@@ -1683,42 +1683,8 @@ L_00415320:
 
 }
 
-void sub_0041534F(void) {
-    int _fpu_cmp = 0;
-    uint32_t _cf = 0;  /* carry flag */
-    int _df = 1;  /* direction flag (1=forward, -1=backward) */
-    uint32_t _flag_a = 0, _flag_b = 0;  /* flag-operand snapshots */
-    uint32_t _flag_k = FK_NONE;  /* which instruction wrote them */
-    /* _st[8]/_fp_top/_fpu_cw are GLOBAL (shared x87 stack) */
-    RECOMP_ENTER(0x0041534Fu);
+/* sub_0041534F is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 
-L_0041534F:
-    esp = MEM32(ebp + (-0x18)); /* 0x0041534F: mov esp, dword ptr [ebp - 0x18] */
-    PUSH32(esp, MEM32(ebp + (-0x68))); /* 0x00415352: push dword ptr [ebp - 0x68] */
-    RECOMP_CALL(sub_00415895); /* 0x00415355: call 0x415895 */
-    RECOMP_FLAGS_IN();
-    /* cmp MEM32(0x9187EC), 1 */ /* 0x0041535A: cmp dword ptr [0x9187ec], 1 */
-    _flag_a = (uint32_t)(MEM32(0x9187EC)); _flag_b = (uint32_t)(1);
-    _cf = (uint32_t)CMP_B(_flag_a, _flag_b);
-    _flag_k = FK_CMP;
-    if (CMP_NE(_flag_a, _flag_b)) goto L_00415368; /* 0x00415361: jne 0x415368 */
-
-L_00415363:
-    RECOMP_CALL(sub_004197A4); /* 0x00415363: call 0x4197a4 */
-    RECOMP_FLAGS_IN();
-
-L_00415368:
-    PUSH32(esp, MEM32(esp + 0x4)); /* 0x00415368: push dword ptr [esp + 4] */
-    RECOMP_CALL(sub_004197DD); /* 0x0041536C: call 0x4197dd */
-    RECOMP_FLAGS_IN();
-    PUSH32(esp, 0xFFu); /* 0x00415371: push 0xff */
-    RECOMP_ICALL(MEM32(0x424D10)); /* 0x00415376: call dword ptr [0x424d10] */
-    RECOMP_FLAGS_IN();
-    ecx = POP32_VAL(esp); /* 0x0041537C: pop ecx */
-    ecx = POP32_VAL(esp); /* 0x0041537D: pop ecx */
-    RECOMP_FLAGS_OUT(); esp += 4; return; /* 0x0041537E: ret  */
-
-}
 
 /* sub_0041535A is reconstructed in runtime/win32hle/spinwin_runtime_helpers_entry.c. */
 

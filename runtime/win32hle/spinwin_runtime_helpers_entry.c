@@ -6016,25 +6016,16 @@ void sub_004153A3(void)
  */
 static uint32_t spinwin_startup_cleanup_release_object(uint32_t entry_esp)
 {
-    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
-
     if (!stack_range(entry_esp, 8U))
         return 0U;
 
-    _flag_a = MEM32(UINT32_C(0x009187EC));
-    _flag_b = 1U;
-    _cf = (uint32_t)(_flag_a < _flag_b);
-    _flag_k = FK_CMP;
-
-    if (_flag_a == 1U) {
+    if (MEM32(UINT32_C(0x009187EC)) == 1U) {
         g_eax = spinwin_runtime_call0(UINT32_C(0x004197A4));
-        RECOMP_FLAGS_IN();
     }
 
     {
         const uint32_t object = MEM32(entry_esp + 4U);
         g_eax = spinwin_runtime_call1(UINT32_C(0x004197DD), object);
-        RECOMP_FLAGS_IN();
         return object;
     }
 }
@@ -6091,6 +6082,52 @@ void sub_0041537F(void)
     }
 
     g_esp = entry_esp + 4U;
+    mach_leave();
+    RECOMP_FLAGS_OUT();
+}
+
+/*
+ * sub_0041534F is the parent-frame exception continuation for device startup.
+ * It restores the parent's saved ESP, releases the interface saved at EBP-68
+ * through the reduced CRT termination wrapper, then enters the common
+ * startup-cleanup tail at 0x0041535A.
+ */
+void sub_0041534F(void)
+{
+    const uint32_t parent_ebp = g_ebp;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x0041534F));
+    mach_enter();
+
+    if (parent_ebp >= UINT32_C(0x68) &&
+        stack_range(parent_ebp - UINT32_C(0x68), UINT32_C(0x54))) {
+        const uint32_t saved_esp =
+            MEM32(parent_ebp - UINT32_C(0x18));
+        const uint32_t interface_object =
+            MEM32(parent_ebp - UINT32_C(0x68));
+
+        if (saved_esp >= 8U && stack_range(saved_esp - 8U, 8U)) {
+            /* CALL 415895: [return address][interface argument]. */
+            g_esp = saved_esp - 8U;
+            MEM32(g_esp) = UINT32_C(0x0041535A);
+            MEM32(g_esp + 4U) = interface_object;
+            sub_00415895();
+            RECOMP_FLAGS_IN();
+
+            /* 415895 returns with its cdecl argument still on the stack.
+             * 1535A's shared tail consumes that word and returns to saved_ESP.
+             */
+            sub_0041535A();
+            RECOMP_FLAGS_IN();
+        } else {
+            g_eax = 0U;
+            g_esp = saved_esp;
+        }
+    } else {
+        g_eax = 0U;
+    }
+
     mach_leave();
     RECOMP_FLAGS_OUT();
 }
