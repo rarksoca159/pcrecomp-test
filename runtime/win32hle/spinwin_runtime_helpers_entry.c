@@ -4604,6 +4604,7 @@ void sub_004147AB(void);
 void sub_0041486F(void);
 void sub_00414A47(void);
 void sub_00414AE4(void);
+void sub_00414B06(void);
 void sub_00414B6E(void);
 void sub_00414B91(void);
 void sub_00414B9A(void);
@@ -5529,6 +5530,160 @@ void sub_00414AE4(void)
  * sub_00414D40: MSVC-style 64-bit multiply helper. Four DWORD arguments form
  * two unsigned 64-bit operands; the low/high result is returned in EDX:EAX.
  */
+/*
+ * sub_00414B06: walk the active MSVC C++ scope table down to a target
+ * try-level. The registration record is [old FS, filter, try-state, arg1];
+ * each scope-table item is three DWORDs: next state, cleanup flag, funclet.
+ * Cleanup calls inherit the caller's EBP, exactly as in the original CRT.
+ */
+void sub_00414B06(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp;
+    const uint32_t tib = FS_BASE;
+    uint32_t argument = 0U;
+    uint32_t target_state = 0U;
+    uint32_t previous_fs = 0U;
+    uint32_t registration = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U, _flag_a = 0U, _flag_b = 0U;
+    uint32_t _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414B06));
+    mach_enter();
+
+    if (entry_esp >= 0x2CU &&
+        stack_range(entry_esp, 12U) &&
+        stack_range(entry_esp - 0x2CU, 0x2CU) &&
+        stack_range(tib, 4U)) {
+        argument = MEM32(entry_esp + 4U);
+        target_state = MEM32(entry_esp + 8U);
+        result = argument;
+        registration = entry_esp - 0x1CU;
+        previous_fs = MEM32(tib);
+
+        /*
+         * Native pushes, from the top of the registration record upward:
+         * old FS:[0], filter, initial try-state -2, and the local arg1.
+         * The saved EDI/ESI/EBX slots follow at +0x10/+0x14/+0x18.
+         */
+        MEM32(registration + 0x00U) = previous_fs;
+        MEM32(registration + 0x04U) = UINT32_C(0x00414AE4);
+        MEM32(registration + 0x08U) = UINT32_C(0xFFFFFFFE);
+        MEM32(registration + 0x0CU) = argument;
+        MEM32(registration + 0x10U) = saved_edi;
+        MEM32(registration + 0x14U) = saved_esi;
+        MEM32(registration + 0x18U) = saved_ebx;
+        MEM32(tib) = registration;
+        g_esp = registration;
+
+        if (stack_range(argument, 16U)) {
+            const uint32_t scope_table = MEM32(argument + 8U);
+            uint32_t state = MEM32(argument + 0x0CU);
+
+            /*
+             * Scope chains are normally short. Bound malformed/cyclic tables
+             * and validate each twelve-byte record before dereferencing it.
+             */
+            for (uint32_t step = 0U; step < 4096U; ++step) {
+                uint64_t scope_address64;
+                uint32_t scope_record;
+                uint32_t next_state;
+                uint32_t cleanup_flag;
+                uint32_t callback;
+
+                g_eax = argument;
+                g_ebx = scope_table;
+                g_esi = state;
+                _flag_a = state;
+                _flag_b = UINT32_MAX;
+                _cf = (uint32_t)(state < UINT32_MAX);
+                _flag_k = FK_CMP;
+                if (state == UINT32_MAX)
+                    break;
+
+                _flag_a = state;
+                _flag_b = target_state;
+                _cf = (uint32_t)(state < target_state);
+                _flag_k = FK_CMP;
+                if (state == target_state)
+                    break;
+
+                scope_address64 =
+                    (uint64_t)scope_table + (uint64_t)state * 12U;
+                if (scope_address64 > UINT32_MAX)
+                    break;
+                scope_record = (uint32_t)scope_address64;
+                if (!stack_range(scope_record, 12U))
+                    break;
+
+                next_state = MEM32(scope_record);
+                g_ecx = next_state;
+                MEM32(registration + 8U) = next_state;
+                MEM32(argument + 0x0CU) = next_state;
+                cleanup_flag = MEM32(scope_record + 4U);
+
+                _flag_a = cleanup_flag;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+                if (cleanup_flag != 0U) {
+                    state = next_state;
+                    continue;
+                }
+
+                callback = MEM32(scope_record + 8U);
+                g_eax = callback;
+
+                /*
+                 * The native sequence pushes 0x101, calls sub_00414B9A
+                 * (RET 4), then CALLs the selected funclet indirectly.
+                 * hle_call_guest supplies the corresponding guest call frame.
+                 */
+                {
+                    const uint32_t metadata_argument[1] = {
+                        UINT32_C(0x00000101)
+                    };
+                    (void)hle_call_guest(UINT32_C(0x00414B9A),
+                                         1, metadata_argument);
+                    RECOMP_FLAGS_IN();
+                }
+
+                /* The metadata saver preserves EAX, so it remains the target. */
+                g_eax = callback;
+                result = hle_call_guest(callback, 0, NULL);
+                RECOMP_FLAGS_IN();
+
+                state = next_state;
+            }
+        }
+
+        /* POP FS:[0], ADD ESP,0x0C, POP EDI/ESI/EBX, RET. */
+        MEM32(tib) = MEM32(registration);
+        _flag_a = registration + 4U;
+        _flag_b = 0x0CU;
+        _cf = (uint32_t)((_flag_a + _flag_b) < _flag_a);
+        _flag_k = FK_ADD;
+    } else {
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = saved_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
 /*
  * sub_00414B6E: recognize this CRT's active C++ exception registration.
  * The filter is true only when FS:[0] is one of the 0x414AE4 frames and
