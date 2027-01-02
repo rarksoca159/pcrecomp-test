@@ -1964,6 +1964,8 @@ uint32_t hle_call_guest(uint32_t target, int nargs, const uint32_t *args)
         MEM32(PAGE_MANAGER_ERROR) = mock_sopen_errno_result;
         return UINT32_C(0x004255E8);
     }
+    if (target == UINT32_C(0x00417899) && nargs == 1 && args != NULL)
+        return test_invoke_guest1(sub_00417899, args[0]);
     if (target == UINT32_C(0x00417972) && nargs == 3 && args != NULL) {
         if (hle_vm_accessible(args[1], 1U))
             MEM8(args[1]) = mock_sopen_read_byte;
@@ -12787,6 +12789,7 @@ int main(void)
     test_crt_frexp_converter();
     test_crt_float_formatter_epilogues();
     test_crt_buffered_stream_character_reader();
+    test_crt_buffered_stream_read();
     test_crt_descriptor_text_read();
     test_crt_descriptor_text_write();
     test_crt_descriptor_seek();
@@ -20121,6 +20124,150 @@ static void test_crt_buffered_stream_character_reader(void)
     memcpy(guest_ptr(descriptor_page), saved_descriptor_records,
            sizeof saved_descriptor_records);
     MEM32(descriptor_table_slot) = old_descriptor_table;
+    mock_sopen_read_result = old_read_result;
+    mock_sopen_read_byte = old_read_byte;
+    g_eax = saved_eax; g_ebx = saved_ebx;
+    g_ecx = saved_ecx; g_edx = saved_edx;
+    g_esi = saved_esi; g_edi = saved_edi;
+    g_ebp = saved_ebp; g_esp = saved_esp;
+    g_flag_a = saved_flag_a; g_flag_b = saved_flag_b;
+    g_flag_cf = saved_flag_cf; g_flag_k = saved_flag_k;
+    reset_calls();
+}
+
+
+
+static void test_crt_buffered_stream_read(void)
+{
+    const uint32_t stream = UINT32_C(0x0092D500);
+    const uint32_t buffer = UINT32_C(0x0092D600);
+    const uint32_t destination = UINT32_C(0x0092D800);
+    const uint32_t saved_eax = g_eax, saved_ebx = g_ebx;
+    const uint32_t saved_ecx = g_ecx, saved_edx = g_edx;
+    const uint32_t saved_esi = g_esi, saved_edi = g_edi;
+    const uint32_t saved_ebp = g_ebp, saved_esp = g_esp;
+    const uint32_t saved_flag_a = g_flag_a, saved_flag_b = g_flag_b;
+    const uint32_t saved_flag_cf = g_flag_cf, saved_flag_k = g_flag_k;
+    const uint32_t old_read_result = mock_sopen_read_result;
+    const uint8_t old_read_byte = mock_sopen_read_byte;
+    uint8_t saved_stream[0x1CU];
+    uint8_t saved_buffer[0x1000U];
+    uint8_t saved_destination[0x1000U];
+
+    memcpy(saved_stream, guest_ptr(stream), sizeof saved_stream);
+    memcpy(saved_buffer, guest_ptr(buffer), sizeof saved_buffer);
+    memcpy(saved_destination, guest_ptr(destination), sizeof saved_destination);
+
+    /* Complete elements are copied from the FILE buffer without a refill. */
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(buffer), 0, sizeof saved_buffer);
+    memset(guest_ptr(destination), 0, sizeof saved_destination);
+    MEM32(stream) = buffer;
+    MEM32(stream + 4U) = 4U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x101);
+    MEM32(stream + 0x10U) = 7U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    memcpy(guest_ptr(buffer), "ABCD", 4U);
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, stream);
+    g_ebx = UINT32_C(0x11112222);
+    g_esi = UINT32_C(0x33334444);
+    g_edi = UINT32_C(0x55556666);
+    g_ebp = UINT32_C(0x00916380);
+    sub_00414D74();
+    check("CRT buffered fread consumes the existing stream bytes",
+          g_eax == 2U &&
+          memcmp(guest_ptr(destination), "ABCD", 4U) == 0);
+    check("CRT buffered fread advances the buffer cursor and remaining count",
+          MEM32(stream) == buffer + 4U && MEM32(stream + 4U) == 0U);
+    check("CRT buffered fread preserves nonvolatile registers and cdecl stack",
+          g_ebx == UINT32_C(0x11112222) &&
+          g_esi == UINT32_C(0x33334444) &&
+          g_edi == UINT32_C(0x55556666) &&
+          g_ebp == UINT32_C(0x00916380) &&
+          g_esp == STACK_VA + 4U && call_count == 0U);
+
+    /* Large requests use the descriptor reader with an aligned block count. */
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    MEM32(stream + 0x0CU) = UINT32_C(0x81);
+    MEM32(stream + 0x10U) = 9U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    mock_sopen_read_result = UINT32_C(0x1000);
+    mock_sopen_read_byte = (uint8_t)'R';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, UINT32_C(0x1000));
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414D74();
+    check("CRT buffered fread uses the descriptor helper for full-size blocks",
+          g_eax == UINT32_C(0x1000) && MEM8(destination) == (uint8_t)'R' &&
+          call_count == 1U &&
+          calls[0][0] == UINT32_C(0x00417972) &&
+          calls[0][1] == 3U &&
+          calls[0][2] == 9U &&
+          calls[0][3] == destination &&
+          calls[0][4] == UINT32_C(0x1000));
+
+    /* A buffered prefix plus EOF returns only complete elements. */
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    memset(guest_ptr(buffer), 0, sizeof saved_buffer);
+    memset(guest_ptr(destination), 0, sizeof saved_destination);
+    MEM32(stream) = buffer;
+    MEM32(stream + 4U) = 3U;
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x101);
+    MEM32(stream + 0x10U) = 7U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    memcpy(guest_ptr(buffer), "ABC", 3U);
+    mock_sopen_read_result = 0U;
+    mock_sopen_read_byte = (uint8_t)'X';
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, 2U);
+    write_u32(STACK_VA + 12U, 2U);
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414D74();
+    check("CRT buffered fread returns complete elements after a partial EOF",
+          g_eax == 1U && g_edx == 1U &&
+          memcmp(guest_ptr(destination), "ABC", 3U) == 0);
+    check("CRT buffered fread keeps EOF distinct from the stream error flag",
+          (MEM32(stream + 0x0CU) & UINT32_C(0x10)) != 0U &&
+          (MEM32(stream + 0x0CU) & UINT32_C(0x20)) == 0U &&
+          call_count == 2U &&
+          calls[0][0] == UINT32_C(0x00417899) &&
+          calls[1][0] == UINT32_C(0x00417972));
+
+    /* A descriptor failure propagates the stream error bit, not EOF. */
+    memset(guest_ptr(stream), 0, sizeof saved_stream);
+    MEM32(stream + 8U) = buffer;
+    MEM32(stream + 0x0CU) = UINT32_C(0x101);
+    MEM32(stream + 0x10U) = 7U;
+    MEM32(stream + 0x18U) = UINT32_C(0x200);
+    mock_sopen_read_result = UINT32_MAX;
+    reset_calls();
+    prepare_stack();
+    write_u32(STACK_VA + 4U, destination);
+    write_u32(STACK_VA + 8U, 1U);
+    write_u32(STACK_VA + 12U, 1U);
+    write_u32(STACK_VA + 16U, stream);
+    sub_00414D74();
+    check("CRT buffered fread marks a failed character read as an error",
+          g_eax == 0U &&
+          (MEM32(stream + 0x0CU) & UINT32_C(0x20)) != 0U &&
+          (MEM32(stream + 0x0CU) & UINT32_C(0x10)) == 0U);
+
+    memcpy(guest_ptr(stream), saved_stream, sizeof saved_stream);
+    memcpy(guest_ptr(buffer), saved_buffer, sizeof saved_buffer);
+    memcpy(guest_ptr(destination), saved_destination,
+           sizeof saved_destination);
     mock_sopen_read_result = old_read_result;
     mock_sopen_read_byte = old_read_byte;
     g_eax = saved_eax; g_ebx = saved_ebx;

@@ -290,13 +290,13 @@ stack balance.
     entry shim; the native `ret 16` contract remains in the generated
     translation for any future direct caller.
 
-50. **sub_00414D74 — buffered stream input.** Reads the requested byte count
-    (`count × element_size`) from the stream object. It consumes buffered
-    bytes first, uses direct block reads when possible, and falls back to
-    character reads for small requests. It updates buffer cursors and stream
-    EOF/error flags, returning the number of complete elements read. It remains
-    lifted because its buffer and stream-handle side effects span several CRT
-    helpers.
+50. **sub_00414D74 — buffered stream input.** This now has a readable
+    HLE with the native `(buffer, element_size, element_count, stream)`
+    argument order. It consumes existing buffered bytes with overlap-safe
+    copying, uses aligned descriptor reads for large requests, and falls back
+    to the buffered character reader for the tail. It updates the stream cursor
+    and remaining-byte count, distinguishes EOF from read errors, and returns
+    only complete elements on a partial read.
 
 51. **sub_00414E41 — stream-input shared epilogue.** Restores the saved
     registers and frame on success, or updates the stream EOF/error bit before
@@ -332,11 +332,12 @@ stack balance.
     the final ECX is the current-stream pointer. The wrapper retains its plain
     RET stack cleanup.
 
-Four functions in this range now have readable HLE implementations
-(`sub_00414AE4`, `sub_00414D40`, `sub_00414F66`, and `sub_00414FF2`).
-The remaining eleven stay instruction-lifted where their behavior depends
-on the live FS:[0] chain, indirect exception funclets, x86 divide-fault
-semantics, or shared stream frames and helper-owned buffer transitions.
+Five functions in this range now have readable HLE implementations
+(`sub_00414AE4`, `sub_00414D40`, `sub_00414D74`, `sub_00414F66`, and
+`sub_00414FF2`). The remaining ten stay instruction-lifted where their
+behavior depends on the live FS:[0] chain, indirect exception funclets, x86
+divide-fault semantics, or shared stream frames and helper-owned buffer
+transitions.
 
 ## CRT exception and arithmetic tests
 
@@ -344,7 +345,10 @@ The `sub_00414FF2` wrapper test verifies the exact two-argument order to
 `sub_00415004`, the incoming ECX at call time, the final current-stream ECX,
 EAX and flag propagation, nonvolatile-register preservation, and plain-RET
 stack balance.
-The new `sub_00414F66` stream test checks the commit/flush/seek call order,
+The `sub_00414D74` buffered-read tests cover an existing-buffer prefix,
+aligned descriptor reads, character-reader fallback, complete-element counts
+on partial EOF, distinct EOF/error flags, nonvolatile-register preservation,
+and cdecl stack balance. The new `sub_00414F66` stream test checks the commit/flush/seek call order,
 the committed-byte offset update for origin 1, origin 2 forwarding, stream
 status and buffer-size conditions, invalid-state error publication, the
 zero/minus-one result mapping, preserved ESI/EDI, caller stack balance, and

@@ -27149,6 +27149,214 @@ void sub_0041B397(void)
  * Origin 2 seeks from end; origin 0 keeps the caller's current-relative
  * offset. The native helper always flushes after an accepted request.
  */
+
+/*
+ * sub_00414D74: fread-style buffered stream input.
+ *
+ * Arguments are (buffer, element_size, element_count, stream). The native
+ * routine consumes any buffered prefix, then uses aligned descriptor reads
+ * for larger requests and the stream's character reader for the tail.
+ */
+void sub_00414D74(void)
+{
+    const uint32_t entry_esp = g_esp;
+    const uint32_t caller_ebp = g_ebp;
+    const uint32_t saved_ebx = g_ebx;
+    const uint32_t saved_esi = g_esi;
+    const uint32_t saved_edi = g_edi;
+    uint32_t destination = 0U;
+    uint32_t element_size = 0U;
+    uint32_t element_count = 0U;
+    uint32_t stream = 0U;
+    uint32_t total = 0U;
+    uint32_t remaining = 0U;
+    uint32_t buffer_size = 0U;
+    uint32_t result = 0U;
+    uint32_t _cf = 0U;
+    uint32_t _flag_a = 0U, _flag_b = 0U, _flag_k = FK_NONE;
+
+    RECOMP_ENTER(UINT32_C(0x00414D74));
+    mach_enter();
+
+    if (entry_esp >= 20U && stack_range(entry_esp, 20U) &&
+        stack_range(entry_esp - 20U, 20U)) {
+        const uint32_t frame_ebp = entry_esp - 4U;
+        int stop_reading = 0;
+        destination = MEM32(entry_esp + 4U);
+        element_size = MEM32(entry_esp + 8U);
+        element_count = MEM32(entry_esp + 12U);
+        stream = MEM32(entry_esp + 16U);
+        total = element_size * element_count;
+        remaining = total;
+
+        /* Match PUSH EBP; MOV EBP,ESP; PUSH ECX/EBX/ESI/EDI. */
+        g_ebp = frame_ebp;
+        g_esp = entry_esp - 20U;
+        g_ebx = destination;
+        g_esi = stream;
+        g_edi = total;
+        g_ecx = total;
+        MEM32(frame_ebp - 4U) = total;
+
+        if (total == 0U) {
+            /* XOR EAX,EAX; the native zero-length path does not inspect FILE. */
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        } else if (stack_range(stream, 0x1CU) &&
+                   stack_range(destination, total)) {
+            uint32_t stream_flags = MEM32(stream + 0x0CU);
+            buffer_size = (stream_flags & UINT32_C(0x10C)) != 0U
+                ? MEM32(stream + 0x18U) : UINT32_C(0x1000);
+
+            /*
+             * A live input buffer is consumed before any descriptor read.
+             * The original uses memmove, advances the cursor, and reduces
+             * both the FILE byte count and this call's remaining byte count.
+             */
+            if ((stream_flags & UINT32_C(0x10C)) != 0U &&
+                MEM32(stream + 4U) != 0U) {
+                const uint32_t available = MEM32(stream + 4U);
+                const uint32_t cursor = MEM32(stream);
+                const uint32_t copied = remaining < available
+                    ? remaining : available;
+
+                if (!stack_range(cursor, copied) ||
+                    !stack_range(destination, copied)) {
+                    MEM32(stream + 0x0CU) |= UINT32_C(0x20);
+                    stop_reading = 1;
+                } else {
+                    if (copied != 0U) {
+                        memmove(hle_ptr(destination), hle_ptr(cursor),
+                                (size_t)copied);
+                    }
+                    remaining -= copied;
+                    MEM32(stream + 4U) = available - copied;
+                    MEM32(stream) = cursor + copied;
+                    destination += copied;
+                    g_ebx = destination;
+                    g_edi = total;
+                }
+            }
+
+            while (remaining != 0U && !stop_reading) {
+                uint32_t read_count;
+
+                g_ecx = remaining;
+                if (remaining >= buffer_size) {
+                    uint32_t bulk_count = remaining;
+                    if (buffer_size != 0U)
+                        bulk_count -= remaining % buffer_size;
+
+                    const uint32_t read_args[3] = {
+                        MEM32(stream + 0x10U), destination, bulk_count
+                    };
+                    read_count = hle_call_guest(
+                        UINT32_C(0x00417972), 3, read_args);
+                    RECOMP_FLAGS_IN();
+
+                    if (read_count == 0U) {
+                        MEM32(stream + 0x0CU) |= UINT32_C(0x10);
+                        break;
+                    }
+                    if (read_count == UINT32_MAX) {
+                        MEM32(stream + 0x0CU) |= UINT32_C(0x20);
+                        break;
+                    }
+                    if (read_count > bulk_count ||
+                        read_count > remaining ||
+                        !stack_range(destination, read_count)) {
+                        MEM32(stream + 0x0CU) |= UINT32_C(0x20);
+                        break;
+                    }
+
+                    remaining -= read_count;
+                    destination += read_count;
+                    g_ebx = destination;
+                } else {
+                    const uint32_t character_args[1] = {stream};
+                    const uint32_t character = hle_call_guest(
+                        UINT32_C(0x00417899), 1, character_args);
+                    RECOMP_FLAGS_IN();
+
+                    if (character == 0U) {
+                        MEM32(stream + 0x0CU) |= UINT32_C(0x10);
+                        break;
+                    }
+                    if (character == UINT32_MAX) {
+                        /*
+                         * The character-reader HLE publishes EOF/error in
+                         * the FILE flags. Preserve that distinction even
+                         * though both paths use its -1 return sentinel.
+                         */
+                        stream_flags = MEM32(stream + 0x0CU);
+                        if ((stream_flags & UINT32_C(0x10)) == 0U)
+                            MEM32(stream + 0x0CU) =
+                                stream_flags | UINT32_C(0x20);
+                        break;
+                    }
+                    if (!stack_range(destination, 1U)) {
+                        MEM32(stream + 0x0CU) |= UINT32_C(0x20);
+                        break;
+                    }
+
+                    MEM8(destination) = (uint8_t)character;
+                    ++destination;
+                    --remaining;
+                    g_ebx = destination;
+                    /* The native loop reloads its buffer-size local here. */
+                    buffer_size = MEM32(stream + 0x18U);
+                }
+            }
+
+            if (remaining == 0U) {
+                /* All bytes were read: return the original element count. */
+                result = element_count;
+                _flag_a = 0U;
+                _flag_b = 0U;
+                _cf = 0U;
+                _flag_k = FK_CMP;
+            } else {
+                const uint32_t bytes_read = total - remaining;
+                result = element_size != 0U
+                    ? bytes_read / element_size : 0U;
+                g_edx = element_size != 0U
+                    ? bytes_read % element_size : 0U;
+
+                /* The shared native exit preserves SUB's final flags. */
+                _flag_a = total;
+                _flag_b = remaining;
+                _cf = (uint32_t)(total < remaining);
+                _flag_k = FK_CMP;
+            }
+        } else {
+            result = 0U;
+            _flag_a = 0U;
+            _flag_b = 0U;
+            _cf = 0U;
+            _flag_k = FK_TEST;
+        }
+    } else {
+        result = 0U;
+        _flag_a = 0U;
+        _flag_b = 0U;
+        _cf = 0U;
+        _flag_k = FK_TEST;
+    }
+
+    g_eax = result;
+    g_ebx = saved_ebx;
+    g_esi = saved_esi;
+    g_edi = saved_edi;
+    g_ebp = caller_ebp;
+    mach_leave();
+    g_esp = entry_esp + 4U;
+    RECOMP_FLAGS_OUT();
+}
+
+
 void sub_00414F66(void)
 {
     const uint32_t entry_esp = g_esp;
